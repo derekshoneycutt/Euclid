@@ -382,8 +382,8 @@ end
 Reflect one point across a 2D line on XY, preserving the original `z`.
 
 For this first implementation, both line points must lie on `z = 0`.
-The animation path uses a half-turn around the reflection line so points lift
-off the surface during the transition and land on the reflected endpoint.
+The animation path selects the positive-Z half-turn branch independently of
+axis direction, then lands on the reflected endpoint.
 
 --------
 
@@ -425,7 +425,7 @@ function transform_reflect2d_point(
         start_on_plane = Float32[
             start_vec[1], start_vec[2], 0f0]
         angle = Float32(pi) * t
-        rotated = reflection_arc_point_below_surface(
+        rotated = reflection_arc_point_above_surface(
             start_on_plane, line_a, line_b, angle)
         if rotated === nothing
             return OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT
@@ -446,7 +446,7 @@ end
 """
 Reflect one point across a 2D line on XY, preserving the original `z`.
 
-This variant follows the negative-Z half-turn branch during the transition.
+This variant selects the negative-Z half-turn branch independently of axis direction.
 """
 function transform_reflect2d_point_negative(
     state_ptr::Ptr{Cvoid},
@@ -466,6 +466,22 @@ function transform_reflect2d_point_negative(
 
     if abs(line_a[3]) > TransformEps || abs(line_b[3]) > TransformEps
         return OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT
+    end
+
+    if !native_adapter_available()
+        t = normalized_progress(current_time, total_duration)
+        start_on_plane = Float32[
+            start_vec[1], start_vec[2], 0f0]
+        angle = Float32(pi) * t
+        rotated = reflection_arc_point_below_surface(
+            start_on_plane, line_a, line_b, angle)
+        if rotated === nothing
+            return OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT
+        end
+        point = Float32[
+            rotated[1], rotated[2], start_vec[3] + rotated[3]]
+        return OdinJuliaBridge.set_point_position_status(
+            state_ptr, point_id, point)
     end
 
     request = OdinJuliaBridge.native_modifier_request(

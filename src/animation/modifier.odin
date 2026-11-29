@@ -316,7 +316,7 @@ evaluate_point_rotation :: proc(
     return modifier_output_append(output, value)
 }
 
-// Evaluate above-surface or below-surface XY reflection.
+// Select positive or negative Z lift independently of the directed XY axis.
 evaluate_point_reflection :: proc(
     request: Modifier_Request,
     output: ^Modifier_Output_Buffer) -> Modifier_Status {
@@ -341,6 +341,7 @@ evaluate_point_reflection :: proc(
         linalg.cross(unit_axis, relative) * s +
         unit_axis * linalg.dot(unit_axis, relative) * (1 - c)
     rotated := request.axis_a + rotated_relative
+    rotated.z = math.abs(rotated.z)
     if request.kind == .Reflect_Point_Xy_Below {
         rotated.z = -rotated.z
     }
