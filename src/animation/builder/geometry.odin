@@ -3,6 +3,11 @@ package buildermodel
 import coregeometry "../../core/geometry"
 import math "core:math"
 
+Circle_Geometry :: struct {
+    center: coregeometry.Vector3,
+    radius: f32,
+}
+
 Line_Geometry :: struct {
     first: coregeometry.Vector3,
     second: coregeometry.Vector3,
@@ -12,6 +17,116 @@ Line_Candidate_Selection :: struct {
     geometry: Line_Geometry,
     direction_dot: f32,
     found: bool,
+}
+
+// Resolve a placement to a positive in-board circle, clamping its radius.
+circle_resolve_creation :: proc(
+    center, requested_point: coregeometry.Vector3) -> (Circle_Geometry, bool) {
+    if !circle_point_is_in_board(center) ||
+        !circle_point_is_in_board(requested_point) {
+        return {}, false
+    }
+    maximum := circle_max_radius(center)
+    if maximum < BUILDER_CIRCLE_MIN_RADIUS {
+        return {}, false
+    }
+    radius := clamp(
+        circle_distance_xy(center, requested_point),
+        BUILDER_CIRCLE_MIN_RADIUS, maximum)
+    result: Circle_Geometry = {center, radius}
+    return result, circle_geometry_is_valid(result)
+}
+
+// Resolve one radius edit without changing the fixed center.
+circle_resolve_radius :: proc(
+    circle: Circle_Geometry, requested_radius: f32) -> (Circle_Geometry, bool) {
+    if !circle_geometry_is_valid(circle) ||
+        !circle_scalar_is_finite(requested_radius) {
+        return {}, false
+    }
+    result := circle
+    result.radius = clamp(
+        requested_radius, BUILDER_CIRCLE_MIN_RADIUS,
+        circle_max_radius(circle.center))
+    return result, circle_geometry_is_valid(result)
+}
+
+// Translate a circle within its radius-dependent feasible center rectangle.
+circle_resolve_translation :: proc(
+    circle: Circle_Geometry,
+    requested_center: coregeometry.Vector3) -> (Circle_Geometry, bool) {
+    if !circle_geometry_is_valid(circle) ||
+        !circle_vector_is_finite(requested_center) || requested_center.z != 0 {
+        return {}, false
+    }
+    result := circle
+    result.center = {
+        clamp(requested_center.x, circle.radius, 1 - circle.radius),
+        clamp(requested_center.y, circle.radius, 1 - circle.radius),
+        0,
+    }
+    if !circle_geometry_is_valid(result) {
+        result = circle_translation_repair_rounding(result)
+    }
+    return result, circle_geometry_is_valid(result)
+}
+
+// Nudge a clamped boundary inward when subtraction rounded its clearance short.
+circle_translation_repair_rounding :: proc(circle: Circle_Geometry) -> Circle_Geometry {
+    result := circle
+    for _ in 0..<8 {
+        if circle_geometry_is_valid(result) {
+            break
+        }
+        if result.center.x < result.radius {
+            result.center.x = math.nextafter_f32(result.center.x, 1)
+        } else if 1 - result.center.x < result.radius {
+            result.center.x = math.nextafter_f32(result.center.x, 0)
+        }
+        if result.center.y < result.radius {
+            result.center.y = math.nextafter_f32(result.center.y, 1)
+        } else if 1 - result.center.y < result.radius {
+            result.center.y = math.nextafter_f32(result.center.y, 0)
+        }
+    }
+    return result
+}
+
+// Validate the rounded, stored center and radius against the whole board.
+circle_geometry_is_valid :: proc(circle: Circle_Geometry) -> bool {
+    return circle_point_is_in_board(circle.center) &&
+        circle_scalar_is_finite(circle.radius) &&
+        circle.radius >= BUILDER_CIRCLE_MIN_RADIUS &&
+        circle.radius <= circle_max_radius(circle.center)
+}
+
+// Return the largest radius that keeps a circle wholly inside the board.
+circle_max_radius :: #force_inline proc(center: coregeometry.Vector3) -> f32 {
+    return min(center.x, 1 - center.x, center.y, 1 - center.y)
+}
+
+// Validate one finite center on the normalized Builder board plane.
+circle_point_is_in_board :: proc(point: coregeometry.Vector3) -> bool {
+    return circle_vector_is_finite(point) && point.x >= 0 && point.x <= 1 &&
+        point.y >= 0 && point.y <= 1 && point.z == 0
+}
+
+// Reject every non-finite center coordinate before geometry calculations.
+circle_vector_is_finite :: proc(value: coregeometry.Vector3) -> bool {
+    return circle_scalar_is_finite(value.x) && circle_scalar_is_finite(value.y) &&
+        circle_scalar_is_finite(value.z)
+}
+
+// Reject NaN and infinity in stored or requested radius values.
+circle_scalar_is_finite :: proc(value: f32) -> bool {
+    return !math.is_nan(value) && !math.is_inf(value)
+}
+
+// Measure center-to-pointer distance in board-plane units.
+circle_distance_xy :: proc(
+    first, second: coregeometry.Vector3) -> f32 {
+    delta := second - first
+    return math.sqrt(delta.x * delta.x + delta.y * delta.y)
 }
 
 // Resolve a short creation gesture to a valid in-board line of minimum length.

@@ -8,6 +8,7 @@ import native "native"
 import viewcontent "content"
 import ui "ui"
 import core "../core"
+import corecolor "../core/color"
 import "core:math"
 import geometry "../core/geometry"
 import dynview "../dynview"
@@ -459,8 +460,12 @@ builder_submit_ui_placement :: proc(
     }
     if request.kind == .Point {
         builder_submit_point_placement(state, request)
-    } else {
+    } else if request.kind == .Line {
         builder_submit_line_placement(state, request)
+    } else {
+        _ = builder_submit_circle_placement(
+            state, request.anchor_position, request.position,
+            request.color, request.brush_size)
     }
 }
 
@@ -472,7 +477,7 @@ builder_submit_point_placement :: proc(
         state, request.position, request.color, request.brush_size)
     builderui.builder_placement_result(
         &state^.builder, admitted.point,
-        builder_placement_status(admitted.status, false))
+        builder_placement_status(admitted.status, .Point))
 }
 
 // Submit a line placement and publish its typed admission result.
@@ -484,25 +489,46 @@ builder_submit_line_placement :: proc(
         request.color, request.brush_size)
     builderui.builder_line_placement_result(
         &state^.builder, admitted.line,
-        builder_placement_status(admitted.status, true))
+        builder_placement_status(admitted.status, .Line))
+}
+
+// Submit a released Circle placement through the display-owned native scheduler.
+builder_submit_circle_placement :: proc(
+    state: ^core.Euclid_General_State,
+    center, requested_point: geometry.Vector3,
+    initial_color: corecolor.Color_RGBA8,
+    brush_size: f32) -> julia.Builder_Circle_Enqueue_Result {
+    admitted := julia.builder_enqueue_circle(
+        state, center, requested_point, initial_color, brush_size)
+    builderui.builder_circle_placement_result(
+        &state^.builder, admitted.circle,
+        builder_placement_status(admitted.status, .Circle))
+    return admitted
 }
 
 // Translate scheduler admission into the placement feedback vocabulary.
 builder_placement_status :: proc(
-    status: julia.Builder_Status, line: bool) -> buildermodel.Placement_Status {
+    status: julia.Builder_Status,
+    kind: builderui.Builder_Placement_Kind) -> buildermodel.Placement_Status {
     if status == .Ok {
-        if line {
+        if kind == .Line {
             return .Line_Queued
+        }
+        if kind == .Circle {
+            return .Circle_Queued
         }
         return .Point_Queued
     }
     if status == .Queue_Full {
         return .Queue_Full
     }
-    if line && status == .Line_Capacity_Full {
+    if kind == .Line && status == .Line_Capacity_Full {
         return .Line_Capacity_Full
     }
-    if !line && status == .Point_Capacity_Full {
+    if kind == .Circle && status == .Circle_Capacity_Full {
+        return .Circle_Capacity_Full
+    }
+    if kind == .Point && status == .Point_Capacity_Full {
         return .Point_Capacity_Full
     }
     return .Failed
@@ -541,29 +567,60 @@ builder_enqueue_ui_command :: proc(
         _, status = julia.builder_enqueue_line_hide(state, request.line)
     case .Show_Line:
         _, status = julia.builder_enqueue_line_show(state, request.line)
+    case .Edit_Circle_Style:
+        _, status = julia.builder_enqueue_circle_style(
+            state, request.circle, request.style)
+    case .Hide_Circle:
+        _, status = julia.builder_enqueue_circle_hide(state, request.circle)
+    case .Show_Circle:
+        _, status = julia.builder_enqueue_circle_show(state, request.circle)
     case .Move_Point:
         identity^, status = julia.builder_enqueue_move(
             state, request.point, request.position)
-    case .Move_Line_Endpoint, .Move_Line:
-        moved := builder_enqueue_ui_line_move(state, request)
-        identity^ = moved.command
-        status = moved.status
+    case .Move_Line_Endpoint:
+        identity^, status = builder_enqueue_ui_line_endpoint_move(state, request)
+    case .Move_Line:
+        identity^, status = builder_enqueue_ui_line_move(state, request)
+    case .Move_Circle, .Resize_Circle:
+        identity^, status = builder_enqueue_ui_circle_move(state, request)
     case .None:
         return status
     }
     return status
 }
 
+// Route a selected-circle handle edit to the bounded native FIFO.
+builder_enqueue_ui_circle_move :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Command_Request) -> (
+        buildermodel.Command_Identity, julia.Builder_Status) {
+    kind := buildermodel.Circle_Drag_Kind.Center
+    if request.kind == .Resize_Circle {
+        kind = .Radius
+    }
+    moved := julia.builder_enqueue_circle_move(
+        state, request.circle, kind, request.position, request.radius)
+    return moved.command, moved.status
+}
+
 // Route a line geometry edit to the scheduler's matching admission path.
 builder_enqueue_ui_line_move :: proc(
     state: ^core.Euclid_General_State,
-    request: builderui.Builder_Command_Request) ->
-        julia.Builder_Line_Move_Enqueue_Result {
-    if request.kind == .Move_Line_Endpoint {
-        return julia.builder_enqueue_line_endpoint_move(
-            state, request.line, request.endpoint, request.position)
-    }
-    return julia.builder_enqueue_line_move(state, request.line, request.position)
+    request: builderui.Builder_Command_Request) -> (
+        buildermodel.Command_Identity, julia.Builder_Status) {
+    moved := julia.builder_enqueue_line_move(
+        state, request.line, request.position)
+    return moved.command, moved.status
+}
+
+// Route an endpoint edit to the scheduler's constrained admission path.
+builder_enqueue_ui_line_endpoint_move :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Command_Request) -> (
+        buildermodel.Command_Identity, julia.Builder_Status) {
+    moved := julia.builder_enqueue_line_endpoint_move(
+        state, request.line, request.endpoint, request.position)
+    return moved.command, moved.status
 }
 
 // Publish command admission and update its matching interaction state.
@@ -591,6 +648,10 @@ builder_update_command_status :: proc(
             kind == .Show_Line || kind == .Move_Line_Endpoint ||
             kind == .Move_Line {
             builder^.placement_status = .Line_Queued
+        } else if kind == .Edit_Circle_Style || kind == .Hide_Circle ||
+            kind == .Show_Circle || kind == .Move_Circle ||
+            kind == .Resize_Circle {
+            builder^.placement_status = .Circle_Queued
         }
     } else if status == .Line_Capacity_Full {
         builder^.placement_status = .Line_Capacity_Full
@@ -598,6 +659,8 @@ builder_update_command_status :: proc(
         builder^.placement_status = .Queue_Full
     } else if status == .Point_Capacity_Full {
         builder^.placement_status = .Point_Capacity_Full
+    } else if status == .Circle_Capacity_Full {
+        builder^.placement_status = .Circle_Capacity_Full
     } else {
         builder^.placement_status = .Failed
     }

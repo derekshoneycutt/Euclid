@@ -7,7 +7,6 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Animation builder
 - Terminal animation recording
 - Accessibility completion work
 
@@ -227,7 +226,7 @@ General features:
   - [X] History explorer, Julia-familiar
   - [X] Complete Terminal shape suite
   - [X] REPL-focused exercises
-  - [ ] Animation builder
+  - [X] Initial Builder interface (point, line, circle drawing)
   - [ ] Terminal animation recorder w/ playback & save (e.g. start_recording! ...
      end_recording! ... replay_recording!)
 - [ ] Accessibility Support
@@ -264,8 +263,8 @@ Final tasks:
   - [X] Core expand/collapse animations
   - [X] UI Shadows
   - [X] Major view text animations
-  - [ ] Extended overall look/feel animations
   - [ ] Animation movement speed adjustments (linear vs exponential vs whatever)
+  - [ ] Extended overall look/feel animations
 - [ ] Semantic trace and deterministic animation test harness (default off)
   - [X] JSONL event tracing with runtime, animation, geometry, tool, and particle schemas
   - [X] Deterministic checkpoint snapshots and stable run/step identity

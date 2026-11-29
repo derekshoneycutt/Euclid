@@ -309,6 +309,72 @@ scenario_builder_observation_matches_line_geometry_and_endpoint_job :: proc(
         !viewscenario.scenario_builder_observation_matches(state, expected))
 }
 
+// Circle assertions distinguish committed geometry, active previews, and FIFO identity.
+@(test)
+scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    identity: buildermodel.Circle_Identity = {4, 8}
+    state^.builder.generation = 4
+    state^.builder.circle_count = 1
+    state^.builder.selected_circle = identity
+    state^.builder.circles[0] = {
+        identity = identity,
+        circle_geometry = {{0.4, 0.5, 0}, 0.2},
+        state = .Ready,
+        color = {70, 130, 180, 255},
+        brush_size = 5,
+        visible = true,
+        preview_active = true,
+        preview_geometry = {{0.3, 0.5, 0}, 0.1},
+    }
+    state^.builder.job_count = 1
+    state^.builder.jobs[0] = {
+        identity = {4, 12},
+        kind = .Resize_Circle,
+        circle = identity,
+    }
+    expected: scenario.Builder_Observation = {
+        generation = 4,
+        circle_count_present = true,
+        circle_count = 1,
+        selected_circle_present = true,
+        selected_circle_id = 8,
+        queue_count = 1,
+        circle_present = true,
+        circle = {
+            geometry = {8, {0.4, 0.5, 0}, 0.2},
+            state = .Ready,
+            color = {70, 130, 180, 255},
+            brush_size = 5,
+            visible = true,
+        },
+        circle_preview_present = true,
+        circle_preview = {8, {0.3, 0.5, 0}, 0.1},
+        queue_head_present = true,
+        queue_head = {
+            command_id = 12,
+            kind = .Resize_Circle,
+            circle_id = 8,
+        },
+    }
+    testing.expect(t, viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.circle_drag_active = true
+    state^.builder.circle_drag_circle = identity
+    state^.builder.circle_drag_preview = {{0.6, 0.5, 0}, 0.1}
+    testing.expect(t, !viewscenario.scenario_builder_observation_matches(state, expected))
+    expected.circle_preview.center[0] = 0.6
+    testing.expect(t, viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.jobs[0].identity.generation = 5
+    testing.expect(t, !viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.jobs[0].identity.generation = 4
+    state^.builder.circles[0].visible = false
+    testing.expect(t, !viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.circles[0].visible = true
+    state^.builder.jobs[0].circle.generation = 5
+    testing.expect(t, !viewscenario.scenario_builder_observation_matches(state, expected))
+}
+
 // Missing or unpublished placements and ineligible star actions reject without injecting input.
 @(test)
 scenario_favorites_unpublished_actions_are_rejected :: proc(t: ^testing.T) {

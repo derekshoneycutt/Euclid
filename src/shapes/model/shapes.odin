@@ -1336,6 +1336,68 @@ shape_world_remove_last_point :: proc(
     return .Ok
 }
 
+// Remove only a newly appended standalone arc whose complete suffix is owned.
+shape_world_remove_last_arc :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_arc_removal_is_safe(world, entity) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.arcs, &world.registry, entity))
+    assert(shape_component_remove_last(&world.orientations, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    shape_world_invalidate_draw_cache(world)
+    slot_index := entity.slot - 1
+    generation := world.registry.generations[slot_index] + 1
+    if generation == SHAPE_ENTITY_INVALID_GENERATION {
+        generation = 1
+    }
+    world.registry.generations[slot_index] = generation
+    world.registry.entity_count -= 1
+    return .Ok
+}
+
+// Preflight every identity, component, and reference before suffix retirement.
+shape_world_arc_removal_is_safe :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+        entity.slot == 0 || entity.slot != world.registry.entity_count ||
+        entity.slot <= world.registry.animation_entity_start ||
+        !shape_registry_resolves(&world.registry, entity) {
+        return false
+    }
+    geometry, has_geometry := shape_component_get(
+        &world.geometries, &world.registry, entity)
+    return has_geometry && geometry.kind == .Arc &&
+        shape_component_contains(&world.arcs, &world.registry, entity) &&
+        shape_component_contains(&world.render_styles, &world.registry, entity) &&
+        shape_component_contains(&world.transforms, &world.registry, entity) &&
+        shape_component_contains(&world.orientations, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity) &&
+        shape_world_arc_host_is_exclusive(world, entity) &&
+        shape_component_is_last(&world.geometries, &world.registry, entity) &&
+        shape_component_is_last(&world.arcs, &world.registry, entity) &&
+        shape_component_is_last(&world.orientations, &world.registry, entity) &&
+        shape_component_is_last(&world.render_styles, &world.registry, entity) &&
+        shape_component_is_last(&world.transforms, &world.registry, entity) &&
+        !shape_world_entity_is_referenced(world, entity)
+}
+
+// Reject extra components that a standalone arc rollback does not own.
+shape_world_arc_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity)
+}
+
 // Remove only a newly appended standalone line and its two owned transforms.
 shape_world_remove_last_line :: proc(
     world: ^Shape_World, handle: Shape_Line_Handle) -> Shape_World_Status {

@@ -70,6 +70,54 @@ shapes_test_world_removes_owned_line_suffix_transactionally :: proc(t: ^testing.
         &world.registry, point.entity))
 }
 
+// Retire a circle arc only when its entity and every owned component are the suffix.
+@(test)
+shapes_test_world_removes_owned_arc_suffix_transactionally :: proc(t: ^testing.T) {
+    world := new(shapemodel.Shape_World, context.allocator)
+    defer free(world, context.allocator)
+    testing.expect_value(
+        t, shapemodel.shape_world_freeze_baseline(world),
+        shapemodel.Shape_World_Status.Ok)
+    arc, status := world_create_arc(world, {
+        center = {0.5, 0.5, 0},
+        radius = 0.1,
+        start_theta = 0,
+        sweep_theta = 0,
+        style = world_shape_test_style(),
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(
+        t, shapemodel.shape_world_remove_last_arc(world, arc.shape),
+        shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, world.registry.entity_count, u32(0))
+    testing.expect_value(t, world.transforms.count, u16(0))
+    testing.expect_value(t, world.arcs.count, u16(0))
+    testing.expect_value(t, world.orientations.count, u16(0))
+    testing.expect_value(t, world.render_styles.count, u16(0))
+    testing.expect_value(t, world.geometries.count, u16(0))
+    testing.expect(t, !shapemodel.shape_registry_resolves(
+        &world.registry, arc.shape))
+
+    arc, status = world_create_arc(world, {
+        center = {0.5, 0.5, 0},
+        radius = 0.1,
+        start_theta = 0,
+        sweep_theta = 0,
+        style = world_shape_test_style(),
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    _, point_status := world_create_point(
+        world, {0.25, 0.3, 0}, world_shape_test_style())
+    testing.expect_value(t, point_status, shapemodel.Shape_World_Status.Ok)
+    entity_count := world.registry.entity_count
+    testing.expect_value(
+        t, shapemodel.shape_world_remove_last_arc(world, arc.shape),
+        shapemodel.Shape_World_Status.Illegal_State)
+    testing.expect_value(t, world.registry.entity_count, entity_count)
+    testing.expect(t, shapemodel.shape_registry_resolves(
+        &world.registry, arc.shape))
+}
+
 // Verify outlined and filled arcs retain one direct signed-sweep component each.
 @(test)
 shapes_test_world_creates_arc_variants :: proc(t: ^testing.T) {

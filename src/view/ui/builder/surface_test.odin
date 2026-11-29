@@ -3,6 +3,7 @@ package builderui
 import buildermodel "../../../animation/builder"
 import core "../../../core"
 import corecolor "../../../core/color"
+import contentdata "../../../core/content"
 import geometry "../../../core/geometry"
 import shapemodel "../../../shapes/model"
 import input "../../input"
@@ -82,6 +83,24 @@ builder_surface_test_line :: proc(
         state = .Ready,
     }
     return line
+}
+
+// Add one completed visible circle to the fixed Builder surface fixture.
+builder_surface_test_circle :: proc(
+    state: ^core.Euclid_General_State) -> buildermodel.Circle_Identity {
+    circle: buildermodel.Circle_Identity = {1, 1}
+    state^.builder.generation = 1
+    state^.builder.circle_count = 1
+    state^.builder.circles[0] = {
+        identity = circle,
+        creation_order = 1,
+        circle_geometry = {{0.5, 0.5, 0}, 0.2},
+        color = {70, 130, 180, 255},
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    return circle
 }
 
 // Select a point with a gesture that moves but must not initiate dragging.
@@ -499,6 +518,209 @@ builder_line_gesture_cancels_without_admission :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.builder.line_count, 0)
 }
 
+// Circle drag preview and release resolve the same clamped geometry and captured style.
+@(test)
+builder_circle_gesture_preview_matches_release :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.tool = .Circle
+    press := builder_surface_test_screen(state, {0.2, 0.4, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.gesture_active)
+    pointer := builder_surface_test_screen(state, {0.8, 0.4, 0})
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {.Left}, {}), &result)
+    preview, valid := buildermodel.circle_resolve_creation(
+        state^.builder.placement_anchor_position, state^.builder.placement_position)
+    testing.expect(t, valid)
+    testing.expect(t, preview.radius <= preview.center.x)
+    state^.builder.color = {90, 80, 70, 255}
+    state^.builder.brush_size = 12
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+    released, released_valid := buildermodel.circle_resolve_creation(
+        result.placement.anchor_position, result.placement.position)
+    testing.expect(t, result.placement.active && released_valid)
+    testing.expect_value(t, result.placement.kind, Builder_Placement_Kind.Circle)
+    testing.expect_value(t, released, preview)
+    testing.expect_value(t,
+        result.placement.color, corecolor.Color_RGBA8{10, 20, 30, 255})
+    testing.expect_value(t, result.placement.brush_size, f32(7))
+}
+
+// A Circle click produces the same minimum radius as the held preview.
+@(test)
+builder_circle_click_uses_minimum_radius :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.tool = .Circle
+    pointer := builder_surface_test_screen(state, {0.4, 0.4, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {.Left}, {.Left}, {}), &result)
+    preview, valid := buildermodel.circle_resolve_creation(
+        state^.builder.placement_anchor_position, state^.builder.placement_position)
+    testing.expect(t, valid)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+    released, released_valid := buildermodel.circle_resolve_creation(
+        result.placement.anchor_position, result.placement.position)
+    testing.expect(t, result.placement.active && released_valid)
+    testing.expect_value(t, released, preview)
+    testing.expect_value(t, released.radius, buildermodel.BUILDER_CIRCLE_MIN_RADIUS)
+}
+
+// Held Circle preview draws the resolved geometry with the press-time style.
+@(test)
+builder_circle_preview_draws_captured_geometry_and_style :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.ui_runtime.preferences.values.animation.scale_percent = 100
+    state^.builder.tool = .Circle
+    press := builder_surface_test_screen(state, {0.4, 0.4, 0})
+    pointer := builder_surface_test_screen(state, {0.6, 0.5, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {.Left}, {}), &result)
+    preview, valid := buildermodel.circle_resolve_creation(
+        state^.builder.placement_anchor_position, state^.builder.placement_position)
+    testing.expect(t, valid)
+    state^.builder.color = {90, 80, 70, 255}
+    state^.builder.brush_size = 12
+    builder_surface_test_expect_circle_preview(t, state, preview)
+}
+
+// Compare the encoded preview with the resolved circle and captured style.
+builder_surface_test_expect_circle_preview :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    preview: buildermodel.Circle_Geometry) {
+    vertices: [2048]native.Draw_Vertex
+    indices: [6144]u32
+    batches: [8]native.Draw_Batch
+    commands: [8]native.Draw_Command
+    expected_vertices: [2048]native.Draw_Vertex
+    expected_indices: [6144]u32
+    expected_batches: [8]native.Draw_Batch
+    expected_commands: [8]native.Draw_Command
+    encoder, expected: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder,
+        {vertices[:], indices[:], batches[:], commands[:], nil},
+        {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&expected,
+        {expected_vertices[:], expected_indices[:], expected_batches[:],
+            expected_commands[:], nil}, {900, 500}, {900, 500}))
+    builder_draw_placement_markers(state, &encoder, &state^.builder)
+    builder_draw_circle_outline(state, &expected, preview, {10, 20, 30, 220}, 7)
+    testing.expect(t, encoder.vertex_count > 0)
+    testing.expect_value(t, encoder.vertex_count, expected.vertex_count)
+    for index in 0..<min(encoder.vertex_count, expected.vertex_count) {
+        testing.expect_value(t, vertices[index], expected_vertices[index])
+    }
+}
+
+// Infeasible centers give localized feedback without capturing or admitting a circle.
+@(test)
+builder_circle_infeasible_center_reports_status :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.tool = .Circle
+    pointer := builder_surface_test_screen(state, {0.01, 0.5, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {}), &result)
+    testing.expect_value(t, builder_status_override(
+        &state^.builder, builder_status_message(&state^.builder)),
+        contentdata.Content_Message_Id.Builder_Status_Circle_Infeasible)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+    testing.expect(t, !result.placement.active)
+    testing.expect(t, !state^.builder.gesture_active)
+    testing.expect(t, !state^.ui_runtime.input.press_owner.active)
+    testing.expect_value(t, state^.builder.circle_count, 0)
+    pointer = builder_surface_test_screen(state, {0.4, 0.4, 0})
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {}), &result)
+    testing.expect_value(t, builder_status_override(
+        &state^.builder, builder_status_message(&state^.builder)),
+        contentdata.Content_Message_Id.Builder_Status_Circle_Armed)
+}
+
+// Circle placement cannot survive outside release, focus loss, or lost ownership.
+@(test)
+builder_circle_placement_cancels_on_interaction_loss :: proc(t: ^testing.T) {
+    for mode in 0..<6 {
+        state := builder_surface_test_state_create()
+        state^.builder.tool = .Circle
+        pointer := builder_surface_test_screen(state, {0.4, 0.4, 0})
+        result: Builder_Surface_Preparation
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(pointer, {.Left}, {.Left}, {}), &result)
+        testing.expect(t, state^.builder.gesture_active)
+        builder_surface_test_cancel_circle(state, pointer, mode, &result)
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+        testing.expect(t, !result.placement.active)
+        testing.expect(t, !state^.builder.gesture_active)
+        testing.expect_value(t, state^.builder.circle_count, 0)
+        builder_surface_test_state_destroy(state)
+    }
+}
+
+// Exercise the distinct interaction-loss paths for a held Circle placement.
+builder_surface_test_cancel_circle :: proc(
+    state: ^core.Euclid_General_State, pointer: geometry.Vector2,
+    mode: int, result: ^Builder_Surface_Preparation) {
+    switch mode {
+    case 0:
+        builder_prepare_board_gesture(state,
+            builder_surface_test_frame({-10, -10}, {}, {}, {.Left}), result)
+    case 1:
+        frame := builder_surface_test_frame(pointer, {}, {.Left}, {})
+        frame.window_focused = false
+        builder_prepare_board_gesture(state, frame, result)
+    case 2:
+        state^.ui_runtime.input.press_owner = {}
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(pointer, {}, {.Left}, {}), result)
+    case 3:
+        builder_release_surface_capture(state)
+    case 4:
+        frame := builder_surface_test_frame(pointer, {}, {.Left}, {})
+        events := [?]input.Input_Event{{
+            kind = .Press,
+            key = .Escape,
+        }}
+        frame.events = events[:]
+        builder_prepare_board_gesture(state, frame, result)
+    case 5:
+        builder_reconcile_capture_layout(state, {0, 0, 200, 200},
+            {0, 0, 200, 200}, {0, 0, 900, 500})
+        builder_reconcile_capture_layout(state, {0, 0, 200, 150},
+            {0, 0, 200, 150}, {0, 0, 900, 500})
+    }
+}
+
+// Circle has its own toolbar identity and localized armed status.
+@(test)
+builder_circle_tool_uses_its_own_control_and_status :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    testing.expect(t, builder_control_press_id(BUILDER_CIRCLE_TOOL_BUTTON_ID))
+    result: Builder_Surface_Preparation
+    builder_apply_tool_button_activation(state, .Circle, &result)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.Circle)
+    testing.expect_value(t, builder_status_message(&state^.builder),
+        contentdata.Content_Message_Id.Builder_Status_Circle_Armed)
+    builder_apply_tool_button_activation(state, .Circle, &result)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.None)
+}
+
 // Keep the Line toolbar capture identity and toggle semantics distinct from Point.
 @(test)
 builder_line_tool_uses_its_own_control_and_mode :: proc(t: ^testing.T) {
@@ -677,6 +899,60 @@ builder_waiting_line_completion_preserves_newer_selection :: proc(t: ^testing.T)
         buildermodel.Placement_Phase.Idle)
 }
 
+// Pending Circle completion clears only its own feedback, preserving later selection.
+@(test)
+builder_waiting_circle_completion_preserves_newer_selection :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    state^.builder.circles[0].state = .Pending
+    state^.builder.placement_phase = .Waiting
+    builder_circle_placement_result(&state^.builder, circle, .Circle_Queued)
+    builder_reconcile_waiting_circle(&state^.builder)
+    testing.expect_value(t, state^.builder.waiting_circle, circle)
+    point := builder_surface_test_point(state)
+    builder_select_point(&state^.builder, point)
+    state^.builder.circles[0].state = .Ready
+    builder_reconcile_waiting_circle(&state^.builder)
+    testing.expect_value(t, state^.builder.selection,
+        buildermodel.Selection{
+            kind = .Point,
+            point = point,
+        })
+    testing.expect_value(t, state^.builder.waiting_circle,
+        buildermodel.Circle_Identity{})
+    testing.expect_value(t, state^.builder.placement_phase,
+        buildermodel.Placement_Phase.Idle)
+}
+
+// Pending Circle feedback remains visible until construction completes or fails.
+@(test)
+builder_waiting_circle_draws_only_while_pending :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.ui_runtime.preferences.values.animation.scale_percent = 100
+    circle := builder_surface_test_circle(state)
+    state^.builder.waiting_circle = circle
+    state^.builder.circles[0].state = .Pending
+    vertices: [2048]native.Draw_Vertex
+    indices: [6144]u32
+    batches: [8]native.Draw_Batch
+    commands: [8]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder,
+        {vertices[:], indices[:], batches[:], commands[:], nil},
+        {900, 500}, {900, 500}))
+    builder_draw_waiting_marker(state, &encoder, &state^.builder)
+    testing.expect(t, encoder.vertex_count > 0)
+    count := encoder.vertex_count
+    state^.builder.circles[0].state = .Ready
+    builder_draw_waiting_marker(state, &encoder, &state^.builder)
+    testing.expect_value(t, encoder.vertex_count, count)
+    state^.builder.circles[0].state = .Failed
+    builder_draw_waiting_marker(state, &encoder, &state^.builder)
+    testing.expect_value(t, encoder.vertex_count, count)
+}
+
 // Keep the pending construction marker separate from the preview and ready-point passes.
 @(test)
 builder_waiting_marker_has_a_separate_draw_pass :: proc(t: ^testing.T) {
@@ -824,6 +1100,328 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     state^.builder.lines[0].state = .Constructing
     state^.builder.points[0].visible = false
     testing.expect_value(t, builder_hit_test(state, mouse), buildermodel.Selection{})
+}
+
+// A visible circle wins by distance and creation order before new placement.
+@(test)
+builder_circle_hit_testing_and_selection_priority :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    first := builder_surface_test_circle(state)
+    state^.builder.circle_count = 2
+    state^.builder.circles[1] = state^.builder.circles[0]
+    state^.builder.circles[1].identity = {1, 2}
+    state^.builder.circles[1].creation_order = 2
+    mouse := builder_projected_circle_points(
+        state^.builder.circles[0].circle_geometry, state^.iso_scale)[0]
+    expected: buildermodel.Selection = {
+        kind = .Circle,
+        circle = {1, 2},
+    }
+    testing.expect_value(t, builder_hit_test(state, mouse), expected)
+    state^.builder.tool = .Circle
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(mouse, {.Left}, {.Left}, {}), &result)
+    testing.expect_value(t, state^.builder.selection, expected)
+    testing.expect(t, !state^.builder.gesture_active)
+    state^.builder.circles[1].visible = false
+    expected.circle = first
+    testing.expect_value(t, builder_hit_test(state, mouse), expected)
+    state^.builder.circles[0].state = .Constructing
+    testing.expect_value(t, builder_hit_test(state, mouse), buildermodel.Selection{})
+}
+
+// Circle outline hit testing competes with other shapes using the nearest target.
+@(test)
+builder_circle_hit_testing_competes_with_point :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    state^.builder.point_count = 1
+    state^.builder.points[0] = {
+        identity = {1, 2},
+        creation_order = 2,
+        position = {0.5, 0.5, 0},
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    center := builder_surface_test_screen(state, {0.5, 0.5, 0})
+    testing.expect_value(t, builder_hit_test(state, center),
+        buildermodel.Selection{
+            kind = .Point,
+            point = {1, 2},
+        })
+    outline := builder_projected_circle_points(
+        state^.builder.circles[0].circle_geometry, state^.iso_scale)[0]
+    testing.expect_value(t, builder_hit_test(state, outline),
+        buildermodel.Selection{
+            kind = .Circle,
+            circle = circle,
+        })
+}
+
+// Center dragging preserves the grab offset and emits the previewed geometry.
+@(test)
+builder_circle_center_drag_preserves_grab_offset :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    builder_select_circle(&state^.builder, circle)
+    press := builder_surface_test_screen(state, {0.5, 0.5, 0}) + {3, 0}
+    moved := press + geometry.Vector2{40, 10}
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.circle_drag_active)
+    testing.expect_value(t, state^.builder.circle_drag_kind,
+        buildermodel.Circle_Drag_Kind.Center)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(moved, {}, {.Left}, {}), &result)
+    preview := state^.builder.circle_drag_preview
+    actual := builder_surface_test_screen(state, preview.center) -
+        builder_surface_test_screen(state, state^.builder.circle_drag_original.center)
+    testing.expect(t, builder_screen_distance_squared(actual, moved - press) < 0.01)
+    testing.expect_value(t, preview.radius, f32(0.2))
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(moved, {}, {}, {.Left}), &result)
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.Move_Circle)
+    testing.expect_value(t, result.command.circle, circle)
+    testing.expect_value(t, result.command.position, preview.center)
+    testing.expect_value(t, result.command.radius, preview.radius)
+}
+
+// Circumference drags use the original radial direction, not tangential distance.
+@(test)
+builder_circle_radius_drag_uses_radial_displacement :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    builder_select_circle(&state^.builder, circle)
+    press := builder_surface_test_screen(state, {0.7, 0.5, 0}) + {2, 0}
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.circle_drag_active)
+    testing.expect_value(t, state^.builder.circle_drag_kind,
+        buildermodel.Circle_Drag_Kind.Radius)
+    origin := state^.builder.circle_drag_pointer
+    direction := state^.builder.circle_drag_direction
+    tangent: geometry.Vector3 = {-direction.y, direction.x, 0}
+    tangential := builder_surface_test_screen(state, origin + tangent * 0.1)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(tangential, {}, {.Left}, {}), &result)
+    testing.expect(t, abs(state^.builder.circle_drag_preview.radius - 0.2) < 0.00001)
+    radial := builder_surface_test_screen(state, origin + direction * 0.15)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(radial, {}, {.Left}, {}), &result)
+    preview := state^.builder.circle_drag_preview
+    testing.expect(t, abs(preview.radius - 0.35) < 0.00001)
+    testing.expect_value(t, preview.center, geometry.Vector3{0.5, 0.5, 0})
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(radial, {}, {}, {.Left}), &result)
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.Resize_Circle)
+    testing.expect_value(t, result.command.radius, preview.radius)
+    testing.expect_value(t, result.command.circle, circle)
+}
+
+// Center and radius drags clamp at the board and agree with their release request.
+@(test)
+builder_circle_drag_preview_clamps_to_board :: proc(t: ^testing.T) {
+    for kind in ([2]buildermodel.Circle_Drag_Kind{.Center, .Radius}) {
+        state := builder_surface_test_state_create()
+        circle := builder_surface_test_circle(state)
+        builder_select_circle(&state^.builder, circle)
+        press_position: geometry.Vector3 = {0.5, 0.5, 0}
+        target: geometry.Vector3 = {0.99, 0.99, 0}
+        if kind == .Radius {
+            press_position = {0.7, 0.5, 0}
+            target = {0.01, 0.5, 0}
+        }
+        press := builder_surface_test_screen(state, press_position)
+        pointer := builder_surface_test_screen(state, target)
+        result: Builder_Surface_Preparation
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(pointer, {}, {.Left}, {}), &result)
+        preview := state^.builder.circle_drag_preview
+        testing.expect(t, buildermodel.circle_geometry_is_valid(preview))
+        if kind == .Center {
+            testing.expect(t, abs(preview.center.x - 0.8) < 0.00001)
+            testing.expect(t, abs(preview.center.y - 0.8) < 0.00001)
+        } else {
+            testing.expect_value(t,
+                preview.radius, buildermodel.BUILDER_CIRCLE_MIN_RADIUS)
+        }
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+        testing.expect_value(t, result.command.position, preview.center)
+        testing.expect_value(t, result.command.radius, preview.radius)
+        builder_surface_test_state_destroy(state)
+    }
+}
+
+// A radius drag beyond the nearest edge clamps without moving the center.
+@(test)
+builder_circle_radius_drag_clamps_to_maximum :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    state^.builder.circles[0].circle_geometry = {{0.3, 0.5, 0}, 0.1}
+    builder_select_circle(&state^.builder, circle)
+    press := builder_surface_test_screen(state, {0.4, 0.5, 0})
+    pointer := builder_surface_test_screen(state, {0.9, 0.5, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {.Left}, {}), &result)
+    preview := state^.builder.circle_drag_preview
+    testing.expect_value(t, preview.radius, f32(0.3))
+    testing.expect_value(t, preview.center, geometry.Vector3{0.3, 0.5, 0})
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.Resize_Circle)
+    testing.expect_value(t, result.command.radius, preview.radius)
+}
+
+// The first outline press selects; only a subsequent press captures a handle.
+@(test)
+builder_circle_first_press_selects_before_editing :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    mouse := builder_surface_test_screen(state, {0.7, 0.5, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(mouse, {.Left}, {.Left}, {}), &result)
+    testing.expect_value(t, state^.builder.selection.circle, circle)
+    testing.expect(t, !state^.builder.circle_drag_active)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(mouse, {}, {}, {.Left}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(mouse, {.Left}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.circle_drag_active)
+}
+
+// Center priority and hit radii stay stable across breathing and reduced motion.
+@(test)
+builder_circle_handle_hits_ignore_breathing :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    state^.builder.circles[0].circle_geometry.radius =
+        buildermodel.BUILDER_CIRCLE_MIN_RADIUS
+    builder_select_circle(&state^.builder, circle)
+    center := builder_surface_test_screen(state, {0.5, 0.5, 0})
+    state^.simulation_time = BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5
+    testing.expect(t, builder_try_begin_circle_drag(state, center, false))
+    testing.expect_value(t, state^.builder.circle_drag_kind,
+        buildermodel.Circle_Drag_Kind.Center)
+    builder_cancel_gesture(state)
+    state^.ui_runtime.preferences.values.interface.reduce_motion = true
+    testing.expect(t, builder_try_begin_circle_drag(state, center, false))
+    testing.expect_value(t, state^.builder.circle_drag_kind,
+        buildermodel.Circle_Drag_Kind.Center)
+}
+
+// A stale selection or lost capture discards only the transient Circle drag.
+@(test)
+builder_circle_drag_cancel_preserves_accepted_preview :: proc(t: ^testing.T) {
+    for mode in 0..<9 {
+        state := builder_surface_test_state_create()
+        circle := builder_surface_test_circle(state)
+        builder_select_circle(&state^.builder, circle)
+        record := &state^.builder.circles[0]
+        record^.preview_active = true
+        record^.preview_command = {1, 4}
+        record^.preview_geometry = {{0.4, 0.4, 0}, 0.1}
+        press := builder_surface_test_screen(state, {0.4, 0.4, 0})
+        result: Builder_Surface_Preparation
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+        builder_prepare_board_gesture(
+            state, builder_surface_test_frame(press + {40, 0}, {}, {.Left}, {}), &result)
+        builder_surface_test_cancel_circle_drag(state, press, mode, &result)
+        testing.expect(t, !state^.builder.circle_drag_active)
+        testing.expect(t, record^.preview_active)
+        testing.expect_value(t,
+            record^.preview_command, buildermodel.Command_Identity{1, 4})
+        testing.expect_value(t,
+            record^.preview_geometry.center, geometry.Vector3{0.4, 0.4, 0})
+        testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
+        builder_surface_test_state_destroy(state)
+    }
+}
+
+// Trigger capture, focus, selection, layout, generation, and outside-release losses.
+builder_surface_test_cancel_circle_drag :: proc(
+    state: ^core.Euclid_General_State, press: geometry.Vector2, mode: int,
+    result: ^Builder_Surface_Preparation) {
+    if mode < 6 {
+        builder_surface_test_cancel_circle(state, press, mode, result)
+    } else {
+        builder_surface_test_invalidate_circle_selection(state, mode)
+    }
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {}, {}, {.Left}), result)
+}
+
+// Invalidate a captured Circle by selection or generation without touching its preview.
+builder_surface_test_invalidate_circle_selection :: proc(
+    state: ^core.Euclid_General_State, mode: int) {
+    switch mode {
+    case 6:
+        builder_clear_selection(&state^.builder)
+    case 7:
+        state^.builder.generation += 1
+    case 8:
+        identity := state^.builder.selection.circle
+        builder_clear_selection(&state^.builder)
+        builder_select_circle(&state^.builder, identity)
+    }
+}
+
+// Frame-cache rendering uses active and admitted previews without changing records.
+@(test)
+builder_circle_frame_cache_uses_effective_preview :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    record := &state^.builder.circles[0]
+    record^.entity = shapemodel.shape_entity_pack({
+        slot = 5,
+        generation = 9,
+    })
+    builder_select_circle(&state^.builder, circle)
+    record^.preview_active = true
+    record^.preview_geometry = {{0.4, 0.4, 0}, 0.1}
+    state^.shape_world.draw_cache.item_count = 1
+    state^.shape_world.draw_cache.items[0] = shapemodel.Shapes_Circle_Draw{
+        base = {
+            kind = .Circle,
+            source_index = 4,
+            source_generation = 9,
+        },
+    }
+    builder_prepare_frame_draw_cache(state)
+    switch &item in &state^.shape_world.draw_cache.items[0] {
+    case shapemodel.Shapes_Circle_Draw:
+        testing.expect_value(t, item.center, record^.preview_geometry.center)
+        testing.expect_value(t, item.radius, record^.preview_geometry.radius)
+    case shapemodel.Shapes_Label_Draw, shapemodel.Shapes_Point_Draw,
+        shapemodel.Shapes_Line_Draw, shapemodel.Shapes_Filled_Circle_Draw,
+        shapemodel.Shapes_Curve_Draw, shapemodel.Shapes_Polygon_Draw,
+        shapemodel.Shapes_Trochoid_Tool_Draw,
+        shapemodel.Shapes_Cycloid_Tool_Draw,
+        shapemodel.Shapes_Parabola_Tool_Draw,
+        shapemodel.Shapes_Hyperbola_Tool_Draw,
+        shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
+        testing.expect(t, false, "expected the Builder circle draw item")
+    }
+    testing.expect_value(t, record^.circle_geometry.center, geometry.Vector3{0.5, 0.5, 0})
 }
 
 // The selected line body beats overlapping shapes and commits outside the board.
@@ -1228,6 +1826,116 @@ builder_line_inspector_emits_ordered_typed_commands :: proc(t: ^testing.T) {
     builder_command_result(state, command, true)
     testing.expect_value(t, state^.ui_runtime.builder.pending_action,
         viewmodel.Ui_Builder_Pending_Action.None)
+}
+
+// Circle style and visibility requests retain dirty drafts until FIFO admission.
+@(test)
+builder_circle_inspector_emits_ordered_typed_commands :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    builder_select_circle(&state^.builder, circle)
+    command: Builder_Command_Request
+    builder_apply_palette_choice(&state^.builder, 2, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Edit_Circle_Style)
+    testing.expect_value(t, command.circle, circle)
+    builder_style_command_result(&state^.builder, command, false)
+    testing.expect(t, state^.builder.style_draft_color_dirty)
+    builder_prepare_visibility_request(state, &state^.builder, false, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Edit_Circle_Style)
+    testing.expect_value(t, state^.ui_runtime.builder.pending_action,
+        viewmodel.Ui_Builder_Pending_Action.Hide_Circle)
+    builder_style_command_result(&state^.builder, command, true)
+    testing.expect(t, !state^.builder.style_draft_color_dirty)
+    builder_prepare_pending_action(state, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Hide_Circle)
+    testing.expect_value(t, command.circle, circle)
+    builder_command_result(state, command, false)
+    testing.expect_value(t, state^.ui_runtime.builder.pending_action,
+        viewmodel.Ui_Builder_Pending_Action.Hide_Circle)
+    builder_command_result(state, command, true)
+    state^.builder.circles[0].visible = false
+    builder_prepare_visibility_request(state, &state^.builder, true, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Show_Circle)
+    testing.expect_value(t, command.circle, circle)
+    testing.expect_value(t, state^.builder.selection.circle, circle)
+}
+
+// Circle marker and stroke pulse are presentation-only and visibility-gated.
+@(test)
+builder_selected_circle_presentation_respects_visibility_and_motion :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    builder_select_circle(&state^.builder, circle)
+    state^.simulation_time = BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5
+    record := &state^.builder.circles[0]
+    testing.expect_value(t, builder_circle_display_brush_size(state, record), f32(8))
+    testing.expect_value(t, record^.brush_size, f32(5))
+    vertices: [512]native.Draw_Vertex
+    indices: [1536]u32
+    batches: [8]native.Draw_Batch
+    commands: [8]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder,
+        {vertices[:], indices[:], batches[:], commands[:], nil},
+        {900, 500}, {900, 500}))
+    builder_draw_selected_circle_marker(state, &encoder, &state^.builder)
+    testing.expect(t, encoder.vertex_count > 0)
+    count := encoder.vertex_count
+    state^.ui_runtime.preferences.values.interface.reduce_motion = true
+    testing.expect_value(t, builder_circle_display_brush_size(state, record), f32(5))
+    record^.visible = false
+    builder_draw_selected_circle_marker(state, &encoder, &state^.builder)
+    testing.expect_value(t, encoder.vertex_count, count)
+    record^.visible = true
+    record^.state = .Constructing
+    builder_draw_selected_circle_marker(state, &encoder, &state^.builder)
+    testing.expect_value(t, encoder.vertex_count, count)
+    testing.expect_value(t, builder_circle_display_brush_size(state, record), f32(5))
+}
+
+// Apply Circle breathing to its matching frame-cache item without changing geometry.
+@(test)
+builder_circle_frame_cache_breathes_without_changing_geometry :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    circle := builder_surface_test_circle(state)
+    record := &state^.builder.circles[0]
+    record^.entity = shapemodel.shape_entity_pack({
+        slot = 5,
+        generation = 9,
+    })
+    builder_select_circle(&state^.builder, circle)
+    state^.simulation_time = BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5
+    state^.shape_world.draw_cache.item_count = 1
+    state^.shape_world.draw_cache.items[0] = shapemodel.Shapes_Circle_Draw{
+        base = {
+            kind = .Circle,
+            source_index = 4,
+            source_generation = 9,
+            brush_size = 5,
+        },
+        center = record^.circle_geometry.center,
+        radius = record^.circle_geometry.radius,
+    }
+    builder_prepare_frame_draw_cache(state)
+    switch &item in &state^.shape_world.draw_cache.items[0] {
+    case shapemodel.Shapes_Circle_Draw:
+        testing.expect_value(t, item.brush_size, f32(8))
+        testing.expect_value(t, item.center, record^.circle_geometry.center)
+        testing.expect_value(t, item.radius, record^.circle_geometry.radius)
+    case shapemodel.Shapes_Label_Draw, shapemodel.Shapes_Point_Draw,
+        shapemodel.Shapes_Line_Draw, shapemodel.Shapes_Filled_Circle_Draw,
+        shapemodel.Shapes_Curve_Draw, shapemodel.Shapes_Polygon_Draw,
+        shapemodel.Shapes_Trochoid_Tool_Draw,
+        shapemodel.Shapes_Cycloid_Tool_Draw,
+        shapemodel.Shapes_Parabola_Tool_Draw,
+        shapemodel.Shapes_Hyperbola_Tool_Draw,
+        shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
+        testing.expect(t, false, "expected the Builder circle draw item")
+    }
 }
 
 // Hidden selection remains editable and showable until another selection is made.

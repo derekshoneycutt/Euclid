@@ -1193,6 +1193,8 @@ scenario_builder_control_id :: proc(
         control_id = builderui.BUILDER_TOOL_BUTTON_ID
     case .Line_Tool:
         control_id = builderui.BUILDER_LINE_TOOL_BUTTON_ID
+    case .Circle_Tool:
+        control_id = builderui.BUILDER_CIRCLE_TOOL_BUTTON_ID
     case .Select:
         control_id = builderui.BUILDER_SELECT_BUTTON_ID
     case .Palette0, .Palette1, .Palette2, .Palette3:
@@ -1278,6 +1280,14 @@ scenario_builder_optional_counts_match :: proc(
         builder^.selected_line.id != expected.selected_line_id {
         return false
     }
+    if expected.circle_count_present &&
+        builder^.circle_count != expected.circle_count {
+        return false
+    }
+    if expected.selected_circle_present &&
+        builder^.selected_circle.id != expected.selected_circle_id {
+        return false
+    }
     return true
 }
 
@@ -1312,11 +1322,97 @@ scenario_builder_optional_details_match :: proc(
         !scenario_builder_line_matches(builder, expected.line) {
         return false
     }
+    if expected.circle_present &&
+        !scenario_builder_circle_matches(builder, expected.circle) {
+        return false
+    }
+    if expected.circle_preview_present &&
+        !scenario_builder_circle_preview_matches(builder, expected.circle_preview) {
+        return false
+    }
     if expected.queue_head_present &&
         !scenario_builder_queue_head_matches(builder, expected.queue_head) {
         return false
     }
     return true
+}
+
+// Compare the committed Circle record, never substituting transient preview geometry.
+scenario_builder_circle_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Circle_Observation) -> bool {
+    circle := scenario_builder_find_circle(builder, expected.geometry.id)
+    if circle == nil ||
+        scenario_builder_circle_state(circle^.state) != expected.state ||
+        !scenario_builder_circle_geometry_matches(
+            circle^.circle_geometry, expected.geometry) ||
+        circle^.brush_size != expected.brush_size || circle^.visible != expected.visible {
+        return false
+    }
+    for index in 0..<4 {
+        if circle^.color[index] != expected.color[index] {
+            return false
+        }
+    }
+    return true
+}
+
+// Match the active gesture first, otherwise the latest admitted FIFO preview.
+scenario_builder_circle_preview_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Circle_Geometry_Observation) -> bool {
+    circle := scenario_builder_find_circle(builder, expected.id)
+    if circle == nil {
+        return false
+    }
+    if builder^.circle_drag_active && builder^.circle_drag_circle == circle^.identity {
+        return scenario_builder_circle_geometry_matches(
+            builder^.circle_drag_preview, expected)
+    }
+    return circle^.preview_active &&
+        scenario_builder_circle_geometry_matches(circle^.preview_geometry, expected)
+}
+
+// Resolve a Circle only within the observed Builder generation.
+scenario_builder_find_circle :: proc(
+    builder: ^buildermodel.Runtime, id: u64) -> ^buildermodel.Circle_Record {
+    for index in 0..<builder^.circle_count {
+        circle := &builder^.circles[index]
+        if circle^.identity.generation == builder^.generation &&
+            circle^.identity.id == id {
+            return circle
+        }
+    }
+    return nil
+}
+
+// Compare projected board coordinates and radius with the existing scenario tolerance.
+scenario_builder_circle_geometry_matches :: proc(
+    actual: buildermodel.Circle_Geometry,
+    expected: scenario.Builder_Circle_Geometry_Observation) -> bool {
+    return math.abs(actual.center.x - expected.center[0]) <=
+            SCENARIO_BUILDER_POSITION_TOLERANCE &&
+        math.abs(actual.center.y - expected.center[1]) <=
+            SCENARIO_BUILDER_POSITION_TOLERANCE &&
+        math.abs(actual.center.z - expected.center[2]) <=
+            SCENARIO_BUILDER_POSITION_TOLERANCE &&
+        math.abs(actual.radius - expected.radius) <= SCENARIO_BUILDER_POSITION_TOLERANCE
+}
+
+// Translate Circle lifecycle states into the shared bounded vocabulary.
+scenario_builder_circle_state :: proc(
+    value: buildermodel.Circle_State) -> scenario.Builder_Point_State {
+    switch value {
+    case .Pending:
+        return .Pending
+    case .Constructing:
+        return .Constructing
+    case .Ready:
+        return .Ready
+    case .Failed:
+        return .Failed
+    }
+    return .Failed
 }
 
 // Compare one exact generation-qualified line and its committed native geometry.
@@ -1404,6 +1500,12 @@ scenario_builder_status :: proc(
         return .Point_Capacity_Full
     case .Line_Capacity_Full:
         return .Line_Capacity_Full
+    case .Circle_Queued:
+        return .Circle_Queued
+    case .Circle_Capacity_Full:
+        return .Circle_Capacity_Full
+    case .Circle_Infeasible:
+        return .Circle_Infeasible
     case .Failed:
         return .Failed
     }
@@ -1420,6 +1522,8 @@ scenario_builder_tool :: proc(
         return .Point
     case .Line:
         return .Line
+    case .Circle:
+        return .Circle
     }
     return .None
 }
@@ -1463,14 +1567,19 @@ scenario_builder_queue_head_matches :: proc(
         return false
     }
     job := builder^.jobs[builder^.job_head]
+    queue_kind, queue_kind_supported := scenario_builder_queue_kind(job.kind)
     matches := job.identity.generation == builder^.generation &&
         job.identity.id == expected.command_id &&
-        scenario_builder_queue_kind(job.kind) == expected.kind
+        queue_kind_supported && queue_kind == expected.kind
     if expected.kind == .Construct || expected.kind == .Edit_Style ||
         expected.kind == .Hide || expected.kind == .Show ||
         expected.kind == .Move {
         return matches && job.point.generation == builder^.generation &&
             job.point.id == expected.point_id
+    }
+    if scenario.scenario_builder_circle_queue_kind(expected.kind) {
+        return matches && job.circle.generation == builder^.generation &&
+            job.circle.id == expected.circle_id
     }
     if !matches || job.line.generation != builder^.generation ||
         job.line.id != expected.line_id {
@@ -1509,32 +1618,44 @@ scenario_builder_point_state :: proc(
 
 // Convert one native FIFO kind to its bounded scenario spelling.
 scenario_builder_queue_kind :: proc(
-    value: buildermodel.Job_Kind) -> scenario.Builder_Queue_Kind {
-    switch value {
+    value: buildermodel.Job_Kind) -> (scenario.Builder_Queue_Kind, bool) {
+    #partial switch value {
     case .Construct_Point:
-        return .Construct
+        return .Construct, true
     case .Construct_Line:
-        return .Construct_Line
+        return .Construct_Line, true
     case .Edit_Point_Style:
-        return .Edit_Style
+        return .Edit_Style, true
     case .Edit_Line_Style:
-        return .Edit_Line_Style
+        return .Edit_Line_Style, true
     case .Hide_Point:
-        return .Hide
+        return .Hide, true
     case .Hide_Line:
-        return .Hide_Line
+        return .Hide_Line, true
     case .Show_Point:
-        return .Show
+        return .Show, true
     case .Show_Line:
-        return .Show_Line
+        return .Show_Line, true
     case .Move_Point:
-        return .Move
+        return .Move, true
     case .Move_Line_Endpoint:
-        return .Move_Line_Endpoint
+        return .Move_Line_Endpoint, true
     case .Move_Line:
-        return .Move_Line
+        return .Move_Line, true
+    case .Construct_Circle:
+        return .Construct_Circle, true
+    case .Edit_Circle_Style:
+        return .Edit_Circle_Style, true
+    case .Hide_Circle:
+        return .Hide_Circle, true
+    case .Show_Circle:
+        return .Show_Circle, true
+    case .Move_Circle:
+        return .Move_Circle, true
+    case .Resize_Circle:
+        return .Resize_Circle, true
     }
-    return .Construct
+    return {}, false
 }
 
 // Route Terminal assertions and confirmed history deletion through their owners.

@@ -7,6 +7,7 @@ import "../observe"
 import trace "../trace"
 import settings "../../settings"
 
+import "core:strings"
 import "core:testing"
 
 // Flat scalar dispatch preserves transport acknowledgement and effects-only dispatch.
@@ -1043,6 +1044,70 @@ scenario_test_builder_line_move_observation :: proc(t: ^testing.T) {
         Builder_Queue_Kind.Move_Line)
     testing.expect(t,
         !program.commands[0].builder_observation.queue_head.endpoint_present)
+}
+
+// Parse Circle toolbar, committed and transient geometry, and FIFO identities.
+@(test)
+scenario_test_builder_circle_observations :: proc(t: ^testing.T) {
+    program: Program
+    source :=
+        "{\"builder_control\":{\"name\":\"circle_tool\",\"action\":\"activate\"}}\n" +
+        "{\"assert_builder\":{\"generation\":4,\"point_count\":0," +
+        "\"circle_count\":1,\"selected_circle\":8,\"queue_count\":1," +
+        "\"selected_point\":0,\"failed\":false,\"tool\":\"circle\"," +
+        "\"status\":\"circle_infeasible\"," +
+        "\"circle\":{\"id\":8,\"state\":\"ready\",\"center_x\":0.4," +
+        "\"center_y\":0.5,\"center_z\":0,\"radius\":0.2," +
+        "\"r\":70,\"g\":130,\"b\":180,\"a\":255," +
+        "\"brush_size\":5,\"visible\":true}," +
+        "\"circle_preview\":{\"id\":8,\"center_x\":0.3,\"center_y\":0.5," +
+        "\"center_z\":0,\"radius\":0.1}," +
+        "\"queue_head\":{\"command_id\":12,\"kind\":\"resize_circle\"," +
+        "\"circle_id\":8}}}\n"
+    testing.expect_value(t, parse(source, &program), Parse_Error.None)
+    testing.expect_value(t, program.commands[0].builder_control.control,
+        Builder_Control.Circle_Tool)
+    observation := program.commands[1].builder_observation
+    testing.expect(t, observation.circle_count_present &&
+        observation.circle_count == 1 && observation.selected_circle_present &&
+        observation.selected_circle_id == 8)
+    testing.expect(t, observation.circle_present &&
+        observation.circle.geometry.center == [3]f32{0.4, 0.5, 0} &&
+        observation.circle.geometry.radius == 0.2)
+    testing.expect(t, observation.circle_preview_present &&
+        observation.circle_preview.center == [3]f32{0.3, 0.5, 0} &&
+        observation.circle_preview.radius == 0.1)
+    testing.expect(t, observation.queue_head_present &&
+        observation.queue_head.kind == .Resize_Circle &&
+        observation.queue_head.circle_id == 8)
+    testing.expect_value(t,
+        observation.status, Builder_Placement_Status.Circle_Infeasible)
+    testing.expect_value(t, observation.tool, Builder_Tool_Mode.Circle)
+}
+
+// Reject malformed Circle geometry and Circle jobs with missing or wrong target IDs.
+@(test)
+scenario_test_builder_circle_payload_validation :: proc(t: ^testing.T) {
+    invalid := [?]string{
+        "\"circle_count\":65",
+        "\"circle_preview\":{\"id\":1,\"center_x\":0.5,\"center_y\":0.5," +
+            "\"center_z\":0,\"radius\":0}",
+        "\"circle_preview\":{\"id\":1,\"center_x\":0.5,\"center_y\":0.5," +
+            "\"center_z\":1,\"radius\":0.1}",
+        "\"queue_head\":{\"command_id\":1,\"kind\":\"move_circle\",\"line_id\":1}",
+        "\"queue_head\":{\"command_id\":1,\"kind\":\"resize_circle\",\"circle_id\":0}",
+    }
+    for field in invalid {
+        program: Program
+        parts := [?]string{
+            "{\"assert_builder\":{\"generation\":1,\"point_count\":0," +
+                "\"queue_count\":0,\"selected_point\":0,\"failed\":false,",
+            field, "}}\n",
+        }
+        source := strings.concatenate(parts[:], context.allocator)
+        defer delete(source, context.allocator)
+        testing.expect_value(t, parse(source, &program), Parse_Error.Invalid_Command)
+    }
 }
 
 // Reject malformed or out-of-range Builder observations before runtime execution.

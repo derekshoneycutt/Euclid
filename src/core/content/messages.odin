@@ -246,6 +246,14 @@ Content_Message_Id :: enum u16 {
     Builder_Status_Line_Failed = 1551,
     Builder_Status_Line_Capacity = 1552,
     Builder_Status_Line_Queued = 1553,
+    Builder_Tool_Circle = 1554,
+    Builder_Status_Circle_Armed = 1555,
+    Builder_Status_Circle_Selected = 1556,
+    Builder_Status_Circle_Constructing = 1557,
+    Builder_Status_Circle_Failed = 1558,
+    Builder_Status_Circle_Capacity = 1559,
+    Builder_Status_Circle_Queued = 1560,
+    Builder_Status_Circle_Infeasible = 1561,
 }
 
 // One native ID/key identity shared by admission and runtime lookup.
@@ -254,7 +262,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 236
+CONTENT_SHIPPED_MESSAGE_COUNT :: 244
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {1001, "ui.navigation.library"},
     {1002, "ui.gif.save"},
@@ -492,6 +500,14 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {1551, "ui.builder.status.line_failed"},
     {1552, "ui.builder.status.line_capacity"},
     {1553, "ui.builder.status.line_queued"},
+    {1554, "ui.builder.tool.circle"},
+    {1555, "ui.builder.status.circle_armed"},
+    {1556, "ui.builder.status.circle_selected"},
+    {1557, "ui.builder.status.circle_constructing"},
+    {1558, "ui.builder.status.circle_failed"},
+    {1559, "ui.builder.status.circle_capacity"},
+    {1560, "ui.builder.status.circle_queued"},
+    {1561, "ui.builder.status.circle_infeasible"},
 }
 
 // Explicit formatting failure; no error is a successful English fallback.

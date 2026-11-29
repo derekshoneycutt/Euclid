@@ -161,6 +161,7 @@ Builder_Control_Action :: enum u8 {
 Builder_Control :: enum u8 {
     Tool,
     Line_Tool,
+    Circle_Tool,
     Select,
     Palette0,
     Palette1,
@@ -191,6 +192,12 @@ Builder_Queue_Kind :: enum u8 {
     Show_Line,
     Move_Line_Endpoint,
     Move_Line,
+    Construct_Circle,
+    Edit_Circle_Style,
+    Hide_Circle,
+    Show_Circle,
+    Move_Circle,
+    Resize_Circle,
 }
 
 Builder_Placement_Phase :: enum u8 {
@@ -208,12 +215,16 @@ Builder_Placement_Status :: enum u8 {
     Failed,
     Line_Queued,
     Line_Capacity_Full,
+    Circle_Queued,
+    Circle_Capacity_Full,
+    Circle_Infeasible,
 }
 
 Builder_Tool_Mode :: enum u8 {
     None,
     Point,
     Line,
+    Circle,
 }
 
 Builder_Line_Endpoint :: enum u8 {
@@ -240,11 +251,26 @@ Builder_Line_Observation :: struct {
     visible: bool,
 }
 
+Builder_Circle_Geometry_Observation :: struct {
+    id: u64,
+    center: [3]f32,
+    radius: f32,
+}
+
+Builder_Circle_Observation :: struct {
+    geometry: Builder_Circle_Geometry_Observation,
+    state: Builder_Point_State,
+    color: [4]u8,
+    brush_size: f32,
+    visible: bool,
+}
+
 Builder_Queue_Observation :: struct {
     command_id: u64,
     kind: Builder_Queue_Kind,
     point_id: u64,
     line_id: u64,
+    circle_id: u64,
     endpoint_present: bool,
     endpoint: Builder_Line_Endpoint,
 }
@@ -254,10 +280,14 @@ Builder_Observation :: struct {
     point_count: int,
     line_count_present: bool,
     line_count: int,
+    circle_count_present: bool,
+    circle_count: int,
     queue_count: int,
     selected_point_id: u64,
     selected_line_present: bool,
     selected_line_id: u64,
+    selected_circle_present: bool,
+    selected_circle_id: u64,
     failed: bool,
     phase_present: bool,
     phase: Builder_Placement_Phase,
@@ -269,6 +299,10 @@ Builder_Observation :: struct {
     point: Builder_Point_Observation,
     line_present: bool,
     line: Builder_Line_Observation,
+    circle_present: bool,
+    circle: Builder_Circle_Observation,
+    circle_preview_present: bool,
+    circle_preview: Builder_Circle_Geometry_Observation,
     queue_head_present: bool,
     queue_head: Builder_Queue_Observation,
 }
@@ -469,11 +503,35 @@ Raw_Builder_Line_Observation :: struct {
     visible: bool,
 }
 
+Raw_Builder_Circle_Geometry :: struct {
+    id: u64,
+    center_x: f64,
+    center_y: f64,
+    center_z: f64,
+    radius: f64,
+}
+
+Raw_Builder_Circle_Observation :: struct {
+    id: u64,
+    center_x: f64,
+    center_y: f64,
+    center_z: f64,
+    radius: f64,
+    state: string,
+    r: i64,
+    g: i64,
+    b: i64,
+    a: i64,
+    brush_size: f64,
+    visible: bool,
+}
+
 Raw_Builder_Queue_Observation :: struct {
     command_id: u64,
     kind: string,
     point_id: u64,
     line_id: u64,
+    circle_id: u64,
     endpoint: string,
 }
 
@@ -481,15 +539,19 @@ Raw_Builder_Observation :: struct {
     generation: u64,
     point_count: i64,
     line_count: i64,
+    circle_count: i64,
     queue_count: i64,
     selected_point: u64,
     selected_line: u64,
+    selected_circle: u64,
     failed: bool,
     phase: string,
     status: string,
     tool: string,
     point: Raw_Builder_Point_Observation,
     line: Raw_Builder_Line_Observation,
+    circle: Raw_Builder_Circle_Observation,
+    circle_preview: Raw_Builder_Circle_Geometry,
     queue_head: Raw_Builder_Queue_Observation,
 }
 
@@ -922,6 +984,8 @@ scenario_builder_control :: proc(name: string) -> (Builder_Control, bool) {
         return .Tool, true
     case "line_tool":
         return .Line_Tool, true
+    case "circle_tool":
+        return .Circle_Tool, true
     case "select":
         return .Select, true
     case "palette_0":
@@ -1006,6 +1070,18 @@ scenario_builder_queue_kind :: proc(
         return .Move_Line_Endpoint, true
     case "move_line":
         return .Move_Line, true
+    case "construct_circle":
+        return .Construct_Circle, true
+    case "edit_circle_style":
+        return .Edit_Circle_Style, true
+    case "hide_circle":
+        return .Hide_Circle, true
+    case "show_circle":
+        return .Show_Circle, true
+    case "move_circle":
+        return .Move_Circle, true
+    case "resize_circle":
+        return .Resize_Circle, true
     }
     return {}, false
 }
@@ -1042,6 +1118,12 @@ scenario_builder_status :: proc(
         return .Point_Capacity_Full, true
     case "line_capacity_full":
         return .Line_Capacity_Full, true
+    case "circle_queued":
+        return .Circle_Queued, true
+    case "circle_capacity_full":
+        return .Circle_Capacity_Full, true
+    case "circle_infeasible":
+        return .Circle_Infeasible, true
     case "failed":
         return .Failed, true
     }
@@ -1050,15 +1132,17 @@ scenario_builder_status :: proc(
 
 // Resolve one optional point-tool mode for accessible toolbar observations.
 scenario_builder_tool :: proc(name: string) -> (Builder_Tool_Mode, bool) {
-switch name {
-case "none":
-    return .None, true
-case "point":
-    return .Point, true
-case "line":
-    return .Line, true
-}
-return {}, false
+    switch name {
+    case "none":
+        return .None, true
+    case "point":
+        return .Point, true
+    case "line":
+        return .Line, true
+    case "circle":
+        return .Circle, true
+    }
+    return {}, false
 }
 
 // Validate and copy one exact generation/queue/selection expectation.
@@ -1073,6 +1157,7 @@ scenario_builder_observation_action_select :: proc(
     if !valid || !scenario_builder_observation_fields_valid(payload) ||
         raw.point_count < 0 || raw.point_count > 128 ||
         raw.line_count < 0 || raw.line_count > 64 ||
+        raw.circle_count < 0 || raw.circle_count > 64 ||
         raw.queue_count < 0 || raw.queue_count > 32 {
         return 0, false
     }
@@ -1083,14 +1168,7 @@ scenario_builder_observation_action_select :: proc(
         selected_point_id = raw.selected_point,
         failed = raw.failed,
     }
-    if _, found := payload["line_count"]; found {
-        observation.line_count = int(raw.line_count)
-        observation.line_count_present = true
-    }
-    if _, found := payload["selected_line"]; found {
-        observation.selected_line_id = raw.selected_line
-        observation.selected_line_present = true
-    }
+    scenario_builder_observation_counts(payload, raw, &observation)
     if !scenario_builder_observation_optional_fields(payload, raw, &observation) {
         return 0, false
     }
@@ -1100,6 +1178,28 @@ scenario_builder_observation_action_select :: proc(
     command^.kind = kind
     command^.builder_observation = observation
     return 1, true
+}
+
+// Copy optional shape counts and selection IDs when explicitly requested.
+scenario_builder_observation_counts :: proc(
+    payload: json.Object, raw: Raw_Builder_Observation,
+    observation: ^Builder_Observation) {
+    if _, found := payload["line_count"]; found {
+        observation^.line_count = int(raw.line_count)
+        observation^.line_count_present = true
+    }
+    if _, found := payload["selected_line"]; found {
+        observation^.selected_line_id = raw.selected_line
+        observation^.selected_line_present = true
+    }
+    if _, found := payload["circle_count"]; found {
+        observation^.circle_count = int(raw.circle_count)
+        observation^.circle_count_present = true
+    }
+    if _, found := payload["selected_circle"]; found {
+        observation^.selected_circle_id = raw.selected_circle
+        observation^.selected_circle_present = true
+    }
 }
 
 // Decode optional point, line, and queue-head details for one observation.
@@ -1123,6 +1223,9 @@ scenario_builder_observation_details :: proc(
         observation^.line = line
         observation^.line_present = true
     }
+    if !scenario_builder_circle_observation_details(payload, raw, observation) {
+        return false
+    }
     if _, found := payload["queue_head"]; found {
         queue_head, valid := scenario_builder_queue_observation(
             payload, raw.queue_head)
@@ -1135,9 +1238,89 @@ scenario_builder_observation_details :: proc(
     return true
 }
 
+// Decode committed and transient Circle observations independently.
+scenario_builder_circle_observation_details :: proc(
+    payload: json.Object, raw: Raw_Builder_Observation,
+    observation: ^Builder_Observation) -> bool {
+    if _, found := payload["circle"]; found {
+        circle, valid := scenario_builder_circle_observation(payload, raw.circle)
+        if !valid {
+            return false
+        }
+        observation^.circle = circle
+        observation^.circle_present = true
+    }
+    if value, found := payload["circle_preview"]; found {
+        preview_payload, valid := value.(json.Object)
+        fields := [?]string{"id", "center_x", "center_y", "center_z", "radius"}
+        if !valid || !scenario_json_object_has_exact_fields(preview_payload, fields[:]) {
+            return false
+        }
+        preview, geometry_valid := scenario_builder_circle_geometry(raw.circle_preview)
+        if !geometry_valid {
+            return false
+        }
+        observation^.circle_preview = preview
+        observation^.circle_preview_present = true
+    }
+    return true
+}
+
+// Validate the full committed Circle record requested by a scenario.
+scenario_builder_circle_observation :: proc(
+    payload: json.Object,
+    raw: Raw_Builder_Circle_Observation) -> (Builder_Circle_Observation, bool) {
+    value, found := payload["circle"]
+    circle_payload, valid := value.(json.Object)
+    fields := [?]string{
+        "id", "center_x", "center_y", "center_z", "radius", "state",
+        "r", "g", "b", "a", "brush_size", "visible",
+    }
+    if !found || !valid ||
+        !scenario_json_object_has_exact_fields(circle_payload, fields[:]) {
+        return {}, false
+    }
+    geometry, geometry_valid := scenario_builder_circle_geometry({
+        raw.id, raw.center_x, raw.center_y, raw.center_z, raw.radius,
+    })
+    state, state_valid := scenario_builder_point_state(raw.state)
+    brush_size := f32(raw.brush_size)
+    if !geometry_valid || !state_valid || math.is_nan(f64(brush_size)) ||
+        math.is_inf(f64(brush_size), 0) ||
+        brush_size < 0 || raw.r < 0 || raw.r > 255 || raw.g < 0 || raw.g > 255 ||
+        raw.b < 0 || raw.b > 255 || raw.a < 0 || raw.a > 255 {
+        return {}, false
+    }
+    return {
+        geometry = geometry,
+        state = state,
+        color = {u8(raw.r), u8(raw.g), u8(raw.b), u8(raw.a)},
+        brush_size = brush_size,
+        visible = raw.visible,
+    }, true
+}
+
+// Validate finite board-plane Circle geometry before matching it at runtime.
+scenario_builder_circle_geometry :: proc(
+    raw: Raw_Builder_Circle_Geometry) -> (Builder_Circle_Geometry_Observation, bool) {
+    values := [?]f32{
+        f32(raw.center_x), f32(raw.center_y), f32(raw.center_z), f32(raw.radius),
+    }
+    if raw.id == 0 || !scenario_builder_values_finite(values[:]) ||
+        values[0] < 0 || values[0] > 1 || values[1] < 0 || values[1] > 1 ||
+        values[2] != 0 || values[3] <= 0 || values[3] > 1 {
+        return {}, false
+    }
+    return {
+        id = raw.id,
+        center = {values[0], values[1], values[2]},
+        radius = values[3],
+    }, true
+}
+
 // Validate required fields and optional point/line observation fields.
 scenario_builder_observation_fields_valid :: proc(payload: json.Object) -> bool {
-    if len(payload) < 5 || len(payload) > 13 {
+    if len(payload) < 5 || len(payload) > 17 {
         return false
     }
     required := [?]string{
@@ -1153,7 +1336,9 @@ scenario_builder_observation_fields_valid :: proc(payload: json.Object) -> bool 
             field != "queue_count" && field != "selected_point" &&
             field != "failed" && field != "point" && field != "queue_head" &&
             field != "phase" && field != "status" && field != "tool" &&
-            field != "line_count" && field != "selected_line" && field != "line" {
+            field != "line_count" && field != "selected_line" && field != "line" &&
+            field != "circle_count" && field != "selected_circle" &&
+            field != "circle" && field != "circle_preview" {
             return false
         }
     }
@@ -1301,6 +1486,9 @@ scenario_builder_queue_observation :: proc(
         return scenario_builder_point_queue_observation(
             queue_payload, raw, kind)
     }
+    if scenario_builder_circle_queue_kind(kind) {
+        return scenario_builder_circle_queue_observation(queue_payload, raw, kind)
+    }
     return scenario_builder_line_queue_observation(queue_payload, raw, kind)
 }
 
@@ -1311,6 +1499,32 @@ scenario_builder_point_queue_kind :: proc(kind: Builder_Queue_Kind) -> bool {
         return true
     }
     return false
+}
+
+// Identify FIFO kinds targeting a Circle rather than a Point or Line.
+scenario_builder_circle_queue_kind :: proc(kind: Builder_Queue_Kind) -> bool {
+    #partial switch kind {
+    case .Construct_Circle, .Edit_Circle_Style, .Hide_Circle, .Show_Circle,
+        .Move_Circle, .Resize_Circle:
+        return true
+    }
+    return false
+}
+
+// Validate one generation-qualified Circle FIFO head observation.
+scenario_builder_circle_queue_observation :: proc(
+    payload: json.Object, raw: Raw_Builder_Queue_Observation,
+    kind: Builder_Queue_Kind) -> (Builder_Queue_Observation, bool) {
+    fields := [?]string{"command_id", "kind", "circle_id"}
+    if !scenario_json_object_has_exact_fields(payload, fields[:]) ||
+        raw.circle_id == 0 {
+        return {}, false
+    }
+    return {
+        command_id = raw.command_id,
+        kind = kind,
+        circle_id = raw.circle_id,
+    }, true
 }
 
 // Validate and copy one point-targeted FIFO head.

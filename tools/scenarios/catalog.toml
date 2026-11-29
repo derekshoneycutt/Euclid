@@ -1,5 +1,7 @@
 # Public CLI names are stable; unlisted JSONL files are workflow phases.
 [scenarios]
+builder-circle-edge-acceptance = "builder/builder-circle-edge-acceptance.jsonl"
+builder-circle-fifo-lifecycle-acceptance = "builder/builder-circle-fifo-lifecycle-acceptance.jsonl"
 builder-departure-reentry-reload-acceptance = "builder/builder-departure-reentry-reload-acceptance.jsonl"
 builder-fifo-edit-ordering-acceptance = "builder/builder-fifo-edit-ordering-acceptance.jsonl"
 builder-line-endpoint-fifo-lifecycle-acceptance = "builder/builder-line-endpoint-fifo-lifecycle-acceptance.jsonl"

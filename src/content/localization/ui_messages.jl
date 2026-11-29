@@ -188,7 +188,7 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         LocalizedContent.UiMessageDeclaration(UInt16(1536),
             "ui.builder.status.idle", "Builder status when no construction tool is armed.",
             LocalizedContent.MessageArgument[]),
-        "Choose Point or Line to begin drawing."),
+        "Choose Point, Line, or Circle to begin drawing."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1537),
             "ui.builder.status.armed", "Builder status while the Point tool is armed.",
@@ -274,6 +274,46 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "ui.builder.status.line_queued", "Builder status for queued line changes.",
             LocalizedContent.MessageArgument[]),
         "Line changes queued."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1554),
+            "ui.builder.tool.circle", "Builder Circle tool control label.",
+            LocalizedContent.MessageArgument[]),
+        "Circle"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1555),
+            "ui.builder.status.circle_armed", "Builder status while the Circle tool is armed.",
+            LocalizedContent.MessageArgument[]),
+        "Press at the center and drag to choose the radius."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1556),
+            "ui.builder.status.circle_selected", "Builder status for a selected circle.",
+            LocalizedContent.MessageArgument[]),
+        "Selected circle"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1557),
+            "ui.builder.status.circle_constructing", "Builder status while a circle is being constructed.",
+            LocalizedContent.MessageArgument[]),
+        "Constructing circle..."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1558),
+            "ui.builder.status.circle_failed", "Builder status for a failed circle construction.",
+            LocalizedContent.MessageArgument[]),
+        "Circle construction failed."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1559),
+            "ui.builder.status.circle_capacity", "Builder status when circle capacity is exhausted.",
+            LocalizedContent.MessageArgument[]),
+        "Circle capacity is full."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1560),
+            "ui.builder.status.circle_queued", "Builder status for queued circle changes.",
+            LocalizedContent.MessageArgument[]),
+        "Circle changes queued."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1561),
+            "ui.builder.status.circle_infeasible", "Builder status when a center is too close to the board edge.",
+            LocalizedContent.MessageArgument[]),
+        "The center is too close to the board edge for a circle."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1251), "ui.settings.particle_effects_help",
             "Help for the application-wide particle preference.",

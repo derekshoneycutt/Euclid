@@ -32,9 +32,14 @@ Builder_Command_Kind :: enum u8 {
     Show_Point,
     Hide_Line,
     Show_Line,
+    Edit_Circle_Style,
+    Hide_Circle,
+    Show_Circle,
     Move_Point,
     Move_Line_Endpoint,
     Move_Line,
+    Move_Circle,
+    Resize_Circle,
 }
 
 BUILDER_SELECTION_BREATH_PERIOD_SECONDS :: f32(1.6)
@@ -42,14 +47,17 @@ BUILDER_SELECTION_BREATH_MAX_EXPANSION :: f32(0.6)
 BUILDER_DRAG_THRESHOLD :: f32(4)
 BUILDER_LINE_ENDPOINT_HIT_RADIUS :: f32(12)
 BUILDER_LINE_ENDPOINT_HANDLE_RADIUS :: f32(5)
+BUILDER_CIRCLE_CENTER_HIT_RADIUS :: f32(12)
 
 Builder_Command_Request :: struct {
     kind: Builder_Command_Kind,
     point: buildermodel.Point_Identity,
     line: buildermodel.Line_Identity,
+    circle: buildermodel.Circle_Identity,
     endpoint: buildermodel.Line_Endpoint_Kind,
     style: buildermodel.Point_Style_Edit,
     position: geometry.Vector3,
+    radius: f32,
 }
 
 Builder_Placement_Request :: struct {
@@ -64,6 +72,7 @@ Builder_Placement_Request :: struct {
 Builder_Placement_Kind :: enum u8 {
     Point,
     Line,
+    Circle,
 }
 
 Builder_Hit_Accumulator :: struct {
@@ -82,6 +91,7 @@ Builder_Surface_Layout :: struct {
     select_tool: geometry.Rectangle,
     tool: geometry.Rectangle,
     line_tool: geometry.Rectangle,
+    circle_tool: geometry.Rectangle,
     palette: [4]geometry.Rectangle,
     brush_row_y: f32,
     hide: geometry.Rectangle,
@@ -116,7 +126,7 @@ Builder_Surface_Sections :: struct {
     tool_clip: geometry.Rectangle,
     options_section: geometry.Rectangle,
     options_clip: geometry.Rectangle,
-    toolbar: [3]geometry.Rectangle,
+    toolbar: [4]geometry.Rectangle,
     options: Builder_Options_Layout,
 }
 
@@ -126,6 +136,7 @@ Builder_Surface_Preparation :: struct {
     select_button: uiwidgets.Text_Button_Result,
     tool_button: uiwidgets.Text_Button_Result,
     line_button: uiwidgets.Text_Button_Result,
+    circle_button: uiwidgets.Text_Button_Result,
     palette_buttons: [4]uiwidgets.Text_Button_Result,
     brush: uiwidgets.Integer_Slider_Result,
     hide_button: uiwidgets.Text_Button_Result,
@@ -133,6 +144,7 @@ Builder_Surface_Preparation :: struct {
     scroll: uiwidgets.Scroll_Container_Update_Result,
     tool_active: bool,
     line_tool_active: bool,
+    circle_tool_active: bool,
     contextual_options_visible: bool,
     command: Builder_Command_Request,
     placement: Builder_Placement_Request,
@@ -226,6 +238,7 @@ prepare_builder_surface :: proc(
     if !is_builder_selected(state) {
         if state^.builder.gesture_active || state^.builder.drag_active ||
             state^.builder.line_endpoint_drag_active || state^.builder.line_drag_active ||
+            state^.builder.circle_drag_active ||
             builder_control_press_id(state^.ui_runtime.input.press_owner.id) {
             builder_release_surface_capture(state)
         }
@@ -262,6 +275,7 @@ builder_prepare_surface_interactions :: proc(
     builder_prepare_scroll(state, frame, interactive, result)
     builder_reconcile_waiting_point(builder)
     builder_reconcile_waiting_line(builder)
+    builder_reconcile_waiting_circle(builder)
     builder_prepare_selection_draft(builder)
     builder_prepare_pending_action(state, &result^.command)
     if result^.command.kind == .None && !builder_brush_slider_captured(state) {
@@ -271,8 +285,8 @@ builder_prepare_surface_interactions :: proc(
         state, semantics_visible, result^.layout.panel_clip)
     builder_prepare_surface_controls(state, frame, interactive, result)
     builder_prepare_board_gesture(state, frame, result)
-    result^.tool_active, result^.line_tool_active =
-        builder^.tool == .Point, builder^.tool == .Line
+    result^.tool_active, result^.line_tool_active, result^.circle_tool_active =
+        builder^.tool == .Point, builder^.tool == .Line, builder^.tool == .Circle
 }
 
 // Release Builder captures and gate input behind focus loss or modal overlays.
@@ -360,6 +374,20 @@ builder_reconcile_waiting_line :: proc(builder: ^buildermodel.Runtime) {
     }
 }
 
+// Clear the transient waiting circle only after its construction completes.
+builder_reconcile_waiting_circle :: proc(builder: ^buildermodel.Runtime) {
+    if builder^.waiting_circle.generation == 0 {
+        return
+    }
+    circle := builder_find_circle(builder, builder^.waiting_circle)
+    if circle == nil || circle^.state == .Ready || circle^.state == .Failed {
+        builder^.waiting_circle = {}
+        if builder^.placement_phase == .Waiting {
+            builder^.placement_phase = .Idle
+        }
+    }
+}
+
 // Assemble all prepared Builder geometry into its public layout record.
 builder_surface_layout_result :: proc(
     panel: geometry.Rectangle, sections: Builder_Surface_Sections,
@@ -374,6 +402,7 @@ builder_surface_layout_result :: proc(
         select_tool = sections.toolbar[0],
         tool = sections.toolbar[1],
         line_tool = sections.toolbar[2],
+        circle_tool = sections.toolbar[3],
         palette = sections.options.palette,
         brush_row_y = sections.options.brush_row_y,
         hide = sections.options.hide,
@@ -385,16 +414,17 @@ builder_surface_layout_result :: proc(
     }
 }
 
-// Lay out the fixed neutral, Point, and Line controls in the toolbar row.
+// Lay out the fixed neutral, Point, Line, and Circle controls in the toolbar row.
 builder_toolbar_buttons_layout :: proc(
     section: geometry.Rectangle,
-    padding, button_size, gap: f32) -> [3]geometry.Rectangle {
+    padding, button_size, gap: f32) -> [4]geometry.Rectangle {
     x := section.x + padding
     y := section.y + padding
     return {
         {x, y, button_size, button_size},
         {x + button_size + gap, y, button_size, button_size},
         {x + (button_size + gap) * 2, y, button_size, button_size},
+        {x + (button_size + gap) * 3, y, button_size, button_size},
     }
 }
 
@@ -575,6 +605,7 @@ builder_prepare_surface_controls :: proc(
     builder_prepare_select_button(state, frame, visible, result)
     builder_prepare_tool_button(state, frame, visible, result)
     builder_prepare_line_tool_button(state, frame, visible, result)
+    builder_prepare_circle_tool_button(state, frame, visible, result)
     result^.contextual_options_visible =
         builder_contextual_options_visible(&state^.builder)
     if !result^.contextual_options_visible {
@@ -700,6 +731,40 @@ builder_prepare_line_tool_button :: proc(
     }
 }
 
+// Prepare the Circle tool beside Line with matching localized semantics.
+builder_prepare_circle_tool_button :: proc(
+    state: ^core.Euclid_General_State, frame: input.Input_Frame,
+    interactive: bool, result: ^Builder_Surface_Preparation) {
+    runtime := &state^.ui_runtime
+    builder := &state^.builder
+    label := viewmessages.shell_message(state, .Builder_Tool_Circle)
+    result^.circle_button = uiwidgets.prepare_text_button({
+        id = BUILDER_CIRCLE_TOOL_BUTTON_ID,
+        rect = result^.layout.circle_tool,
+        label = label,
+        enabled = true,
+        mouse = frame,
+        interaction_space_rect = result^.layout.tool_clip,
+        interaction_enabled = interactive,
+        font = viewfont.cache_borrow(&state^.font_cache, .Regular),
+        font_resolver = viewfont.cache_terminal_resolver(&state^.font_cache),
+        semantics = builder_button_semantics(runtime, {
+            id = BUILDER_CIRCLE_TOOL_BUTTON_ID,
+            label = label,
+            order = 4,
+            clip = result^.layout.tool_clip,
+            interactive = interactive,
+            value = builder_tool_semantic_value(state, builder^.tool, .Circle),
+            selected = builder^.tool == .Circle,
+        }),
+    }, &runtime^.input.press_owner, interactive)
+    builder_offer_toolbar_tooltip(state, BUILDER_CIRCLE_TOOL_BUTTON_ID, label,
+        result^.layout.circle_tool, result^.circle_button)
+    if result^.circle_button.action.activated {
+        builder_apply_tool_button_activation(state, .Circle, result)
+    }
+}
+
 // Offer a localized toolbar label as the shared pointer and keyboard tooltip.
 builder_offer_toolbar_tooltip :: proc(
     state: ^core.Euclid_General_State, id: int, label: string,
@@ -739,15 +804,17 @@ builder_clear_selection :: proc(builder: ^buildermodel.Runtime) {
     builder^.tool = .None
     builder^.selected_point = {}
     builder^.selected_line = {}
-    builder^.selection = {}
+    builder_set_selection(builder, {})
     builder^.style_draft_point = {}
     builder^.style_draft_line = {}
+    builder^.style_draft_circle = {}
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
     if builder^.placement_phase != .Waiting {
         builder^.placement_phase = .Idle
         builder^.placement_status = .Ready
     }
+    builder^.selected_circle = {}
 }
 
 // Preserve a dirty point-style draft before toggling the construction tool.
@@ -760,6 +827,8 @@ builder_apply_tool_button_activation :: proc(
         action := viewmodel.Ui_Builder_Pending_Action.Arm_Point_Tool
         if requested == .Line {
             action = .Arm_Line_Tool
+        } else if requested == .Circle {
+            action = .Arm_Circle_Tool
         }
         builder_defer_action(state, action, builder^.selection)
         if !builder_brush_slider_captured(state) {
@@ -858,6 +927,9 @@ builder_style_draft_matches_selection :: #force_inline proc(
     if builder^.selection.kind == .Line {
         return builder^.style_draft_line == builder^.selection.line
     }
+    if builder^.selection.kind == .Circle {
+        return builder^.style_draft_circle == builder^.selection.circle
+    }
     return false
 }
 
@@ -874,6 +946,11 @@ builder_selected_visibility :: proc(
         if record != nil {
             return record^.visible, true
         }
+    } else if builder^.selection.kind == .Circle {
+        record := builder_find_circle(builder, builder^.selection.circle)
+        if record != nil {
+            return record^.visible, true
+        }
     }
     return false, false
 }
@@ -881,6 +958,9 @@ builder_selected_visibility :: proc(
 // Apply a tool toggle and relinquish a prior selection when arming a tool.
 builder_activate_tool :: proc(
     builder: ^buildermodel.Runtime, requested: buildermodel.Tool_Mode) {
+    if builder^.placement_status == .Circle_Infeasible {
+        builder^.placement_status = .Ready
+    }
     if builder^.tool == requested {
         builder^.tool = .None
         return
@@ -888,9 +968,11 @@ builder_activate_tool :: proc(
     builder^.tool = requested
     builder^.selected_point = {}
     builder^.selected_line = {}
-    builder^.selection = {}
+    builder^.selected_circle = {}
+    builder_set_selection(builder, {})
     builder^.style_draft_point = {}
     builder^.style_draft_line = {}
+    builder^.style_draft_circle = {}
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
 }
@@ -907,6 +989,8 @@ builder_defer_action :: proc(
     pending^.pending_point_id = 0
     pending^.pending_line_generation = 0
     pending^.pending_line_id = 0
+    pending^.pending_circle_generation = 0
+    pending^.pending_circle_id = 0
     if selection.kind == .Point {
         pending^.pending_selection_kind = .Point
         pending^.pending_point_generation = selection.point.generation
@@ -915,6 +999,10 @@ builder_defer_action :: proc(
         pending^.pending_selection_kind = .Line
         pending^.pending_line_generation = selection.line.generation
         pending^.pending_line_id = selection.line.id
+    } else if selection.kind == .Circle {
+        pending^.pending_selection_kind = .Circle
+        pending^.pending_circle_generation = selection.circle.generation
+        pending^.pending_circle_id = selection.circle.id
     }
 }
 
@@ -931,7 +1019,9 @@ builder_prepare_pending_action :: proc(
     if (selection.kind == .Point &&
             selection.point.generation != builder^.generation) ||
         (selection.kind == .Line &&
-            selection.line.generation != builder^.generation) {
+            selection.line.generation != builder^.generation) ||
+        (selection.kind == .Circle &&
+            selection.circle.generation != builder^.generation) {
         builder_clear_pending_action(pending)
         return
     }
@@ -951,13 +1041,17 @@ builder_apply_pending_navigation :: proc(
     command: ^Builder_Command_Request) {
     switch pending^.pending_action {
     case .Select_Point:
-        builder_apply_pending_selection(builder, pending, false)
+        builder_apply_pending_selection(builder, pending, .Point)
     case .Select_Line:
-        builder_apply_pending_selection(builder, pending, true)
+        builder_apply_pending_selection(builder, pending, .Line)
+    case .Select_Circle:
+        builder_apply_pending_selection(builder, pending, .Circle)
     case .Arm_Point_Tool:
         builder_apply_pending_tool(builder, pending, .Point)
     case .Arm_Line_Tool:
         builder_apply_pending_tool(builder, pending, .Line)
+    case .Arm_Circle_Tool:
+        builder_apply_pending_tool(builder, pending, .Circle)
     case .Toggle_Tool:
         builder_apply_pending_tool(builder, pending, .Point)
     case .Clear_Selection:
@@ -974,6 +1068,12 @@ builder_apply_pending_navigation :: proc(
     case .Show_Line:
         builder_set_pending_visibility_command(
             pending, command, .Show_Line)
+    case .Hide_Circle:
+        builder_set_pending_visibility_command(
+            pending, command, .Hide_Circle)
+    case .Show_Circle:
+        builder_set_pending_visibility_command(
+            pending, command, .Show_Circle)
     case .None:
     }
 }
@@ -982,11 +1082,15 @@ builder_apply_pending_navigation :: proc(
 builder_apply_pending_selection :: proc(
     builder: ^buildermodel.Runtime,
     pending: ^viewmodel.Ui_Builder_Interaction_State,
-    line: bool) {
+    kind: viewmodel.Ui_Builder_Pending_Selection_Kind) {
     selection := builder_pending_action_selection(pending)
-    if line {
+    if kind == .Line {
         if builder_find_line(builder, selection.line) != nil {
             builder_select_line(builder, selection.line)
+        }
+    } else if kind == .Circle {
+        if builder_find_circle(builder, selection.circle) != nil {
+            builder_select_circle(builder, selection.circle)
         }
     } else if builder_find_record(builder, selection.point) != nil {
         builder_select_point(builder, selection.point)
@@ -1022,6 +1126,11 @@ builder_set_pending_visibility_command :: proc(
             kind = kind,
             line = selection.line,
         }
+    } else if selection.kind == .Circle {
+        command^ = {
+            kind = kind,
+            circle = selection.circle,
+        }
     } else {
         command^ = {
             kind = kind,
@@ -1038,6 +1147,8 @@ builder_clear_pending_action :: proc(pending: ^viewmodel.Ui_Builder_Interaction_
     pending^.pending_point_id = 0
     pending^.pending_line_generation = 0
     pending^.pending_line_id = 0
+    pending^.pending_circle_generation = 0
+    pending^.pending_circle_id = 0
 }
 
 // Rebuild the tagged identity retained by one deferred action.
@@ -1051,6 +1162,16 @@ builder_pending_action_selection :: #force_inline proc(
         return {
             kind = .Line,
             line = line,
+        }
+    }
+    if pending^.pending_selection_kind == .Circle {
+        circle: buildermodel.Circle_Identity = {
+            generation = pending^.pending_circle_generation,
+            id = pending^.pending_circle_id,
+        }
+        return {
+            kind = .Circle,
+            circle = circle,
         }
     }
     if pending^.pending_selection_kind != .Point {
@@ -1264,36 +1385,48 @@ builder_prepare_visibility_button :: proc(
 builder_prepare_visibility_request :: proc(
     state: ^core.Euclid_General_State, builder: ^buildermodel.Runtime, visible: bool,
     command: ^Builder_Command_Request) {
+    action, visibility_request := builder_visibility_request(
+        builder^.selection, visible)
     if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
-        action := viewmodel.Ui_Builder_Pending_Action.Hide_Point
-        if visible {
-            action = .Show_Point
-        }
-        if builder^.selection.kind == .Line {
-            action = .Hide_Line
-            if visible {
-                action = .Show_Line
-            }
-        }
         builder_defer_action(state, action, builder^.selection)
         if !builder_brush_slider_captured(state) {
             command^ = builder_pending_style_request(builder)
         }
         return
     }
-    if builder^.selection.kind == .Line {
-        command.kind = .Hide_Line
-        if visible {
-            command.kind = .Show_Line
-        }
-        command.line = builder^.selection.line
-    } else {
-        command.kind = .Hide_Point
-        if visible {
-            command.kind = .Show_Point
-        }
-        command.point = builder^.selection.point
+    command^ = visibility_request
+}
+
+// Resolve one selected shape's typed hide/show request and deferred intent.
+builder_visibility_request :: proc(
+    selection: buildermodel.Selection,
+    visible: bool) -> (viewmodel.Ui_Builder_Pending_Action, Builder_Command_Request) {
+    action := viewmodel.Ui_Builder_Pending_Action.Hide_Point
+    request: Builder_Command_Request = {
+        kind = .Hide_Point,
+        point = selection.point,
     }
+    switch selection.kind {
+    case .Point:
+        if visible {
+            action, request.kind = .Show_Point, .Show_Point
+        }
+    case .Line:
+        action, request.kind = .Hide_Line, .Hide_Line
+        request.line = selection.line
+        if visible {
+            action, request.kind = .Show_Line, .Show_Line
+        }
+    case .Circle:
+        action, request.kind = .Hide_Circle, .Hide_Circle
+        request.circle = selection.circle
+        if visible {
+            action, request.kind = .Show_Circle, .Show_Circle
+        }
+    case .None:
+        return action, request
+    }
+    return action, request
 }
 
 // Build the next retryable style request from only fields edited but not admitted.
@@ -1317,6 +1450,11 @@ builder_pending_style_request :: proc(
         request.line = builder^.selection.line
         return request
     }
+    if builder^.selection.kind == .Circle {
+        request.kind = .Edit_Circle_Style
+        request.circle = builder^.selection.circle
+        return request
+    }
     request.point = builder^.selection.point
     return request
 }
@@ -1336,36 +1474,25 @@ builder_prepare_board_gesture :: proc(
         builder_cancel_gesture(state)
         return
     }
-    if builder_continue_drag(state, {
+    gesture: Builder_Pointer_Gesture_Input = {
         frame = frame,
         mouse = mouse,
         over_board = over_board,
         shake_enabled = shake_enabled,
-    }, result) {
+    }
+    if builder_continue_drag(state, gesture, result) {
         return
     }
-    if builder_continue_line_endpoint_drag(state, {
-        frame = frame,
-        mouse = mouse,
-        over_board = over_board,
-        shake_enabled = shake_enabled,
-    }, result) {
+    if builder_continue_circle_drag(state, gesture, result) {
         return
     }
-    if builder_continue_line_drag(state, {
-        frame = frame,
-        mouse = mouse,
-        over_board = over_board,
-        shake_enabled = shake_enabled,
-    }, result) {
+    if builder_continue_line_endpoint_drag(state, gesture, result) {
         return
     }
-    if builder_continue_pointer_gesture(state, {
-        frame = frame,
-        mouse = mouse,
-        over_board = over_board,
-        shake_enabled = shake_enabled,
-    }, result) {
+    if builder_continue_line_drag(state, gesture, result) {
+        return
+    }
+    if builder_continue_pointer_gesture(state, gesture, result) {
         return
     }
     if uiwidgets.input_frame_left_pressed(frame) && over_board {
@@ -1427,6 +1554,10 @@ builder_finish_pointer_gesture :: proc(
         builder^.placement_phase = .Waiting
     } else {
         builder^.placement_phase = .Idle
+        if builder^.gesture_tool == .Circle && gesture.over_board && valid &&
+            !resolved {
+            builder^.placement_status = .Circle_Infeasible
+        }
     }
     builder_cancel_gesture(state)
 }
@@ -1435,6 +1566,11 @@ builder_finish_pointer_gesture :: proc(
 builder_resolve_placement_endpoint :: proc(
     builder: ^buildermodel.Runtime,
     pointer: geometry.Vector3) -> (geometry.Vector3, bool) {
+    if builder^.gesture_tool == .Circle {
+        _, valid := buildermodel.circle_resolve_creation(
+            builder^.placement_anchor_position, pointer)
+        return pointer, valid
+    }
     if builder^.gesture_tool != .Line {
         return pointer, builder_board_position_valid(pointer)
     }
@@ -1449,6 +1585,9 @@ builder_placement_kind :: #force_inline proc(
     if tool == .Line {
         return .Line
     }
+    if tool == .Circle {
+        return .Circle
+    }
     return .Point
 }
 
@@ -1459,6 +1598,9 @@ builder_begin_pointer_gesture :: proc(
     if state^.ui_runtime.input.press_owner.active {
         return
     }
+    if builder_try_begin_circle_drag(state, mouse, shake_enabled) {
+        return
+    }
     if builder_try_begin_line_endpoint_drag(state, mouse, shake_enabled) {
         return
     }
@@ -1466,6 +1608,161 @@ builder_begin_pointer_gesture :: proc(
         return
     }
     builder_begin_ordinary_pointer_gesture(state, mouse, shake_enabled, result)
+}
+
+// Capture the selected circle's center before its circumference or other shapes.
+builder_try_begin_circle_drag :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    shake_enabled: bool) -> bool {
+    builder := &state^.builder
+    if builder^.selection.kind != .Circle || builder^.style_draft_color_dirty ||
+        builder^.style_draft_brush_dirty {
+        return false
+    }
+    circle := builder_find_circle(builder, builder^.selection.circle)
+    if circle == nil || circle^.identity.generation != builder^.generation ||
+        circle^.state != .Ready || !circle^.visible {
+        return false
+    }
+    current := builder_effective_circle_geometry(builder, circle)
+    scale := state^.iso_scale
+    _ = projection.screenshake_apply_origin(&scale, shake_enabled)
+    center := projection.iso_to_cartesian(current.center, scale)
+    kind := buildermodel.Circle_Drag_Kind.Center
+    if builder_screen_distance_squared(mouse, center) >
+        BUILDER_CIRCLE_CENTER_HIT_RADIUS * BUILDER_CIRCLE_CENTER_HIT_RADIUS {
+        outline := builder_projected_circle_points(current, scale)
+        radius := max(f32(8), projection.effective_ink_size(
+            circle^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent) + 6)
+        if builder_screen_circle_distance_squared(mouse, outline[:]) > radius * radius {
+            return false
+        }
+        kind = .Radius
+    }
+    return builder_begin_circle_drag(state, current, kind, mouse, shake_enabled)
+}
+
+// Capture the selected circle's board pointer and radial direction without changing geometry.
+builder_begin_circle_drag :: proc(
+    state: ^core.Euclid_General_State, current: buildermodel.Circle_Geometry,
+    kind: buildermodel.Circle_Drag_Kind,
+    mouse: geometry.Vector2, shake_enabled: bool) -> bool {
+    pointer, valid := projection.cartesian_to_iso_board(
+        mouse, state^.iso_scale, shake_enabled)
+    if !valid {
+        return false
+    }
+    direction := pointer - current.center
+    length := buildermodel.circle_distance_xy(pointer, current.center)
+    if kind == .Radius && length <= 0 {
+        return false
+    }
+    if kind == .Radius {
+        direction /= length
+    }
+    builder := &state^.builder
+    builder^.circle_drag_active = true
+    builder^.circle_drag_moved = false
+    builder^.circle_drag_kind = kind
+    builder^.circle_drag_circle = builder^.selection.circle
+    builder^.circle_drag_revision = builder^.selection_revision
+    builder^.circle_drag_press = mouse
+    builder^.circle_drag_pointer = pointer
+    builder^.circle_drag_direction = direction
+    builder^.circle_drag_original = current
+    builder^.circle_drag_preview = current
+    state^.ui_runtime.input.press_owner = {
+        active = true,
+        kind = .Builder_Placement,
+        id = BUILDER_CIRCLE_DRAG_PRESS_ID,
+    }
+    return true
+}
+
+// Continue one captured Circle edit and emit only a valid release request.
+builder_continue_circle_drag :: proc(
+    state: ^core.Euclid_General_State, gesture: Builder_Pointer_Gesture_Input,
+    result: ^Builder_Surface_Preparation) -> bool {
+    builder := &state^.builder
+    if !builder^.circle_drag_active {
+        return false
+    }
+    if !builder_circle_drag_is_valid(state) {
+        builder_cancel_gesture(state)
+        return true
+    }
+    delta := gesture.mouse - builder^.circle_drag_press
+    if delta.x * delta.x + delta.y * delta.y >=
+        BUILDER_DRAG_THRESHOLD * BUILDER_DRAG_THRESHOLD {
+        builder^.circle_drag_moved = true
+    }
+    pointer, valid := projection.cartesian_to_iso_board(
+        gesture.mouse, state^.iso_scale, gesture.shake_enabled)
+    valid = valid && gesture.over_board && builder_board_position_valid(pointer)
+    if builder^.circle_drag_moved && valid {
+        preview, resolved := builder_resolve_circle_drag(builder, pointer)
+        valid = resolved
+        if resolved {
+            builder^.circle_drag_preview = preview
+        }
+    }
+    if uiwidgets.input_frame_left_released(gesture.frame) {
+        builder_finish_circle_drag(state, result, valid)
+    } else if !uiwidgets.input_frame_left_down(gesture.frame) {
+        builder_cancel_gesture(state)
+    }
+    return true
+}
+
+// Validate the exact capture, selection revision, and visible circle lifetime.
+builder_circle_drag_is_valid :: proc(state: ^core.Euclid_General_State) -> bool {
+    builder := &state^.builder
+    owner := state^.ui_runtime.input.press_owner
+    circle := builder_find_circle(builder, builder^.circle_drag_circle)
+    return owner.active && owner.kind == .Builder_Placement &&
+        owner.id == BUILDER_CIRCLE_DRAG_PRESS_ID && !builder^.failed &&
+        circle != nil && circle^.identity.generation == builder^.generation &&
+        circle^.state == .Ready && circle^.visible &&
+        builder^.selection.kind == .Circle &&
+        builder^.selection.circle == builder^.circle_drag_circle &&
+        builder^.selection_revision == builder^.circle_drag_revision &&
+        !builder^.style_draft_color_dirty && !builder^.style_draft_brush_dirty
+}
+
+// Apply pointer displacement while retaining the original grab offset.
+builder_resolve_circle_drag :: proc(
+    builder: ^buildermodel.Runtime,
+    pointer: geometry.Vector3) -> (buildermodel.Circle_Geometry, bool) {
+    delta := pointer - builder^.circle_drag_pointer
+    if builder^.circle_drag_kind == .Center {
+        return buildermodel.circle_resolve_translation(
+            builder^.circle_drag_original, builder^.circle_drag_original.center + delta)
+    }
+    direction := builder^.circle_drag_direction
+    radius := builder^.circle_drag_original.radius +
+        delta.x * direction.x + delta.y * direction.y
+    return buildermodel.circle_resolve_radius(builder^.circle_drag_original, radius)
+}
+
+// Publish one complete preview as a typed center or radius request on release.
+builder_finish_circle_drag :: proc(
+    state: ^core.Euclid_General_State,
+    result: ^Builder_Surface_Preparation, valid: bool) {
+    builder := &state^.builder
+    if builder^.circle_drag_moved && valid && result^.command.kind == .None {
+        kind := Builder_Command_Kind.Move_Circle
+        if builder^.circle_drag_kind == .Radius {
+            kind = .Resize_Circle
+        }
+        result^.command = {
+            kind = kind,
+            circle = builder^.circle_drag_circle,
+            position = builder^.circle_drag_preview.center,
+            radius = builder^.circle_drag_preview.radius,
+        }
+    }
+    builder_cancel_gesture(state)
 }
 
 // Capture the selected line body before testing overlapping shapes.
@@ -1611,8 +1908,12 @@ builder_begin_placement_gesture :: proc(
     if !builder_set_placement_anchor(builder, position) {
         builder^.gesture_active = false
         builder^.gesture_tool = .None
+        if builder^.tool == .Circle {
+            builder^.placement_status = .Circle_Infeasible
+        }
         return
     }
+    builder^.placement_status = .Ready
     builder^.placement_phase = .Held
     state^.ui_runtime.input.press_owner = {
         active = true,
@@ -1785,6 +2086,10 @@ builder_set_placement_anchor :: proc(
     builder: ^buildermodel.Runtime, position: geometry.Vector3) -> bool {
     builder^.placement_anchor_position = position
     builder^.placement_position = position
+    if builder^.gesture_tool == .Circle {
+        _, valid := buildermodel.circle_resolve_creation(position, position)
+        return valid
+    }
     if builder^.gesture_tool != .Line {
         return true
     }
@@ -1806,6 +2111,8 @@ builder_handle_selection_press :: proc(
         action := viewmodel.Ui_Builder_Pending_Action.Select_Point
         if hit.kind == .Line {
             action = .Select_Line
+        } else if hit.kind == .Circle {
+            action = .Select_Circle
         }
         builder_defer_action(state, action, hit)
         if result^.command.kind == .None {
@@ -1821,6 +2128,9 @@ builder_handle_selection_press :: proc(
     } else if hit.kind == .Point &&
         hit.point != builder^.selected_point {
         builder_select_point(builder, hit.point)
+    } else if hit.kind == .Circle &&
+        hit.circle != builder^.selected_circle {
+        builder_select_circle(builder, hit.circle)
     }
 }
 
@@ -1925,7 +2235,14 @@ builder_update_placement_preview :: proc(
                 builder, position)
             if !resolved {
                 builder^.placement_phase = .Idle
+                if builder^.tool == .Circle {
+                    builder^.placement_status = .Circle_Infeasible
+                }
                 return
+            }
+            if builder^.tool == .Circle &&
+                builder^.placement_status == .Circle_Infeasible {
+                builder^.placement_status = .Ready
             }
             builder^.placement_position = second
             builder^.placement_phase = .Hover
@@ -1943,7 +2260,7 @@ builder_board_position_valid :: #force_inline proc(position: geometry.Vector3) -
         position.y >= 0 && position.y <= 1
 }
 
-// Select the nearest completed visible point or line under the pointer.
+// Select the nearest completed visible Builder shape under the pointer.
 builder_hit_test :: proc(
     state: ^core.Euclid_General_State,
     mouse: geometry.Vector2) -> buildermodel.Selection {
@@ -1956,6 +2273,7 @@ builder_hit_test :: proc(
     best.distance_squared = 1.0e30
     builder_consider_point_hits(state, mouse, scale, &best)
     builder_consider_line_hits(state, mouse, scale, &best)
+    builder_consider_circle_hits(state, mouse, scale, &best)
     return best.selection
 }
 
@@ -2028,6 +2346,64 @@ builder_consider_line_hits :: proc(
     }
 }
 
+// Consider completed visible circles using their projected full outline.
+builder_consider_circle_hits :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    scale: worldmodel.Iso_Scale,
+    best: ^Builder_Hit_Accumulator) {
+    builder := &state^.builder
+    for index in 0..<builder^.circle_count {
+        circle := &builder^.circles[index]
+        if circle^.state != .Ready || !circle^.visible ||
+            circle^.identity.generation != builder^.generation {
+            continue
+        }
+        points := builder_projected_circle_points(
+            builder_effective_circle_geometry(builder, circle), scale)
+        distance := builder_screen_circle_distance_squared(mouse, points[:])
+        radius := max(f32(8), projection.effective_ink_size(
+            circle^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent) + 6)
+        if builder_hit_candidate_is_better(
+            distance, radius, circle^.creation_order,
+            best^.creation_order, best^.distance_squared) {
+            best^.selection = {
+                kind = .Circle,
+                circle = circle^.identity,
+            }
+            best^.distance_squared = distance
+            best^.creation_order = circle^.creation_order
+        }
+    }
+}
+
+// Project a full board-space circle using the world's canonical arc sampling.
+builder_projected_circle_points :: proc(
+    circle: buildermodel.Circle_Geometry,
+    scale: worldmodel.Iso_Scale) -> [viewworld.CIRCLE_ARC_SEGMENTS + 1]geometry.Vector2 {
+    arc := viewworld.circle_arc_geometry(
+        circle.center, circle.radius, 0, f32(2 * math.PI))
+    world_points: [viewworld.CIRCLE_ARC_SEGMENTS + 1]geometry.Vector3
+    viewworld.circle_arc_sample_world(&arc, world_points[:])
+    screen_points: [viewworld.CIRCLE_ARC_SEGMENTS + 1]geometry.Vector2
+    for index in 0..<len(world_points) {
+        screen_points[index] = projection.iso_to_cartesian(
+            world_points[index], scale)
+    }
+    return screen_points
+}
+
+// Measure pointer distance to the projected full-circle polyline.
+builder_screen_circle_distance_squared :: proc(
+    point: geometry.Vector2, outline: []geometry.Vector2) -> f32 {
+    best := f32(1.0e30)
+    for index in 1..<len(outline) {
+        best = min(best, builder_screen_segment_distance_squared(
+            point, outline[index - 1], outline[index]))
+    }
+    return best
+}
+
 // Choose candidates by distance first, then stable FIFO creation order.
 builder_hit_candidate_is_better :: #force_inline proc(
     distance, radius: f32, order, best_order: u64,
@@ -2084,6 +2460,28 @@ builder_effective_line_geometry :: #force_inline proc(
     }
 }
 
+// Resolve a circle's active gesture or most recently admitted FIFO geometry.
+builder_effective_circle_geometry :: #force_inline proc(
+    builder: ^buildermodel.Runtime,
+    circle: ^buildermodel.Circle_Record) -> buildermodel.Circle_Geometry {
+    if builder^.circle_drag_active && builder^.circle_drag_circle == circle^.identity {
+        return builder^.circle_drag_preview
+    }
+    if circle^.preview_active {
+        return circle^.preview_geometry
+    }
+    return circle^.circle_geometry
+}
+
+// Advance the selection revision whenever the tagged selection changes.
+builder_set_selection :: proc(
+    builder: ^buildermodel.Runtime, selection: buildermodel.Selection) {
+    if builder^.selection != selection {
+        builder^.selection_revision += 1
+        builder^.selection = selection
+    }
+}
+
 // Select one coordinate from a typed line geometry endpoint.
 builder_line_endpoint_position :: #force_inline proc(
     line: buildermodel.Line_Geometry,
@@ -2103,13 +2501,40 @@ builder_select_point :: proc(
     }
     builder^.selected_point = identity
     builder^.selected_line = {}
-    builder^.selection = {
+    builder^.selected_circle = {}
+    builder_set_selection(builder, {
         kind = .Point,
         point = identity,
-    }
+    })
     builder^.tool = .None
     builder^.style_draft_point = identity
     builder^.style_draft_line = {}
+    builder^.style_draft_circle = {}
+    builder^.style_draft_color = record^.color
+    builder^.style_draft_brush_size = record^.brush_size
+    builder^.style_draft_color_dirty = false
+    builder^.style_draft_brush_dirty = false
+    builder^.palette_index = builder_palette_index(record^.color)
+}
+
+// Apply a new circle selection and initialize its inspector draft.
+builder_select_circle :: proc(
+    builder: ^buildermodel.Runtime, identity: buildermodel.Circle_Identity) {
+    record := builder_find_circle(builder, identity)
+    if record == nil {
+        return
+    }
+    builder^.selected_point = {}
+    builder^.selected_line = {}
+    builder^.selected_circle = identity
+    builder_set_selection(builder, {
+        kind = .Circle,
+        circle = identity,
+    })
+    builder^.tool = .None
+    builder^.style_draft_point = {}
+    builder^.style_draft_line = {}
+    builder^.style_draft_circle = identity
     builder^.style_draft_color = record^.color
     builder^.style_draft_brush_size = record^.brush_size
     builder^.style_draft_color_dirty = false
@@ -2126,13 +2551,15 @@ builder_select_line :: proc(
     }
     builder^.selected_point = {}
     builder^.selected_line = identity
-    builder^.selection = {
+    builder^.selected_circle = {}
+    builder_set_selection(builder, {
         kind = .Line,
         line = identity,
-    }
+    })
     builder^.tool = .None
     builder^.style_draft_point = {}
     builder^.style_draft_line = identity
+    builder^.style_draft_circle = {}
     builder^.style_draft_color = record^.color
     builder^.style_draft_brush_size = record^.brush_size
     builder^.style_draft_color_dirty = false
@@ -2158,29 +2585,72 @@ builder_prepare_selection_draft :: proc(builder: ^buildermodel.Runtime) {
     if builder_style_draft_matches_selection(builder) {
         return
     }
-    if builder^.selection.kind == .Point {
-        record := builder_find_record(builder, builder^.selection.point)
-        if record == nil {
-            builder_clear_selection(builder)
-            return
-        }
-        builder^.style_draft_point = builder^.selection.point
-        builder^.style_draft_line = {}
-        builder^.style_draft_color = record^.color
-        builder^.style_draft_brush_size = record^.brush_size
-    } else {
-        record := builder_find_line(builder, builder^.selection.line)
-        if record == nil {
-            builder_clear_selection(builder)
-            return
-        }
-        builder^.style_draft_point = {}
-        builder^.style_draft_line = builder^.selection.line
-        builder^.style_draft_color = record^.color
-        builder^.style_draft_brush_size = record^.brush_size
+    if !builder_rebase_selection_draft(builder) {
+        builder_clear_selection(builder)
+    }
+}
+
+// Copy committed selected-shape styling into the inspector's clean draft.
+builder_rebase_selection_draft :: proc(builder: ^buildermodel.Runtime) -> bool {
+    rebased := false
+    switch builder^.selection.kind {
+    case .Point:
+        rebased = builder_rebase_point_draft(builder)
+    case .Line:
+        rebased = builder_rebase_line_draft(builder)
+    case .Circle:
+        rebased = builder_rebase_circle_draft(builder)
+    case .None:
+        return false
+    }
+    if !rebased {
+        return false
     }
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
+    return true
+}
+
+// Rebase selected-point identity and committed inspector styling.
+builder_rebase_point_draft :: proc(builder: ^buildermodel.Runtime) -> bool {
+    record := builder_find_record(builder, builder^.selection.point)
+    if record == nil {
+        return false
+    }
+    builder^.style_draft_point, builder^.style_draft_line,
+        builder^.style_draft_circle = builder^.selection.point,
+        buildermodel.Line_Identity{}, buildermodel.Circle_Identity{}
+    builder^.style_draft_color = record^.color
+    builder^.style_draft_brush_size = record^.brush_size
+    return true
+}
+
+// Rebase selected-line identity and committed inspector styling.
+builder_rebase_line_draft :: proc(builder: ^buildermodel.Runtime) -> bool {
+    record := builder_find_line(builder, builder^.selection.line)
+    if record == nil {
+        return false
+    }
+    builder^.style_draft_point, builder^.style_draft_line,
+        builder^.style_draft_circle = buildermodel.Point_Identity{},
+        builder^.selection.line, buildermodel.Circle_Identity{}
+    builder^.style_draft_color = record^.color
+    builder^.style_draft_brush_size = record^.brush_size
+    return true
+}
+
+// Rebase selected-circle identity and committed inspector styling.
+builder_rebase_circle_draft :: proc(builder: ^buildermodel.Runtime) -> bool {
+    record := builder_find_circle(builder, builder^.selection.circle)
+    if record == nil {
+        return false
+    }
+    builder^.style_draft_point, builder^.style_draft_line,
+        builder^.style_draft_circle = buildermodel.Point_Identity{},
+        buildermodel.Line_Identity{}, builder^.selection.circle
+    builder^.style_draft_color = record^.color
+    builder^.style_draft_brush_size = record^.brush_size
+    return true
 }
 
 // Find one retained logical point without exposing a slot as its public identity.
@@ -2211,6 +2681,22 @@ builder_find_line :: proc(
     return nil
 }
 
+// Find one retained logical circle by its generation-qualified identity.
+builder_find_circle :: proc(
+    builder: ^buildermodel.Runtime,
+    identity: buildermodel.Circle_Identity) -> ^buildermodel.Circle_Record {
+    if builder == nil || identity.generation == 0 ||
+        identity.generation != builder^.generation {
+        return nil
+    }
+    for index in 0..<builder^.circle_count {
+        if builder^.circles[index].identity == identity {
+            return &builder^.circles[index]
+        }
+    }
+    return nil
+}
+
 // Clear the transient waiting marker once its native operation completes.
 builder_reconcile_waiting_point :: proc(builder: ^buildermodel.Runtime) {
     if builder^.waiting_point.generation == 0 {
@@ -2236,6 +2722,25 @@ builder_cancel_gesture :: proc(state: ^core.Euclid_General_State) {
         }
     }
     builder^.drag_active = false
+    builder_clear_shape_drags(builder)
+    builder^.gesture_active = false
+    builder^.gesture_tool = .None
+    if builder^.placement_phase == .Held {
+        builder^.placement_phase = .Idle
+    }
+    owner := &state^.ui_runtime.input.press_owner
+    if owner^.active && owner^.kind == .Builder_Placement &&
+        (owner^.id == BUILDER_PLACEMENT_PRESS_ID ||
+            owner^.id == BUILDER_DRAG_PRESS_ID ||
+            owner^.id == BUILDER_LINE_ENDPOINT_PRESS_ID ||
+            owner^.id == BUILDER_LINE_DRAG_PRESS_ID ||
+            owner^.id == BUILDER_CIRCLE_DRAG_PRESS_ID) {
+        owner^ = {}
+    }
+}
+
+// Discard transient line and circle handle previews without touching queued edits.
+builder_clear_shape_drags :: proc(builder: ^buildermodel.Runtime) {
     builder^.line_endpoint_drag_active = false
     builder^.line_endpoint_drag_moved = false
     builder^.line_endpoint_drag_line = {}
@@ -2249,19 +2754,14 @@ builder_cancel_gesture :: proc(state: ^core.Euclid_General_State) {
     builder^.line_drag_pointer = {}
     builder^.line_drag_original = {}
     builder^.line_drag_preview = {}
-    builder^.gesture_active = false
-    builder^.gesture_tool = .None
-    if builder^.placement_phase == .Held {
-        builder^.placement_phase = .Idle
-    }
-    owner := &state^.ui_runtime.input.press_owner
-    if owner^.active && owner^.kind == .Builder_Placement &&
-        (owner^.id == BUILDER_PLACEMENT_PRESS_ID ||
-            owner^.id == BUILDER_DRAG_PRESS_ID ||
-            owner^.id == BUILDER_LINE_ENDPOINT_PRESS_ID ||
-            owner^.id == BUILDER_LINE_DRAG_PRESS_ID) {
-        owner^ = {}
-    }
+    builder^.circle_drag_active = false
+    builder^.circle_drag_moved = false
+    builder^.circle_drag_circle = {}
+    builder^.circle_drag_revision = 0
+    builder^.circle_drag_pointer = {}
+    builder^.circle_drag_direction = {}
+    builder^.circle_drag_original = {}
+    builder^.circle_drag_preview = {}
 }
 
 // Detect an unmodified Escape press in the immutable device frame.
@@ -2289,15 +2789,17 @@ builder_placement_result :: proc(
     }
     builder^.selected_point = identity
     builder^.selected_line = {}
-    builder^.selection = {
+    builder_set_selection(builder, {
         kind = .Point,
         point = identity,
-    }
+    })
     builder^.tool = .None
     builder^.waiting_point = identity
     builder^.waiting_line = {}
+    builder^.waiting_circle = {}
     builder^.style_draft_point = {}
     builder^.style_draft_line = {}
+    builder^.style_draft_circle = {}
 }
 
 // Select and retain one admitted line while its native pen operation is pending.
@@ -2315,15 +2817,47 @@ builder_line_placement_result :: proc(
     }
     builder^.selected_point = {}
     builder^.selected_line = identity
-    builder^.selection = {
+    builder^.selected_circle = {}
+    builder_set_selection(builder, {
         kind = .Line,
         line = identity,
-    }
+    })
     builder^.tool = .None
     builder^.waiting_point = {}
     builder^.waiting_line = identity
+    builder^.waiting_circle = {}
     builder^.style_draft_point = {}
     builder^.style_draft_line = {}
+    builder^.style_draft_circle = {}
+}
+
+// Select and retain one admitted circle while its compass operation is pending.
+builder_circle_placement_result :: proc(
+    builder: ^buildermodel.Runtime,
+    identity: buildermodel.Circle_Identity,
+    status: buildermodel.Placement_Status) {
+    builder^.placement_status = status
+    if status != .Circle_Queued || identity.generation == 0 {
+        builder^.waiting_circle = {}
+        if builder^.placement_phase == .Waiting {
+            builder^.placement_phase = .Idle
+        }
+        return
+    }
+    builder^.selected_point = {}
+    builder^.selected_line = {}
+    builder^.selected_circle = identity
+    builder_set_selection(builder, {
+        kind = .Circle,
+        circle = identity,
+    })
+    builder^.tool = .None
+    builder^.waiting_point = {}
+    builder^.waiting_line = {}
+    builder^.waiting_circle = identity
+    builder^.style_draft_point = {}
+    builder^.style_draft_line = {}
+    builder^.style_draft_circle = {}
 }
 
 // Clear only the style fields admitted by the shared Builder scheduler.
@@ -2339,7 +2873,10 @@ builder_style_command_result :: proc(
     is_line := request.kind == .Edit_Line_Style &&
         builder^.selection.kind == .Line &&
         request.line == builder^.selection.line
-    if !is_point && !is_line {
+    is_circle := request.kind == .Edit_Circle_Style &&
+        builder^.selection.kind == .Circle &&
+        request.circle == builder^.selection.circle
+    if !is_point && !is_line && !is_circle {
         return
     }
     if request.style.color_set &&
@@ -2353,6 +2890,8 @@ builder_style_command_result :: proc(
     builder^.placement_status = .Point_Queued
     if is_line {
         builder^.placement_status = .Line_Queued
+    } else if is_circle {
+        builder^.placement_status = .Circle_Queued
     }
 }
 
@@ -2386,7 +2925,8 @@ builder_command_result :: proc(
     selection := builder_pending_action_selection(pending)
     same_point := selection.kind == .Point && request.point == selection.point
     same_line := selection.kind == .Line && request.line == selection.line
-    if (same_point || same_line) &&
+    same_circle := selection.kind == .Circle && request.circle == selection.circle
+    if (same_point || same_line || same_circle) &&
         ((pending^.pending_action == .Hide_Point &&
             request.kind == .Hide_Point) ||
             (pending^.pending_action == .Show_Point &&
@@ -2394,7 +2934,11 @@ builder_command_result :: proc(
             (pending^.pending_action == .Hide_Line &&
                 request.kind == .Hide_Line) ||
             (pending^.pending_action == .Show_Line &&
-                request.kind == .Show_Line)) {
+                request.kind == .Show_Line) ||
+            (pending^.pending_action == .Hide_Circle &&
+                request.kind == .Hide_Circle) ||
+            (pending^.pending_action == .Show_Circle &&
+                request.kind == .Show_Circle)) {
         builder_clear_pending_action(pending)
     }
 }
@@ -2418,6 +2962,7 @@ draw_world_marker :: proc(
     builder_draw_placement_markers(state, encoder, builder)
     builder_draw_selected_point_marker(state, encoder, builder)
     builder_draw_selected_line_handles(state, encoder, builder)
+    builder_draw_selected_circle_marker(state, encoder, builder)
 }
 
 // Apply endpoint previews and selected-line breathing to the frame-local cache.
@@ -2438,8 +2983,9 @@ builder_prepare_frame_draw_cache :: proc(state: ^core.Euclid_General_State) {
             effective := builder_effective_line_geometry(builder, line)
             item.point1, item.point2 = effective.first, effective.second
             item.brush_size = builder_line_display_brush_size(state, line)
+        case shapemodel.Shapes_Circle_Draw:
+            builder_prepare_circle_draw(state, &item)
         case shapemodel.Shapes_Label_Draw, shapemodel.Shapes_Point_Draw,
-            shapemodel.Shapes_Circle_Draw,
             shapemodel.Shapes_Filled_Circle_Draw,
             shapemodel.Shapes_Curve_Draw, shapemodel.Shapes_Polygon_Draw,
             shapemodel.Shapes_Trochoid_Tool_Draw,
@@ -2449,6 +2995,39 @@ builder_prepare_frame_draw_cache :: proc(state: ^core.Euclid_General_State) {
             shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
         }
     }
+}
+
+// Apply effective Circle geometry and selection styling to a frame-local draw item.
+builder_prepare_circle_draw :: proc(
+    state: ^core.Euclid_General_State, item: ^shapemodel.Shapes_Circle_Draw) {
+    builder := &state^.builder
+    circle := builder_find_draw_circle(
+        builder, item.source_index, item.source_generation)
+    if circle == nil {
+        return
+    }
+    effective := builder_effective_circle_geometry(builder, circle)
+    item.center = effective.center
+    item.radius = effective.radius
+    item.brush_size = builder_circle_display_brush_size(state, circle)
+}
+
+// Find a Builder circle by the generation-qualified draw-cache source identity.
+builder_find_draw_circle :: proc(
+    builder: ^buildermodel.Runtime,
+    source_index: int, source_generation: u32) -> ^buildermodel.Circle_Record {
+    for index in 0..<builder^.circle_count {
+        circle := &builder^.circles[index]
+        if circle^.entity == 0 {
+            continue
+        }
+        shape := shapemodel.shape_entity_unpack(circle^.entity)
+        if int(shape.slot) - 1 == source_index &&
+            shape.generation == source_generation {
+            return circle
+        }
+    }
+    return nil
 }
 
 // Find a Builder line by the generation-qualified draw-cache source identity.
@@ -2485,6 +3064,22 @@ builder_line_display_brush_size :: proc(
     return line^.brush_size * scale
 }
 
+// Return the immutable circle brush with the selected, ready pulse applied.
+builder_circle_display_brush_size :: proc(
+    state: ^core.Euclid_General_State,
+    circle: ^buildermodel.Circle_Record) -> f32 {
+    selected := state^.builder.selection.kind == .Circle &&
+        state^.builder.selection.circle == circle^.identity &&
+        circle^.state == .Ready && circle^.visible
+    if !selected {
+        return circle^.brush_size
+    }
+    reduced_motion := viewpresentation.presentation_reduced_motion_enabled(state)
+    scale := builder_selection_breathing_scale(
+        state^.simulation_time, reduced_motion)
+    return circle^.brush_size * scale
+}
+
 // Draw the transient placement preview for the active Builder.
 builder_draw_placement_markers :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
@@ -2507,7 +3102,60 @@ builder_draw_placement_markers :: proc(
         (builder^.placement_phase == .Hover ||
             builder^.placement_phase == .Held) {
         builder_draw_line_preview(state, encoder, builder)
+    } else if builder^.tool == .Circle &&
+        (builder^.placement_phase == .Hover ||
+            builder^.placement_phase == .Held) {
+        builder_draw_circle_placement_preview(state, encoder, builder)
     }
+}
+
+// Draw a full-circle preview from the captured or next-circle style.
+builder_draw_circle_placement_preview :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    builder: ^buildermodel.Runtime) {
+    if builder^.placement_phase == .Hover {
+        color := builder^.color
+        color[3] = 110
+        builder_draw_point_marker(state, encoder, {
+            position = builder^.placement_anchor_position,
+            color = color,
+            brush_size = builder^.brush_size,
+        })
+        return
+    }
+    circle, valid := buildermodel.circle_resolve_creation(
+        builder^.placement_anchor_position, builder^.placement_position)
+    if !valid {
+        return
+    }
+    alpha := u8(110)
+    color := builder^.color
+    brush_size := builder^.brush_size
+    if builder^.placement_phase == .Held {
+        alpha = 220
+        color = builder^.gesture_style.color
+        brush_size = builder^.gesture_style.brush_size
+    }
+    color[3] = alpha
+    builder_draw_circle_outline(state, encoder, circle, color, brush_size)
+}
+
+// Draw one projected circle with the ordinary native polyline stroke path.
+builder_draw_circle_outline :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    circle: buildermodel.Circle_Geometry,
+    color: corecolor.Color_RGBA8, brush_size: f32) {
+    points := builder_projected_circle_points(circle, state^.iso_scale)
+    width := projection.effective_ink_size(brush_size, state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent)
+    _ = native.draw_encoder_polyline(encoder, points[:], nil, {
+        width = width,
+        miter_limit = 2,
+        color = color,
+        topology = .Closed,
+        start_cap = .Round,
+        finish_cap = .Round,
+    })
 }
 
 // Draw a line preview using captured style while held and current style on hover.
@@ -2580,6 +3228,14 @@ builder_draw_waiting_marker :: proc(
                 waiting_line^.second_position,
             }, color, waiting_line^.brush_size)
     }
+    waiting_circle := builder_find_circle(builder, builder^.waiting_circle)
+    if waiting_circle != nil && waiting_circle^.state != .Ready &&
+        waiting_circle^.state != .Failed {
+        color := waiting_circle^.color
+        color[3] = 120
+        builder_draw_circle_outline(state, encoder,
+            waiting_circle^.circle_geometry, color, waiting_circle^.brush_size)
+    }
 }
 
 // Draw the selected point's pulse without changing its authored base style.
@@ -2601,6 +3257,28 @@ builder_draw_selected_point_marker :: proc(
             state^.simulation_time, reduced_motion)
         _ = native.draw_encoder_circle(encoder, projected, radius, selected^.color)
     }
+}
+
+// Draw the selected Circle's breathing hollow center marker only when visible.
+builder_draw_selected_circle_marker :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    builder: ^buildermodel.Runtime) {
+    circle := builder_find_circle(builder, builder^.selected_circle)
+    if circle == nil || circle^.state != .Ready || !circle^.visible {
+        return
+    }
+    effective := builder_effective_circle_geometry(builder, circle)
+    center := projection.iso_to_cartesian(effective.center, state^.iso_scale)
+    prefs := state^.ui_runtime.preferences.values
+    radius := projection.effective_ink_size(circle^.brush_size,
+        state^.iso_scale, prefs.animation.scale_percent)
+    reduced_motion := viewpresentation.presentation_reduced_motion_enabled(state)
+    radius *= builder_selection_breathing_scale(
+        state^.simulation_time, reduced_motion)
+    marker_color := viewworld.resolve_animation_authored_ink(state, circle^.color)
+    outer_radius := max(f32(4), radius)
+    _ = native.draw_encoder_ring(
+        encoder, center, outer_radius - 2, outer_radius, marker_color)
 }
 
 // Draw stable, separately targetable handles for one selected visible line.
@@ -2697,7 +3375,7 @@ builder_draw_surface_sections :: proc(
         encoder, layout.options_section, 1, theme.UI_BORDER_COLOR)
 }
 
-// Draw the neutral, Point, and Line controls with shared hover feedback.
+// Draw the neutral, Point, Line, and Circle controls with shared hover feedback.
 builder_draw_toolbar_controls :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     prepared: Builder_Surface_Preparation) {
@@ -2717,6 +3395,11 @@ builder_draw_toolbar_controls :: proc(
         encoder, prepared.layout.line_tool, prepared.line_button,
         prepared.line_tool_active, prepared.layout.scale)
     builder_draw_line_icon(encoder, prepared.layout.line_tool,
+        theme.draw_color(encoder, .Text))
+    builder_draw_toolbar_button(
+        encoder, prepared.layout.circle_tool, prepared.circle_button,
+        prepared.circle_tool_active, prepared.layout.scale)
+    builder_draw_circle_icon(encoder, prepared.layout.circle_tool,
         theme.draw_color(encoder, .Text))
 }
 
@@ -2761,6 +3444,20 @@ builder_draw_line_icon :: proc(
         start_cap = .Round,
         finish_cap = .Round,
     })
+}
+
+// Draw the Circle tool's unfilled circle icon.
+builder_draw_circle_icon :: proc(
+    encoder: ^native.Draw_Encoder, bounds: geometry.Rectangle,
+    color: corecolor.Color_RGBA8) {
+    center: geometry.Vector2 = {
+        bounds.x + bounds.width * 0.5,
+        bounds.y + bounds.height * 0.5,
+    }
+    radius := min(bounds.width, bounds.height) * 0.29
+    thickness := max(f32(1), bounds.width * 0.07)
+    _ = native.draw_encoder_ring(
+        encoder, center, radius - thickness, radius, color)
 }
 
 // Draw a compact square toolbar button with the shared selected and hover feedback.
@@ -2893,6 +3590,8 @@ builder_status_message :: proc(
         message_id = .Builder_Status_Armed
     } else if builder^.tool == .Line {
         message_id = .Builder_Status_Line_Armed
+    } else if builder^.tool == .Circle {
+        message_id = .Builder_Status_Circle_Armed
     }
     if builder^.selection.kind == .Point {
         point := builder_find_record(builder, builder^.selection.point)
@@ -2903,6 +3602,11 @@ builder_status_message :: proc(
         line := builder_find_line(builder, builder^.selection.line)
         if line != nil {
             return builder_line_status_message(builder, line)
+        }
+    } else if builder^.selection.kind == .Circle {
+        circle := builder_find_circle(builder, builder^.selection.circle)
+        if circle != nil {
+            return builder_circle_status_message(builder, circle)
         }
     }
     return message_id
@@ -2946,6 +3650,25 @@ builder_line_status_message :: proc(
     return .Builder_Status_Line_Selected
 }
 
+// Select status for a selected circle and its pending ordered changes.
+builder_circle_status_message :: proc(
+    builder: ^buildermodel.Runtime,
+    circle: ^buildermodel.Circle_Record) -> contentdata.Content_Message_Id {
+    if circle^.state == .Pending || circle^.state == .Constructing {
+        return .Builder_Status_Circle_Constructing
+    }
+    if circle^.state == .Failed {
+        return .Builder_Status_Circle_Failed
+    }
+    if !circle^.visible {
+        return .Builder_Status_Hidden
+    }
+    if builder^.job_count > 0 {
+        return .Builder_Status_Circle_Queued
+    }
+    return .Builder_Status_Circle_Selected
+}
+
 // Give queue and capacity failures precedence over ordinary shape status.
 builder_status_override :: proc(
     builder: ^buildermodel.Runtime,
@@ -2957,6 +3680,10 @@ builder_status_override :: proc(
         message_id = .Builder_Status_Point_Capacity
     } else if builder^.placement_status == .Line_Capacity_Full {
         message_id = .Builder_Status_Line_Capacity
+    } else if builder^.placement_status == .Circle_Capacity_Full {
+        message_id = .Builder_Status_Circle_Capacity
+    } else if builder^.placement_status == .Circle_Infeasible {
+        message_id = .Builder_Status_Circle_Infeasible
     } else if builder^.placement_status == .Failed {
         message_id = .Builder_Status_Failed
     }

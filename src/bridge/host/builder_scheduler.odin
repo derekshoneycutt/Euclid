@@ -14,9 +14,11 @@ import "core:log"
 
 BUILDER_POINT_DURATION :: f32(5.5)
 BUILDER_LINE_DURATION :: f32(7.5)
+BUILDER_CIRCLE_DURATION :: f32(8.0)
 BUILDER_REQUEST_ID_PREFIX :: u64(1) << 63
 BUILDER_OWNED_ENTITY_CAPACITY :: buildermodel.BUILDER_POINT_CAPACITY +
-    buildermodel.BUILDER_LINE_CAPACITY * 3
+    buildermodel.BUILDER_LINE_CAPACITY * 3 +
+    buildermodel.BUILDER_CIRCLE_CAPACITY
 
 Builder_Owned_Entity_Map :: struct {
     base_slot: u32,
@@ -34,9 +36,11 @@ Builder_Status :: enum u8 {
     Queue_Full,
     Point_Capacity_Full,
     Line_Capacity_Full,
+    Circle_Capacity_Full,
     Stale_Identity,
     Point_Not_Found,
     Line_Not_Found,
+    Circle_Not_Found,
     Native_Failure,
     Failed,
     Retirement_Unsafe,
@@ -56,11 +60,26 @@ Builder_Line_Enqueue_Result :: struct {
     status: Builder_Status,
 }
 
+// Return the resolved geometry and admission outcome for one circle construction.
+Builder_Circle_Enqueue_Result :: struct {
+    circle: buildermodel.Circle_Identity,
+    command: buildermodel.Command_Identity,
+    circle_geometry: buildermodel.Circle_Geometry,
+    status: Builder_Status,
+}
+
 // Return the resolved geometry and admission outcome for one line move.
 Builder_Line_Move_Enqueue_Result :: struct {
     command: buildermodel.Command_Identity,
     first_position: geometry.Vector3,
     second_position: geometry.Vector3,
+    status: Builder_Status,
+}
+
+// Return the complete admitted circle geometry and its FIFO command identity.
+Builder_Circle_Move_Enqueue_Result :: struct {
+    command: buildermodel.Command_Identity,
+    circle_geometry: buildermodel.Circle_Geometry,
     status: Builder_Status,
 }
 
@@ -80,12 +99,58 @@ builder_begin :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
         next_command_id = 1,
         next_point_id = 1,
         next_line_id = 1,
+        next_circle_id = 1,
         base_entity_count = state^.shape_world.registry.entity_count,
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
         placement_status = .Ready,
     }
     return .Ok
+}
+
+// Apply one admitted circle style or visibility edit transactionally.
+builder_commit_circle_edit :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job) -> Builder_Status {
+    record, circle_status := builder_find_circle(&state^.builder, job.circle)
+    if circle_status != .Ok || record^.state != .Ready || record^.entity == 0 {
+        return builder_fail_head(state, .Circle_Not_Found)
+    }
+    if (job.kind == .Move_Circle || job.kind == .Resize_Circle) &&
+        !buildermodel.circle_geometry_is_valid(job.circle_geometry) {
+        return builder_fail_head(state, .Invalid_Argument)
+    }
+    batch: bridge_scene.Scene_Command_Batch
+    bridge_scene.begin_native_scene_command_batch(
+        state, &batch, builder_job_request_id(job.identity))
+    edits_ok := builder_capture_circle_job(state, job, record)
+    bridge_scene.end_scene_command_batch(state)
+    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, &batch) {
+        return builder_fail_head(state, .Native_Failure)
+    }
+    builder_apply_circle_record_edit(record, job)
+    if job.kind == .Move_Circle || job.kind == .Resize_Circle {
+        builder_circle_previous_geometry(state, record, job.circle_geometry)
+        if record^.preview_command == job.identity {
+            record^.preview_active = false
+            record^.preview_command = {}
+        }
+    }
+    builder_pop_head(&state^.builder)
+    return .Ok
+}
+
+// Keep interpolation aligned with a committed circle geometry edit.
+builder_circle_previous_geometry :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Circle_Record,
+    circle: buildermodel.Circle_Geometry) {
+    entity := shapemodel.shape_entity_unpack(record^.entity)
+    transform, has_transform := shapemodel.shape_component_get_mut(
+        &state^.shape_world.transforms, &state^.shape_world.registry, entity)
+    arc, has_arc := shapemodel.shape_component_get_mut(
+        &state^.shape_world.arcs, &state^.shape_world.registry, entity)
+    assert(has_transform && has_arc)
+    transform^.previous_position = circle.center
+    arc^.previous_radius = circle.radius
 }
 
 // Queue one point with captured position and initial style.
@@ -101,6 +166,103 @@ builder_enqueue_point :: proc(
         return {{}, {}, status}
     }
     return builder_enqueue_point_job(state, position, initial_color, brush_size)
+}
+
+// Queue one resolved circle with captured center, radius, and initial style.
+builder_enqueue_circle :: proc(
+    state: ^core.Euclid_General_State,
+    center, requested_point: geometry.Vector3,
+    initial_color: color.Color_RGBA8,
+    brush_size: f32) -> Builder_Circle_Enqueue_Result {
+    if state == nil || !shapemodel.shape_scalar_is_finite(brush_size) ||
+        brush_size < 0 {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    resolved, geometry_ok := buildermodel.circle_resolve_creation(
+        center, requested_point)
+    if !geometry_ok {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    status := builder_circle_enqueue_status(&state^.builder)
+    if status != .Ok {
+        return {
+            circle_geometry = resolved,
+            status = status,
+        }
+    }
+    return builder_enqueue_circle_job(
+        state, resolved, initial_color, brush_size)
+}
+
+// Publish one preflighted logical circle and its construction command atomically.
+builder_enqueue_circle_job :: proc(
+    state: ^core.Euclid_General_State,
+    circle: buildermodel.Circle_Geometry,
+    initial_color: color.Color_RGBA8,
+    brush_size: f32) -> Builder_Circle_Enqueue_Result {
+    identity: buildermodel.Circle_Identity = {
+        generation = state^.builder.generation,
+        id = state^.builder.next_circle_id,
+    }
+    record := &state^.builder.circles[state^.builder.circle_count]
+    record^ = {
+        identity = identity,
+        creation_order = state^.builder.next_command_id,
+        circle_geometry = circle,
+        color = initial_color,
+        brush_size = brush_size,
+        state = .Pending,
+    }
+    state^.builder.circle_count += 1
+    state^.builder.next_circle_id += 1
+    command, enqueue_status := builder_enqueue_job(state, {
+        kind = .Construct_Circle,
+        circle = identity,
+        circle_geometry = circle,
+        style = {
+            color_set = true,
+            color = initial_color,
+            brush_set = true,
+            brush_size = brush_size,
+        },
+    })
+    if enqueue_status != .Ok {
+        state^.builder.circles[state^.builder.circle_count - 1] = {}
+        state^.builder.circle_count -= 1
+        state^.builder.next_circle_id -= 1
+        return {
+            circle_geometry = circle,
+            status = enqueue_status,
+        }
+    }
+    record^.creation_order = command.id
+    return {identity, command, circle, .Ok}
+}
+
+// Preflight every bounded resource needed to admit a logical circle.
+builder_circle_enqueue_status :: proc(
+    runtime: ^buildermodel.Runtime) -> Builder_Status {
+    if !builder_is_ready(runtime) {
+        return .Invalid_State
+    }
+    if runtime^.failed {
+        return .Failed
+    }
+    if runtime^.job_count >= buildermodel.BUILDER_JOB_CAPACITY {
+        return .Queue_Full
+    }
+    if runtime^.circle_count >= buildermodel.BUILDER_CIRCLE_CAPACITY {
+        return .Circle_Capacity_Full
+    }
+    if runtime^.next_circle_id >= BUILDER_REQUEST_ID_PREFIX ||
+        runtime^.next_command_id >= BUILDER_REQUEST_ID_PREFIX {
+        return .Invalid_State
+    }
+    return .Ok
 }
 
 // Queue one line with resolved endpoints and captured initial style.
@@ -381,6 +543,136 @@ builder_enqueue_line_show :: proc(
     return builder_enqueue_line_visibility(state, line, true)
 }
 
+// Queue a validated partial style update for a pending or ready logical circle.
+builder_enqueue_circle_style :: proc(
+    state: ^core.Euclid_General_State, circle: buildermodel.Circle_Identity,
+    edit: buildermodel.Point_Style_Edit) -> (
+        buildermodel.Command_Identity, Builder_Status) {
+    if state == nil || (!edit.color_set && !edit.brush_set) ||
+        (edit.brush_set && (!shapemodel.shape_scalar_is_finite(edit.brush_size) ||
+            edit.brush_size < 0)) {
+        return {}, .Invalid_Argument
+    }
+    record, status := builder_find_circle(&state^.builder, circle)
+    if status != .Ok {
+        return {}, status
+    }
+    if record^.state == .Failed {
+        return {}, .Failed
+    }
+    return builder_enqueue_job(state, {
+        kind = .Edit_Circle_Style,
+        circle = circle,
+        style = edit,
+    })
+}
+
+// Queue a visibility change without resolving a pending circle to native state.
+builder_enqueue_circle_visibility :: proc(
+    state: ^core.Euclid_General_State, circle: buildermodel.Circle_Identity,
+    visible: bool) -> (buildermodel.Command_Identity, Builder_Status) {
+    if state == nil {
+        return {}, .Invalid_Argument
+    }
+    _, status := builder_find_circle(&state^.builder, circle)
+    if status != .Ok {
+        return {}, status
+    }
+    kind := buildermodel.Job_Kind.Hide_Circle
+    if visible {
+        kind = .Show_Circle
+    }
+    return builder_enqueue_job(state, {
+        kind = kind,
+        circle = circle,
+    })
+}
+
+// Queue a hide command for one generation-qualified logical circle.
+builder_enqueue_circle_hide :: proc(
+    state: ^core.Euclid_General_State,
+    circle: buildermodel.Circle_Identity) -> (
+        buildermodel.Command_Identity, Builder_Status) {
+    return builder_enqueue_circle_visibility(state, circle, false)
+}
+
+// Queue a show command for one generation-qualified logical circle.
+builder_enqueue_circle_show :: proc(
+    state: ^core.Euclid_General_State,
+    circle: buildermodel.Circle_Identity) -> (
+        buildermodel.Command_Identity, Builder_Status) {
+    return builder_enqueue_circle_visibility(state, circle, true)
+}
+
+// Resolve and admit a center or radius edit against the latest accepted geometry.
+builder_enqueue_circle_move :: proc(
+    state: ^core.Euclid_General_State, circle: buildermodel.Circle_Identity,
+    kind: buildermodel.Circle_Drag_Kind, center: geometry.Vector3,
+    radius: f32) -> Builder_Circle_Move_Enqueue_Result {
+    if state == nil {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    record, status := builder_find_circle(&state^.builder, circle)
+    if status != .Ok {
+        return {
+            status = status,
+        }
+    }
+    if record^.state != .Ready || record^.entity == 0 {
+        return {
+            status = .Invalid_State,
+        }
+    }
+    job, valid := builder_resolve_circle_move(record, kind, center, radius)
+    if !valid {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    identity, enqueue_status := builder_enqueue_job(state, job)
+    if enqueue_status != .Ok {
+        return {
+            status = enqueue_status,
+        }
+    }
+    record^.preview_active = true
+    record^.preview_geometry = job.circle_geometry
+    record^.preview_command = identity
+    return {identity, job.circle_geometry, .Ok}
+}
+
+// Build a complete FIFO job from the current effective circle and handle intent.
+builder_resolve_circle_move :: proc(
+    record: ^buildermodel.Circle_Record, kind: buildermodel.Circle_Drag_Kind,
+    center: geometry.Vector3, radius: f32) -> (buildermodel.Job, bool) {
+    effective := builder_circle_effective_geometry(record)
+    resolved: buildermodel.Circle_Geometry
+    valid := false
+    job_kind := buildermodel.Job_Kind.Move_Circle
+    if kind == .Center {
+        resolved, valid = buildermodel.circle_resolve_translation(effective, center)
+    } else if kind == .Radius {
+        job_kind = .Resize_Circle
+        resolved, valid = buildermodel.circle_resolve_radius(effective, radius)
+    }
+    return {
+        kind = job_kind,
+        circle = record^.identity,
+        circle_geometry = resolved,
+    }, valid
+}
+
+// Read the latest admitted circle geometry without mutating its committed record.
+builder_circle_effective_geometry :: #force_inline proc(
+    record: ^buildermodel.Circle_Record) -> buildermodel.Circle_Geometry {
+    if record^.preview_active {
+        return record^.preview_geometry
+    }
+    return record^.circle_geometry
+}
+
 // Resolve an endpoint move against the latest accepted effective line geometry.
 builder_enqueue_line_endpoint_move :: proc(
     state: ^core.Euclid_General_State, line: buildermodel.Line_Identity,
@@ -476,6 +768,62 @@ builder_enqueue_resolved_line_move :: proc(
     }
 }
 
+// Capture the circle's style or visibility without publishing record state early.
+builder_capture_circle_job :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job,
+    record: ^buildermodel.Circle_Record) -> bool {
+    #partial switch job.kind {
+    case .Edit_Circle_Style:
+        return builder_capture_style(state, record^.entity, job.style)
+    case .Hide_Circle:
+        return bridge_scene.shape_set_visible(
+            state, record^.entity, 0) == bridgemodel.BRIDGE_STATUS_OK
+    case .Show_Circle:
+        return bridge_scene.shape_set_visible(
+            state, record^.entity, 1) == bridgemodel.BRIDGE_STATUS_OK
+    case .Move_Circle, .Resize_Circle:
+        return builder_capture_circle_geometry(state, record, job.circle_geometry)
+    }
+    return false
+}
+
+// Capture center and full arc geometry into the same validated scene transaction.
+builder_capture_circle_geometry :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Circle_Record,
+    circle: buildermodel.Circle_Geometry) -> bool {
+    if !buildermodel.circle_geometry_is_valid(circle) {
+        return false
+    }
+    position_ok := bridge_scene.shape_set_position(
+        state, record^.entity, circle.center) == bridgemodel.BRIDGE_STATUS_OK
+    arc_ok := bridge_scene.shape_set_arc(state, record^.entity, {
+        radius = circle.radius,
+        start_theta = 0,
+        sweep_theta = f32(2 * math.PI),
+    }) == bridgemodel.BRIDGE_STATUS_OK
+    return position_ok && arc_ok
+}
+
+// Publish one committed style or visibility projection to its circle record.
+builder_apply_circle_record_edit :: proc(
+    record: ^buildermodel.Circle_Record, job: buildermodel.Job) {
+    #partial switch job.kind {
+    case .Edit_Circle_Style:
+        if job.style.color_set {
+            record^.color = job.style.color
+        }
+        if job.style.brush_set {
+            record^.brush_size = job.style.brush_size
+        }
+    case .Hide_Circle:
+        record^.visible = false
+    case .Show_Circle:
+        record^.visible = true
+    case .Move_Circle, .Resize_Circle:
+        record^.circle_geometry = job.circle_geometry
+    }
+}
+
 // Read the latest queued endpoints without changing authoritative geometry.
 builder_line_effective_geometry :: #force_inline proc(
     record: ^buildermodel.Line_Record) -> buildermodel.Line_Geometry {
@@ -568,6 +916,12 @@ builder_fixed_step :: proc(
         }
         return builder_start_line(state, job)
     }
+    if job.kind == .Construct_Circle {
+        if !allow_construction_start {
+            return .Waiting
+        }
+        return builder_start_circle(state, job)
+    }
     return builder_commit_edit(state, job)
 }
 
@@ -621,6 +975,32 @@ builder_start_line :: proc(
         return builder_handle_reservation_status(state, reserve_status)
     }
     return builder_publish_reserved_line(
+        state, record, predicted, submission, reservation)
+}
+
+// Reserve native operation storage before publishing the circle arc host.
+builder_start_circle :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job) -> Builder_Status {
+    record, circle_status := builder_find_circle(&state^.builder, job.circle)
+    if circle_status != .Ok || record^.state != .Pending ||
+        !buildermodel.circle_geometry_is_valid(job.circle_geometry) {
+        return builder_fail_head(state, .Circle_Not_Found)
+    }
+    predicted, can_append := shapemodel.shape_registry_next_entity(
+        &state^.shape_world.registry)
+    if !can_append || !builder_circle_world_capacity_available(state) {
+        return builder_fail_head(state, .Circle_Capacity_Full)
+    }
+    submission := builder_circle_submission(state, job, predicted)
+    if submission.claim_count != 3 {
+        return builder_fail_head(state, .Native_Failure)
+    }
+    reservation, reserve_status := operations.active_operation_reserve_modifier(
+        &state^.active_operations, submission)
+    if reserve_status != .Ok {
+        return builder_handle_reservation_status(state, reserve_status)
+    }
+    return builder_publish_reserved_circle(
         state, record, predicted, submission, reservation)
 }
 
@@ -723,6 +1103,62 @@ builder_activate_reserved_line :: proc(
     return .Ok
 }
 
+// Publish one outlined circle and activate its reserved compass recipe.
+builder_publish_reserved_circle :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Circle_Record,
+    predicted: shapemodel.Shape_Entity,
+    submission: operations.Active_Operation_Submission_Request,
+    reservation: operations.Active_Operation_Reservation) -> Builder_Status {
+    circle := record^.circle_geometry
+    arc, create_status := shapes.world_create_arc(&state^.shape_world, {
+        center = circle.center,
+        radius = circle.radius,
+        start_theta = 0,
+        sweep_theta = 0,
+        style = {
+            color = record^.color,
+            brush_size = record^.brush_size,
+        },
+    })
+    if create_status != .Ok || arc.shape != predicted {
+        return builder_reject_circle_reservation(
+            state, record, arc.shape, reservation)
+    }
+    record^.entity = shapemodel.shape_entity_pack(arc.shape)
+    _, admission_status := active_operation_start_reserved_modifier(
+        state, reservation, submission)
+    if admission_status != .Ok {
+        _ = builder_remove_circle_record_entity(state, record)
+        _ = builder_consume_native_outcome(state, reservation.outcome)
+        return builder_fail_head(state, .Native_Failure)
+    }
+    record^.state = .Constructing
+    record^.visible = true
+    state^.builder.active_operation = true
+    state^.builder.active_reservation = reservation
+    return .Ok
+}
+
+// Reject a reserved circle recipe and retire its exact partial arc host.
+builder_reject_circle_reservation :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Circle_Record,
+    created: shapemodel.Shape_Entity,
+    reservation: operations.Active_Operation_Reservation) -> Builder_Status {
+    active_operation_reject_reservation(state, reservation)
+    if created.slot != 0 &&
+        shapemodel.shape_world_remove_last_arc(&state^.shape_world, created) != .Ok {
+        log.errorf("builder_circle_rollback_failed entity=%d generation=%d",
+            shapemodel.shape_entity_pack(created), state^.builder.generation)
+    }
+    if record != nil {
+        record^.entity = 0
+    }
+    if !builder_consume_native_outcome(state, reservation.outcome) {
+        return builder_fail_head(state, .Native_Failure)
+    }
+    return builder_fail_head(state, .Native_Failure)
+}
+
 // Build one native point recipe with unique Builder correlation and physical claims.
 builder_point_submission :: proc(
     state: ^core.Euclid_General_State, job: buildermodel.Job,
@@ -798,12 +1234,60 @@ builder_line_submission :: proc(
     return submission
 }
 
+// Build one native full-circle recipe with captured style and compass claims.
+builder_circle_submission :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job,
+    entity: shapemodel.Shape_Entity) -> operations.Active_Operation_Submission_Request {
+    circle := job.circle_geometry
+    submission: operations.Active_Operation_Submission_Request = {
+        kind = operations.ACTIVE_OPERATION_KIND_MODIFIER,
+        request_id = builder_job_request_id(job.identity),
+        session_generation = state^.builder.generation,
+        runtime_generation = state^.builder.generation,
+        animation_generation = state^.particle_system.formation.animation_generation,
+        consumer = .Native,
+        modifier_request = {
+            kind = .Construct_Circle,
+            entity = shapemodel.shape_entity_pack(entity),
+            second_entity = 2,
+            third_entity = 3,
+            duration = BUILDER_CIRCLE_DURATION,
+            start_position = circle.center,
+            second_position = {
+                circle.center.x + circle.radius,
+                circle.center.y,
+                0,
+            },
+            radius = circle.radius,
+            angle = f32(2 * math.PI),
+            brush = job.style.brush_size,
+            color_packed = builder_pack_color(job.style.color),
+        },
+    }
+    submission.claim_count = 1
+    submission.claims[0] = {
+        kind = operations.ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = shapemodel.shape_entity_pack(entity),
+    }
+    _ = active_operation_add_construction_tool_claims(
+        &submission, state, .Construct_Circle)
+    return submission
+}
+
 // Identify line inspector commands supported by the construction FIFO.
 builder_job_is_line_edit :: #force_inline proc(
     kind: buildermodel.Job_Kind) -> bool {
     return kind == .Edit_Line_Style ||
         kind == .Hide_Line || kind == .Show_Line ||
         kind == .Move_Line_Endpoint || kind == .Move_Line
+}
+
+// Identify circle inspector commands handled by the construction FIFO.
+builder_job_is_circle_edit :: #force_inline proc(
+    kind: buildermodel.Job_Kind) -> bool {
+    return kind == .Edit_Circle_Style ||
+        kind == .Hide_Circle || kind == .Show_Circle ||
+        kind == .Move_Circle || kind == .Resize_Circle
 }
 
 // Capture the line's style or visibility without publishing record state early.
@@ -921,6 +1405,9 @@ builder_commit_edit :: proc(
     if builder_job_is_line_edit(job.kind) {
         return builder_commit_line_edit(state, job)
     }
+    if builder_job_is_circle_edit(job.kind) {
+        return builder_commit_circle_edit(state, job)
+    }
     record, point_status := builder_find_point(&state^.builder, job.point)
     if point_status != .Ok || record^.state != .Ready || record^.entity == 0 {
         return builder_fail_head(state, .Point_Not_Found)
@@ -1022,28 +1509,43 @@ builder_collect_operation :: proc(
         return builder_fail_head(state, .Native_Failure)
     }
     runtime^.active_operation = false
+    job := runtime^.jobs[runtime^.job_head]
     if outcome.state != .Committed {
-        _ = builder_reset_pen_tool(state)
+        _ = builder_reset_construction_tool(state, job.kind)
         return builder_fail_head(state, .Native_Failure)
     }
-    job := runtime^.jobs[runtime^.job_head]
-    if job.kind == .Construct_Point {
-        record, point_status := builder_find_point(runtime, job.point)
-        if point_status != .Ok {
-            return builder_fail_head(state, .Native_Failure)
-        }
-        record^.state = .Ready
-    } else if job.kind == .Construct_Line {
-        record, line_status := builder_find_line(runtime, job.line)
-        if line_status != .Ok {
-            return builder_fail_head(state, .Native_Failure)
-        }
-        record^.state = .Ready
-    } else {
+    if !builder_mark_head_constructed(runtime, job) {
         return builder_fail_head(state, .Native_Failure)
     }
     builder_pop_head(runtime)
     return .Ok
+}
+
+// Mark the successfully committed construction record as ready.
+builder_mark_head_constructed :: proc(
+    runtime: ^buildermodel.Runtime, job: buildermodel.Job) -> bool {
+    if job.kind == .Construct_Point {
+        record, status := builder_find_point(runtime, job.point)
+        if status != .Ok {
+            return false
+        }
+        record^.state = .Ready
+    } else if job.kind == .Construct_Line {
+        record, status := builder_find_line(runtime, job.line)
+        if status != .Ok {
+            return false
+        }
+        record^.state = .Ready
+    } else if job.kind == .Construct_Circle {
+        record, status := builder_find_circle(runtime, job.circle)
+        if status != .Ok {
+            return false
+        }
+        record^.state = .Ready
+    } else {
+        return false
+    }
+    return true
 }
 
 // Keep later accepted commands but stop after one failed head and surface the error.
@@ -1052,19 +1554,7 @@ builder_fail_head :: proc(
     runtime := &state^.builder
     if runtime^.job_count > 0 {
         job := runtime^.jobs[runtime^.job_head]
-        if job.kind == .Construct_Point {
-            record, _ := builder_find_point(runtime, job.point)
-            if record != nil {
-                record^.state = .Failed
-                _ = builder_remove_point_record_entity(state, record)
-            }
-        } else if job.kind == .Construct_Line {
-            record, _ := builder_find_line(runtime, job.line)
-            if record != nil {
-                record^.state = .Failed
-                _ = builder_remove_line_record_entities(state, record)
-            }
-        }
+        builder_fail_head_record(state, job)
         log.errorf("builder_command_failed generation=%d command=%d status=%d",
             job.identity.generation, job.identity.id, failure)
         builder_pop_head(runtime)
@@ -1079,7 +1569,53 @@ builder_fail_head :: proc(
         runtime^.lines[index].preview_active = false
         runtime^.lines[index].preview_command = {}
     }
+    for index in 0..<runtime^.circle_count {
+        runtime^.circles[index].preview_active = false
+        runtime^.circles[index].preview_command = {}
+    }
     return failure
+}
+
+// Mark the failed head record and remove any partially published native entities.
+builder_fail_head_record :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job) {
+    runtime := &state^.builder
+    if job.kind == .Construct_Point {
+        record, _ := builder_find_point(runtime, job.point)
+        if record != nil {
+            record^.state = .Failed
+            _ = builder_remove_point_record_entity(state, record)
+        }
+    } else if job.kind == .Construct_Line {
+        record, _ := builder_find_line(runtime, job.line)
+        if record != nil {
+            record^.state = .Failed
+            _ = builder_remove_line_record_entities(state, record)
+        }
+    } else if job.kind == .Construct_Circle {
+        record, _ := builder_find_circle(runtime, job.circle)
+        if record != nil {
+            record^.state = .Failed
+            _ = builder_remove_circle_record_entity(state, record)
+        }
+    }
+}
+
+// Remove a partially constructed circle only while it remains the latest arc.
+builder_remove_circle_record_entity :: proc(
+    state: ^core.Euclid_General_State,
+    record: ^buildermodel.Circle_Record) -> bool {
+    if record == nil || record^.entity == 0 {
+        return true
+    }
+    entity := shapemodel.shape_entity_unpack(record^.entity)
+    if shapemodel.shape_world_remove_last_arc(&state^.shape_world, entity) != .Ok {
+        log.errorf("builder_circle_rollback_failed entity=%d generation=%d",
+            record^.entity, state^.builder.generation)
+        return false
+    }
+    record^.entity = 0
+    return true
 }
 
 // Remove a partially constructed point only while it remains the latest entity.
@@ -1146,6 +1682,18 @@ builder_line_world_capacity_available :: proc(
     return shapemodel.shape_world_has_capacity(&state^.shape_world, {
         entities = 3,
         transforms = 2,
+        render_styles = 1,
+        geometries = 1,
+    })
+}
+
+// Verify the fixed world stores can accept one standalone outlined circle.
+builder_circle_world_capacity_available :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    return shapemodel.shape_world_has_capacity(&state^.shape_world, {
+        entities = 1,
+        transforms = 1,
+        arcs = 1,
         render_styles = 1,
         geometries = 1,
     })
@@ -1237,6 +1785,24 @@ builder_find_line :: proc(
     return nil, .Line_Not_Found
 }
 
+// Resolve a generation-qualified circle identity in the bounded record table.
+builder_find_circle :: proc(
+    runtime: ^buildermodel.Runtime,
+    identity: buildermodel.Circle_Identity) -> (
+        ^buildermodel.Circle_Record, Builder_Status) {
+    if runtime == nil || identity.generation == 0 || identity.id == 0 ||
+        identity.generation != runtime^.generation {
+        return nil, .Stale_Identity
+    }
+    for index := 0; index < runtime^.circle_count; index += 1 {
+        record := &runtime^.circles[index]
+        if record.identity.id == identity.id {
+            return record, .Ok
+        }
+    }
+    return nil, .Circle_Not_Found
+}
+
 // Consume one rejected or rolled-back native result and report ownership failures.
 builder_consume_native_outcome :: proc(
     state: ^core.Euclid_General_State,
@@ -1259,10 +1825,14 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
     if state^.builder.generation == max(u64) {
         return .Invalid_State
     }
+    cleanup_kind := buildermodel.Job_Kind.Construct_Point
+    if state^.builder.active_operation && state^.builder.job_count > 0 {
+        cleanup_kind = state^.builder.jobs[state^.builder.job_head].kind
+    }
     if !builder_cancel_active_operation(state) {
         return .Native_Failure
     }
-    if !builder_reset_pen_tool(state) {
+    if !builder_reset_construction_tool(state, cleanup_kind) {
         return .Native_Failure
     }
     if !builder_retire_owned_entities(state) {
@@ -1274,6 +1844,7 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
         next_command_id = 1,
         next_point_id = 1,
         next_line_id = 1,
+        next_circle_id = 1,
         base_entity_count = state^.shape_world.registry.entity_count,
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
@@ -1286,37 +1857,70 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
 builder_retire_owned_entities :: proc(state: ^core.Euclid_General_State) -> bool {
     for state^.shape_world.registry.entity_count >
         state^.builder.base_entity_count {
-        removed := false
         last_slot := state^.shape_world.registry.entity_count
-        for index := state^.builder.line_count - 1; index >= 0; index -= 1 {
-            record := &state^.builder.lines[index]
-            if record^.second_entity != 0 &&
-                shapemodel.shape_entity_unpack(record^.second_entity).slot == last_slot {
-                if !builder_remove_line_record_entities(state, record) {
-                    return false
-                }
-                removed = true
-                break
-            }
-        }
-        if !removed {
-            for index := state^.builder.point_count - 1; index >= 0; index -= 1 {
-                record := &state^.builder.points[index]
-                if record^.entity != 0 &&
-                    shapemodel.shape_entity_unpack(record^.entity).slot == last_slot {
-                    if !builder_remove_point_record_entity(state, record) {
-                        return false
-                    }
-                    removed = true
-                    break
-                }
-            }
-        }
-        if !removed {
+        found, removed := builder_retire_owned_entity_at_slot(state, last_slot)
+        if !found || !removed {
             return false
         }
     }
     return true
+}
+
+// Find and retire the Builder record whose last entity occupies the world suffix.
+builder_retire_owned_entity_at_slot :: proc(
+    state: ^core.Euclid_General_State, slot: u32) -> (bool, bool) {
+    found, removed := builder_retire_line_at_slot(state, slot)
+    if found {
+        return found, removed
+    }
+    found, removed = builder_retire_circle_at_slot(state, slot)
+    if found {
+        return found, removed
+    }
+    found, removed = builder_retire_point_at_slot(state, slot)
+    if found {
+        return found, removed
+    }
+    return false, true
+}
+
+// Retire a line group when its second point is the latest world entity.
+builder_retire_line_at_slot :: proc(
+    state: ^core.Euclid_General_State, slot: u32) -> (bool, bool) {
+    for index := state^.builder.line_count - 1; index >= 0; index -= 1 {
+        record := &state^.builder.lines[index]
+        if record^.second_entity != 0 &&
+            shapemodel.shape_entity_unpack(record^.second_entity).slot == slot {
+            return true, builder_remove_line_record_entities(state, record)
+        }
+    }
+    return false, true
+}
+
+// Retire a circle arc when it is the latest world entity.
+builder_retire_circle_at_slot :: proc(
+    state: ^core.Euclid_General_State, slot: u32) -> (bool, bool) {
+    for index := state^.builder.circle_count - 1; index >= 0; index -= 1 {
+        record := &state^.builder.circles[index]
+        if record^.entity != 0 &&
+            shapemodel.shape_entity_unpack(record^.entity).slot == slot {
+            return true, builder_remove_circle_record_entity(state, record)
+        }
+    }
+    return false, true
+}
+
+// Retire a point when it is the latest world entity.
+builder_retire_point_at_slot :: proc(
+    state: ^core.Euclid_General_State, slot: u32) -> (bool, bool) {
+    for index := state^.builder.point_count - 1; index >= 0; index -= 1 {
+        record := &state^.builder.points[index]
+        if record^.entity != 0 &&
+            shapemodel.shape_entity_unpack(record^.entity).slot == slot {
+            return true, builder_remove_point_record_entity(state, record)
+        }
+    }
+    return false, true
 }
 
 // Forget Builder identities after the animation lifecycle rewinds the shape world.
@@ -1335,6 +1939,7 @@ builder_reset_after_animation_rewind :: proc(
         next_command_id = 1,
         next_point_id = 1,
         next_line_id = 1,
+        next_circle_id = 1,
         base_entity_count = state^.shape_world.registry.entity_count,
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
@@ -1343,30 +1948,58 @@ builder_reset_after_animation_rewind :: proc(
     return true
 }
 
+// Reset the shared apparatus owned by a failed or cancelled Builder recipe.
+builder_reset_construction_tool :: proc(
+    state: ^core.Euclid_General_State, kind: buildermodel.Job_Kind) -> bool {
+    if kind == .Construct_Circle {
+        return builder_reset_compass_tool(state)
+    }
+    return builder_reset_pen_tool(state)
+}
+
 // Hide the shared construction pen and clear its transient active feature.
 builder_reset_pen_tool :: proc(state: ^core.Euclid_General_State) -> bool {
-    if state == nil || state^.scene_command_batch_target != nil {
+    if state == nil {
         return false
     }
     pen := shapemodel.shape_entity_pack(state^.world_pen.shape)
-    if pen == 0 {
+    return builder_reset_tool(state, pen)
+}
+
+// Hide the shared construction compass and clear its transient active feature.
+builder_reset_compass_tool :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    if state == nil {
+        return false
+    }
+    compass := shapemodel.shape_entity_pack(state^.world_compass.shape)
+    return builder_reset_tool(state, compass)
+}
+
+// Retire one shared tool's transient feature and visible presentation atomically.
+builder_reset_tool :: proc(
+    state: ^core.Euclid_General_State, tool: u64) -> bool {
+    if state == nil || state^.scene_command_batch_target != nil {
+        return false
+    }
+    if tool == 0 {
         return true
     }
     batch: bridge_scene.Scene_Command_Batch
     bridge_scene.begin_native_scene_command_batch(
         state, &batch, BUILDER_REQUEST_ID_PREFIX)
-    feature_status := bridge_scene.shape_set_active_feature(state, pen, 0)
-    visible_status := bridge_scene.shape_set_visible(state, pen, 0)
+    feature_status := bridge_scene.shape_set_active_feature(state, tool, 0)
+    visible_status := bridge_scene.shape_set_visible(state, tool, 0)
     bridge_scene.end_scene_command_batch(state)
     if feature_status != bridgemodel.BRIDGE_STATUS_OK ||
         visible_status != bridgemodel.BRIDGE_STATUS_OK {
-        log.errorf("builder_pen_cleanup_capture_failed feature=%d visible=%d",
-            feature_status, visible_status)
+        log.errorf("builder_tool_cleanup_capture_failed entity=%d feature=%d visible=%d",
+            tool, feature_status, visible_status)
         return false
     }
     if !bridge_scene.commit_scene_command_batch(state, &batch) {
-        log.errorf("builder_pen_cleanup_commit_failed generation=%d",
-            state^.builder.generation)
+        log.errorf("builder_tool_cleanup_commit_failed entity=%d generation=%d",
+            tool, state^.builder.generation)
         return false
     }
     return true
@@ -1394,7 +2027,7 @@ builder_cancel_active_operation :: proc(
     return true
 }
 
-// Verify that points and three-entity lines exactly cover the owned world suffix.
+// Verify that all Builder shape entities exactly cover the owned world suffix.
 builder_entities_match_world_suffix :: proc(
     runtime: ^buildermodel.Runtime, world: ^shapemodel.Shape_World) -> bool {
     if runtime == nil || world == nil {
@@ -1411,19 +2044,58 @@ builder_entities_match_world_suffix :: proc(
         base_slot = runtime^.base_entity_count,
         max_slot = world.registry.entity_count,
     }
+    return builder_mark_runtime_point_entities(runtime, world, &entity_map) &&
+        builder_mark_runtime_line_entities(runtime, world, &entity_map) &&
+        builder_mark_runtime_circle_entities(runtime, world, &entity_map) &&
+        builder_owned_entity_map_is_complete(&entity_map, expected_count)
+}
+
+// Mark every live point identity in the runtime entity map.
+builder_mark_runtime_point_entities :: proc(
+    runtime: ^buildermodel.Runtime,
+    world: ^shapemodel.Shape_World,
+    entity_map: ^Builder_Owned_Entity_Map) -> bool {
     for record in runtime^.points[:runtime^.point_count] {
         if record.entity != 0 && !builder_mark_owned_entity(
-            world, shapemodel.shape_entity_unpack(record.entity), &entity_map) {
+            world, shapemodel.shape_entity_unpack(record.entity), entity_map) {
             return false
         }
     }
+    return true
+}
+
+// Mark every line entity group in the runtime entity map.
+builder_mark_runtime_line_entities :: proc(
+    runtime: ^buildermodel.Runtime,
+    world: ^shapemodel.Shape_World,
+    entity_map: ^Builder_Owned_Entity_Map) -> bool {
     for &record in runtime^.lines[:runtime^.line_count] {
-        if !builder_mark_line_entities(world, &record, &entity_map) {
+        if !builder_mark_line_entities(world, &record, entity_map) {
             return false
         }
     }
+    return true
+}
+
+// Mark every live circle identity in the runtime entity map.
+builder_mark_runtime_circle_entities :: proc(
+    runtime: ^buildermodel.Runtime,
+    world: ^shapemodel.Shape_World,
+    entity_map: ^Builder_Owned_Entity_Map) -> bool {
+    for record in runtime^.circles[:runtime^.circle_count] {
+        if record.entity != 0 && !builder_mark_owned_entity(
+            world, shapemodel.shape_entity_unpack(record.entity), entity_map) {
+            return false
+        }
+    }
+    return true
+}
+
+// Ensure each slot in the owned world suffix has exactly one Builder owner.
+builder_owned_entity_map_is_complete :: proc(
+    entity_map: ^Builder_Owned_Entity_Map, expected_count: int) -> bool {
     for index in 0..<expected_count {
-        if !entity_map.occupied[index] {
+        if !entity_map^.occupied[index] {
             return false
         }
     }
@@ -1475,7 +2147,7 @@ builder_vector_is_finite :: proc(value: geometry.Vector3) -> bool {
 builder_is_ready :: proc(runtime: ^buildermodel.Runtime) -> bool {
     return runtime != nil && runtime^.generation != 0 &&
         runtime^.next_command_id != 0 && runtime^.next_point_id != 0 &&
-        runtime^.next_line_id != 0
+        runtime^.next_line_id != 0 && runtime^.next_circle_id != 0
 }
 
 // Reserve the high-bit request namespace for Builder operation identities.

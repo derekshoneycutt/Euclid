@@ -1011,20 +1011,25 @@ Ui_Builder_Pending_Action :: enum u8 {
     None,
     Select_Point,
     Select_Line,
+    Select_Circle,
     Arm_Point_Tool,
     Arm_Line_Tool,
+    Arm_Circle_Tool,
     Toggle_Tool,
     Clear_Selection,
     Hide_Point,
     Show_Point,
     Hide_Line,
     Show_Line,
+    Hide_Circle,
+    Show_Circle,
 }
 
 Ui_Builder_Pending_Selection_Kind :: enum u8 {
     None,
     Point,
     Line,
+    Circle,
 }
 
 // Ui_Builder_Interaction_State retains Builder scrolling and deferred intent.
@@ -1042,6 +1047,8 @@ Ui_Builder_Interaction_State :: struct {
     pending_point_id: u64,
     pending_line_generation: u64,
     pending_line_id: u64,
+    pending_circle_generation: u64,
+    pending_circle_id: u64,
 }
 
 // Euclid_Ui_Runtime_State composes persistent display-owned UI state.

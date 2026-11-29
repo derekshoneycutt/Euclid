@@ -109,7 +109,7 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "This file needs a newer version of Euclid", "Could not write the file",
     "Point", "On", "Off", "Steel blue", "Pale violet red", "Khaki", "Grey",
     "Brush size", "Brush size: {value}", "Hide", "Show",
-    "Choose Point or Line to begin drawing.", "Click and release on the board to place.",
+    "Choose Point, Line, or Circle to begin drawing.", "Click and release on the board to place.",
     "Selected point", "Constructing point...", "Point construction failed.",
     "Hidden: choosing another shape loses access.", "Builder changes queued.",
     "Builder queue is full.", "Point capacity is full.",
@@ -117,6 +117,10 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Line", "Press and drag on the board to draw a line.", "Selected line",
     "Constructing line...", "Line construction failed.", "Line capacity is full.",
     "Line changes queued.",
+    "Circle", "Press at the center and drag to choose the radius.",
+    "Selected circle", "Constructing circle...", "Circle construction failed.",
+    "Circle capacity is full.", "Circle changes queued.",
+    "The center is too close to the board edge for a circle.",
 }
 
 // Build a complete message fixture with a stable arena owner for consumer tests.

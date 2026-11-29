@@ -10,6 +10,7 @@ import particles "../../particles"
 import modifier "../../animation"
 import shapes "../../shapes"
 import shapemodel "../../shapes/model"
+import math "core:math"
 import testing "core:testing"
 import log "core:log"
 
@@ -24,6 +25,13 @@ builder_test_state_create :: proc(t: ^testing.T) -> ^core.Euclid_General_State {
     })
     testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
     state^.world_pen = pen
+    compass, compass_status := shapes.world_create_compass(&state^.shape_world, {
+        joint1 = {0.5, 0.5, 1.4},
+        joint2 = {0.7, 0.5, 1.4},
+        limb_length = 0.2,
+    })
+    testing.expect_value(t, compass_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_compass = compass
     testing.expect_value(t, builder_begin(state), Builder_Status.Ok)
     return state
 }
@@ -66,6 +74,28 @@ builder_test_complete_line_head :: proc(
     record, status := builder_find_line(&state^.builder, identity)
     testing.expect_value(t, status, Builder_Status.Ok)
     testing.expect_value(t, record^.state, buildermodel.Line_State.Ready)
+}
+
+// Advance one circle construction through the Terminal-default compass duration.
+builder_test_complete_circle_head :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    identity: buildermodel.Circle_Identity) {
+    if !state^.builder.active_operation {
+        testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    }
+    for _ in 0..<450 {
+        state^.fixed_step += 1
+        advance_active_operations(state, 0.02)
+        status := builder_fixed_step(state, true)
+        particles.update_particles(&state^.particle_system, 0.02)
+        if !state^.builder.active_operation {
+            testing.expect_value(t, status, Builder_Status.Ok)
+            break
+        }
+    }
+    record, status := builder_find_circle(&state^.builder, identity)
+    testing.expect_value(t, status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Circle_State.Ready)
 }
 
 // Keep Builder point construction at Terminal's default full-sequence duration.
@@ -126,6 +156,338 @@ builder_line_submission_uses_terminal_default_duration :: proc(t: ^testing.T) {
         buildermodel.Line_Endpoint_Kind.First)
     testing.expect_value(t, state^.builder.lines[0].second_endpoint.endpoint,
         buildermodel.Line_Endpoint_Kind.Second)
+}
+
+// Capture the circle's complete resolved geometry in its FIFO record and job.
+@(test)
+builder_circle_admission_captures_geometry_and_style :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    center: geometry.Vector3 = {0.5, 0.5, 0}
+    circle_color: color.Color_RGBA8 = {12, 34, 56, 255}
+    result := builder_enqueue_circle(
+        state, center, center, circle_color, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    testing.expect_value(t, result.circle.generation, state^.builder.generation)
+    testing.expect_value(t, result.circle.id, u64(1))
+    testing.expect_value(
+        t, result.circle_geometry.radius, buildermodel.BUILDER_CIRCLE_MIN_RADIUS)
+    testing.expect_value(t, result.circle_geometry.center, center)
+    testing.expect_value(t, state^.builder.job_count, 1)
+
+    record, find_status := builder_find_circle(&state^.builder, result.circle)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Circle_State.Pending)
+    testing.expect_value(t, record^.circle_geometry, result.circle_geometry)
+    testing.expect_value(t, record^.color, circle_color)
+    testing.expect_value(t, record^.brush_size, f32(0.08))
+    job := state^.builder.jobs[state^.builder.job_head]
+    testing.expect_value(t, job.kind, buildermodel.Job_Kind.Construct_Circle)
+    testing.expect_value(t, job.circle, result.circle)
+    testing.expect_value(t, job.circle_geometry, result.circle_geometry)
+    testing.expect_value(t, job.identity, result.command)
+}
+
+// Keep the full native circle request at the Terminal compass timing and style.
+@(test)
+builder_circle_submission_uses_terminal_default_duration :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    center: geometry.Vector3 = {0.5, 0.5, 0}
+    result := builder_enqueue_circle(
+        state, center, {0.7, 0.5, 0}, {12, 34, 56, 255}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    job := state^.builder.jobs[state^.builder.job_head]
+    predicted, available := shapemodel.shape_registry_next_entity(
+        &state^.shape_world.registry)
+    testing.expect(t, available)
+    submission := builder_circle_submission(state, job, predicted)
+
+    testing.expect_value(
+        t, submission.modifier_request.kind, modifier.Modifier_Kind.Construct_Circle)
+    testing.expect_value(t, submission.modifier_request.duration, f32(8))
+    testing.expect_value(t, submission.modifier_request.start_position, center)
+    testing.expect_value(
+        t, submission.modifier_request.second_position, (geometry.Vector3{0.7, 0.5, 0}))
+    testing.expect(t, math.abs(submission.modifier_request.radius - 0.2) < 0.000001)
+    testing.expect_value(
+        t, submission.modifier_request.angle, f32(2 * math.PI))
+    testing.expect_value(t, submission.modifier_request.brush, f32(0.08))
+    testing.expect_value(t, submission.modifier_request.color_packed, u32(0xff38220c))
+    testing.expect_value(t, submission.claim_count, 3)
+    testing.expect_value(t, submission.claims[1].identity,
+        shapemodel.shape_entity_pack(state^.world_compass.joint1))
+    testing.expect_value(t, submission.claims[2].identity,
+        shapemodel.shape_entity_pack(state^.world_compass.joint2))
+}
+
+// Construct a captured circle through the native FIFO and commit its arc.
+@(test)
+builder_circle_constructs_with_captured_geometry_and_style :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    center: geometry.Vector3 = {0.4, 0.55, 0}
+    circle_color: color.Color_RGBA8 = {12, 34, 56, 255}
+    result := builder_enqueue_circle(
+        state, center, {0.6, 0.55, 0}, circle_color, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    state^.builder.color = {200, 201, 202, 255}
+    state^.builder.brush_size = 0.9
+
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    record, find_status := builder_find_circle(&state^.builder, result.circle)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect(t, record^.state == buildermodel.Circle_State.Constructing &&
+        record^.entity != 0)
+    progress, found := operations.active_operation_observe(
+        &state^.active_operations, state^.builder.active_reservation.execution)
+    testing.expect(t, found)
+    testing.expect_value(t, progress.duration, f64(8))
+
+    builder_test_complete_circle_head(t, state, result.circle)
+    record, _ = builder_find_circle(&state^.builder, result.circle)
+    arc, arc_found := shapemodel.shape_component_get(
+        &state^.shape_world.arcs, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.entity))
+    transform, transform_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.entity))
+    testing.expect(t, arc_found && transform_found && transform.position == center)
+    testing.expect_value(t, arc.radius, result.circle_geometry.radius)
+    testing.expect_value(t, arc.sweep_theta, f32(2 * math.PI))
+    testing.expect_value(t, record^.color, circle_color)
+    testing.expect_value(t, record^.brush_size, f32(0.08))
+    view := bridge_scene.shape_get_view(state, record^.entity)
+    testing.expect_value(t, view.color, circle_color)
+    testing.expect_value(t, view.brush_size, f32(0.08))
+    testing.expect_value(t, view.visible, u8(1))
+}
+
+// Apply circle inspection changes only after the native construction head completes.
+@(test)
+builder_pending_circle_edits_commit_in_fifo_order :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    initial: color.Color_RGBA8 = {12, 34, 56, 255}
+    changed: color.Color_RGBA8 = {90, 80, 70, 255}
+    result := builder_enqueue_circle(state,
+        {0.4, 0.55, 0}, {0.6, 0.55, 0}, initial, 0.08)
+    _, style_status := builder_enqueue_circle_style(state, result.circle, {
+        color_set = true,
+        color = changed,
+        brush_set = true,
+        brush_size = 0.12,
+    })
+    _, hide_status := builder_enqueue_circle_hide(state, result.circle)
+    _, show_status := builder_enqueue_circle_show(state, result.circle)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    testing.expect_value(t, style_status, Builder_Status.Ok)
+    testing.expect_value(t, hide_status, Builder_Status.Ok)
+    testing.expect_value(t, show_status, Builder_Status.Ok)
+    builder_test_complete_circle_head(t, state, result.circle)
+    record, _ := builder_find_circle(&state^.builder, result.circle)
+    testing.expect_value(t, record^.color, initial)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(t, record^.color, changed)
+    testing.expect_value(t, record^.brush_size, f32(0.12))
+    view := bridge_scene.shape_get_view(state, record^.entity)
+    testing.expect_value(t, view.color, changed)
+    testing.expect_value(t, view.brush_size, f32(0.12))
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, !record^.visible)
+    testing.expect_value(t, bridge_scene.shape_get_view(
+        state, record^.entity).visible, u8(0))
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, record^.visible)
+    testing.expect_value(t, bridge_scene.shape_get_view(
+        state, record^.entity).visible, u8(1))
+}
+
+// Circle edits retain the latest queued geometry across older FIFO commits.
+@(test)
+builder_circle_moves_preserve_fifo_effective_geometry :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    created := builder_enqueue_circle(state,
+        {0.5, 0.5, 0}, {0.7, 0.5, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_circle_head(t, state, created.circle)
+    record, _ := builder_find_circle(&state^.builder, created.circle)
+    moved := builder_enqueue_circle_move(
+        state, created.circle, .Center, {0.3, 0.4, 0}, 0)
+    resized := builder_enqueue_circle_move(
+        state, created.circle, .Radius, {}, 0.8)
+    testing.expect_value(t, moved.status, Builder_Status.Ok)
+    testing.expect_value(t, resized.status, Builder_Status.Ok)
+    testing.expect_value(t, resized.circle_geometry.center, moved.circle_geometry.center)
+    testing.expect_value(t, resized.circle_geometry.radius, f32(0.3))
+    testing.expect_value(t, record^.circle_geometry, created.circle_geometry)
+    testing.expect_value(t, record^.preview_command, resized.command)
+    testing.expect_value(t, builder_fixed_step(state, false), Builder_Status.Ok)
+    testing.expect(t, record^.preview_active)
+    testing.expect_value(t, record^.preview_command, resized.command)
+    builder_test_expect_circle_geometry(t, state, record, moved.circle_geometry)
+    testing.expect_value(t, builder_fixed_step(state, false), Builder_Status.Ok)
+    testing.expect(t, !record^.preview_active)
+    builder_test_expect_circle_geometry(t, state, record, resized.circle_geometry)
+}
+
+// Verify committed scene geometry and interpolation samples match the FIFO record.
+builder_test_expect_circle_geometry :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    record: ^buildermodel.Circle_Record, expected: buildermodel.Circle_Geometry) {
+    entity := shapemodel.shape_entity_unpack(record^.entity)
+    transform, transform_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry, entity)
+    arc, arc_found := shapemodel.shape_component_get(
+        &state^.shape_world.arcs, &state^.shape_world.registry, entity)
+    testing.expect(t, transform_found && arc_found)
+    testing.expect_value(t, record^.circle_geometry, expected)
+    testing.expect_value(t, transform.position, expected.center)
+    testing.expect_value(t, transform.previous_position, expected.center)
+    testing.expect_value(t, arc.radius, expected.radius)
+    testing.expect_value(t, arc.previous_radius, expected.radius)
+}
+
+// Failed and stale circle admissions cannot replace an already accepted preview.
+@(test)
+builder_rejected_circle_move_preserves_accepted_preview :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    created := builder_enqueue_circle(state,
+        {0.5, 0.5, 0}, {0.7, 0.5, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_circle_head(t, state, created.circle)
+    record, _ := builder_find_circle(&state^.builder, created.circle)
+    accepted := builder_enqueue_circle_move(
+        state, created.circle, .Radius, {}, 0.1)
+    stale := builder_enqueue_circle_move(state, {2, created.circle.id},
+        .Center, {0.3, 0.3, 0}, 0)
+    testing.expect_value(t, stale.status, Builder_Status.Stale_Identity)
+    for state^.builder.job_count < buildermodel.BUILDER_JOB_CAPACITY {
+        _, status := builder_enqueue_circle_hide(state, created.circle)
+        testing.expect_value(t, status, Builder_Status.Ok)
+    }
+    rejected := builder_enqueue_circle_move(
+        state, created.circle, .Center, {0.3, 0.3, 0}, 0)
+    testing.expect_value(t, rejected.status, Builder_Status.Queue_Full)
+    testing.expect(t, record^.preview_active)
+    testing.expect_value(t, record^.preview_command, accepted.command)
+    testing.expect_value(t, record^.preview_geometry, accepted.circle_geometry)
+}
+
+// Revalidate queued geometry before the scene transaction and leave the world intact.
+@(test)
+builder_invalid_circle_move_fails_without_scene_mutation :: proc(t: ^testing.T) {
+    previous_logger := context.logger
+    context.logger = log.nil_logger()
+    defer context.logger = previous_logger
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    created := builder_enqueue_circle(state,
+        {0.5, 0.5, 0}, {0.7, 0.5, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_circle_head(t, state, created.circle)
+    record, _ := builder_find_circle(&state^.builder, created.circle)
+    original := record^.circle_geometry
+    accepted := builder_enqueue_circle_move(
+        state, created.circle, .Radius, {}, 0.1)
+    testing.expect_value(t, accepted.status, Builder_Status.Ok)
+    state^.builder.jobs[state^.builder.job_head].circle_geometry.radius = 1
+    testing.expect_value(t,
+        builder_fixed_step(state, false), Builder_Status.Invalid_Argument)
+    testing.expect(t, !record^.preview_active)
+    builder_test_expect_circle_geometry(t, state, record, original)
+}
+
+// A completion cannot retire a preview with a different generation-qualified command.
+@(test)
+builder_circle_completion_preserves_nonmatching_preview :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    created := builder_enqueue_circle(state,
+        {0.5, 0.5, 0}, {0.7, 0.5, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_circle_head(t, state, created.circle)
+    record, _ := builder_find_circle(&state^.builder, created.circle)
+    moved := builder_enqueue_circle_move(
+        state, created.circle, .Center, {0.4, 0.4, 0}, 0)
+    testing.expect_value(t, moved.status, Builder_Status.Ok)
+    record^.preview_command.generation += 1
+    expected := record^.preview_command
+    testing.expect_value(t, builder_fixed_step(state, false), Builder_Status.Ok)
+    testing.expect(t, record^.preview_active)
+    testing.expect_value(t, record^.preview_command, expected)
+}
+
+// Reject circle record and world-capacity exhaustion before publishing native state.
+@(test)
+builder_circle_admission_and_world_capacity_are_bounded :: proc(t: ^testing.T) {
+    previous_logger := context.logger
+    context.logger = log.nil_logger()
+    defer context.logger = previous_logger
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    center: geometry.Vector3 = {0.5, 0.5, 0}
+    state^.builder.job_count = buildermodel.BUILDER_JOB_CAPACITY
+    queue_full := builder_enqueue_circle(
+        state, center, center, {}, 0.08)
+    testing.expect_value(t, queue_full.status, Builder_Status.Queue_Full)
+    testing.expect_value(t, state^.builder.circle_count, 0)
+
+    state^.builder.job_count = 0
+    state^.builder.circle_count = buildermodel.BUILDER_CIRCLE_CAPACITY
+    capacity_full := builder_enqueue_circle(
+        state, center, center, {}, 0.08)
+    testing.expect_value(
+        t, capacity_full.status, Builder_Status.Circle_Capacity_Full)
+    testing.expect_value(
+        t, state^.builder.circle_count, buildermodel.BUILDER_CIRCLE_CAPACITY)
+    state^.builder.circle_count = 0
+
+    result := builder_enqueue_circle(state, center, center, {}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    arcs_count := state^.shape_world.arcs.count
+    state^.shape_world.arcs.count = shapemodel.MAX_SHAPE_ENTITIES
+    testing.expect_value(
+        t, builder_fixed_step(state, true), Builder_Status.Circle_Capacity_Full)
+    state^.shape_world.arcs.count = arcs_count
+    record, find_status := builder_find_circle(&state^.builder, result.circle)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Circle_State.Failed)
+    testing.expect_value(t, record^.entity, u64(0))
+}
+
+// Roll back cancelled circle construction and invalidate its generation identity.
+@(test)
+builder_circle_cancellation_rolls_back_and_restart_stales_identity :: proc(
+    t: ^testing.T) {
+    previous_logger := context.logger
+    context.logger = log.nil_logger()
+    defer context.logger = previous_logger
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    center: geometry.Vector3 = {0.5, 0.5, 0}
+    result := builder_enqueue_circle(
+        state, center, {0.7, 0.5, 0}, {}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    base_count := state^.builder.base_entity_count
+
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(
+        t, state^.shape_world.registry.entity_count, base_count + 1)
+    reservation := state^.builder.active_reservation
+    testing.expect_value(t, active_operation_cancel_on_display(
+        state, reservation.execution), operations.Active_Operation_Status.Ok)
+    testing.expect_value(
+        t, builder_fixed_step(state, true), Builder_Status.Native_Failure)
+    record, find_status := builder_find_circle(&state^.builder, result.circle)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Circle_State.Failed)
+    testing.expect_value(t, record^.entity, u64(0))
+    testing.expect_value(t, state^.shape_world.registry.entity_count, base_count)
+
+    generation := state^.builder.generation
+    testing.expect_value(t, builder_restart(state), Builder_Status.Ok)
+    testing.expect_value(t, state^.builder.generation, generation + 1)
+    _, stale_status := builder_find_circle(&state^.builder, result.circle)
+    testing.expect_value(t, stale_status, Builder_Status.Stale_Identity)
 }
 
 // Construct a captured line through the native FIFO and commit both endpoint transforms.
