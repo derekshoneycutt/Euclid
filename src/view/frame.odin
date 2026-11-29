@@ -544,15 +544,26 @@ builder_enqueue_ui_command :: proc(
     case .Move_Point:
         identity^, status = julia.builder_enqueue_move(
             state, request.point, request.position)
-    case .Move_Line_Endpoint:
-        moved := julia.builder_enqueue_line_endpoint_move(
-            state, request.line, request.endpoint, request.position)
+    case .Move_Line_Endpoint, .Move_Line:
+        moved := builder_enqueue_ui_line_move(state, request)
         identity^ = moved.command
         status = moved.status
     case .None:
         return status
     }
     return status
+}
+
+// Route a line geometry edit to the scheduler's matching admission path.
+builder_enqueue_ui_line_move :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Command_Request) ->
+        julia.Builder_Line_Move_Enqueue_Result {
+    if request.kind == .Move_Line_Endpoint {
+        return julia.builder_enqueue_line_endpoint_move(
+            state, request.line, request.endpoint, request.position)
+    }
+    return julia.builder_enqueue_line_move(state, request.line, request.position)
 }
 
 // Publish command admission and update its matching interaction state.
@@ -577,7 +588,8 @@ builder_update_command_status :: proc(
     if status == .Ok {
         builder^.placement_status = .Point_Queued
         if kind == .Edit_Line_Style || kind == .Hide_Line ||
-            kind == .Show_Line || kind == .Move_Line_Endpoint {
+            kind == .Show_Line || kind == .Move_Line_Endpoint ||
+            kind == .Move_Line {
             builder^.placement_status = .Line_Queued
         }
     } else if status == .Line_Capacity_Full {

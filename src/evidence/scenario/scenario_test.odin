@@ -1030,6 +1030,21 @@ scenario_test_builder_line_observation_and_controls :: proc(t: ^testing.T) {
         observation.queue_head.endpoint == .Second)
 }
 
+// Parse a whole-line FIFO observation without an endpoint selector.
+@(test)
+scenario_test_builder_line_move_observation :: proc(t: ^testing.T) {
+    program: Program
+    source := "{\"assert_builder\":{\"generation\":1,\"point_count\":0," +
+        "\"queue_count\":1,\"selected_point\":0,\"failed\":false," +
+        "\"queue_head\":{\"command_id\":2,\"kind\":\"move_line\"," +
+        "\"line_id\":1}}}\n"
+    testing.expect_value(t, parse(source, &program), Parse_Error.None)
+    testing.expect_value(t, program.commands[0].builder_observation.queue_head.kind,
+        Builder_Queue_Kind.Move_Line)
+    testing.expect(t,
+        !program.commands[0].builder_observation.queue_head.endpoint_present)
+}
+
 // Reject malformed or out-of-range Builder observations before runtime execution.
 @(test)
 scenario_test_builder_payload_validation :: proc(t: ^testing.T) {

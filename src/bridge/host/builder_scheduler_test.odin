@@ -620,6 +620,35 @@ builder_line_endpoint_moves_preserve_fifo_effective_geometry :: proc(t: ^testing
     testing.expect_value(t, record^.preview_command, buildermodel.Command_Identity{})
 }
 
+// Whole-line moves and endpoint edits retain FIFO previews and commit together.
+@(test)
+builder_line_move_orders_with_endpoint_edit :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    line := builder_enqueue_line(
+        state, {0.25, 0.3, 0}, {0.75, 0.3, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_line_head(t, state, line.line)
+    record, _ := builder_find_line(&state^.builder, line.line)
+    first := builder_enqueue_line_endpoint_move(
+        state, line.line, .First, {0.2, 0.4, 0})
+    moved := builder_enqueue_line_move(state, line.line, {0.5, 0.1, 0})
+    testing.expect_value(t, first.status, Builder_Status.Ok)
+    testing.expect_value(t, moved.status, Builder_Status.Ok)
+    testing.expect_value(t, moved.first_position, geometry.Vector3{0.45, 0.5, 0})
+    testing.expect_value(t, moved.second_position, geometry.Vector3{1, 0.4, 0})
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, record^.preview_active)
+    testing.expect_value(t, record^.preview_command, moved.command)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(t, record^.first_position, moved.first_position)
+    testing.expect_value(t, record^.second_position, moved.second_position)
+    testing.expect(t, !record^.preview_active)
+    builder_test_expect_line_transform_position(t, state, record^.first_entity,
+        moved.first_position)
+    builder_test_expect_line_transform_position(t, state, record^.second_entity,
+        moved.second_position)
+}
+
 // Verify committed and previous positions agree to suppress stale interpolation.
 builder_test_expect_line_transform_position :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State,
@@ -654,6 +683,12 @@ builder_rejected_line_endpoint_move_preserves_preview :: proc(t: ^testing.T) {
     rejected := builder_enqueue_line_endpoint_move(
         state, line_result.line, .First, {0.2, 0.5, 0})
     testing.expect_value(t, rejected.status, Builder_Status.Queue_Full)
+    testing.expect_value(t, record^.preview_command, accepted.command)
+    testing.expect_value(t, record^.preview_first, accepted.first_position)
+    testing.expect_value(t, record^.preview_second, accepted.second_position)
+    rejected_move := builder_enqueue_line_move(
+        state, line_result.line, {0.1, 0.1, 0})
+    testing.expect_value(t, rejected_move.status, Builder_Status.Queue_Full)
     testing.expect_value(t, record^.preview_command, accepted.command)
     testing.expect_value(t, record^.preview_first, accepted.first_position)
     testing.expect_value(t, record^.preview_second, accepted.second_position)

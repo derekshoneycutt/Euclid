@@ -34,6 +34,7 @@ Builder_Command_Kind :: enum u8 {
     Show_Line,
     Move_Point,
     Move_Line_Endpoint,
+    Move_Line,
 }
 
 BUILDER_SELECTION_BREATH_PERIOD_SECONDS :: f32(1.6)
@@ -224,7 +225,7 @@ prepare_builder_surface :: proc(
     }
     if !is_builder_selected(state) {
         if state^.builder.gesture_active || state^.builder.drag_active ||
-            state^.builder.line_endpoint_drag_active ||
+            state^.builder.line_endpoint_drag_active || state^.builder.line_drag_active ||
             builder_control_press_id(state^.ui_runtime.input.press_owner.id) {
             builder_release_surface_capture(state)
         }
@@ -1351,6 +1352,14 @@ builder_prepare_board_gesture :: proc(
     }, result) {
         return
     }
+    if builder_continue_line_drag(state, {
+        frame = frame,
+        mouse = mouse,
+        over_board = over_board,
+        shake_enabled = shake_enabled,
+    }, result) {
+        return
+    }
     if builder_continue_pointer_gesture(state, {
         frame = frame,
         mouse = mouse,
@@ -1453,7 +1462,116 @@ builder_begin_pointer_gesture :: proc(
     if builder_try_begin_line_endpoint_drag(state, mouse, shake_enabled) {
         return
     }
+    if builder_try_begin_line_drag(state, mouse, shake_enabled) {
+        return
+    }
     builder_begin_ordinary_pointer_gesture(state, mouse, shake_enabled, result)
+}
+
+// Capture the selected line body before testing overlapping shapes.
+builder_try_begin_line_drag :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    shake_enabled: bool) -> bool {
+    builder := &state^.builder
+    if builder^.selection.kind != .Line || builder^.style_draft_color_dirty ||
+        builder^.style_draft_brush_dirty {
+        return false
+    }
+    line := builder_find_line(builder, builder^.selection.line)
+    if line == nil || line^.state != .Ready || !line^.visible ||
+        line^.identity.generation != builder^.generation {
+        return false
+    }
+    if !builder_selected_line_body_hit(state, line, mouse, shake_enabled) {
+        return false
+    }
+    pointer, valid := projection.cartesian_to_iso_board(
+        mouse, state^.iso_scale, shake_enabled)
+    if !valid {
+        return false
+    }
+    original := builder_effective_line_geometry(builder, line)
+    builder^.line_drag_active = true
+    builder^.line_drag_moved = false
+    builder^.line_drag_line = line^.identity
+    builder^.line_drag_press = mouse
+    builder^.line_drag_pointer = pointer
+    builder^.line_drag_original = original
+    builder^.line_drag_preview = original
+    state^.ui_runtime.input.press_owner = {
+        active = true,
+        kind = .Builder_Placement,
+        id = BUILDER_LINE_DRAG_PRESS_ID,
+    }
+    return true
+}
+
+// Hit-test the selected line using the same stable tolerance as ordinary selection.
+builder_selected_line_body_hit :: proc(
+    state: ^core.Euclid_General_State, line: ^buildermodel.Line_Record,
+    mouse: geometry.Vector2, shake_enabled: bool) -> bool {
+    scale := state^.iso_scale
+    _ = projection.screenshake_apply_origin(&scale, shake_enabled)
+    original := builder_effective_line_geometry(&state^.builder, line)
+    distance := builder_screen_segment_distance_squared(mouse,
+        projection.iso_to_cartesian(original.first, scale),
+        projection.iso_to_cartesian(original.second, scale))
+    radius := max(f32(8), projection.effective_ink_size(
+        line^.brush_size, state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent) + 6)
+    return distance <= radius * radius
+}
+
+// Update a rigid preview and submit its pointer delta on release.
+builder_continue_line_drag :: proc(
+    state: ^core.Euclid_General_State, gesture: Builder_Pointer_Gesture_Input,
+    result: ^Builder_Surface_Preparation) -> bool {
+    builder := &state^.builder
+    if !builder^.line_drag_active {
+        return false
+    }
+    if !builder_line_drag_is_valid(state) {
+        builder_cancel_gesture(state)
+        return true
+    }
+    delta := gesture.mouse - builder^.line_drag_press
+    if delta.x * delta.x + delta.y * delta.y >=
+        BUILDER_DRAG_THRESHOLD * BUILDER_DRAG_THRESHOLD {
+        builder^.line_drag_moved = true
+    }
+    pointer, valid := projection.cartesian_to_iso_board(
+        gesture.mouse, state^.iso_scale, gesture.shake_enabled)
+    resolved, resolved_ok := buildermodel.line_resolve_translation(
+        builder^.line_drag_original, pointer - builder^.line_drag_pointer)
+    valid = valid && resolved_ok
+    if builder^.line_drag_moved && valid {
+        builder^.line_drag_preview = resolved
+    }
+    if uiwidgets.input_frame_left_released(gesture.frame) {
+        if builder^.line_drag_moved && valid && result^.command.kind == .None {
+            result^.command = {
+                kind = .Move_Line,
+                line = builder^.line_drag_line,
+                position = pointer - builder^.line_drag_pointer,
+            }
+        }
+        builder_cancel_gesture(state)
+    } else if !uiwidgets.input_frame_left_down(gesture.frame) {
+        builder_cancel_gesture(state)
+    }
+    return true
+}
+
+// Require the original captured owner and visible selected line to remain valid.
+builder_line_drag_is_valid :: proc(state: ^core.Euclid_General_State) -> bool {
+    builder := &state^.builder
+    owner := state^.ui_runtime.input.press_owner
+    line := builder_find_line(builder, builder^.line_drag_line)
+    return owner.active && owner.kind == .Builder_Placement &&
+        owner.id == BUILDER_LINE_DRAG_PRESS_ID && !builder^.failed &&
+        line != nil && line^.state == .Ready && line^.visible &&
+        builder^.selection.kind == .Line &&
+        builder^.selection.line == builder^.line_drag_line
 }
 
 // Select a hit shape or begin placement with the active tool.
@@ -1947,6 +2065,9 @@ builder_screen_distance_squared :: #force_inline proc(
 builder_effective_line_geometry :: #force_inline proc(
     builder: ^buildermodel.Runtime,
     line: ^buildermodel.Line_Record) -> buildermodel.Line_Geometry {
+    if builder^.line_drag_active && builder^.line_drag_line == line^.identity {
+        return builder^.line_drag_preview
+    }
     if builder^.line_endpoint_drag_active &&
         builder^.line_endpoint_drag_line == line^.identity {
         return builder^.line_endpoint_drag_preview
@@ -2122,6 +2243,12 @@ builder_cancel_gesture :: proc(state: ^core.Euclid_General_State) {
     builder^.line_endpoint_drag_offset = {}
     builder^.line_endpoint_drag_original = {}
     builder^.line_endpoint_drag_preview = {}
+    builder^.line_drag_active = false
+    builder^.line_drag_moved = false
+    builder^.line_drag_line = {}
+    builder^.line_drag_pointer = {}
+    builder^.line_drag_original = {}
+    builder^.line_drag_preview = {}
     builder^.gesture_active = false
     builder^.gesture_tool = .None
     if builder^.placement_phase == .Held {
@@ -2131,7 +2258,8 @@ builder_cancel_gesture :: proc(state: ^core.Euclid_General_State) {
     if owner^.active && owner^.kind == .Builder_Placement &&
         (owner^.id == BUILDER_PLACEMENT_PRESS_ID ||
             owner^.id == BUILDER_DRAG_PRESS_ID ||
-            owner^.id == BUILDER_LINE_ENDPOINT_PRESS_ID) {
+            owner^.id == BUILDER_LINE_ENDPOINT_PRESS_ID ||
+            owner^.id == BUILDER_LINE_DRAG_PRESS_ID) {
         owner^ = {}
     }
 }

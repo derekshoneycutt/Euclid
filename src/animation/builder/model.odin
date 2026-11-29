@@ -89,6 +89,7 @@ Job_Kind :: enum u8 {
     Hide_Line,
     Show_Line,
     Move_Line_Endpoint,
+    Move_Line,
 }
 
 // Hold the per-field style values captured when a command is accepted.
@@ -204,6 +205,13 @@ Runtime :: struct {
     line_endpoint_drag_offset: geometry.Vector3,
     line_endpoint_drag_original: Line_Geometry,
     line_endpoint_drag_preview: Line_Geometry,
+    line_drag_active: bool,
+    line_drag_moved: bool,
+    line_drag_line: Line_Identity,
+    line_drag_press: geometry.Vector2,
+    line_drag_pointer: geometry.Vector3,
+    line_drag_original: Line_Geometry,
+    line_drag_preview: Line_Geometry,
     selected_point: Point_Identity,
     selected_line: Line_Identity,
     selection: Selection,

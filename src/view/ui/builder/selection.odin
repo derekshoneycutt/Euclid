@@ -15,6 +15,7 @@ BUILDER_HIDE_BUTTON_ID :: 8831
 BUILDER_SHOW_BUTTON_ID :: 8832
 BUILDER_DRAG_PRESS_ID :: 8833
 BUILDER_LINE_ENDPOINT_PRESS_ID :: 8834
+BUILDER_LINE_DRAG_PRESS_ID :: 8835
 
 // Return whether the selected catalogue node owns the Builder surface.
 is_builder_selected :: #force_inline proc(state: ^core.Euclid_General_State) -> bool {
@@ -33,6 +34,7 @@ builder_control_press_id :: #force_inline proc(id: int) -> bool {
         id == BUILDER_PLACEMENT_PRESS_ID ||
         id == BUILDER_DRAG_PRESS_ID ||
         id == BUILDER_LINE_ENDPOINT_PRESS_ID ||
+        id == BUILDER_LINE_DRAG_PRESS_ID ||
         id == BUILDER_SCROLLBAR_ID ||
         id == BUILDER_HIDE_BUTTON_ID || id == BUILDER_SHOW_BUTTON_ID
 }

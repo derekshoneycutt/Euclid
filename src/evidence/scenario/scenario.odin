@@ -190,6 +190,7 @@ Builder_Queue_Kind :: enum u8 {
     Hide_Line,
     Show_Line,
     Move_Line_Endpoint,
+    Move_Line,
 }
 
 Builder_Placement_Phase :: enum u8 {
@@ -1003,6 +1004,8 @@ scenario_builder_queue_kind :: proc(
         return .Move, true
     case "move_line_endpoint":
         return .Move_Line_Endpoint, true
+    case "move_line":
+        return .Move_Line, true
     }
     return {}, false
 }

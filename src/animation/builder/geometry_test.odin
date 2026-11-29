@@ -4,6 +4,40 @@ import coregeometry "../../core/geometry"
 import testing "core:testing"
 import math "core:math"
 
+// Clamp one shared translation independently at every edge and corner.
+@(test)
+line_translation_clamps_delta_and_slides :: proc(t: ^testing.T) {
+    line: Line_Geometry = {{0.25, 0.75, 0}, {0.75, 0.25, 0}}
+    requests := [?]coregeometry.Vector3{
+        {-2, 0.1, 0}, {2, -0.1, 0}, {0.1, -2, 0},
+        {-0.1, 2, 0}, {2, 2, 0}, {-2, -2, 0},
+    }
+    expected := [?]coregeometry.Vector3{
+        {-0.25, 0.1, 0}, {0.25, -0.1, 0}, {0.1, -0.25, 0},
+        {-0.1, 0.25, 0}, {0.25, 0.25, 0}, {-0.25, -0.25, 0},
+    }
+    for request, index in requests {
+        actual, ok := line_resolve_translation(line, request)
+        testing.expect(t, ok)
+        testing.expect_value(t, actual.first, line.first + expected[index])
+        testing.expect_value(t, actual.second, line.second + expected[index])
+    }
+    _, nan_ok := line_resolve_translation(line, {math.nan_f32(), 0, 0})
+    _, plane_ok := line_resolve_translation(line, {0, 0, 1})
+    testing.expect(t, !nan_ok && !plane_ok)
+}
+
+// Preserve a valid minimum-length line when float rounding shortens a translation.
+@(test)
+line_translation_keeps_minimum_after_rounding :: proc(t: ^testing.T) {
+    line: Line_Geometry = {{0.0012152016, 0.4, 0}, {0.026215201, 0.4, 0}}
+    translated, ok := line_resolve_translation(line, {0.067023635, 0, 0})
+    testing.expect(t, line_geometry_is_valid(line))
+    testing.expect(t, ok && line_geometry_is_valid(translated))
+    testing.expect(t, math.abs((translated.second.x - line.second.x) -
+        (translated.first.x - line.first.x)) < 0.000001)
+}
+
 // Preserve a board-valid requested endpoint when its distance meets the minimum.
 @(test)
 line_geometry_preserves_long_creation_gesture :: proc(t: ^testing.T) {

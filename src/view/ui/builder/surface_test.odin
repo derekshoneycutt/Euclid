@@ -826,6 +826,106 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     testing.expect_value(t, builder_hit_test(state, mouse), buildermodel.Selection{})
 }
 
+// The selected line body beats overlapping shapes and commits outside the board.
+@(test)
+builder_line_body_drag_clamps_and_commits_outside :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(state, {0.25, 0.3, 0}, {0.75, 0.5, 0})
+    midpoint: geometry.Vector3 = {0.5, 0.4, 0}
+    press := builder_surface_test_screen(state, midpoint) + {0, 2}
+    result: Builder_Surface_Preparation
+    builder_select_line(&state^.builder, line)
+    _ = builder_surface_test_point(state)
+    state^.builder.points[0].creation_order = 2
+    state^.builder.points[0].position = midpoint
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.line_drag_active)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press + {2, 0}, {}, {.Left}, {}), &result)
+    testing.expect(t, !state^.builder.line_drag_moved)
+    outside: geometry.Vector2 = {-500, -500}
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(outside, {}, {.Left}, {}), &result)
+    preview := state^.builder.line_drag_preview
+    original := state^.builder.line_drag_original
+    testing.expect(t, buildermodel.line_geometry_is_valid(preview))
+    testing.expect(t, preview.first != original.first)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(outside, {}, {}, {.Left}), &result)
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.Move_Line)
+    testing.expect_value(t, result.command.line, line)
+    resolved, ok := buildermodel.line_resolve_translation(
+        original, result.command.position)
+    testing.expect(t, ok)
+    testing.expect_value(t, resolved, preview)
+    testing.expect(t, !state^.builder.line_drag_active)
+}
+
+// Cancel a body drag without losing an earlier accepted line preview.
+@(test)
+builder_line_body_drag_cancel_preserves_queued_preview :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(state, {0.25, 0.3, 0}, {0.75, 0.5, 0})
+    builder_select_line(&state^.builder, line)
+    record := &state^.builder.lines[0]
+    record^.preview_active = true
+    record^.preview_command = {1, 4}
+    record^.preview_first = {0.3, 0.3, 0}
+    record^.preview_second = {0.8, 0.5, 0}
+    press := builder_surface_test_screen(state, {0.55, 0.4, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press + {40, 20}, {}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.line_drag_active)
+    events := [?]input.Input_Event{{
+        kind = .Press,
+        key = .Escape,
+    }}
+    frame := builder_surface_test_frame(press, {}, {.Left}, {})
+    frame.events = events[:]
+    builder_prepare_board_gesture(state, frame, &result)
+    testing.expect(t, !state^.builder.line_drag_active && record^.preview_active)
+    testing.expect_value(t, record^.preview_command, buildermodel.Command_Identity{1, 4})
+    testing.expect_value(t, record^.preview_first, geometry.Vector3{0.3, 0.3, 0})
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
+}
+
+// Keep the grabbed screen-space offset and reject an invalid release projection.
+@(test)
+builder_line_body_drag_tracks_offset_and_cancels_invalid_release :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(state, {0.25, 0.3, 0}, {0.75, 0.5, 0})
+    builder_select_line(&state^.builder, line)
+    press := builder_surface_test_screen(state, {0.5, 0.4, 0}) + {0, 3}
+    moved := press + geometry.Vector2{40, 10}
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(moved, {}, {.Left}, {}), &result)
+    original := state^.builder.line_drag_original
+    preview := state^.builder.line_drag_preview
+    first_delta := builder_surface_test_screen(state, preview.first) -
+        builder_surface_test_screen(state, original.first)
+    second_delta := builder_surface_test_screen(state, preview.second) -
+        builder_surface_test_screen(state, original.second)
+    testing.expect(t, builder_screen_distance_squared(first_delta, moved - press) < 0.01)
+    testing.expect(t,
+        builder_screen_distance_squared(second_delta, moved - press) < 0.01)
+    state^.iso_scale.half_scale = 0
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(moved, {}, {}, {.Left}), &result)
+    testing.expect(t, !state^.builder.line_drag_active)
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
+}
+
 // Capture either selected endpoint, preserve its grab offset, and fix its mate.
 @(test)
 builder_line_endpoint_drag_moves_one_endpoint_at_a_time :: proc(t: ^testing.T) {

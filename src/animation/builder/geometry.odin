@@ -61,6 +61,54 @@ line_resolve_endpoint_move :: proc(
     return resolved, line_geometry_is_valid(resolved)
 }
 
+// Translate a line rigidly within the board, allowing motion along its edges.
+line_resolve_translation :: proc(
+    line: Line_Geometry, requested: coregeometry.Vector3) -> (Line_Geometry, bool) {
+    if !line_geometry_is_valid(line) || !line_vector_is_finite(requested) ||
+        requested.z != 0 {
+        return {}, false
+    }
+    delta: coregeometry.Vector3 = {
+        clamp(requested.x, max(-line.first.x, -line.second.x),
+            min(1 - line.first.x, 1 - line.second.x)),
+        clamp(requested.y, max(-line.first.y, -line.second.y),
+            min(1 - line.first.y, 1 - line.second.y)),
+        0,
+    }
+    resolved: Line_Geometry = {line.first + delta, line.second + delta}
+    if !line_geometry_is_valid(resolved) {
+        resolved = line_translation_repair_rounding(resolved)
+    }
+    return resolved, line_geometry_is_valid(resolved)
+}
+
+// Correct representational shortening of a minimum-length translated line.
+line_translation_repair_rounding :: proc(line: Line_Geometry) -> Line_Geometry {
+    result := line
+    axis := 0
+    if math.abs(line.second.y - line.first.y) >
+        math.abs(line.second.x - line.first.x) {
+        axis = 1
+    }
+    increasing := result.second[axis] >= result.first[axis]
+    for _ in 0..<8 {
+        if line_geometry_is_valid(result) {
+            break
+        }
+        target: f32 = 0
+        if increasing {
+            target = 1
+        }
+        next := math.nextafter_f32(result.second[axis], target)
+        if next != result.second[axis] {
+            result.second[axis] = next
+        } else {
+            result.first[axis] = math.nextafter_f32(result.first[axis], 1 - target)
+        }
+    }
+    return result
+}
+
 // Resolve fixed and moving endpoint positions for one typed endpoint identity.
 line_fixed_and_moving_positions :: proc(
     line: Line_Geometry,

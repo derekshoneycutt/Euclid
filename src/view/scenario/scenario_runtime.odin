@@ -1531,6 +1531,8 @@ scenario_builder_queue_kind :: proc(
         return .Move
     case .Move_Line_Endpoint:
         return .Move_Line_Endpoint
+    case .Move_Line:
+        return .Move_Line
     }
     return .Construct
 }

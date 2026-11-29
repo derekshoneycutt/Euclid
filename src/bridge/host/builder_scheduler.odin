@@ -56,7 +56,7 @@ Builder_Line_Enqueue_Result :: struct {
     status: Builder_Status,
 }
 
-// Return the resolved geometry and admission outcome for one endpoint move.
+// Return the resolved geometry and admission outcome for one line move.
 Builder_Line_Move_Enqueue_Result :: struct {
     command: buildermodel.Command_Identity,
     first_position: geometry.Vector3,
@@ -410,13 +410,54 @@ builder_enqueue_line_endpoint_move :: proc(
             status = .Invalid_Argument,
         }
     }
-    job: buildermodel.Job = {
+    return builder_enqueue_resolved_line_move(state, record, {
         kind = .Move_Line_Endpoint,
         line = line,
         endpoint = endpoint,
         first_position = resolved.first,
         second_position = resolved.second,
+    })
+}
+
+// Resolve a rigid move against the latest accepted line geometry.
+builder_enqueue_line_move :: proc(
+    state: ^core.Euclid_General_State, line: buildermodel.Line_Identity,
+    delta: geometry.Vector3) -> Builder_Line_Move_Enqueue_Result {
+    if state == nil {
+        return {
+            status = .Invalid_Argument,
+        }
     }
+    record, status := builder_find_line(&state^.builder, line)
+    if status != .Ok {
+        return {
+            status = status,
+        }
+    }
+    if record^.state != .Ready || record^.shape_entity == 0 {
+        return {
+            status = .Invalid_State,
+        }
+    }
+    resolved, valid := buildermodel.line_resolve_translation(
+        builder_line_effective_geometry(record), delta)
+    if !valid {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    return builder_enqueue_resolved_line_move(state, record, {
+        kind = .Move_Line,
+        line = line,
+        first_position = resolved.first,
+        second_position = resolved.second,
+    })
+}
+
+// Publish a line preview only after its complete geometry enters the FIFO.
+builder_enqueue_resolved_line_move :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Line_Record,
+    job: buildermodel.Job) -> Builder_Line_Move_Enqueue_Result {
     identity, enqueue_status := builder_enqueue_job(state, job)
     if enqueue_status != .Ok {
         return {
@@ -424,13 +465,13 @@ builder_enqueue_line_endpoint_move :: proc(
         }
     }
     record^.preview_active = true
-    record^.preview_first = resolved.first
-    record^.preview_second = resolved.second
+    record^.preview_first = job.first_position
+    record^.preview_second = job.second_position
     record^.preview_command = identity
     return {
         command = identity,
-        first_position = resolved.first,
-        second_position = resolved.second,
+        first_position = job.first_position,
+        second_position = job.second_position,
         status = .Ok,
     }
 }
@@ -762,7 +803,7 @@ builder_job_is_line_edit :: #force_inline proc(
     kind: buildermodel.Job_Kind) -> bool {
     return kind == .Edit_Line_Style ||
         kind == .Hide_Line || kind == .Show_Line ||
-        kind == .Move_Line_Endpoint
+        kind == .Move_Line_Endpoint || kind == .Move_Line
 }
 
 // Capture the line's style or visibility without publishing record state early.
@@ -778,7 +819,7 @@ builder_capture_line_job :: proc(
     case .Show_Line:
         return bridge_scene.shape_set_visible(
             state, record^.shape_entity, 1) == bridgemodel.BRIDGE_STATUS_OK
-    case .Move_Line_Endpoint:
+    case .Move_Line_Endpoint, .Move_Line:
         return builder_capture_line_positions(state, record, job)
     }
     return false
@@ -799,7 +840,7 @@ builder_apply_line_record_edit :: proc(
         record^.visible = false
     case .Show_Line:
         record^.visible = true
-    case .Move_Line_Endpoint:
+    case .Move_Line_Endpoint, .Move_Line:
         record^.first_position = job.first_position
         record^.second_position = job.second_position
     }
@@ -833,7 +874,7 @@ builder_commit_line_edit :: proc(
         record^.shape_entity == 0 {
         return builder_fail_head(state, .Line_Not_Found)
     }
-    if job.kind == .Move_Line_Endpoint &&
+    if (job.kind == .Move_Line_Endpoint || job.kind == .Move_Line) &&
         !buildermodel.line_geometry_is_valid({
             first = job.first_position,
             second = job.second_position,
@@ -849,7 +890,7 @@ builder_commit_line_edit :: proc(
         return builder_fail_head(state, .Native_Failure)
     }
     builder_apply_line_record_edit(record, job)
-    if job.kind == .Move_Line_Endpoint {
+    if job.kind == .Move_Line_Endpoint || job.kind == .Move_Line {
         builder_line_previous_positions(state, record, job)
         if record^.preview_command == job.identity {
             record^.preview_active = false
