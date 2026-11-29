@@ -78,6 +78,7 @@ document_layout_test_semantics :: proc(fixture: ^Document_Layout_Test_Fixture) {
             glyph_start = 0,
             glyph_count = 2,
             base_pixel_size = 16,
+            column_advance = 10,
             width = 40,
             ascent = 12,
             descent = 3,
@@ -89,6 +90,7 @@ document_layout_test_semantics :: proc(fixture: ^Document_Layout_Test_Fixture) {
             glyph_start = 2,
             glyph_count = 1,
             base_pixel_size = 16,
+            column_advance = 10,
             width = 10,
             ascent = 12,
             descent = 3,
@@ -127,6 +129,8 @@ document_layout_test_runtime :: proc(
     document_layout_test_semantics(fixture)
     runtime^.content.document_blocks = fixture^.blocks[:]
     runtime^.content.document_inlines = fixture^.inlines[:]
+    text: string = "abcd efghijklmnopq"
+    runtime^.content.document_text = transmute([]u8)text
     cache := &runtime^.compile_cache
     cache^.document_shaped_runs = fixture^.runs[:]
     cache^.document_shaped_glyphs = fixture^.glyphs[:3]
@@ -261,6 +265,94 @@ document_layout_builders_enforce_all_output_limits :: proc(t: ^testing.T) {
         storage.Bounded_Builder_Status.Limit_Exceeded)
 }
 
+// Prose selection uses rendered codepoint columns, not unrelated glyph advances.
+@(test)
+document_layout_copy_clusters_use_rendered_columns :: proc(t: ^testing.T) {
+    arena: storage.Arena_Owner
+    testing.expect(t, storage.arena_owner_init(&arena, 2*uint(mem.Megabyte)))
+    defer storage.arena_owner_destroy(&arena)
+    text: string = "αfi"
+    builders: Document_Layout_Builders = {
+        text = transmute([]u8)text,
+    }
+    testing.expect_value(t, document_layout_builders_init(&builders, &arena),
+        storage.Bounded_Builder_Status.Ok)
+    cache := new(dynviewmodel.Dynview_Compile_Cache, context.allocator)
+    defer free(cache, context.allocator)
+    runs: [1]dynviewmodel.Dynview_Document_Shaped_Run = {{
+        text_count = 4,
+        glyph_count = 2,
+        base_pixel_size = 16,
+        column_advance = 10,
+    }}
+    glyphs: [2]fontmodel.Shaped_Glyph = {
+        {
+            cluster = 0,
+            x_advance = 64,
+        },
+        {
+            cluster = 2,
+            x_advance = 64,
+        },
+    }
+    cache^.document_shaped_runs = runs[:]
+    cache^.document_shaped_glyphs = glyphs[:]
+    cache^.last_font_size = 16
+    item: dynviewmodel.Dynview_Document_Layout_Item = {
+        shaped_run_index = 0,
+        x = 3,
+        width = 30,
+    }
+
+    status := document_layout_append_prose_copy_targets(cache, &builders, item)
+
+    testing.expect_value(t, status, storage.Bounded_Builder_Status.Ok)
+    testing.expect_value(t, builders.copy_targets.count, 2)
+    targets := builders.copy_targets.storage[:builders.copy_targets.count]
+    testing.expect_value(t, targets[0].x, f32(3))
+    testing.expect_value(t, targets[0].width, f32(10))
+    testing.expect_value(t, targets[0].count, 2)
+    testing.expect_value(t, targets[1].x, f32(13))
+    testing.expect_value(t, targets[1].width, f32(20))
+    testing.expect_value(t, targets[1].count, 2)
+}
+
+// Only discarded semantic spaces create soft-wrap copy separators.
+@(test)
+document_layout_wrap_separator_uses_skipped_nodes :: proc(t: ^testing.T) {
+    lines: [1]dynviewmodel.Dynview_Document_Layout_Line = {{
+        node_start = 0,
+        node_count = 1,
+        block_index = 0,
+    }}
+    nodes: [2]dynviewmodel.Dynview_Document_Layout_Node
+    builders: Document_Layout_Builders = {}
+    builders.lines.storage = lines[:]
+    builders.lines.count = 1
+    builders.nodes.storage = nodes[:]
+    builders.nodes.count = len(nodes)
+    builders.nodes.storage[1] = {
+        kind = .Glue,
+        inline_index = 1,
+        text_count = 1,
+    }
+    line: dynviewmodel.Dynview_Document_Layout_Line = {
+        node_start = 2,
+        block_index = 0,
+    }
+    separator := document_layout_line_selection_separator(&builders, 1, line)
+    testing.expect_value(t, separator,
+        dynviewmodel.Dynview_Document_Selection_Separator.Space)
+    builders.nodes.storage[1].kind = .Penalty
+    separator = document_layout_line_selection_separator(&builders, 1, line)
+    testing.expect_value(t, separator,
+        dynviewmodel.Dynview_Document_Selection_Separator.None)
+    builders.nodes.storage[1].kind = .Forced_Break
+    separator = document_layout_line_selection_separator(&builders, 1, line)
+    testing.expect_value(t, separator,
+        dynviewmodel.Dynview_Document_Selection_Separator.Line)
+}
+
 // Require canonical copy targets and nonoverlapping vertical placement.
 document_layout_expect_mixed_copy_and_bounds :: proc(
     t: ^testing.T, cache: ^dynviewmodel.Dynview_Compile_Cache) {
@@ -320,6 +412,19 @@ document_layout_builds_mixed_measured_records :: proc(t: ^testing.T) {
     document_layout_expect_mixed_records(t, status, &runtime^.compile_cache)
 }
 
+// Check the wide line's rendered space and its matching selection target.
+document_layout_expect_wide_space :: proc(
+    t: ^testing.T, cache: ^dynviewmodel.Dynview_Compile_Cache) {
+
+    testing.expect_value(t, cache^.document_layout_lines[0].width, f32(90))
+    items := cache^.document_layout_items
+    testing.expect_value(t, items[1].width, f32(10))
+    testing.expect_value(t, items[2].x-(items[0].x+items[0].width), f32(10))
+    targets := cache^.document_layout_copy_targets
+    testing.expect_value(t, targets[2].x, items[1].x)
+    testing.expect_value(t, targets[2].width, f32(10))
+}
+
 // Verify changing only panel width deterministically reflows measured prose.
 @(test)
 document_layout_reflows_from_pixel_width :: proc(t: ^testing.T) {
@@ -341,6 +446,7 @@ document_layout_reflows_from_pixel_width :: proc(t: ^testing.T) {
         glyph_start = 3,
         glyph_count = 1,
         base_pixel_size = 16,
+        column_advance = 10,
         width = 40,
         ascent = 12,
         descent = 3,
@@ -362,6 +468,7 @@ document_layout_reflows_from_pixel_width :: proc(t: ^testing.T) {
     runtime^.compile_cache.last_panel_width = 122
     wide_status := rebuild_document_layout_cache(runtime, &cache_owner)
     wide_lines := len(runtime^.compile_cache.document_layout_lines)
+    document_layout_expect_wide_space(t, &runtime^.compile_cache)
     storage.arena_owner_reset(&cache_owner)
     runtime^.compile_cache.last_panel_width = 95
     narrow_status := rebuild_document_layout_cache(runtime, &cache_owner)
@@ -373,9 +480,35 @@ document_layout_reflows_from_pixel_width :: proc(t: ^testing.T) {
     targets := runtime^.compile_cache.document_layout_copy_targets
     testing.expect_value(t, targets[len(targets)-1].line_index, 1)
     testing.expect_value(t, targets[len(targets)-1].separator_before,
-        dynviewmodel.Dynview_Document_Selection_Separator.None)
+        dynviewmodel.Dynview_Document_Selection_Separator.Space)
     testing.expect_value(t, targets[len(targets)-1].x, f32(0))
     testing.expect_value(t, targets[len(targets)-1].offset, 5)
+}
+
+// Natural-width prose keeps the authored horizontal block alignment.
+@(test)
+document_layout_preserves_prose_alignment :: proc(t: ^testing.T) {
+    runtime_owner, cache_owner: storage.Arena_Owner
+    fixture: Document_Layout_Test_Fixture
+    runtime := document_layout_test_runtime(t, &runtime_owner, &fixture)
+    defer storage.arena_owner_destroy(&runtime_owner)
+    fixture.blocks[0].inline_count = 1
+    fixture.blocks[0].no_indent = true
+    runtime^.compile_cache.last_panel_width = 136
+    testing.expect(t, storage.arena_owner_init(&cache_owner, 2*uint(mem.Megabyte)))
+    defer storage.arena_owner_destroy(&cache_owner)
+    alignments: [3]dynviewmodel.Dynview_Document_Alignment = {
+        .Left, .Center, .Right}
+    offsets: [3]f32 = {0, 40, 80}
+    for alignment, index in alignments {
+        fixture.blocks[0].alignment = alignment
+        status := rebuild_document_layout_cache(runtime, &cache_owner)
+        testing.expect_value(t, status, storage.Bounded_Builder_Status.Ok)
+        line := runtime^.compile_cache.document_layout_lines[0]
+        testing.expect_value(t, line.width, f32(40))
+        testing.expect_value(t, line.x, offsets[index])
+        storage.arena_owner_reset(&cache_owner)
+    }
 }
 
 // Verify no-indent controls both the first-line measure and positioned origin.
@@ -483,6 +616,7 @@ document_layout_list_item_fixture :: proc(
             text_count = 1,
             glyph_count = 1,
             base_pixel_size = 16,
+            column_advance = 8,
             width = 8,
             ascent = 12,
             descent = 3,
@@ -494,6 +628,7 @@ document_layout_list_item_fixture :: proc(
             glyph_start = 1,
             glyph_count = 1,
             base_pixel_size = 16,
+            column_advance = 10,
             width = 40,
             ascent = 12,
             descent = 3,

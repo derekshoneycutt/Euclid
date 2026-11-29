@@ -231,6 +231,123 @@ dynview_selection_test_composes_only_authored_separators :: proc(t: ^testing.T) 
         }), "c\n\nd")
 }
 
+// Copy a soft-wrap space only when the selection crosses its boundary.
+@(test)
+dynview_selection_test_copies_soft_wrap_space :: proc(t: ^testing.T) {
+    source: string = "alphabeta"
+    text := transmute([]u8)source
+    targets: []dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        {
+            offset = 0,
+            count = 5,
+        },
+        {
+            offset = 5,
+            count = 4,
+            separator_before = .Space,
+        },
+    }
+    forward := dynview_document_selection_text(text, targets, {0}, {2})
+    reverse := dynview_document_selection_text(text, targets, {2}, {0})
+    suffix := dynview_document_selection_text(text, targets, {1}, {2})
+    prefix := dynview_document_selection_text(text, targets, {0}, {1})
+    testing.expect_value(t, forward, "alpha beta")
+    testing.expect_value(t, reverse, "alpha beta")
+    testing.expect_value(t, suffix, "beta")
+    testing.expect_value(t, prefix, "alpha")
+}
+
+// Multiple soft wraps remain spaces while an explicit break remains a newline.
+@(test)
+dynview_selection_test_copies_mixed_line_boundaries :: proc(t: ^testing.T) {
+    source: string = "abcd"
+    text := transmute([]u8)source
+    targets: []dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        {
+            offset = 0,
+            count = 1,
+        },
+        {
+            offset = 1,
+            count = 1,
+            separator_before = .Space,
+        },
+        {
+            offset = 2,
+            count = 1,
+            separator_before = .Space,
+        },
+        {
+            offset = 3,
+            count = 1,
+            separator_before = .Line,
+        },
+    }
+    testing.expect_value(t, dynview_document_selection_text(
+        text, targets, {0}, {4}), "a b c\nd")
+    testing.expect_value(t, dynview_document_selection_text(
+        text, targets, {3}, {1}), "b c")
+}
+
+// Pointer boundaries split the real width of one selectable space.
+@(test)
+dynview_selection_test_hits_space_midpoint :: proc(t: ^testing.T) {
+    targets: []dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        {
+            x = 0,
+            y = 0,
+            width = 10,
+            height = 20,
+        },
+        {
+            x = 10,
+            y = 0,
+            width = 10,
+            height = 20,
+        },
+        {
+            x = 20,
+            y = 0,
+            width = 10,
+            height = 20,
+        },
+    }
+    view: Dynview_Selection_View = {
+        panel = {0, 0, 100, 40},
+    }
+    before := dynview_document_hit_boundary(targets, view, {12, 10})
+    after := dynview_document_hit_boundary(targets, view, {18, 10})
+    testing.expect_value(t, before.unit_index, 1)
+    testing.expect_value(t, after.unit_index, 2)
+}
+
+// Reflow invalidates target indices even if their total count did not change.
+@(test)
+dynview_selection_test_reflow_invalidates_indices :: proc(t: ^testing.T) {
+    runtime := new(dynviewmodel.Dynview_System, context.allocator)
+    defer free(runtime, context.allocator)
+    documents: [1]dynviewmodel.Dynview_Document
+    targets: [2]dynviewmodel.Dynview_Document_Layout_Copy_Target
+    runtime^.content.documents = documents[:]
+    runtime^.compile_cache.document_layout_is_valid = true
+    runtime^.compile_cache.document_layout_copy_targets = targets[:]
+    runtime^.compile_cache.document_layout_revision = 7
+    selection: dynviewmodel.Dynview_Selection_State = {
+        mode = .Semantic_Document,
+        revision = 7,
+        anchor = {0},
+        head = {2},
+        active = true,
+    }
+
+    runtime^.compile_cache.document_layout_revision = 8
+    content := dynview_selection_content(runtime, "")
+    dynview_selection_reconcile(&selection, content)
+
+    testing.expect(t, !selection.active)
+    testing.expect_value(t, selection.revision, u64(8))
+}
+
 // Verify generated list labels copy beside bodies with one newline per item.
 @(test)
 dynview_selection_test_composes_list_items :: proc(t: ^testing.T) {

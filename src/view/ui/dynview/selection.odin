@@ -118,7 +118,7 @@ dynview_selection_content :: proc(
     }
     revision := runtime^.content.revision
     if dynlayout.document_layout_is_authoritative(runtime) {
-        return {.Semantic_Document, revision,
+        return {.Semantic_Document, runtime^.compile_cache.document_layout_revision,
             len(runtime^.compile_cache.document_layout_copy_targets)}
     }
     if runtime^.content.presentation_mime == .Text_Plain {

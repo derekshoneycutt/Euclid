@@ -249,8 +249,13 @@ prose_shaping_service :: proc(
         if !ready || !raster_ready {
             return {}
         }
+        face := font.cache_borrow(&data^.state^.font_cache, identity.key)
+        if face.space_advance <= 0 || face.base_size <= 0 {
+            return {}
+        }
         result.fonts[key_index] = {
-            identity.key, identity.generation, raster_metrics.ascent}
+            identity.key, identity.generation, raster_metrics.ascent,
+            f32(face.space_advance)*result.base_pixel_size/f32(face.base_size)}
     }
     return result
 }

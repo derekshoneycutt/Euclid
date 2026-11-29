@@ -2792,7 +2792,7 @@ document_prose_content :: proc(
     ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Document_Layout_Item) -> Document_Prose_Content {
     run, run_valid := document_prose_shaped_run(ctx, item)
-    if !run_valid {
+    if !run_valid || run.base_pixel_size <= 0 || run.column_advance <= 0 {
         return {}
     }
     if run.text_offset < 0 || run.text_count <= 0 ||
@@ -2801,12 +2801,7 @@ document_prose_content :: proc(
     }
     text := string(ctx.runtime^.content.document_text[
         run.text_offset:run.text_offset+run.text_count])
-    column_advance, advance_valid := viewtext.ui_text_column_advance(
-        font.cache_borrow(&ctx.state^.font_cache, run.effective_font_key),
-        ctx.font_size)
-    if !advance_valid {
-        return {}
-    }
+    column_advance := run.column_advance*ctx.font_size/run.base_pixel_size
     return {run, text, column_advance, true}
 }
 

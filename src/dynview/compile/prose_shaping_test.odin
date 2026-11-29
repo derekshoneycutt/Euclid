@@ -58,9 +58,9 @@ prose_shaping_test_service :: proc(
         glyph_workspace = workspace,
     }
     for index in 0..<DOCUMENT_PROSE_FONT_COUNT {
-        result.fonts[index] = {.Regular, 7, 24}
+        result.fonts[index] = {.Regular, 7, 24, 16}
     }
-    result.fonts[int(fontmodel.Font_Key.Bold)] = {.Bold, 11, 25}
+    result.fonts[int(fontmodel.Font_Key.Bold)] = {.Bold, 11, 25, 16}
     return result
 }
 
@@ -120,6 +120,7 @@ prose_shaping_test_append :: proc(
         effective_font_key = .Regular,
         font_generation = 7,
         base_pixel_size = 32,
+        column_advance = 16,
         raster_ascent = 24,
         width = 16,
         ascent = 20,
@@ -244,7 +245,7 @@ document_prose_shaping_measures_semantic_inlines_deterministically :: proc(
         testing.expect_value(t,
             runtime^.compile_cache.document_shaped_glyphs[index], first_glyphs[index])
     }
-    testing.expect_value(t, first_runs[1].width, f32(1))
+    testing.expect_value(t, first_runs[1].width, f32(16))
     testing.expect_value(t, first_glyphs[1].cluster, u32(0))
     testing.expect_value(t, first_runs[2].requested_font_key, fontmodel.Font_Key.Bold)
     testing.expect_value(t, first_runs[2].effective_font_key, fontmodel.Font_Key.Bold)

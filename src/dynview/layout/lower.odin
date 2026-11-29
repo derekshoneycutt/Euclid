@@ -7,6 +7,7 @@ import storage "../../core/storage"
 
 // Mutable bounded storage for one semantic document layout transaction.
 Document_Layout_Builders :: struct {
+    text: []u8,
     nodes: storage.Bounded_Element_Builder(dynviewmodel.Dynview_Document_Layout_Node),
     blocks: storage.Bounded_Element_Builder(dynviewmodel.Dynview_Document_Layout_Block),
     lines: storage.Bounded_Element_Builder(dynviewmodel.Dynview_Document_Layout_Line),
@@ -116,8 +117,6 @@ document_prose_node :: proc(
         width = run^.width*scale,
         ascent = run^.ascent*scale,
         descent = run^.descent*scale,
-        stretch = run^.width*scale*0.5 if kind == .Glue else 0,
-        shrink = run^.width*scale/3 if kind == .Glue else 0,
         break_allowed = break_allowed,
     }, true
 }

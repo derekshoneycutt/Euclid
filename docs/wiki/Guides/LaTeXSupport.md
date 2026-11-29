@@ -205,26 +205,11 @@ inserted by the application.
 
 ## Document Line Breaking
 
-Paragraph layout searches legal semantic spaces and explicit penalties for the
-lowest-demerit complete line sequence. Cubic line badness uses each space's measured
-stretch and shrink, semantic penalties influence candidate selection, and abrupt
-changes between tight, normal, loose, and very loose lines receive an additional cost.
-Forced breaks terminate the current search path. Hyphenation is not supported.
-
-Interior paragraph lines remain left anchored and adjust their breakable spaces to the
-available width. Stretch uses the measured stretch ratio; shrink stops at the measured
-shrink capacity. Final lines and lines ending at an explicit forced break remain ragged
-with natural spacing. Centered and right-aligned display blocks retain their block
-alignment after line breaking. Ordinary left-aligned paragraphs reserve a one-em
-first-line indent during breaking and placement; `\noindent` and alignment environments
-suppress that reservation. An indivisible sequence wider than the available measure is
-retained as an explicit overfull line.
-
-Search storage and work are bounded: one candidate per layout node plus the terminal
-boundary, four fitness states per candidate, and at most 1,048,576 transition checks per
-block. Candidate, state, or work exhaustion discards the incomplete search and runs the
-deterministic last-fitting greedy breaker over the complete block. Greedy fallback uses
-natural spacing and preserves the same forced-break and overfull-atom behavior.
+Prose uses natural-width spaces and last-fitting greedy line breaks, with block
+alignment applied after breaking. See
+[`greedy.odin`](../../../src/dynview/layout/greedy.odin) and
+[`document_build.odin`](../../../src/dynview/layout/document_build.odin) for the
+layout and copy-separator implementation.
 
 Inline and display math select different TeX math styles. `$...$` and `\(...\)`
 compile at Text style; `$$...$$` and `\[...\]` compile at Display style. Text style

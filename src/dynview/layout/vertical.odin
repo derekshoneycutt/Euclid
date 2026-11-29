@@ -196,10 +196,9 @@ document_place_line_contents :: proc(
         if target.item_index < 0 || target.item_index >= builders^.items.count {
             return false
         }
-        item := builders^.items.storage[target.item_index]
         target.x += line.x
-        target.y = item.top
-        target.height = item.ascent+item.descent
+        target.y = line.top
+        target.height = line.bottom-line.top
     }
     return true
 }

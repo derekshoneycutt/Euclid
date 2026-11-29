@@ -93,19 +93,18 @@ document_greedy_line_end :: proc(
 
     width: f32
     last_break := -1
-    for index in start..<len(nodes) {
+    content_start := document_skip_leading_glue(nodes, start, len(nodes))
+    for index in content_start..<len(nodes) {
         node := nodes[index]
         if node.kind == .Forced_Break {
             return index+1
         }
         next_width := width + node.width
-            if next_width > available_width && index > start {
-                if last_break > start {
-                    return last_break
-                }
+        if node.kind == .Box && next_width > available_width && last_break > start {
+            return last_break
         }
         width = next_width
-        if document_node_allows_break(node) {
+        if index > content_start && document_node_allows_break(node) {
             last_break = index+1
         }
     }

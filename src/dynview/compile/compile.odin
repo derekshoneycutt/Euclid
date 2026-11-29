@@ -615,11 +615,7 @@ compile_if_needed :: proc(
         return
     }
 
-    if !compile_is_needed(runtime) {
-        return
-    }
-
-    if !compile_worker_can_rebuild(runtime, cache_arena) {
+    if !compile_is_needed(runtime) || !compile_worker_can_rebuild(runtime, cache_arena) {
         return
     }
     cache := &runtime^.compile_cache
@@ -646,6 +642,7 @@ compile_if_needed :: proc(
 
     buffer^.has_stream_error = false
     cache^.is_valid = true
+    cache^.document_layout_revision += 1
 }
 
 //   Mark one rebuild failure and discard all partially derived cache views.
@@ -713,4 +710,3 @@ presentation_text_or_fallback :: proc(
     text_len := runtime^.compile_cache.compiled_plain_text_len
     return string(runtime^.compile_cache.compiled_plain_text[:text_len])
 }
-

@@ -2,6 +2,7 @@ package dynview_compile
 
 import dynviewmodel "../model"
 
+import dyncore "../core"
 import fontmodel "../../view/font/model"
 
 import storage "../../core/storage"
@@ -17,6 +18,7 @@ Document_Prose_Font :: struct {
     effective_key: fontmodel.Font_Key,
     generation: u64,
     raster_ascent: f32,
+    column_advance: f32,
 }
 
 // Request exact-generation shaping into caller-owned temporary storage.
@@ -47,9 +49,8 @@ Document_Prose_Shaping_Service :: struct {
     glyph_workspace: []fontmodel.Shaped_Glyph,
 }
 
-// Hold one shaped prose run's aggregate advance and ink measurements.
+// Hold one shaped prose run's vertical ink measurements.
 Document_Shaped_Run_Metrics :: struct {
-    width: f32,
     ascent: f32,
     descent: f32,
 }
@@ -98,7 +99,8 @@ document_shaped_builder_append :: proc(
     run := append.run
     if builder == nil || !builder^.initialized || run.inline_index < 0 ||
         run.text_offset < 0 || run.text_count <= 0 || len(append.glyphs) <= 0 ||
-        run.font_generation == 0 || run.base_pixel_size <= 0 {
+        run.font_generation == 0 || run.base_pixel_size <= 0 ||
+        run.column_advance <= 0 {
         return .Invalid_Argument
     }
     glyph_status := storage.bounded_element_builder_reserve(
@@ -147,7 +149,7 @@ document_shaped_builder_can_seal :: proc(
             run.glyph_count > builder^.glyphs.count-run.glyph_start ||
             key_index < 0 || key_index >= len(current_generations) ||
             run.font_generation != current_generations[key_index] ||
-            run.raster_ascent <= 0 {
+            run.raster_ascent <= 0 || run.column_advance <= 0 {
             return false
         }
         previous_inline = run.inline_index
@@ -182,13 +184,13 @@ document_shaped_builder_seal :: proc(
     return .Ok
 }
 
-// Accumulate one shaped run's advance and ink bounds in HarfBuzz pixel units.
+// Accumulate one shaped run's ink bounds in HarfBuzz pixel units.
 document_shaped_run_metrics :: proc(
     service: Document_Prose_Shaping_Service,
     font: Document_Prose_Font,
     glyphs: []fontmodel.Shaped_Glyph) -> (Document_Shaped_Run_Metrics, bool) {
 
-    pen_x, pen_y: i32
+    pen_y: i32
     top, bottom: i32
     for glyph in glyphs {
         extents, ok := service.glyph_extents(
@@ -200,11 +202,9 @@ document_shaped_run_metrics :: proc(
         glyph_bottom := glyph_top + extents.height
         top = max(top, max(glyph_top, glyph_bottom))
         bottom = min(bottom, min(glyph_top, glyph_bottom))
-        pen_x += glyph.x_advance
         pen_y += glyph.y_advance
     }
     return {
-        width = max(0, f32(pen_x)/64),
         ascent = max(0, f32(top)/64),
         descent = max(0, f32(-bottom)/64),
     }, true
@@ -229,19 +229,20 @@ document_append_measured_run :: proc(
     builder: ^Document_Shaped_Builder,
     service: Document_Prose_Shaping_Service,
     font: Document_Prose_Font,
-    glyphs: []fontmodel.Shaped_Glyph,
-    run: dynviewmodel.Dynview_Document_Shaped_Run) -> storage.Bounded_Builder_Status {
+    text: string,
+    append: Document_Shaped_Append) -> storage.Bounded_Builder_Status {
 
     metrics, measured := document_shaped_run_metrics(
-        service, font, glyphs)
+        service, font, append.glyphs)
     if !measured {
         return .Invalid_Argument
     }
-    measured_run := run
-    measured_run.width = metrics.width
+    measured_run := append.run
+    measured_run.width = f32(dyncore.text_codepoint_count_span(text, 0, len(text))) *
+        font.column_advance
     measured_run.ascent = metrics.ascent
     measured_run.descent = metrics.descent
-    return document_shaped_builder_append(builder, {measured_run, glyphs})
+    return document_shaped_builder_append(builder, {measured_run, append.glyphs})
 }
 
 // Resolve one nonempty inline text span without escaping snapshot-owned bytes.
@@ -281,15 +282,19 @@ document_shape_inline :: proc(
     if !document_shaped_clusters_are_valid(glyphs, item.text_count) {
         return .Invalid_Argument
     }
-    return document_append_measured_run(builder, service, font, glyphs, {
-        inline_index = inline_index,
-        text_offset = item.text_offset,
-        text_count = item.text_count,
-        requested_font_key = requested_key,
-        effective_font_key = font.effective_key,
-        font_generation = font.generation,
-        base_pixel_size = service.base_pixel_size,
-        raster_ascent = font.raster_ascent,
+    return document_append_measured_run(builder, service, font, text, {
+        run = {
+            inline_index = inline_index,
+            text_offset = item.text_offset,
+            text_count = item.text_count,
+            requested_font_key = requested_key,
+            effective_font_key = font.effective_key,
+            font_generation = font.generation,
+            base_pixel_size = service.base_pixel_size,
+            column_advance = font.column_advance,
+            raster_ascent = font.raster_ascent,
+        },
+        glyphs = glyphs,
     })
 }
 
@@ -303,7 +308,7 @@ document_prose_shaping_service_ready :: proc(
     }
     for font in service.fonts {
         if font.effective_key == .Math_Regular || font.generation == 0 ||
-            font.raster_ascent <= 0 {
+            font.raster_ascent <= 0 || font.column_advance <= 0 {
             return false
         }
     }

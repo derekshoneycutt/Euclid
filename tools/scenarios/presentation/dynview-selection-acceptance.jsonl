@@ -4,6 +4,15 @@
 {"do":"pause_animation"}
 {"wait_state":"animation_idle","timeout_ms":10000}
 {"set_arrival_style":"immediate"}
+{"wait_state":"presentation_effects_settled","timeout_ms":10000}
+{"screenshot":".build/dynview-selection-proposition.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"key":"tab"}
+{"key":{"name":"tab","shift":true}}
+{"assert_focus":"presentation"}
+{"key":{"name":"a","ctrl":true}}
+{"screenshot":".build/dynview-selection-proposition-selected.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
 {"set_view_content":{"mime":"text/latex","source":"Default prose and $x_i^2 + \\frac{a}{b} + \\sqrt{x} + \\overline{y}$.\n\n\\textcolor{lightgreen}{Authored green stays green.}\n\nSecond paragraph of default prose."},"as":"document"}
 {"wait_event":"presentation_semantic_published","correlation":"document","timeout_ms":10000}
 {"wait_state":"presentation_effects_settled","timeout_ms":10000}
@@ -14,6 +23,10 @@
 {"wait_event":"capture_completed","timeout_ms":10000}
 {"key":{"name":"a","ctrl":true}}
 {"screenshot":".build/dynview-selection-document.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"set_splitters":{"vertical":700,"horizontal":580}}
+{"key":{"name":"a","ctrl":true}}
+{"screenshot":".build/dynview-selection-narrow.png"}
 {"wait_event":"capture_completed","timeout_ms":10000}
 {"key":"home"}
 {"key":{"name":"right","shift":true}}

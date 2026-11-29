@@ -243,6 +243,7 @@ General features:
   - [X] Open subsequent animations at their completed figure
   - [ ] Improved accessibility system
   - [ ] Additional accessibility support : Dynview
+  - [ ] Additional accessibility support : Builder
   - [ ] Additional accessibility support : Terminal
   - [ ] Input caret handles (maybe; maybe v2... tbd)
 

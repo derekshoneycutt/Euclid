@@ -170,7 +170,7 @@ scenario_test_dynview_selection_fixture :: proc(t: ^testing.T) {
         string)
     program: Program
     testing.expect_value(t, parse(source, &program), Parse_Error.None)
-    testing.expect_value(t, program.count, 30)
+    testing.expect_value(t, program.count, 43)
 }
 
 // Highlight waits use the same additive vocabulary as recorded display publications.
