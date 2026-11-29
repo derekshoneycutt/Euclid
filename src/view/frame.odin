@@ -457,18 +457,55 @@ builder_submit_ui_placement :: proc(
     if !request.active {
         return
     }
+    if request.kind == .Point {
+        builder_submit_point_placement(state, request)
+    } else {
+        builder_submit_line_placement(state, request)
+    }
+}
+
+// Submit a point placement and publish its typed admission result.
+builder_submit_point_placement :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Placement_Request) {
     admitted := julia.builder_enqueue_point(
         state, request.position, request.color, request.brush_size)
-    status := buildermodel.Placement_Status.Failed
-    if admitted.status == .Ok {
-        status = .Point_Queued
-    } else if admitted.status == .Queue_Full {
-        status = .Queue_Full
-    } else if admitted.status == .Point_Capacity_Full {
-        status = .Point_Capacity_Full
-    }
     builderui.builder_placement_result(
-        &state^.builder, admitted.point, status)
+        &state^.builder, admitted.point,
+        builder_placement_status(admitted.status, false))
+}
+
+// Submit a line placement and publish its typed admission result.
+builder_submit_line_placement :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Placement_Request) {
+    admitted := julia.builder_enqueue_line(
+        state, request.anchor_position, request.position,
+        request.color, request.brush_size)
+    builderui.builder_line_placement_result(
+        &state^.builder, admitted.line,
+        builder_placement_status(admitted.status, true))
+}
+
+// Translate scheduler admission into the placement feedback vocabulary.
+builder_placement_status :: proc(
+    status: julia.Builder_Status, line: bool) -> buildermodel.Placement_Status {
+    if status == .Ok {
+        if line {
+            return .Line_Queued
+        }
+        return .Point_Queued
+    }
+    if status == .Queue_Full {
+        return .Queue_Full
+    }
+    if line && status == .Line_Capacity_Full {
+        return .Line_Capacity_Full
+    }
+    if !line && status == .Point_Capacity_Full {
+        return .Point_Capacity_Full
+    }
+    return .Failed
 }
 
 // Submit one Builder UI command through the display-owned native scheduler.
@@ -478,9 +515,17 @@ builder_submit_ui_command :: proc(
     if request.kind == .None {
         return
     }
-    admitted := false
-    status := julia.Builder_Status.Invalid_State
     identity: buildermodel.Command_Identity
+    status := builder_enqueue_ui_command(state, request, &identity)
+    builder_finish_ui_command(state, request, identity, status)
+}
+
+// Enqueue the selected typed command through the display-owned scheduler.
+builder_enqueue_ui_command :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Command_Request,
+    identity: ^buildermodel.Command_Identity) -> julia.Builder_Status {
+    status := julia.Builder_Status.Invalid_State
     switch request.kind {
     case .Edit_Style:
         _, status = julia.builder_enqueue_style(
@@ -489,26 +534,54 @@ builder_submit_ui_command :: proc(
         _, status = julia.builder_enqueue_hide(state, request.point)
     case .Show_Point:
         _, status = julia.builder_enqueue_show(state, request.point)
+    case .Edit_Line_Style:
+        _, status = julia.builder_enqueue_line_style(
+            state, request.line, request.style)
+    case .Hide_Line:
+        _, status = julia.builder_enqueue_line_hide(state, request.line)
+    case .Show_Line:
+        _, status = julia.builder_enqueue_line_show(state, request.line)
     case .Move_Point:
-        identity, status = julia.builder_enqueue_move(
+        identity^, status = julia.builder_enqueue_move(
             state, request.point, request.position)
+    case .Move_Line_Endpoint:
+        moved := julia.builder_enqueue_line_endpoint_move(
+            state, request.line, request.endpoint, request.position)
+        identity^ = moved.command
+        status = moved.status
     case .None:
-        return
+        return status
     }
-    admitted = status == .Ok
+    return status
+}
+
+// Publish command admission and update its matching interaction state.
+builder_finish_ui_command :: proc(
+    state: ^core.Euclid_General_State,
+    request: builderui.Builder_Command_Request,
+    identity: buildermodel.Command_Identity,
+    status: julia.Builder_Status) {
+    admitted := status == .Ok
     if request.kind == .Move_Point {
         builderui.builder_move_command_result(
             &state^.builder, request, identity, admitted)
     }
     builderui.builder_command_result(state, request, admitted)
-    builder_update_command_status(&state^.builder, status)
+    builder_update_command_status(&state^.builder, status, request.kind)
 }
 
 // Surface the scheduler's admission result in the Builder status control.
 builder_update_command_status :: proc(
-    builder: ^buildermodel.Runtime, status: julia.Builder_Status) {
+    builder: ^buildermodel.Runtime, status: julia.Builder_Status,
+    kind: builderui.Builder_Command_Kind) {
     if status == .Ok {
         builder^.placement_status = .Point_Queued
+        if kind == .Edit_Line_Style || kind == .Hide_Line ||
+            kind == .Show_Line || kind == .Move_Line_Endpoint {
+            builder^.placement_status = .Line_Queued
+        }
+    } else if status == .Line_Capacity_Full {
+        builder^.placement_status = .Line_Capacity_Full
     } else if status == .Queue_Full {
         builder^.placement_status = .Queue_Full
     } else if status == .Point_Capacity_Full {
@@ -836,6 +909,7 @@ encode_sdl_world_geometry :: proc(
     base_origin := projection.screenshake_apply_origin(
         &state^.iso_scale, shake_enabled)
     defer projection.screenshake_restore_origin(&state^.iso_scale, base_origin)
+    builderui.builder_prepare_frame_draw_cache(state)
     _ = native.draw_encoder_push_scissor(
         encoder, state^.ui_runtime.layout.ui_regions.world_rect)
     world.prepare_formation_targets(&state^.particle_system, state, encoder)

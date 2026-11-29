@@ -227,6 +227,88 @@ scenario_builder_observation_matches_fifo_and_tolerant_point :: proc(t: ^testing
         !viewscenario.scenario_builder_observation_matches(state, expected))
 }
 
+// Scenario line observations compare committed endpoints and generation-qualified FIFO identity.
+@(test)
+scenario_builder_observation_matches_line_geometry_and_endpoint_job :: proc(
+    t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    line_identity: buildermodel.Line_Identity = {
+        generation = 4,
+        id = 8,
+    }
+    state^.builder.generation = 4
+    state^.builder.line_count = 1
+    state^.builder.job_count = 1
+    state^.builder.selected_line = line_identity
+    state^.builder.lines[0] = {
+        identity = line_identity,
+        first_position = {0.25, 0.3, 0},
+        second_position = {0.75, 0.3, 0},
+        color = {70, 130, 180, 255},
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    state^.builder.jobs[0] = {
+        identity = {
+            generation = 4,
+            id = 12,
+        },
+        kind = .Move_Line_Endpoint,
+        line = line_identity,
+        endpoint = .Second,
+        first_position = {0.25, 0.3, 0},
+        second_position = {0.8, 0.5, 0},
+    }
+    expected: scenario.Builder_Observation = {
+        generation = 4,
+        point_count = 0,
+        line_count_present = true,
+        line_count = 1,
+        queue_count = 1,
+        selected_point_id = 0,
+        selected_line_present = true,
+        selected_line_id = 8,
+        line_present = true,
+        line = {
+            id = 8,
+            state = .Ready,
+            first_position = {0.25, 0.3, 0},
+            second_position = {0.75, 0.3, 0},
+            color = {70, 130, 180, 255},
+            brush_size = 5,
+            visible = true,
+        },
+        queue_head_present = true,
+        queue_head = {
+            command_id = 12,
+            kind = .Move_Line_Endpoint,
+            line_id = 8,
+            endpoint_present = true,
+            endpoint = .Second,
+        },
+    }
+    testing.expect(t,
+        viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.lines[0].second_position.x +=
+        viewscenario.SCENARIO_BUILDER_POSITION_TOLERANCE * 0.5
+    testing.expect(t,
+        viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.lines[0].second_position.x += 0.001
+    testing.expect(t,
+        !viewscenario.scenario_builder_observation_matches(state, expected))
+    state^.builder.lines[0].second_position.x -=
+        0.001 + viewscenario.SCENARIO_BUILDER_POSITION_TOLERANCE * 0.5
+    expected.queue_head.endpoint = .First
+    testing.expect(t,
+        !viewscenario.scenario_builder_observation_matches(state, expected))
+    expected.queue_head.endpoint = .Second
+    expected.selected_line_id += 1
+    testing.expect(t,
+        !viewscenario.scenario_builder_observation_matches(state, expected))
+}
+
 // Missing or unpublished placements and ineligible star actions reject without injecting input.
 @(test)
 scenario_favorites_unpublished_actions_are_rejected :: proc(t: ^testing.T) {

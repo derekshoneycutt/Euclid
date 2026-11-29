@@ -36,6 +36,40 @@ shapes_test_world_creates_point_and_line_geometry :: proc(t: ^testing.T) {
     testing.expect_value(t, geometry.payload.line.second, line.second)
 }
 
+// Retire a line group only when its host and endpoint transforms are the world suffix.
+@(test)
+shapes_test_world_removes_owned_line_suffix_transactionally :: proc(t: ^testing.T) {
+    world := new(shapemodel.Shape_World, context.allocator)
+    defer free(world, context.allocator)
+    testing.expect_value(
+        t, shapemodel.shape_world_freeze_baseline(world),
+        shapemodel.Shape_World_Status.Ok)
+    line, status := world_create_line(
+        world, {0.2, 0.3, 0}, {0.8, 0.7, 0}, world_shape_test_style())
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(
+        t, shapemodel.shape_world_remove_last_line(world, line),
+        shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, world.registry.entity_count, u32(0))
+    testing.expect_value(t, world.transforms.count, u16(0))
+    testing.expect_value(t, world.render_styles.count, u16(0))
+    testing.expect_value(t, world.geometries.count, u16(0))
+
+    line, status = world_create_line(
+        world, {0.2, 0.3, 0}, {0.8, 0.7, 0}, world_shape_test_style())
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    point, point_status := world_create_point(
+        world, {0.4, 0.5, 0}, world_shape_test_style())
+    testing.expect_value(t, point_status, shapemodel.Shape_World_Status.Ok)
+    before_count := world.registry.entity_count
+    testing.expect_value(
+        t, shapemodel.shape_world_remove_last_line(world, line),
+        shapemodel.Shape_World_Status.Illegal_State)
+    testing.expect_value(t, world.registry.entity_count, before_count)
+    testing.expect(t, shapemodel.shape_registry_resolves(
+        &world.registry, point.entity))
+}
+
 // Verify outlined and filled arcs retain one direct signed-sweep component each.
 @(test)
 shapes_test_world_creates_arc_variants :: proc(t: ^testing.T) {

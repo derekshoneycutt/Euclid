@@ -134,12 +134,12 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         "Point"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1526),
-            "ui.builder.tool.active", "Accessible value when the Point tool is armed.",
+            "ui.builder.tool.active", "Accessible value when a Builder tool is armed.",
             LocalizedContent.MessageArgument[]),
         "On"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1527),
-            "ui.builder.tool.inactive", "Accessible value when the Point tool is disarmed.",
+            "ui.builder.tool.inactive", "Accessible value when a Builder tool is disarmed.",
             LocalizedContent.MessageArgument[]),
         "Off"),
     LocalizedContent.UiMessageSourceDeclaration(
@@ -176,19 +176,19 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         "Brush size: {value}"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1534),
-            "ui.builder.hide", "Hide the selected Builder point.",
+            "ui.builder.hide", "Hide the selected Builder shape.",
             LocalizedContent.MessageArgument[]),
         "Hide"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1535),
-            "ui.builder.show", "Show the selected Builder point.",
+            "ui.builder.show", "Show the selected Builder shape.",
             LocalizedContent.MessageArgument[]),
         "Show"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1536),
-            "ui.builder.status.idle", "Builder status when no point tool is armed.",
+            "ui.builder.status.idle", "Builder status when no construction tool is armed.",
             LocalizedContent.MessageArgument[]),
-        "Choose Point to place a point."),
+        "Choose Point or Line to begin drawing."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1537),
             "ui.builder.status.armed", "Builder status while the Point tool is armed.",
@@ -211,14 +211,14 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         "Point construction failed."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1541),
-            "ui.builder.status.hidden", "Warning that choosing another point loses access to a hidden point.",
+            "ui.builder.status.hidden", "Warning that choosing another shape loses access to a hidden shape.",
             LocalizedContent.MessageArgument[]),
-        "Hidden: choosing another point loses access."),
+        "Hidden: choosing another shape loses access."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1542),
-            "ui.builder.status.queued", "Builder status for queued point changes.",
+            "ui.builder.status.queued", "Builder status for queued shape changes.",
             LocalizedContent.MessageArgument[]),
-        "Point changes queued."),
+        "Builder changes queued."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1543),
             "ui.builder.status.queue_full", "Builder status when its action queue is full.",
@@ -236,9 +236,44 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         "Builder failed. Restart to continue."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1546),
-            "ui.builder.tool.select", "Builder control that disarms Point and clears the selected point.",
+            "ui.builder.tool.select", "Builder control that disarms construction and clears selection.",
             LocalizedContent.MessageArgument[]),
         "Select / clear selection"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1547),
+            "ui.builder.tool.line", "Builder Line tool control label.",
+            LocalizedContent.MessageArgument[]),
+        "Line"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1548),
+            "ui.builder.status.line_armed", "Builder status while the Line tool is armed.",
+            LocalizedContent.MessageArgument[]),
+        "Press and drag on the board to draw a line."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1549),
+            "ui.builder.status.line_selected", "Builder status for a selected line.",
+            LocalizedContent.MessageArgument[]),
+        "Selected line"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1550),
+            "ui.builder.status.line_constructing", "Builder status while a line is being constructed.",
+            LocalizedContent.MessageArgument[]),
+        "Constructing line..."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1551),
+            "ui.builder.status.line_failed", "Builder status for a failed line construction.",
+            LocalizedContent.MessageArgument[]),
+        "Line construction failed."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1552),
+            "ui.builder.status.line_capacity", "Builder status when line capacity is exhausted.",
+            LocalizedContent.MessageArgument[]),
+        "Line capacity is full."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1553),
+            "ui.builder.status.line_queued", "Builder status for queued line changes.",
+            LocalizedContent.MessageArgument[]),
+        "Line changes queued."),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1251), "ui.settings.particle_effects_help",
             "Help for the application-wide particle preference.",

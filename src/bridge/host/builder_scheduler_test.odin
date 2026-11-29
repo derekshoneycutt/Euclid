@@ -46,6 +46,28 @@ builder_test_enqueue_point :: proc(
     return result.point
 }
 
+// Advance one construction through the Terminal-default full line duration.
+builder_test_complete_line_head :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    identity: buildermodel.Line_Identity) {
+    if !state^.builder.active_operation {
+        testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    }
+    for _ in 0..<450 {
+        state^.fixed_step += 1
+        advance_active_operations(state, 0.02)
+        status := builder_fixed_step(state, true)
+        particles.update_particles(&state^.particle_system, 0.02)
+        if !state^.builder.active_operation {
+            testing.expect_value(t, status, Builder_Status.Ok)
+            break
+        }
+    }
+    record, status := builder_find_line(&state^.builder, identity)
+    testing.expect_value(t, status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Line_State.Ready)
+}
+
 // Keep Builder point construction at Terminal's default full-sequence duration.
 @(test)
 builder_point_submission_uses_terminal_default_duration :: proc(t: ^testing.T) {
@@ -74,6 +96,248 @@ builder_point_submission_uses_terminal_default_duration :: proc(t: ^testing.T) {
         generation = 1,
     })
     testing.expect_value(t, submission.modifier_request.duration, f32(5.5))
+}
+
+// Capture line style, ordered endpoints, duration, and all native resource claims.
+@(test)
+builder_line_submission_uses_terminal_default_duration :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    first: geometry.Vector3 = {0.2, 0.3, 0}
+    second: geometry.Vector3 = {0.8, 0.7, 0}
+    line_color: color.Color_RGBA8 = {12, 34, 56, 255}
+    result := builder_enqueue_line(state, first, second, line_color, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    job := state^.builder.jobs[state^.builder.job_head]
+    predicted, available := builder_next_line_handle(&state^.shape_world)
+    testing.expect(t, available)
+    submission := builder_line_submission(state, job, predicted)
+
+    testing.expect_value(
+        t, submission.modifier_request.kind, modifier.Modifier_Kind.Construct_Line)
+    testing.expect_value(t, submission.modifier_request.duration, f32(7.5))
+    testing.expect_value(t, submission.modifier_request.start_position, first)
+    testing.expect_value(t, submission.modifier_request.second_position, second)
+    testing.expect_value(t, submission.modifier_request.brush, f32(0.08))
+    testing.expect_value(t, submission.modifier_request.color_packed, u32(0xff38220c))
+    testing.expect_value(t, submission.claim_count, 5)
+    testing.expect_value(t, result.line, state^.builder.lines[0].identity)
+    testing.expect_value(t, state^.builder.lines[0].first_endpoint.endpoint,
+        buildermodel.Line_Endpoint_Kind.First)
+    testing.expect_value(t, state^.builder.lines[0].second_endpoint.endpoint,
+        buildermodel.Line_Endpoint_Kind.Second)
+}
+
+// Construct a captured line through the native FIFO and commit both endpoint transforms.
+@(test)
+builder_line_constructs_and_commits_captured_geometry :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    first: geometry.Vector3 = {0.2, 0.3, 0}
+    second: geometry.Vector3 = {0.8, 0.7, 0}
+    line_color: color.Color_RGBA8 = {12, 34, 56, 255}
+    result := builder_enqueue_line(state, first, second, line_color, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    state^.builder.color = {200, 201, 202, 255}
+    state^.builder.brush_size = 0.9
+
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    record, find_status := builder_find_line(&state^.builder, result.line)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Line_State.Constructing)
+    testing.expect(t, record^.shape_entity != 0 &&
+        record^.first_entity != 0 && record^.second_entity != 0)
+    progress, found := operations.active_operation_observe(
+        &state^.active_operations, state^.builder.active_reservation.execution)
+    testing.expect(t, found)
+    testing.expect_value(t, progress.duration, f64(7.5))
+
+    builder_test_complete_line_head(t, state, result.line)
+    record, _ = builder_find_line(&state^.builder, result.line)
+    first_transform, first_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.first_entity))
+    second_transform, second_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.second_entity))
+    testing.expect(t, first_found && second_found)
+    testing.expect_value(t, first_transform.position, first)
+    testing.expect_value(t, second_transform.position, second)
+    testing.expect_value(t, record^.color, line_color)
+    testing.expect_value(t, record^.brush_size, f32(0.08))
+}
+
+// Keep the line head pending when the shared FIFO is full and enforce line-record bounds.
+@(test)
+builder_line_admission_respects_queue_and_record_capacity :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    first: geometry.Vector3 = {0.2, 0.3, 0}
+    second: geometry.Vector3 = {0.8, 0.7, 0}
+    result := builder_enqueue_line(state, first, second, {}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    for _ in 0..<buildermodel.BUILDER_JOB_CAPACITY - 1 {
+        queued := builder_enqueue_line(state, first, second, {}, 0.08)
+        testing.expect_value(t, queued.status, Builder_Status.Ok)
+    }
+    full := builder_enqueue_line(state, first, second, {}, 0.08)
+    testing.expect_value(t, full.status, Builder_Status.Queue_Full)
+    testing.expect_value(t, state^.builder.job_count, buildermodel.BUILDER_JOB_CAPACITY)
+    testing.expect_value(t, state^.builder.line_count, buildermodel.BUILDER_JOB_CAPACITY)
+
+    testing.expect_value(
+        t, builder_restart(state), Builder_Status.Ok)
+    state^.builder.line_count = buildermodel.BUILDER_LINE_CAPACITY
+    exhausted := builder_enqueue_line(state, first, second, {}, 0.08)
+    testing.expect_value(t, exhausted.status, Builder_Status.Line_Capacity_Full)
+}
+
+// Reject world-capacity exhaustion before line publication and retain failure status.
+@(test)
+builder_line_native_capacity_failure_publishes_no_entities :: proc(t: ^testing.T) {
+    previous_logger := context.logger
+    context.logger = log.nil_logger()
+    defer context.logger = previous_logger
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    result := builder_enqueue_line(
+        state, {0.2, 0.3, 0}, {0.8, 0.7, 0}, {}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    base_count := state^.builder.base_entity_count
+    state^.shape_world.registry.entity_count = shapemodel.MAX_SHAPE_ENTITIES - 2
+
+    testing.expect_value(
+        t, builder_fixed_step(state, true), Builder_Status.Line_Capacity_Full)
+    state^.shape_world.registry.entity_count = base_count
+    record, find_status := builder_find_line(&state^.builder, result.line)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Line_State.Failed)
+    testing.expect_value(t, record^.shape_entity, u64(0))
+    testing.expect_value(t, state^.shape_world.registry.entity_count, base_count)
+}
+
+// Create a Builder baseline with every native operation slot occupied.
+builder_test_native_pressure_state_create :: proc(t: ^testing.T) -> (
+    ^core.Euclid_General_State,
+    [operations.ACTIVE_OPERATION_SLOT_COUNT]operations.Active_Operation_Reservation) {
+    state := active_operation_test_state()
+    particles.formation_reset_generation(&state^.particle_system, 4)
+    pen, pen_status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+    points: [operations.ACTIVE_OPERATION_SLOT_COUNT]shapemodel.Shape_Point_Handle
+    for index in 0..<operations.ACTIVE_OPERATION_SLOT_COUNT {
+        point, point_status := shapes.world_create_point(
+            &state^.shape_world, {f32(index) * 0.01, 0.1, 0}, {})
+        testing.expect_value(t, point_status, shapemodel.Shape_World_Status.Ok)
+        points[index] = point
+    }
+    testing.expect_value(t, builder_begin(state), Builder_Status.Ok)
+    RESERVATION_COUNT :: operations.ACTIVE_OPERATION_SLOT_COUNT
+    reservations: [RESERVATION_COUNT]operations.Active_Operation_Reservation
+    for index in 0..<operations.ACTIVE_OPERATION_SLOT_COUNT {
+        entity := shapemodel.shape_entity_pack(points[index].entity)
+        request: modifier.Modifier_Request = {
+            kind = .Set_Point_Position,
+            entity = entity,
+            duration = 1,
+            displacement = {0.01, 0, 0},
+        }
+        submission := active_operation_test_submission(
+            u64(index + 100), request, active_operation_test_claim(entity))
+        submission.consumer = .Native
+        reservation, admission_status := active_operation_submit_modifier(
+            state, submission)
+        testing.expect_value(t, admission_status, operations.Active_Operation_Status.Ok)
+        reservations[index] = reservation
+    }
+    return state, reservations
+}
+
+// Retry a queued line while native operation slots are temporarily exhausted.
+@(test)
+builder_line_retries_native_operation_slot_pressure :: proc(t: ^testing.T) {
+    state, reservations := builder_test_native_pressure_state_create(t)
+    defer builder_test_state_destroy(state)
+    result := builder_enqueue_line(
+        state, {0.2, 0.3, 0}, {0.8, 0.7, 0}, {}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    base_count := state^.builder.base_entity_count
+
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Retry)
+    record, _ := builder_find_line(&state^.builder, result.line)
+    testing.expect_value(t, record^.state, buildermodel.Line_State.Pending)
+    testing.expect_value(t, record^.shape_entity, u64(0))
+    testing.expect_value(t, state^.shape_world.registry.entity_count, base_count)
+    for reservation in reservations {
+        testing.expect_value(t, active_operation_cancel_on_display(
+            state, reservation.execution), operations.Active_Operation_Status.Ok)
+        _, consume_status := active_operation_consume_native_outcome(
+            state, reservation.outcome)
+        testing.expect_value(t, consume_status, operations.Active_Operation_Status.Ok)
+    }
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(
+        t, state^.shape_world.registry.entity_count, base_count + 3)
+    testing.expect_value(t, builder_restart(state), Builder_Status.Ok)
+    testing.expect_value(t, state^.shape_world.registry.entity_count, base_count)
+}
+
+// Roll back the complete host/endpoint group when its native recipe is cancelled.
+@(test)
+builder_line_cancellation_rolls_back_owned_entities :: proc(t: ^testing.T) {
+    previous_logger := context.logger
+    context.logger = log.nil_logger()
+    defer context.logger = previous_logger
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    result := builder_enqueue_line(
+        state, {0.2, 0.3, 0}, {0.8, 0.7, 0}, {}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    base_count := state^.builder.base_entity_count
+    base_transform_count := state^.shape_world.transforms.count
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(
+        t, state^.shape_world.registry.entity_count, base_count + 3)
+    reservation := state^.builder.active_reservation
+    testing.expect_value(t, active_operation_cancel_on_display(
+        state, reservation.execution), operations.Active_Operation_Status.Ok)
+
+    testing.expect_value(
+        t, builder_fixed_step(state, true), Builder_Status.Native_Failure)
+    record, find_status := builder_find_line(&state^.builder, result.line)
+    testing.expect_value(t, find_status, Builder_Status.Ok)
+    testing.expect_value(t, record^.state, buildermodel.Line_State.Failed)
+    testing.expect_value(t, record^.shape_entity, u64(0))
+    testing.expect_value(t, state^.shape_world.registry.entity_count, base_count)
+    testing.expect_value(t, state^.shape_world.transforms.count,
+        base_transform_count)
+}
+
+// Retire mixed point and line groups in reverse native suffix order.
+@(test)
+builder_restart_retires_mixed_point_and_line_groups :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    point := builder_test_enqueue_point(t, state)
+    builder_test_complete_head(t, state)
+    line := builder_enqueue_line(
+        state, {0.2, 0.3, 0}, {0.8, 0.7, 0}, {}, 0.08)
+    testing.expect_value(t, line.status, Builder_Status.Ok)
+    builder_test_complete_line_head(t, state, line.line)
+    base_count := state^.builder.base_entity_count
+
+    testing.expect_value(t, builder_restart(state), Builder_Status.Ok)
+    testing.expect_value(t, state^.shape_world.registry.entity_count, base_count)
+    _, stale_status := builder_find_line(&state^.builder, line.line)
+    testing.expect_value(t, stale_status, Builder_Status.Stale_Identity)
+    _, point_stale_status := builder_find_point(&state^.builder, point)
+    testing.expect_value(t, point_stale_status, Builder_Status.Stale_Identity)
 }
 
 // Advance one construction through the Terminal-default full pen duration.
@@ -271,6 +535,128 @@ builder_pending_point_edits_commit_in_fifo_order :: proc(t: ^testing.T) {
     testing.expect(t, state^.builder.points[0].visible)
     testing.expect_value(t, bridge_scene.shape_get_view(
         state, state^.builder.points[0].entity).visible, u8(1))
+}
+
+// Apply line inspection changes only after the native construction head completes.
+@(test)
+builder_pending_line_edits_commit_in_fifo_order :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    initial: color.Color_RGBA8 = {12, 34, 56, 255}
+    changed: color.Color_RGBA8 = {90, 80, 70, 255}
+    line_result := builder_enqueue_line(
+        state, {0.25, 0.3, 0}, {0.75, 0.3, 0}, initial, 0.08)
+    line := line_result.line
+    _, style_status := builder_enqueue_line_style(state, line, {
+        color_set = true,
+        color = changed,
+        brush_set = true,
+        brush_size = 0.12,
+    })
+    _, hide_status := builder_enqueue_line_hide(state, line)
+    _, show_status := builder_enqueue_line_show(state, line)
+    testing.expect_value(t, line_result.status, Builder_Status.Ok)
+    testing.expect_value(t, style_status, Builder_Status.Ok)
+    testing.expect_value(t, hide_status, Builder_Status.Ok)
+    testing.expect_value(t, show_status, Builder_Status.Ok)
+
+    builder_test_complete_line_head(t, state, line)
+    record, _ := builder_find_line(&state^.builder, line)
+    testing.expect_value(t, record^.color, initial)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(t, record^.color, changed)
+    testing.expect_value(t, record^.brush_size, f32(0.12))
+    view := bridge_scene.shape_get_view(state, record^.shape_entity)
+    testing.expect_value(t, view.color, changed)
+    testing.expect_value(t, view.brush_size, f32(0.12))
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, !record^.visible)
+    testing.expect_value(t, bridge_scene.shape_get_view(
+        state, record^.shape_entity).visible, u8(0))
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, record^.visible)
+    testing.expect_value(t, bridge_scene.shape_get_view(
+        state, record^.shape_entity).visible, u8(1))
+}
+
+// Resolve paused endpoint edits against the newest accepted preview and retire by command.
+@(test)
+builder_line_endpoint_moves_preserve_fifo_effective_geometry :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    line_result := builder_enqueue_line(
+        state, {0.25, 0.3, 0}, {0.75, 0.3, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_line_head(t, state, line_result.line)
+    record, _ := builder_find_line(&state^.builder, line_result.line)
+    original: buildermodel.Line_Geometry = {
+        first = record^.first_position,
+        second = record^.second_position,
+    }
+
+    first_move := builder_enqueue_line_endpoint_move(
+        state, line_result.line, .First, {0.2, 0.42, 0})
+    testing.expect_value(t, first_move.status, Builder_Status.Ok)
+    testing.expect_value(t, record^.first_position, original.first)
+    testing.expect_value(t, record^.preview_first, first_move.first_position)
+    testing.expect_value(t, record^.preview_second, original.second)
+    second_move := builder_enqueue_line_endpoint_move(
+        state, line_result.line, .Second, {0.8, 0.62, 0})
+    testing.expect_value(t, second_move.status, Builder_Status.Ok)
+    testing.expect_value(t, second_move.first_position, first_move.first_position)
+    testing.expect_value(t, record^.preview_command, second_move.command)
+
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(t, record^.first_position, first_move.first_position)
+    testing.expect_value(t, record^.second_position, original.second)
+    testing.expect(t, record^.preview_active)
+    testing.expect_value(t, record^.preview_command, second_move.command)
+    builder_test_expect_line_transform_position(
+        t, state, record^.first_entity, first_move.first_position)
+
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect_value(t, record^.first_position, second_move.first_position)
+    testing.expect_value(t, record^.second_position, second_move.second_position)
+    testing.expect(t, !record^.preview_active)
+    testing.expect_value(t, record^.preview_command, buildermodel.Command_Identity{})
+}
+
+// Verify committed and previous positions agree to suppress stale interpolation.
+builder_test_expect_line_transform_position :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    entity: u64, expected: geometry.Vector3) {
+    transform, found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(entity))
+    testing.expect(t, found)
+    testing.expect_value(t, transform.position, expected)
+    testing.expect_value(t, transform.previous_position, expected)
+}
+
+// A rejected endpoint command cannot replace the last admitted effective geometry.
+@(test)
+builder_rejected_line_endpoint_move_preserves_preview :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    line_result := builder_enqueue_line(
+        state, {0.25, 0.3, 0}, {0.75, 0.3, 0}, {12, 34, 56, 255}, 0.08)
+    builder_test_complete_line_head(t, state, line_result.line)
+    record, _ := builder_find_line(&state^.builder, line_result.line)
+    accepted := builder_enqueue_line_endpoint_move(
+        state, line_result.line, .Second, {0.8, 0.5, 0})
+    testing.expect_value(t, accepted.status, Builder_Status.Ok)
+    for state^.builder.job_count < buildermodel.BUILDER_JOB_CAPACITY {
+        _, status := builder_enqueue_line_style(state, line_result.line, {
+            color_set = true,
+            color = {90, 80, 70, 255},
+        })
+        testing.expect_value(t, status, Builder_Status.Ok)
+    }
+    rejected := builder_enqueue_line_endpoint_move(
+        state, line_result.line, .First, {0.2, 0.5, 0})
+    testing.expect_value(t, rejected.status, Builder_Status.Queue_Full)
+    testing.expect_value(t, record^.preview_command, accepted.command)
+    testing.expect_value(t, record^.preview_first, accepted.first_position)
+    testing.expect_value(t, record^.preview_second, accepted.second_position)
 }
 
 // Retain the pending head and avoid point publication while operation slots are full.

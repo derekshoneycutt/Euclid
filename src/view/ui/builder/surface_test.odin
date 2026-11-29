@@ -4,6 +4,7 @@ import buildermodel "../../../animation/builder"
 import core "../../../core"
 import corecolor "../../../core/color"
 import geometry "../../../core/geometry"
+import shapemodel "../../../shapes/model"
 import input "../../input"
 import native "../../native"
 import projection "../../world/projection"
@@ -61,6 +62,26 @@ builder_surface_test_point :: proc(
         brush_size = 5,
     }
     return point
+}
+
+// Add one completed visible line to the fixed Builder surface fixture.
+builder_surface_test_line :: proc(
+    state: ^core.Euclid_General_State,
+    first, second: geometry.Vector3) -> buildermodel.Line_Identity {
+    line: buildermodel.Line_Identity = {1, 1}
+    state^.builder.generation = 1
+    state^.builder.line_count = 1
+    state^.builder.lines[0] = {
+        identity = line,
+        creation_order = 1,
+        first_position = first,
+        second_position = second,
+        color = {70, 130, 180, 255},
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    return line
 }
 
 // Select a point with a gesture that moves but must not initiate dragging.
@@ -230,6 +251,10 @@ builder_contextual_options_follow_builder_state :: proc(t: ^testing.T) {
         generation = 1,
         id = 1,
     }
+    state^.builder.selection = {
+        kind = .Point,
+        point = state^.builder.selected_point,
+    }
     testing.expect(t, builder_contextual_options_visible(&state^.builder))
 }
 
@@ -246,6 +271,10 @@ builder_palette_selection_matches_active_color :: proc(t: ^testing.T) {
         generation = 1,
         id = 1,
     }
+    state^.builder.selection = {
+        kind = .Point,
+        point = state^.builder.selected_point,
+    }
     state^.builder.style_draft_color = builder_palette_color(2)
     testing.expect(t, builder_palette_is_selected(&state^.builder, 2))
     testing.expect(t, !builder_palette_is_selected(&state^.builder, 0))
@@ -259,7 +288,9 @@ builder_toolbar_controls_are_square_and_left_aligned :: proc(t: ^testing.T) {
     layout := builder_surface_layout(state, {0, 0, 400, 180}, {0, 0, 400, 180})
     testing.expect_value(t, layout.select_tool.width, layout.select_tool.height)
     testing.expect_value(t, layout.tool.width, layout.tool.height)
+    testing.expect_value(t, layout.line_tool.width, layout.line_tool.height)
     testing.expect(t, layout.select_tool.x < layout.tool.x)
+    testing.expect(t, layout.tool.x < layout.line_tool.x)
     testing.expect(t, layout.select_tool.x < layout.options_section.x +
         layout.options_section.width * 0.5)
 }
@@ -272,6 +303,10 @@ builder_select_button_returns_to_neutral_mode :: proc(t: ^testing.T) {
     state^.builder.selected_point = {
         generation = 1,
         id = 2,
+    }
+    state^.builder.selection = {
+        kind = .Point,
+        point = state^.builder.selected_point,
     }
     state^.builder.style_draft_point = state^.builder.selected_point
     state^.builder.placement_phase = .Hover
@@ -309,6 +344,10 @@ builder_select_button_waits_for_dirty_style_admission :: proc(t: ^testing.T) {
         id = 3,
     }
     state^.builder.selected_point = point
+    state^.builder.selection = {
+        kind = .Point,
+        point = point,
+    }
     state^.builder.style_draft_point = point
     state^.builder.style_draft_color_dirty = true
     state^.builder.style_draft_color = builder_palette_color(1)
@@ -360,6 +399,119 @@ builder_gesture_uses_release_position_and_captured_style :: proc(t: ^testing.T) 
     testing.expect_value(t, result.placement.brush_size, f32(7))
     testing.expect(t, !state^.builder.gesture_active)
     testing.expect(t, !state^.ui_runtime.input.press_owner.active)
+}
+
+// Keep the line preview, valid release, and press-time style on one geometry.
+@(test)
+builder_line_gesture_preview_matches_release :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.tool = .Line
+    anchor_target: geometry.Vector3 = {0.1, 0.2, 0}
+    press := builder_surface_test_screen(state, anchor_target)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), nil)
+    testing.expect(t, state^.builder.gesture_active)
+    testing.expect_value(t, state^.builder.gesture_tool, buildermodel.Tool_Mode.Line)
+    anchor, anchor_valid := projection.cartesian_to_iso_board(
+        press, state^.iso_scale, false)
+    testing.expect(t, anchor_valid)
+    captured_color := state^.builder.gesture_style.color
+    captured_brush := state^.builder.gesture_style.brush_size
+
+    pointer := builder_surface_test_screen(state, {0.32, 0.48, 0})
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {.Left}, {}), nil)
+    requested, valid := projection.cartesian_to_iso_board(
+        pointer, state^.iso_scale, false)
+    expected, resolved := buildermodel.line_resolve_creation(anchor, requested)
+    testing.expect(t, valid && resolved)
+    testing.expect_value(t, state^.builder.placement_anchor_position, anchor)
+    testing.expect_value(t, state^.builder.placement_position, expected.second)
+
+    state^.builder.color = {90, 80, 70, 255}
+    state^.builder.brush_size = 12
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+    testing.expect(t, result.placement.active)
+    testing.expect_value(t, result.placement.kind, Builder_Placement_Kind.Line)
+    testing.expect_value(t, result.placement.anchor_position, anchor)
+    testing.expect_value(t, result.placement.position, expected.second)
+    testing.expect_value(t, result.placement.color, captured_color)
+    testing.expect_value(t, result.placement.brush_size, captured_brush)
+    testing.expect(t, buildermodel.line_geometry_is_valid({
+        first = result.placement.anchor_position,
+        second = result.placement.position,
+    }))
+}
+
+// An exact Line click resolves to the same usable minimum line as its preview.
+@(test)
+builder_line_click_uses_minimum_length_preview :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.tool = .Line
+    anchor: geometry.Vector3 = {0.4, 0.4, 0}
+    pointer := builder_surface_test_screen(state, anchor)
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {.Left}, {.Left}, {}), &result)
+    preview := state^.builder.placement_position
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(pointer, {}, {}, {.Left}), &result)
+    testing.expect(t, result.placement.active)
+    testing.expect_value(t, result.placement.anchor_position, anchor)
+    testing.expect_value(t, result.placement.position, preview)
+    testing.expect(t, buildermodel.line_geometry_is_valid({
+        first = anchor,
+        second = preview,
+    }))
+}
+
+// Escape or an outside release cancels only the owned Line placement.
+@(test)
+builder_line_gesture_cancels_without_admission :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.tool = .Line
+    position := builder_surface_test_screen(state, {0.25, 0.35, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(position, {.Left}, {.Left}, {}), &result)
+    escape := builder_surface_test_frame(position, {}, {.Left}, {})
+    events := [?]input.Input_Event{{
+        kind = .Press,
+        key = .Escape,
+    }}
+    escape.events = events[:]
+    builder_prepare_board_gesture(state, escape, &result)
+    testing.expect(t, !state^.builder.gesture_active)
+    testing.expect(t, !state^.ui_runtime.input.press_owner.active)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(position, {}, {}, {.Left}), &result)
+    testing.expect(t, !result.placement.active)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame(position, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(
+        state, builder_surface_test_frame({-10, -10}, {}, {}, {.Left}), &result)
+    testing.expect(t, !result.placement.active)
+    testing.expect_value(t, state^.builder.line_count, 0)
+}
+
+// Keep the Line toolbar capture identity and toggle semantics distinct from Point.
+@(test)
+builder_line_tool_uses_its_own_control_and_mode :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    testing.expect(t, builder_control_press_id(BUILDER_LINE_TOOL_BUTTON_ID))
+    result: Builder_Surface_Preparation
+    builder_apply_tool_button_activation(state, .Line, &result)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.Line)
+    builder_apply_tool_button_activation(state, .Point, &result)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.Point)
+    builder_apply_tool_button_activation(state, .Point, &result)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.None)
 }
 
 // Escape cancellation releases capture and cannot emit a placement on release.
@@ -461,6 +613,10 @@ builder_waiting_point_completion_preserves_newer_selection :: proc(t: ^testing.T
         generation = 1,
         id = 1,
     }
+    state^.builder.selection = {
+        kind = .Point,
+        point = state^.builder.selected_point,
+    }
     newer: buildermodel.Point_Identity = {
         generation = 1,
         id = 2,
@@ -475,9 +631,48 @@ builder_waiting_point_completion_preserves_newer_selection :: proc(t: ^testing.T
     }
     builder_placement_result(&state^.builder, first, .Point_Queued)
     state^.builder.selected_point = newer
+    state^.builder.selection = {
+        kind = .Point,
+        point = newer,
+    }
     builder_reconcile_waiting_point(&state^.builder)
     testing.expect_value(t, state^.builder.selected_point, newer)
     testing.expect(t, state^.builder.waiting_point.generation == 0)
+    testing.expect_value(t, state^.builder.placement_phase,
+        buildermodel.Placement_Phase.Idle)
+}
+
+// A delayed line completion clears only its waiting feedback, not newer selection.
+@(test)
+builder_waiting_line_completion_preserves_newer_selection :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.generation = 8
+    line: buildermodel.Line_Identity = {8, 1}
+    point: buildermodel.Point_Identity = {8, 2}
+    state^.builder.line_count = 1
+    state^.builder.lines[0] = {
+        identity = line,
+        state = .Pending,
+    }
+    state^.builder.placement_phase = .Waiting
+    builder_line_placement_result(
+        &state^.builder, line, .Line_Queued)
+    state^.builder.points[0] = {
+        identity = point,
+        state = .Ready,
+        visible = true,
+    }
+    state^.builder.point_count = 1
+    builder_select_point(&state^.builder, point)
+    state^.builder.lines[0].state = .Ready
+    builder_reconcile_waiting_line(&state^.builder)
+    expected: buildermodel.Selection = {
+        kind = .Point,
+        point = point,
+    }
+    testing.expect_value(t, state^.builder.selection, expected)
+    testing.expect(t, state^.builder.waiting_line.generation == 0)
     testing.expect_value(t, state^.builder.placement_phase,
         buildermodel.Placement_Phase.Idle)
 }
@@ -558,6 +753,7 @@ builder_hit_test_uses_stable_overlap_and_screen_shake :: proc(t: ^testing.T) {
             generation = 4,
             id = 1,
         },
+        creation_order = 1,
         position = location,
         brush_size = 5,
         visible = true,
@@ -568,6 +764,7 @@ builder_hit_test_uses_stable_overlap_and_screen_shake :: proc(t: ^testing.T) {
             generation = 4,
             id = 2,
         },
+        creation_order = 2,
         position = location,
         brush_size = 5,
         visible = true,
@@ -576,8 +773,361 @@ builder_hit_test_uses_stable_overlap_and_screen_shake :: proc(t: ^testing.T) {
     scale := state^.iso_scale
     _ = projection.screenshake_apply_origin(&scale, true)
     mouse := projection.iso_to_cartesian(location, scale)
-    testing.expect_value(t, builder_hit_test(state, mouse),
-        buildermodel.Point_Identity{4, 2})
+    expected: buildermodel.Selection = {
+        kind = buildermodel.Selection_Kind.Point,
+        point = buildermodel.Point_Identity{4, 2},
+    }
+    testing.expect_value(t, builder_hit_test(state, mouse), expected)
+}
+
+// Prefer nearest projected geometry, then newest creation order across shapes.
+@(test)
+builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.generation = 6
+    state^.builder.point_count = 1
+    state^.builder.points[0] = {
+        identity = {6, 1},
+        creation_order = 1,
+        position = {0.5, 0.3, 0},
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    state^.builder.line_count = 1
+    state^.builder.lines[0] = {
+        identity = {6, 2},
+        creation_order = 2,
+        first_position = {0.2, 0.3, 0},
+        second_position = {0.8, 0.3, 0},
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    mouse := builder_surface_test_screen(state, {0.5, 0.3, 0})
+    expected: buildermodel.Selection = {
+        kind = .Line,
+        line = buildermodel.Line_Identity{6, 2},
+    }
+    testing.expect_value(t, builder_hit_test(state, mouse), expected)
+    builder_begin_pointer_gesture(state, mouse, false, nil)
+    testing.expect_value(t, state^.builder.selection, expected)
+
+    state^.builder.lines[0].visible = false
+    expected = {
+        kind = .Point,
+        point = buildermodel.Point_Identity{6, 1},
+    }
+    testing.expect_value(t, builder_hit_test(state, mouse), expected)
+    state^.builder.lines[0].state = .Constructing
+    state^.builder.points[0].visible = false
+    testing.expect_value(t, builder_hit_test(state, mouse), buildermodel.Selection{})
+}
+
+// Capture either selected endpoint, preserve its grab offset, and fix its mate.
+@(test)
+builder_line_endpoint_drag_moves_one_endpoint_at_a_time :: proc(t: ^testing.T) {
+    endpoints: [2]buildermodel.Line_Endpoint_Kind = {.First, .Second}
+    for endpoint in endpoints {
+        state := builder_surface_test_state_create()
+        line, original :=
+            builder_surface_test_endpoint_drag_setup(state, endpoint)
+        endpoint_position := builder_line_endpoint_position(original, endpoint)
+        press := builder_surface_test_screen(state, endpoint_position) + {3, 0}
+        moved := press + {40, 15}
+        result: Builder_Surface_Preparation
+        builder_prepare_board_gesture(state,
+            builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+        testing.expect(t, state^.builder.line_endpoint_drag_active &&
+            state^.builder.line_endpoint_drag_endpoint == endpoint)
+        builder_prepare_board_gesture(state,
+            builder_surface_test_frame(moved, {}, {.Left}, {}), &result)
+        preview := state^.builder.line_endpoint_drag_preview
+        fixed_before := builder_line_endpoint_position(
+            original, buildermodel.Line_Endpoint_Kind(1 - int(endpoint)))
+        fixed_after := builder_line_endpoint_position(
+            preview, buildermodel.Line_Endpoint_Kind(1 - int(endpoint)))
+        actual_screen := builder_surface_test_screen(
+            state, builder_line_endpoint_position(preview, endpoint))
+        delta := actual_screen -
+            (builder_surface_test_screen(state, endpoint_position) + (moved - press))
+        testing.expect(t, fixed_after == fixed_before &&
+            buildermodel.line_geometry_is_valid(preview) &&
+            delta.x * delta.x + delta.y * delta.y < 0.01)
+        builder_prepare_board_gesture(state,
+            builder_surface_test_frame(moved, {}, {}, {.Left}), &result)
+        builder_surface_test_expect_endpoint_move(
+            t, state, result, line, endpoint)
+        builder_surface_test_state_destroy(state)
+    }
+}
+
+// Assert release admission and cleanup for one endpoint resize.
+builder_surface_test_expect_endpoint_move :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    result: Builder_Surface_Preparation,
+    line: buildermodel.Line_Identity,
+    endpoint: buildermodel.Line_Endpoint_Kind) {
+    testing.expect(t,
+        result.command.kind == Builder_Command_Kind.Move_Line_Endpoint &&
+        result.command.line == line &&
+        result.command.endpoint == endpoint)
+    testing.expect(t, !state^.builder.line_endpoint_drag_active)
+}
+
+// Create the selected line and deterministic pointer path for one endpoint drag.
+builder_surface_test_endpoint_drag_setup :: proc(
+    state: ^core.Euclid_General_State,
+    endpoint: buildermodel.Line_Endpoint_Kind) -> (
+        buildermodel.Line_Identity, buildermodel.Line_Geometry) {
+    line := builder_surface_test_line(
+        state, {0.35, 0.4, 0}, {0.65, 0.4, 0})
+    builder_select_line(&state^.builder, line)
+    original: buildermodel.Line_Geometry = {
+        first = state^.builder.lines[0].first_position,
+        second = state^.builder.lines[0].second_position,
+    }
+    return line, original
+}
+
+// The first endpoint press selects its line; a later press captures its handle.
+@(test)
+builder_line_endpoint_first_press_selects_before_resize :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(
+        state, {0.35, 0.4, 0}, {0.65, 0.4, 0})
+    press := builder_surface_test_screen(state, {0.35, 0.4, 0})
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(state,
+        builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    expected: buildermodel.Selection = {
+        kind = .Line,
+        line = line,
+    }
+    testing.expect_value(t, state^.builder.selection, expected)
+    testing.expect(t, !state^.builder.line_endpoint_drag_active)
+    builder_prepare_board_gesture(state,
+        builder_surface_test_frame(press, {}, {}, {.Left}), &result)
+    builder_prepare_board_gesture(state,
+        builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    testing.expect(t, state^.builder.line_endpoint_drag_active)
+    testing.expect_value(t, state^.builder.line_endpoint_drag_endpoint,
+        buildermodel.Line_Endpoint_Kind.First)
+}
+
+// Cancel a later endpoint drag without discarding an earlier queued line preview.
+@(test)
+builder_line_endpoint_drag_cancellation_preserves_accepted_preview :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(
+        state, {0.35, 0.4, 0}, {0.65, 0.4, 0})
+    record := &state^.builder.lines[0]
+    record^.preview_active = true
+    record^.preview_first = {0.3, 0.45, 0}
+    record^.preview_second = record^.second_position
+    record^.preview_command = {1, 4}
+    original: buildermodel.Line_Geometry = {
+        first = record^.preview_first,
+        second = record^.preview_second,
+    }
+    builder_select_line(&state^.builder, line)
+    press := builder_surface_test_screen(state, original.second)
+    result: Builder_Surface_Preparation
+    builder_prepare_board_gesture(state,
+        builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+    builder_prepare_board_gesture(state,
+        builder_surface_test_frame(press + {40, 15}, {}, {.Left}, {}), &result)
+    testing.expect(t, record^.preview_active)
+    testing.expect(t, state^.builder.line_endpoint_drag_preview.second !=
+        original.second)
+    escape := builder_surface_test_frame(press, {}, {.Left}, {})
+    events := [?]input.Input_Event{{
+        kind = .Press,
+        key = .Escape,
+    }}
+    escape.events = events[:]
+    builder_prepare_board_gesture(state, escape, &result)
+    testing.expect(t, !state^.builder.line_endpoint_drag_active)
+    testing.expect(t, record^.preview_active)
+    testing.expect_value(t, record^.preview_command,
+        buildermodel.Command_Identity{1, 4})
+    testing.expect_value(t, record^.preview_first, original.first)
+    testing.expect_value(t, record^.preview_second, original.second)
+    testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
+}
+
+// Resolve overlapping endpoint hit targets by nearest distance, then First.
+@(test)
+builder_line_endpoint_hit_uses_distance_then_fixed_endpoint_order :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(
+        state, {0.4, 0.4, 0}, {0.425, 0.4, 0})
+    builder_select_line(&state^.builder, line)
+    first := builder_surface_test_screen(state, {0.4, 0.4, 0})
+    second := builder_surface_test_screen(state, {0.425, 0.4, 0})
+    midpoint := (first + second) * 0.5
+    endpoint, hit := builder_selected_line_endpoint_hit(state, midpoint, false)
+    testing.expect(t, hit)
+    testing.expect_value(t, endpoint, buildermodel.Line_Endpoint_Kind.First)
+    endpoint, hit = builder_selected_line_endpoint_hit(state, first + {2, 0}, false)
+    testing.expect(t, hit)
+    testing.expect_value(t, endpoint, buildermodel.Line_Endpoint_Kind.First)
+}
+
+// Apply selected-line pulse and accepted endpoints to the normal frame draw packet.
+@(test)
+builder_line_frame_cache_uses_effective_geometry_and_breathing :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    record := builder_surface_test_line_draw_cache_setup(state)
+    builder_surface_test_expect_line_draw_cache(
+        t, state, record^.preview_first, record^.preview_second, 8)
+    testing.expect_value(t, record^.brush_size, f32(5))
+    record^.state = .Constructing
+    builder_surface_test_expect_line_draw_cache(
+        t, state, record^.preview_first, record^.preview_second, 5)
+    record^.state = .Ready
+    state^.ui_runtime.preferences.values.interface.reduce_motion = true
+    builder_surface_test_expect_line_draw_cache(
+        t, state, record^.preview_first, record^.preview_second, 5)
+    record^.visible = false
+    builder_surface_test_expect_line_draw_cache(
+        t, state, record^.preview_first, record^.preview_second, 5)
+}
+
+// Prepare one selected line and frame-cache item for focused display assertions.
+builder_surface_test_line_draw_cache_setup :: proc(
+    state: ^core.Euclid_General_State) -> ^buildermodel.Line_Record {
+    line := builder_surface_test_line(
+        state, {0.25, 0.3, 0}, {0.75, 0.3, 0})
+    record := &state^.builder.lines[0]
+    record^.shape_entity = shapemodel.shape_entity_pack({
+        slot = 5,
+        generation = 9,
+    })
+    record^.preview_active = true
+    record^.preview_first = {0.2, 0.35, 0}
+    record^.preview_second = {0.8, 0.35, 0}
+    record^.preview_command = {1, 7}
+    builder_select_line(&state^.builder, line)
+    state^.simulation_time = BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5
+    state^.shape_world.draw_cache.item_count = 1
+    state^.shape_world.draw_cache.items[0] = shapemodel.Shapes_Line_Draw{
+        base = {
+            kind = .Line,
+            source_index = 4,
+            source_generation = 9,
+            brush_size = 5,
+            color = {70, 130, 180, 255},
+        },
+        point1 = {0.25, 0.3, 0},
+        point2 = {0.75, 0.3, 0},
+    }
+    return record
+}
+
+// Assert the draw-cache update preserves geometry and uses the expected brush.
+builder_surface_test_expect_line_draw_cache :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    first, second: geometry.Vector3, brush_size: f32) {
+    builder_prepare_frame_draw_cache(state)
+    switch &item in &state^.shape_world.draw_cache.items[0] {
+    case shapemodel.Shapes_Line_Draw:
+        testing.expect_value(t, item.point1, first)
+        testing.expect_value(t, item.point2, second)
+        testing.expect_value(t, item.brush_size, brush_size)
+    case shapemodel.Shapes_Label_Draw, shapemodel.Shapes_Point_Draw,
+        shapemodel.Shapes_Circle_Draw,
+        shapemodel.Shapes_Filled_Circle_Draw,
+        shapemodel.Shapes_Curve_Draw, shapemodel.Shapes_Polygon_Draw,
+        shapemodel.Shapes_Trochoid_Tool_Draw,
+        shapemodel.Shapes_Cycloid_Tool_Draw,
+        shapemodel.Shapes_Parabola_Tool_Draw,
+        shapemodel.Shapes_Hyperbola_Tool_Draw,
+        shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
+        testing.expect(t, false, "expected the Builder line draw item")
+    }
+}
+
+// Draw two stable screen-space endpoint handles only for a ready visible selection.
+@(test)
+builder_selected_line_handles_are_static_and_visibility_gated :: proc(
+    t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    line := builder_surface_test_line(
+        state, {0.3, 0.35, 0}, {0.7, 0.35, 0})
+    builder_select_line(&state^.builder, line)
+    vertices: [512]native.Draw_Vertex
+    indices: [1536]u32
+    batches: [8]native.Draw_Batch
+    commands: [8]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder,
+        {vertices[:], indices[:], batches[:], commands[:], nil},
+        {900, 500}, {900, 500}))
+    builder_draw_selected_line_handles(state, &encoder, &state^.builder)
+    testing.expect(t, encoder.vertex_count > 0)
+    before_hide := encoder.vertex_count
+    state^.builder.lines[0].visible = false
+    builder_draw_selected_line_handles(state, &encoder, &state^.builder)
+    testing.expect_value(t, encoder.vertex_count, before_hide)
+    state^.builder.lines[0].visible = true
+    state^.builder.lines[0].state = .Constructing
+    builder_draw_selected_line_handles(state, &encoder, &state^.builder)
+    testing.expect_value(t, encoder.vertex_count, before_hide)
+}
+
+// Keep selected-line style, visibility, and deferred navigation generation-qualified.
+@(test)
+builder_line_inspector_emits_ordered_typed_commands :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    state^.builder.generation = 7
+    identity: buildermodel.Line_Identity = {7, 3}
+    state^.builder.line_count = 1
+    state^.builder.lines[0] = {
+        identity = identity,
+        color = builder_palette_color(0),
+        brush_size = 5,
+        visible = true,
+        state = .Ready,
+    }
+    builder_select_line(&state^.builder, identity)
+    command: Builder_Command_Request
+    builder_apply_palette_choice(&state^.builder, 2, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Edit_Line_Style)
+    testing.expect_value(t, command.line, identity)
+    testing.expect_value(t, command.style.color, builder_palette_color(2))
+    builder_style_command_result(&state^.builder, command, true)
+    testing.expect(t, !state^.builder.style_draft_color_dirty)
+    testing.expect_value(t, state^.builder.placement_status,
+        buildermodel.Placement_Status.Line_Queued)
+
+    builder_prepare_visibility_request(state, &state^.builder, false, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Hide_Line)
+    testing.expect_value(t, command.line, identity)
+    state^.builder.style_draft_brush_dirty = true
+    builder_prepare_visibility_request(state, &state^.builder, true, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Edit_Line_Style)
+    testing.expect_value(t, state^.ui_runtime.builder.pending_action,
+        viewmodel.Ui_Builder_Pending_Action.Show_Line)
+    testing.expect_value(t, state^.ui_runtime.builder.pending_line_id, identity.id)
+    state^.builder.style_draft_brush_dirty = false
+    builder_prepare_pending_action(state, &command)
+    testing.expect_value(t, command.kind, Builder_Command_Kind.Show_Line)
+    builder_command_result(state, command, true)
+    testing.expect_value(t, state^.ui_runtime.builder.pending_action,
+        viewmodel.Ui_Builder_Pending_Action.None)
 }
 
 // Hidden selection remains editable and showable until another selection is made.
@@ -612,7 +1162,7 @@ builder_hidden_selection_retains_inspector_identity :: proc(t: ^testing.T) {
     builder_select_point(&state^.builder, hidden)
     testing.expect_value(t, state^.builder.selected_point, hidden)
     testing.expect_value(t, builder_hit_test(state, {0, 0}),
-        buildermodel.Point_Identity{})
+        buildermodel.Selection{})
     command: Builder_Command_Request
     builder_apply_palette_choice(&state^.builder, 1, &command)
     testing.expect_value(t, command.point, hidden)
@@ -641,6 +1191,10 @@ builder_pending_selection_waits_for_style_admission :: proc(t: ^testing.T) {
     }
     state^.builder.generation = 2
     state^.builder.selected_point = first
+    state^.builder.selection = {
+        kind = .Point,
+        point = first,
+    }
     state^.builder.style_draft_point = first
     state^.builder.style_draft_color_dirty = true
     state^.builder.style_draft_color = {20, 30, 40, 255}
@@ -655,7 +1209,10 @@ builder_pending_selection_waits_for_style_admission :: proc(t: ^testing.T) {
         state = .Ready,
         visible = true,
     }
-    builder_defer_action(state, .Select_Point, second)
+    builder_defer_action(state, .Select_Point, {
+        kind = .Point,
+        point = second,
+    })
     command: Builder_Command_Request
     builder_prepare_pending_action(state, &command)
     testing.expect_value(t, command.kind, Builder_Command_Kind.Edit_Style)
@@ -687,6 +1244,10 @@ builder_pending_visibility_waits_for_style_admission :: proc(t: ^testing.T) {
     }
     state^.builder.generation = 3
     state^.builder.selected_point = point
+    state^.builder.selection = {
+        kind = .Point,
+        point = point,
+    }
     state^.builder.style_draft_point = point
     state^.builder.style_draft_brush_dirty = true
     state^.builder.style_draft_brush_size = 9
@@ -718,6 +1279,10 @@ builder_brush_drag_emits_one_release_command :: proc(t: ^testing.T) {
     }
     state^.builder.generation = 1
     state^.builder.selected_point = point
+    state^.builder.selection = {
+        kind = .Point,
+        point = point,
+    }
     state^.builder.style_draft_point = point
     state^.builder.style_draft_brush_size = 8
     state^.builder.style_draft_brush_dirty = true
@@ -727,6 +1292,7 @@ builder_brush_drag_emits_one_release_command :: proc(t: ^testing.T) {
     }
     state^.ui_runtime.builder.pending_action =
         viewmodel.Ui_Builder_Pending_Action.Hide_Point
+    state^.ui_runtime.builder.pending_selection_kind = .Point
     state^.ui_runtime.builder.pending_point_generation = 1
     state^.ui_runtime.builder.pending_point_id = point.id
     command: Builder_Command_Request

@@ -160,6 +160,7 @@ Builder_Control_Action :: enum u8 {
 
 Builder_Control :: enum u8 {
     Tool,
+    Line_Tool,
     Select,
     Palette0,
     Palette1,
@@ -184,6 +185,11 @@ Builder_Queue_Kind :: enum u8 {
     Hide,
     Show,
     Move,
+    Construct_Line,
+    Edit_Line_Style,
+    Hide_Line,
+    Show_Line,
+    Move_Line_Endpoint,
 }
 
 Builder_Placement_Phase :: enum u8 {
@@ -199,11 +205,19 @@ Builder_Placement_Status :: enum u8 {
     Queue_Full,
     Point_Capacity_Full,
     Failed,
+    Line_Queued,
+    Line_Capacity_Full,
 }
 
 Builder_Tool_Mode :: enum u8 {
     None,
     Point,
+    Line,
+}
+
+Builder_Line_Endpoint :: enum u8 {
+    First,
+    Second,
 }
 
 Builder_Point_Observation :: struct {
@@ -215,17 +229,34 @@ Builder_Point_Observation :: struct {
     visible: bool,
 }
 
+Builder_Line_Observation :: struct {
+    id: u64,
+    state: Builder_Point_State,
+    first_position: [3]f32,
+    second_position: [3]f32,
+    color: [4]u8,
+    brush_size: f32,
+    visible: bool,
+}
+
 Builder_Queue_Observation :: struct {
     command_id: u64,
     kind: Builder_Queue_Kind,
     point_id: u64,
+    line_id: u64,
+    endpoint_present: bool,
+    endpoint: Builder_Line_Endpoint,
 }
 
 Builder_Observation :: struct {
     generation: u64,
     point_count: int,
+    line_count_present: bool,
+    line_count: int,
     queue_count: int,
     selected_point_id: u64,
+    selected_line_present: bool,
+    selected_line_id: u64,
     failed: bool,
     phase_present: bool,
     phase: Builder_Placement_Phase,
@@ -235,6 +266,8 @@ Builder_Observation :: struct {
     tool: Builder_Tool_Mode,
     point_present: bool,
     point: Builder_Point_Observation,
+    line_present: bool,
+    line: Builder_Line_Observation,
     queue_head_present: bool,
     queue_head: Builder_Queue_Observation,
 }
@@ -418,22 +451,44 @@ Raw_Builder_Point_Observation :: struct {
     visible: bool,
 }
 
+Raw_Builder_Line_Observation :: struct {
+    id: u64,
+    state: string,
+    first_x: f64,
+    first_y: f64,
+    first_z: f64,
+    second_x: f64,
+    second_y: f64,
+    second_z: f64,
+    r: i64,
+    g: i64,
+    b: i64,
+    a: i64,
+    brush_size: f64,
+    visible: bool,
+}
+
 Raw_Builder_Queue_Observation :: struct {
     command_id: u64,
     kind: string,
     point_id: u64,
+    line_id: u64,
+    endpoint: string,
 }
 
 Raw_Builder_Observation :: struct {
     generation: u64,
     point_count: i64,
+    line_count: i64,
     queue_count: i64,
     selected_point: u64,
+    selected_line: u64,
     failed: bool,
     phase: string,
     status: string,
     tool: string,
     point: Raw_Builder_Point_Observation,
+    line: Raw_Builder_Line_Observation,
     queue_head: Raw_Builder_Queue_Observation,
 }
 
@@ -864,6 +919,8 @@ scenario_builder_control :: proc(name: string) -> (Builder_Control, bool) {
     switch name {
     case "tool":
         return .Tool, true
+    case "line_tool":
+        return .Line_Tool, true
     case "select":
         return .Select, true
     case "palette_0":
@@ -928,14 +985,24 @@ scenario_builder_queue_kind :: proc(
     switch name {
     case "construct":
         return .Construct, true
+    case "construct_line":
+        return .Construct_Line, true
     case "edit_style":
         return .Edit_Style, true
+    case "edit_line_style":
+        return .Edit_Line_Style, true
     case "hide":
         return .Hide, true
+    case "hide_line":
+        return .Hide_Line, true
     case "show":
         return .Show, true
+    case "show_line":
+        return .Show_Line, true
     case "move":
         return .Move, true
+    case "move_line_endpoint":
+        return .Move_Line_Endpoint, true
     }
     return {}, false
 }
@@ -964,10 +1031,14 @@ scenario_builder_status :: proc(
         return .Ready, true
     case "point_queued":
         return .Point_Queued, true
+    case "line_queued":
+        return .Line_Queued, true
     case "queue_full":
         return .Queue_Full, true
     case "point_capacity_full":
         return .Point_Capacity_Full, true
+    case "line_capacity_full":
+        return .Line_Capacity_Full, true
     case "failed":
         return .Failed, true
     }
@@ -976,13 +1047,15 @@ scenario_builder_status :: proc(
 
 // Resolve one optional point-tool mode for accessible toolbar observations.
 scenario_builder_tool :: proc(name: string) -> (Builder_Tool_Mode, bool) {
-    switch name {
-    case "none":
-        return .None, true
-    case "point":
-        return .Point, true
-    }
-    return {}, false
+switch name {
+case "none":
+    return .None, true
+case "point":
+    return .Point, true
+case "line":
+    return .Line, true
+}
+return {}, false
 }
 
 // Validate and copy one exact generation/queue/selection expectation.
@@ -996,6 +1069,7 @@ scenario_builder_observation_action_select :: proc(
     payload, valid := value.(json.Object)
     if !valid || !scenario_builder_observation_fields_valid(payload) ||
         raw.point_count < 0 || raw.point_count > 128 ||
+        raw.line_count < 0 || raw.line_count > 64 ||
         raw.queue_count < 0 || raw.queue_count > 32 {
         return 0, false
     }
@@ -1005,6 +1079,14 @@ scenario_builder_observation_action_select :: proc(
         queue_count = int(raw.queue_count),
         selected_point_id = raw.selected_point,
         failed = raw.failed,
+    }
+    if _, found := payload["line_count"]; found {
+        observation.line_count = int(raw.line_count)
+        observation.line_count_present = true
+    }
+    if _, found := payload["selected_line"]; found {
+        observation.selected_line_id = raw.selected_line
+        observation.selected_line_present = true
     }
     if !scenario_builder_observation_optional_fields(payload, raw, &observation) {
         return 0, false
@@ -1017,7 +1099,7 @@ scenario_builder_observation_action_select :: proc(
     return 1, true
 }
 
-// Decode optional point and queue-head details for one Builder observation.
+// Decode optional point, line, and queue-head details for one observation.
 scenario_builder_observation_details :: proc(
     payload: json.Object, raw: Raw_Builder_Observation,
     observation: ^Builder_Observation) -> bool {
@@ -1029,6 +1111,14 @@ scenario_builder_observation_details :: proc(
         }
         observation^.point = point
         observation^.point_present = true
+    }
+    if _, found := payload["line"]; found {
+        line, valid := scenario_builder_line_observation(payload, raw.line)
+        if !valid {
+            return false
+        }
+        observation^.line = line
+        observation^.line_present = true
     }
     if _, found := payload["queue_head"]; found {
         queue_head, valid := scenario_builder_queue_observation(
@@ -1042,9 +1132,9 @@ scenario_builder_observation_details :: proc(
     return true
 }
 
-// Validate the required fields and allowed optional fields for one Builder observation.
+// Validate required fields and optional point/line observation fields.
 scenario_builder_observation_fields_valid :: proc(payload: json.Object) -> bool {
-    if len(payload) < 5 || len(payload) > 10 {
+    if len(payload) < 5 || len(payload) > 13 {
         return false
     }
     required := [?]string{
@@ -1059,7 +1149,62 @@ scenario_builder_observation_fields_valid :: proc(payload: json.Object) -> bool 
         if field != "generation" && field != "point_count" &&
             field != "queue_count" && field != "selected_point" &&
             field != "failed" && field != "point" && field != "queue_head" &&
-            field != "phase" && field != "status" && field != "tool" {
+            field != "phase" && field != "status" && field != "tool" &&
+            field != "line_count" && field != "selected_line" && field != "line" {
+            return false
+        }
+    }
+    return true
+}
+
+// Validate one optional line observation and copy its committed endpoints.
+scenario_builder_line_observation :: proc(
+    payload: json.Object,
+    raw: Raw_Builder_Line_Observation) -> (Builder_Line_Observation, bool) {
+    value, found := payload["line"]
+    line_payload, valid := value.(json.Object)
+    fields := [?]string{
+        "id", "state", "first_x", "first_y", "first_z",
+        "second_x", "second_y", "second_z", "r", "g", "b", "a",
+        "brush_size", "visible",
+    }
+    if !found || !valid ||
+        !scenario_json_object_has_exact_fields(line_payload, fields[:]) {
+        return {}, false
+    }
+    state, state_valid := scenario_builder_point_state(raw.state)
+    values := [?]f32{
+        f32(raw.first_x), f32(raw.first_y), f32(raw.first_z),
+        f32(raw.second_x), f32(raw.second_y), f32(raw.second_z),
+        f32(raw.brush_size),
+    }
+    if raw.id == 0 || !state_valid ||
+        !scenario_builder_values_finite(values[:]) ||
+        !scenario_builder_line_positions_valid(values[:6]) ||
+        raw.brush_size < 0 || raw.r < 0 || raw.r > 255 ||
+        raw.g < 0 || raw.g > 255 || raw.b < 0 || raw.b > 255 ||
+        raw.a < 0 || raw.a > 255 {
+        return {}, false
+    }
+    return {
+        id = raw.id,
+        state = state,
+        first_position = {values[0], values[1], values[2]},
+        second_position = {values[3], values[4], values[5]},
+        color = {u8(raw.r), u8(raw.g), u8(raw.b), u8(raw.a)},
+        brush_size = values[6],
+        visible = raw.visible,
+    }, true
+}
+
+// Bound observed line coordinates to the Builder's board plane.
+scenario_builder_line_positions_valid :: proc(values: []f32) -> bool {
+    if len(values) != 6 || values[2] != 0 || values[5] != 0 {
+        return false
+    }
+    coordinate_indices := [?]int{0, 1, 3, 4}
+    for index in coordinate_indices {
+        if values[index] < 0 || values[index] > 1 {
             return false
         }
     }
@@ -1139,17 +1284,39 @@ scenario_builder_values_finite :: proc(values: []f32) -> bool {
     return true
 }
 
-// Validate and copy one optional Builder FIFO head observation.
+// Validate and copy one optional point or line FIFO head observation.
 scenario_builder_queue_observation :: proc(
     payload: json.Object,
     raw: Raw_Builder_Queue_Observation) -> (Builder_Queue_Observation, bool) {
     value, found := payload["queue_head"]
     queue_payload, valid := value.(json.Object)
-    fields := [?]string{"command_id", "kind", "point_id"}
     kind, kind_valid := scenario_builder_queue_kind(raw.kind)
-    if !found || !valid ||
-        !scenario_json_object_has_exact_fields(queue_payload, fields[:]) ||
-        !kind_valid || raw.command_id == 0 {
+    if !found || !valid || !kind_valid || raw.command_id == 0 {
+        return {}, false
+    }
+    if scenario_builder_point_queue_kind(kind) {
+        return scenario_builder_point_queue_observation(
+            queue_payload, raw, kind)
+    }
+    return scenario_builder_line_queue_observation(queue_payload, raw, kind)
+}
+
+// Identify FIFO kinds whose targets are Builder points.
+scenario_builder_point_queue_kind :: proc(kind: Builder_Queue_Kind) -> bool {
+    #partial switch kind {
+    case .Construct, .Edit_Style, .Hide, .Show, .Move:
+        return true
+    }
+    return false
+}
+
+// Validate and copy one point-targeted FIFO head.
+scenario_builder_point_queue_observation :: proc(
+    payload: json.Object, raw: Raw_Builder_Queue_Observation,
+    kind: Builder_Queue_Kind) -> (Builder_Queue_Observation, bool) {
+    fields := [?]string{"command_id", "kind", "point_id"}
+    if !scenario_json_object_has_exact_fields(payload, fields[:]) ||
+        raw.point_id == 0 {
         return {}, false
     }
     return {
@@ -1159,6 +1326,51 @@ scenario_builder_queue_observation :: proc(
     }, true
 }
 
+// Validate and copy one line-targeted FIFO head and optional endpoint.
+scenario_builder_line_queue_observation :: proc(
+    payload: json.Object, raw: Raw_Builder_Queue_Observation,
+    kind: Builder_Queue_Kind) -> (Builder_Queue_Observation, bool) {
+    if raw.line_id == 0 {
+        return {}, false
+    }
+    endpoint: Builder_Line_Endpoint
+    endpoint_present := kind == .Move_Line_Endpoint
+    if endpoint_present {
+        fields := [?]string{"command_id", "kind", "line_id", "endpoint"}
+        if !scenario_json_object_has_exact_fields(payload, fields[:]) {
+            return {}, false
+        }
+        resolved_endpoint, endpoint_valid := scenario_builder_endpoint(raw.endpoint)
+        if !endpoint_valid {
+            return {}, false
+        }
+        endpoint = resolved_endpoint
+    } else {
+        fields := [?]string{"command_id", "kind", "line_id"}
+        if !scenario_json_object_has_exact_fields(payload, fields[:]) {
+            return {}, false
+        }
+    }
+    return {
+        command_id = raw.command_id,
+        kind = kind,
+        line_id = raw.line_id,
+        endpoint_present = endpoint_present,
+        endpoint = endpoint,
+    }, true
+}
+
+// Resolve one required line endpoint spelling for typed queue observations.
+scenario_builder_endpoint :: proc(
+    name: string) -> (Builder_Line_Endpoint, bool) {
+    switch name {
+    case "first":
+        return .First, true
+    case "second":
+        return .Second, true
+    }
+    return {}, false
+}
 // Require a JSON object to contain exactly the named bounded fields.
 scenario_json_object_has_exact_fields :: proc(
     object: json.Object, fields: []string) -> bool {

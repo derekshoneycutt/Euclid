@@ -1336,6 +1336,106 @@ shape_world_remove_last_point :: proc(
     return .Ok
 }
 
+// Remove only a newly appended standalone line and its two owned transforms.
+shape_world_remove_last_line :: proc(
+    world: ^Shape_World, handle: Shape_Line_Handle) -> Shape_World_Status {
+    if !shape_world_line_removal_is_safe(world, handle) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, handle.shape))
+    assert(shape_component_remove_last(
+        &world.render_styles, &world.registry, handle.shape))
+    assert(shape_component_remove_last(
+        &world.transforms, &world.registry, handle.second))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, handle.first))
+    shape_world_invalidate_draw_cache(world)
+    for entity in ([3]Shape_Entity{handle.second, handle.first, handle.shape}) {
+        slot := entity.slot - 1
+        generation := world.registry.generations[slot] + 1
+        if generation == SHAPE_ENTITY_INVALID_GENERATION {
+            generation = 1
+        }
+        world.registry.generations[slot] = generation
+        world.registry.entity_count -= 1
+    }
+    return .Ok
+}
+
+// Preflight every identity, reference, and component before line suffix removal.
+shape_world_line_removal_is_safe :: proc(
+    world: ^Shape_World, handle: Shape_Line_Handle) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+        handle.shape.slot == 0 ||
+        handle.shape.slot <= world.registry.animation_entity_start ||
+        handle.first.slot != handle.shape.slot + 1 ||
+        handle.second.slot != handle.first.slot + 1 ||
+        handle.second.slot != world.registry.entity_count ||
+        !shape_registry_resolves(&world.registry, handle.shape) ||
+        !shape_registry_resolves(&world.registry, handle.first) ||
+        !shape_registry_resolves(&world.registry, handle.second) {
+        return false
+    }
+    geometry, has_geometry := shape_component_get(
+        &world.geometries, &world.registry, handle.shape)
+    if !has_geometry || geometry.kind != .Line ||
+        geometry.payload.line.first != handle.first ||
+        geometry.payload.line.second != handle.second {
+        return false
+    }
+    return shape_component_contains(
+        &world.render_styles, &world.registry, handle.shape) &&
+        shape_component_contains(&world.transforms, &world.registry, handle.first) &&
+        shape_component_contains(&world.transforms, &world.registry, handle.second) &&
+        shape_world_line_host_is_exclusive(world, handle.shape) &&
+        shape_world_line_endpoint_is_exclusive(world, handle.first) &&
+        shape_world_line_endpoint_is_exclusive(world, handle.second) &&
+        !shape_world_entity_is_referenced(world, handle.shape) &&
+        !shape_world_entity_is_referenced(world, handle.first) &&
+        !shape_world_entity_is_referenced(world, handle.second) &&
+        shape_component_is_last(&world.geometries, &world.registry, handle.shape) &&
+        shape_component_is_last(&world.render_styles, &world.registry, handle.shape) &&
+        int(world.transforms.count) >= 2 &&
+        world.transforms.entities[int(world.transforms.count) - 2] == handle.first &&
+        shape_component_is_last(&world.transforms, &world.registry, handle.second)
+}
+
+// Reject extra components that a standalone line rollback does not own.
+shape_world_line_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.transforms, &world.registry, entity) &&
+        !shape_component_contains(&world.orientations, &world.registry, entity) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
+// Reject extra components that a line endpoint-transform rollback does not own.
+shape_world_line_endpoint_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.orientations, &world.registry, entity) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.render_styles, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.geometries, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
 // Reject point retirement while any topology or constraint retains its identity.
 shape_world_entity_is_referenced :: proc(
     world: ^Shape_World, entity: Shape_Entity) -> bool {

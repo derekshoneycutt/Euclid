@@ -13,7 +13,16 @@ import math "core:math"
 import "core:log"
 
 BUILDER_POINT_DURATION :: f32(5.5)
+BUILDER_LINE_DURATION :: f32(7.5)
 BUILDER_REQUEST_ID_PREFIX :: u64(1) << 63
+BUILDER_OWNED_ENTITY_CAPACITY :: buildermodel.BUILDER_POINT_CAPACITY +
+    buildermodel.BUILDER_LINE_CAPACITY * 3
+
+Builder_Owned_Entity_Map :: struct {
+    base_slot: u32,
+    max_slot: u32,
+    occupied: [BUILDER_OWNED_ENTITY_CAPACITY]bool,
+}
 
 Builder_Status :: enum u8 {
     Ok,
@@ -24,8 +33,10 @@ Builder_Status :: enum u8 {
     Invalid_State,
     Queue_Full,
     Point_Capacity_Full,
+    Line_Capacity_Full,
     Stale_Identity,
     Point_Not_Found,
+    Line_Not_Found,
     Native_Failure,
     Failed,
     Retirement_Unsafe,
@@ -35,6 +46,21 @@ Builder_Status :: enum u8 {
 Builder_Point_Enqueue_Result :: struct {
     point: buildermodel.Point_Identity,
     command: buildermodel.Command_Identity,
+    status: Builder_Status,
+}
+
+// Return the logical line, construction command, and admission outcome together.
+Builder_Line_Enqueue_Result :: struct {
+    line: buildermodel.Line_Identity,
+    command: buildermodel.Command_Identity,
+    status: Builder_Status,
+}
+
+// Return the resolved geometry and admission outcome for one endpoint move.
+Builder_Line_Move_Enqueue_Result :: struct {
+    command: buildermodel.Command_Identity,
+    first_position: geometry.Vector3,
+    second_position: geometry.Vector3,
     status: Builder_Status,
 }
 
@@ -53,6 +79,7 @@ builder_begin :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
         generation = 1,
         next_command_id = 1,
         next_point_id = 1,
+        next_line_id = 1,
         base_entity_count = state^.shape_world.registry.entity_count,
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
@@ -76,6 +103,97 @@ builder_enqueue_point :: proc(
     return builder_enqueue_point_job(state, position, initial_color, brush_size)
 }
 
+// Queue one line with resolved endpoints and captured initial style.
+builder_enqueue_line :: proc(
+    state: ^core.Euclid_General_State, first, requested_second: geometry.Vector3,
+    initial_color: color.Color_RGBA8, brush_size: f32) -> Builder_Line_Enqueue_Result {
+    if state == nil || !shapemodel.shape_scalar_is_finite(brush_size) ||
+        brush_size < 0 {
+        return {{}, {}, .Invalid_Argument}
+    }
+    resolved, geometry_ok := buildermodel.line_resolve_creation(first, requested_second)
+    if !geometry_ok {
+        return {{}, {}, .Invalid_Argument}
+    }
+    status := builder_line_enqueue_status(&state^.builder)
+    if status != .Ok {
+        return {{}, {}, status}
+    }
+    return builder_enqueue_line_job(state, resolved, initial_color, brush_size)
+}
+
+// Publish one preflighted logical line and its construction command atomically.
+builder_enqueue_line_job :: proc(
+    state: ^core.Euclid_General_State, line: buildermodel.Line_Geometry,
+    initial_color: color.Color_RGBA8, brush_size: f32) -> Builder_Line_Enqueue_Result {
+    identity: buildermodel.Line_Identity = {
+        generation = state^.builder.generation,
+        id = state^.builder.next_line_id,
+    }
+    record := &state^.builder.lines[state^.builder.line_count]
+    record^ = {
+        identity = identity,
+        creation_order = state^.builder.next_command_id,
+        first_endpoint = {
+            line = identity,
+            endpoint = .First,
+        },
+        second_endpoint = {
+            line = identity,
+            endpoint = .Second,
+        },
+        first_position = line.first,
+        second_position = line.second,
+        color = initial_color,
+        brush_size = brush_size,
+        state = .Pending,
+    }
+    state^.builder.line_count += 1
+    state^.builder.next_line_id += 1
+    command, enqueue_status := builder_enqueue_job(state, {
+        kind = .Construct_Line,
+        line = identity,
+        first_position = line.first,
+        second_position = line.second,
+        style = {
+            color_set = true,
+            color = initial_color,
+            brush_set = true,
+            brush_size = brush_size,
+        },
+    })
+    if enqueue_status != .Ok {
+        state^.builder.lines[state^.builder.line_count - 1] = {}
+        state^.builder.line_count -= 1
+        state^.builder.next_line_id -= 1
+        return {{}, {}, enqueue_status}
+    }
+    record^.creation_order = command.id
+    return {identity, command, .Ok}
+}
+
+// Preflight every bounded resource needed to admit a logical line.
+builder_line_enqueue_status :: proc(
+    runtime: ^buildermodel.Runtime) -> Builder_Status {
+    if !builder_is_ready(runtime) {
+        return .Invalid_State
+    }
+    if runtime^.failed {
+        return .Failed
+    }
+    if runtime^.job_count >= buildermodel.BUILDER_JOB_CAPACITY {
+        return .Queue_Full
+    }
+    if runtime^.line_count >= buildermodel.BUILDER_LINE_CAPACITY {
+        return .Line_Capacity_Full
+    }
+    if runtime^.next_line_id >= BUILDER_REQUEST_ID_PREFIX ||
+        runtime^.next_command_id >= BUILDER_REQUEST_ID_PREFIX {
+        return .Invalid_State
+    }
+    return .Ok
+}
+
 // Publish one preflighted logical point and its construction command atomically.
 builder_enqueue_point_job :: proc(
     state: ^core.Euclid_General_State, position: geometry.Vector3,
@@ -87,6 +205,7 @@ builder_enqueue_point_job :: proc(
     record := &state^.builder.points[state^.builder.point_count]
     record^ = {
         identity = point_id,
+        creation_order = state^.builder.next_command_id,
         position = position,
         color = initial_color,
         brush_size = brush_size,
@@ -112,6 +231,7 @@ builder_enqueue_point_job :: proc(
         state^.builder.next_point_id -= 1
         return {{}, {}, enqueue_status}
     }
+    record^.creation_order = command.id
     return {point_id, command, .Ok}
 }
 
@@ -202,6 +322,134 @@ builder_enqueue_show :: proc(
     return builder_enqueue_visibility(state, point, true)
 }
 
+// Queue a validated partial style update for a pending or ready logical line.
+builder_enqueue_line_style :: proc(
+    state: ^core.Euclid_General_State, line: buildermodel.Line_Identity,
+    edit: buildermodel.Point_Style_Edit) -> (
+        buildermodel.Command_Identity, Builder_Status) {
+    if state == nil || (!edit.color_set && !edit.brush_set) ||
+        (edit.brush_set && (!shapemodel.shape_scalar_is_finite(edit.brush_size) ||
+            edit.brush_size < 0)) {
+        return {}, .Invalid_Argument
+    }
+    record, status := builder_find_line(&state^.builder, line)
+    if status != .Ok {
+        return {}, status
+    }
+    if record^.state == .Failed {
+        return {}, .Failed
+    }
+    return builder_enqueue_job(state, {
+        kind = .Edit_Line_Style,
+        line = line,
+        style = edit,
+    })
+}
+
+// Queue a visibility change without resolving a pending line to native state.
+builder_enqueue_line_visibility :: proc(
+    state: ^core.Euclid_General_State, line: buildermodel.Line_Identity,
+    visible: bool) -> (buildermodel.Command_Identity, Builder_Status) {
+    if state == nil {
+        return {}, .Invalid_Argument
+    }
+    _, status := builder_find_line(&state^.builder, line)
+    if status != .Ok {
+        return {}, status
+    }
+    kind := buildermodel.Job_Kind.Hide_Line
+    if visible {
+        kind = .Show_Line
+    }
+    return builder_enqueue_job(state, {
+        kind = kind,
+        line = line,
+    })
+}
+
+// Queue a hide command for one generation-qualified logical line.
+builder_enqueue_line_hide :: proc(
+    state: ^core.Euclid_General_State,
+    line: buildermodel.Line_Identity) -> (buildermodel.Command_Identity, Builder_Status) {
+    return builder_enqueue_line_visibility(state, line, false)
+}
+
+// Queue a show command for one generation-qualified logical line.
+builder_enqueue_line_show :: proc(
+    state: ^core.Euclid_General_State,
+    line: buildermodel.Line_Identity) -> (buildermodel.Command_Identity, Builder_Status) {
+    return builder_enqueue_line_visibility(state, line, true)
+}
+
+// Resolve an endpoint move against the latest accepted effective line geometry.
+builder_enqueue_line_endpoint_move :: proc(
+    state: ^core.Euclid_General_State, line: buildermodel.Line_Identity,
+    endpoint: buildermodel.Line_Endpoint_Kind,
+    requested: geometry.Vector3) -> Builder_Line_Move_Enqueue_Result {
+    if state == nil || !buildermodel.line_point_is_in_board(requested) {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    record, status := builder_find_line(&state^.builder, line)
+    if status != .Ok {
+        return {
+            status = status,
+        }
+    }
+    if record^.state != .Ready || record^.shape_entity == 0 {
+        return {
+            status = .Invalid_State,
+        }
+    }
+    effective := builder_line_effective_geometry(record)
+    resolved, valid := buildermodel.line_resolve_endpoint_move(
+        effective, endpoint, requested)
+    if !valid {
+        return {
+            status = .Invalid_Argument,
+        }
+    }
+    job: buildermodel.Job = {
+        kind = .Move_Line_Endpoint,
+        line = line,
+        endpoint = endpoint,
+        first_position = resolved.first,
+        second_position = resolved.second,
+    }
+    identity, enqueue_status := builder_enqueue_job(state, job)
+    if enqueue_status != .Ok {
+        return {
+            status = enqueue_status,
+        }
+    }
+    record^.preview_active = true
+    record^.preview_first = resolved.first
+    record^.preview_second = resolved.second
+    record^.preview_command = identity
+    return {
+        command = identity,
+        first_position = resolved.first,
+        second_position = resolved.second,
+        status = .Ok,
+    }
+}
+
+// Read the latest queued endpoints without changing authoritative geometry.
+builder_line_effective_geometry :: #force_inline proc(
+    record: ^buildermodel.Line_Record) -> buildermodel.Line_Geometry {
+    if record^.preview_active {
+        return {
+            first = record^.preview_first,
+            second = record^.preview_second,
+        }
+    }
+    return {
+        first = record^.first_position,
+        second = record^.second_position,
+    }
+}
+
 // Queue one point position for transactional publication in FIFO order.
 builder_enqueue_move :: proc(
     state: ^core.Euclid_General_State, point: buildermodel.Point_Identity,
@@ -273,6 +521,12 @@ builder_fixed_step :: proc(
         }
         return builder_start_point(state, job)
     }
+    if job.kind == .Construct_Line {
+        if !allow_construction_start {
+            return .Waiting
+        }
+        return builder_start_line(state, job)
+    }
     return builder_commit_edit(state, job)
 }
 
@@ -298,6 +552,34 @@ builder_start_point :: proc(
         return builder_handle_reservation_status(state, reserve_status)
     }
     return builder_publish_reserved_point(
+        state, record, predicted, submission, reservation)
+}
+
+// Reserve native operation storage before publishing the line host and endpoints.
+builder_start_line :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job) -> Builder_Status {
+    record, line_status := builder_find_line(&state^.builder, job.line)
+    if line_status != .Ok || record^.state != .Pending ||
+        !buildermodel.line_geometry_is_valid({
+            first = job.first_position,
+            second = job.second_position,
+        }) {
+        return builder_fail_head(state, .Line_Not_Found)
+    }
+    predicted, can_append := builder_next_line_handle(&state^.shape_world)
+    if !can_append || !builder_line_world_capacity_available(state) {
+        return builder_fail_head(state, .Line_Capacity_Full)
+    }
+    submission := builder_line_submission(state, job, predicted)
+    if submission.claim_count != 5 {
+        return builder_fail_head(state, .Native_Failure)
+    }
+    reservation, reserve_status := operations.active_operation_reserve_modifier(
+        &state^.active_operations, submission)
+    if reserve_status != .Ok {
+        return builder_handle_reservation_status(state, reserve_status)
+    }
+    return builder_publish_reserved_line(
         state, record, predicted, submission, reservation)
 }
 
@@ -329,6 +611,68 @@ builder_publish_reserved_point :: proc(
         if !builder_consume_native_outcome(state, reservation.outcome) {
             return builder_fail_head(state, .Native_Failure)
         }
+        return builder_fail_head(state, .Native_Failure)
+    }
+    record^.state = .Constructing
+    record^.visible = true
+    state^.builder.active_operation = true
+    state^.builder.active_reservation = reservation
+    return .Ok
+}
+
+// Publish one line and activate its already-reserved native recipe.
+builder_publish_reserved_line :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Line_Record,
+    predicted: shapemodel.Shape_Line_Handle,
+    submission: operations.Active_Operation_Submission_Request,
+    reservation: operations.Active_Operation_Reservation) -> Builder_Status {
+    if !builder_create_reserved_line_entities(state, record, predicted) {
+        return builder_reject_line_reservation(state, reservation)
+    }
+    return builder_activate_reserved_line(state, record, submission, reservation)
+}
+
+// Publish a line only when its actual suffix identities match preflight.
+builder_create_reserved_line_entities :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Line_Record,
+    predicted: shapemodel.Shape_Line_Handle) -> bool {
+    line, create_status := shapes.world_create_line(
+        &state^.shape_world, record^.first_position, record^.second_position, {
+            color = record^.color,
+            brush_size = record^.brush_size,
+        })
+    if create_status != .Ok {
+        return false
+    }
+    builder_store_line_entities(record, line)
+    if line != predicted {
+        _ = builder_remove_line_record_entities(state, record)
+        return false
+    }
+    return true
+}
+
+// Reject a reserved line recipe and release its exact native-owned outcome.
+builder_reject_line_reservation :: proc(
+    state: ^core.Euclid_General_State,
+    reservation: operations.Active_Operation_Reservation) -> Builder_Status {
+    active_operation_reject_reservation(state, reservation)
+    if !builder_consume_native_outcome(state, reservation.outcome) {
+        return builder_fail_head(state, .Native_Failure)
+    }
+    return builder_fail_head(state, .Native_Failure)
+}
+
+// Activate a fully published line or retire its exact partial construction.
+builder_activate_reserved_line :: proc(
+    state: ^core.Euclid_General_State, record: ^buildermodel.Line_Record,
+    submission: operations.Active_Operation_Submission_Request,
+    reservation: operations.Active_Operation_Reservation) -> Builder_Status {
+    _, admission_status := active_operation_start_reserved_modifier(
+        state, reservation, submission)
+    if admission_status != .Ok {
+        _ = builder_remove_line_record_entities(state, record)
+        _ = builder_consume_native_outcome(state, reservation.outcome)
         return builder_fail_head(state, .Native_Failure)
     }
     record^.state = .Constructing
@@ -370,9 +714,172 @@ builder_point_submission :: proc(
     return submission
 }
 
-// Apply one admitted point edit through the native scene transaction boundary.
+// Build one native line recipe with host, endpoint, and pen claims.
+builder_line_submission :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job,
+    line: shapemodel.Shape_Line_Handle) ->
+        operations.Active_Operation_Submission_Request {
+    submission: operations.Active_Operation_Submission_Request = {
+        kind = operations.ACTIVE_OPERATION_KIND_MODIFIER,
+        request_id = builder_job_request_id(job.identity),
+        session_generation = state^.builder.generation,
+        runtime_generation = state^.builder.generation,
+        animation_generation = state^.particle_system.formation.animation_generation,
+        consumer = .Native,
+        modifier_request = {
+            kind = .Construct_Line,
+            entity = shapemodel.shape_entity_pack(line.shape),
+            second_entity = shapemodel.shape_entity_pack(line.first),
+            third_entity = shapemodel.shape_entity_pack(line.second),
+            duration = BUILDER_LINE_DURATION,
+            start_position = job.first_position,
+            second_position = job.second_position,
+            radius = f32(0.35),
+            brush = job.style.brush_size,
+            color_packed = builder_pack_color(job.style.color),
+        },
+    }
+    submission.claim_count = 3
+    submission.claims[0] = {
+        kind = operations.ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = shapemodel.shape_entity_pack(line.shape),
+    }
+    submission.claims[1] = {
+        kind = operations.ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = shapemodel.shape_entity_pack(line.first),
+    }
+    submission.claims[2] = {
+        kind = operations.ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = shapemodel.shape_entity_pack(line.second),
+    }
+    _ = active_operation_add_construction_tool_claims(
+        &submission, state, .Construct_Line)
+    return submission
+}
+
+// Identify line inspector commands supported by the construction FIFO.
+builder_job_is_line_edit :: #force_inline proc(
+    kind: buildermodel.Job_Kind) -> bool {
+    return kind == .Edit_Line_Style ||
+        kind == .Hide_Line || kind == .Show_Line ||
+        kind == .Move_Line_Endpoint
+}
+
+// Capture the line's style or visibility without publishing record state early.
+builder_capture_line_job :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job,
+    record: ^buildermodel.Line_Record) -> bool {
+    #partial switch job.kind {
+    case .Edit_Line_Style:
+        return builder_capture_style(state, record^.shape_entity, job.style)
+    case .Hide_Line:
+        return bridge_scene.shape_set_visible(
+            state, record^.shape_entity, 0) == bridgemodel.BRIDGE_STATUS_OK
+    case .Show_Line:
+        return bridge_scene.shape_set_visible(
+            state, record^.shape_entity, 1) == bridgemodel.BRIDGE_STATUS_OK
+    case .Move_Line_Endpoint:
+        return builder_capture_line_positions(state, record, job)
+    }
+    return false
+}
+
+// Publish one committed style or visibility projection to its line record.
+builder_apply_line_record_edit :: proc(
+    record: ^buildermodel.Line_Record, job: buildermodel.Job) {
+    #partial switch job.kind {
+    case .Edit_Line_Style:
+        if job.style.color_set {
+            record^.color = job.style.color
+        }
+        if job.style.brush_set {
+            record^.brush_size = job.style.brush_size
+        }
+    case .Hide_Line:
+        record^.visible = false
+    case .Show_Line:
+        record^.visible = true
+    case .Move_Line_Endpoint:
+        record^.first_position = job.first_position
+        record^.second_position = job.second_position
+    }
+}
+
+// Capture both validated endpoints within the surrounding native transaction.
+builder_capture_line_positions :: proc(
+    state: ^core.Euclid_General_State,
+    record: ^buildermodel.Line_Record,
+    job: buildermodel.Job) -> bool {
+    if !buildermodel.line_geometry_is_valid({
+        first = job.first_position,
+        second = job.second_position,
+    }) {
+        return false
+    }
+    first_ok := bridge_scene.shape_set_position(
+        state, record^.first_entity, job.first_position) ==
+        bridgemodel.BRIDGE_STATUS_OK
+    second_ok := bridge_scene.shape_set_position(
+        state, record^.second_entity, job.second_position) ==
+        bridgemodel.BRIDGE_STATUS_OK
+    return first_ok && second_ok
+}
+
+// Apply one admitted line style or visibility edit through native scene capture.
+builder_commit_line_edit :: proc(
+    state: ^core.Euclid_General_State, job: buildermodel.Job) -> Builder_Status {
+    record, line_status := builder_find_line(&state^.builder, job.line)
+    if line_status != .Ok || record^.state != .Ready ||
+        record^.shape_entity == 0 {
+        return builder_fail_head(state, .Line_Not_Found)
+    }
+    if job.kind == .Move_Line_Endpoint &&
+        !buildermodel.line_geometry_is_valid({
+            first = job.first_position,
+            second = job.second_position,
+        }) {
+        return builder_fail_head(state, .Invalid_Argument)
+    }
+    batch: bridge_scene.Scene_Command_Batch
+    bridge_scene.begin_native_scene_command_batch(
+        state, &batch, builder_job_request_id(job.identity))
+    edits_ok := builder_capture_line_job(state, job, record)
+    bridge_scene.end_scene_command_batch(state)
+    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, &batch) {
+        return builder_fail_head(state, .Native_Failure)
+    }
+    builder_apply_line_record_edit(record, job)
+    if job.kind == .Move_Line_Endpoint {
+        builder_line_previous_positions(state, record, job)
+        if record^.preview_command == job.identity {
+            record^.preview_active = false
+            record^.preview_command = {}
+        }
+    }
+    builder_pop_head(&state^.builder)
+    return .Ok
+}
+
+// Prevent interpolation from stale endpoint positions after a line move commits.
+builder_line_previous_positions :: proc(
+    state: ^core.Euclid_General_State,
+    record: ^buildermodel.Line_Record, job: buildermodel.Job) {
+    first, first_found := shapemodel.shape_component_get_mut(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.first_entity))
+    second, second_found := shapemodel.shape_component_get_mut(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.second_entity))
+    assert(first_found && second_found)
+    first^.previous_position = job.first_position
+    second^.previous_position = job.second_position
+}
+// Apply one admitted point or line edit through the native scene transaction boundary.
 builder_commit_edit :: proc(
     state: ^core.Euclid_General_State, job: buildermodel.Job) -> Builder_Status {
+    if builder_job_is_line_edit(job.kind) {
+        return builder_commit_line_edit(state, job)
+    }
     record, point_status := builder_find_point(&state^.builder, job.point)
     if point_status != .Ok || record^.state != .Ready || record^.entity == 0 {
         return builder_fail_head(state, .Point_Not_Found)
@@ -478,12 +985,22 @@ builder_collect_operation :: proc(
         _ = builder_reset_pen_tool(state)
         return builder_fail_head(state, .Native_Failure)
     }
-    record, point_status := builder_find_point(
-        runtime, runtime^.jobs[runtime^.job_head].point)
-    if point_status != .Ok {
+    job := runtime^.jobs[runtime^.job_head]
+    if job.kind == .Construct_Point {
+        record, point_status := builder_find_point(runtime, job.point)
+        if point_status != .Ok {
+            return builder_fail_head(state, .Native_Failure)
+        }
+        record^.state = .Ready
+    } else if job.kind == .Construct_Line {
+        record, line_status := builder_find_line(runtime, job.line)
+        if line_status != .Ok {
+            return builder_fail_head(state, .Native_Failure)
+        }
+        record^.state = .Ready
+    } else {
         return builder_fail_head(state, .Native_Failure)
     }
-    record^.state = .Ready
     builder_pop_head(runtime)
     return .Ok
 }
@@ -500,6 +1017,12 @@ builder_fail_head :: proc(
                 record^.state = .Failed
                 _ = builder_remove_point_record_entity(state, record)
             }
+        } else if job.kind == .Construct_Line {
+            record, _ := builder_find_line(runtime, job.line)
+            if record != nil {
+                record^.state = .Failed
+                _ = builder_remove_line_record_entities(state, record)
+            }
         }
         log.errorf("builder_command_failed generation=%d command=%d status=%d",
             job.identity.generation, job.identity.id, failure)
@@ -510,6 +1033,10 @@ builder_fail_head :: proc(
     for index in 0..<runtime^.point_count {
         runtime^.points[index].preview_active = false
         runtime^.points[index].preview_command = {}
+    }
+    for index in 0..<runtime^.line_count {
+        runtime^.lines[index].preview_active = false
+        runtime^.lines[index].preview_command = {}
     }
     return failure
 }
@@ -527,6 +1054,25 @@ builder_remove_point_record_entity :: proc(
         return false
     }
     record^.entity = 0
+    return true
+}
+
+// Remove a partially constructed line only while its full entity group is the suffix.
+builder_remove_line_record_entities :: proc(
+    state: ^core.Euclid_General_State,
+    record: ^buildermodel.Line_Record) -> bool {
+    if record == nil || record^.shape_entity == 0 {
+        return true
+    }
+    handle := builder_line_record_handle(record)
+    if shapemodel.shape_world_remove_last_line(&state^.shape_world, handle) != .Ok {
+        log.errorf("builder_line_rollback_failed shape=%d generation=%d",
+            record^.shape_entity, state^.builder.generation)
+        return false
+    }
+    record^.shape_entity = 0
+    record^.first_entity = 0
+    record^.second_entity = 0
     return true
 }
 
@@ -551,6 +1097,61 @@ builder_point_world_capacity_available :: proc(
         render_styles = 1,
         geometries = 1,
     })
+}
+
+// Verify the fixed world stores can accept one standalone line and two endpoints.
+builder_line_world_capacity_available :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    return shapemodel.shape_world_has_capacity(&state^.shape_world, {
+        entities = 3,
+        transforms = 2,
+        render_styles = 1,
+        geometries = 1,
+    })
+}
+
+// Predict all three suffix identities without mutating the shape registry.
+builder_next_line_handle :: proc(
+    world: ^shapemodel.Shape_World) -> (shapemodel.Shape_Line_Handle, bool) {
+    if world == nil ||
+        int(world^.registry.entity_count) + 3 > shapemodel.MAX_SHAPE_ENTITIES {
+        return {}, false
+    }
+    shape, available := shapemodel.shape_registry_next_entity(&world^.registry)
+    if !available {
+        return {}, false
+    }
+    first_generation := world^.registry.generations[int(shape.slot)]
+    second_generation := world^.registry.generations[int(shape.slot) + 1]
+    if first_generation == shapemodel.SHAPE_ENTITY_INVALID_GENERATION {
+        first_generation = 1
+    }
+    if second_generation == shapemodel.SHAPE_ENTITY_INVALID_GENERATION {
+        second_generation = 1
+    }
+    return {
+        shape = shape,
+        first = {shape.slot + 1, first_generation},
+        second = {shape.slot + 2, second_generation},
+    }, true
+}
+
+// Store a line handle as generation-qualified native entity identities.
+builder_store_line_entities :: proc(
+    record: ^buildermodel.Line_Record, line: shapemodel.Shape_Line_Handle) {
+    record^.shape_entity = shapemodel.shape_entity_pack(line.shape)
+    record^.first_entity = shapemodel.shape_entity_pack(line.first)
+    record^.second_entity = shapemodel.shape_entity_pack(line.second)
+}
+
+// Recover the native construction handle from a logical line record.
+builder_line_record_handle :: proc(
+    record: ^buildermodel.Line_Record) -> shapemodel.Shape_Line_Handle {
+    return {
+        shape = shapemodel.shape_entity_unpack(record^.shape_entity),
+        first = shapemodel.shape_entity_unpack(record^.first_entity),
+        second = shapemodel.shape_entity_unpack(record^.second_entity),
+    }
 }
 
 // Remove a committed FIFO head and preserve ring wraparound.
@@ -578,6 +1179,23 @@ builder_find_point :: proc(
     return nil, .Point_Not_Found
 }
 
+// Resolve a generation-qualified line identity in the bounded record table.
+builder_find_line :: proc(
+    runtime: ^buildermodel.Runtime,
+    identity: buildermodel.Line_Identity) -> (^buildermodel.Line_Record, Builder_Status) {
+    if runtime == nil || identity.generation == 0 || identity.id == 0 ||
+        identity.generation != runtime^.generation {
+        return nil, .Stale_Identity
+    }
+    for index := 0; index < runtime^.line_count; index += 1 {
+        record := &runtime^.lines[index]
+        if record.identity.id == identity.id {
+            return record, .Ok
+        }
+    }
+    return nil, .Line_Not_Found
+}
+
 // Consume one rejected or rolled-back native result and report ownership failures.
 builder_consume_native_outcome :: proc(
     state: ^core.Euclid_General_State,
@@ -590,11 +1208,11 @@ builder_consume_native_outcome :: proc(
     return true
 }
 
-// Retire one Builder generation only when its point suffix is exclusively owned.
+// Retire one Builder generation only when its entity suffix is exclusively owned.
 builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
     if state == nil || state^.builder.generation == 0 ||
         state^.scene_command_batch_target != nil ||
-        !builder_points_match_world_suffix(&state^.builder, &state^.shape_world) {
+        !builder_entities_match_world_suffix(&state^.builder, &state^.shape_world) {
         return .Retirement_Unsafe
     }
     if state^.builder.generation == max(u64) {
@@ -606,23 +1224,58 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
     if !builder_reset_pen_tool(state) {
         return .Native_Failure
     }
-    for index := state^.builder.point_count - 1; index >= 0; index -= 1 {
-        record := &state^.builder.points[index]
-        if !builder_remove_point_record_entity(state, record) {
-            return .Retirement_Unsafe
-        }
+    if !builder_retire_owned_entities(state) {
+        return .Retirement_Unsafe
     }
     generation := state^.builder.generation + 1
     state^.builder = {
         generation = generation,
         next_command_id = 1,
         next_point_id = 1,
+        next_line_id = 1,
         base_entity_count = state^.shape_world.registry.entity_count,
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
         placement_status = .Ready,
     }
     return .Ok
+}
+
+// Remove owned objects in strict reverse entity append order.
+builder_retire_owned_entities :: proc(state: ^core.Euclid_General_State) -> bool {
+    for state^.shape_world.registry.entity_count >
+        state^.builder.base_entity_count {
+        removed := false
+        last_slot := state^.shape_world.registry.entity_count
+        for index := state^.builder.line_count - 1; index >= 0; index -= 1 {
+            record := &state^.builder.lines[index]
+            if record^.second_entity != 0 &&
+                shapemodel.shape_entity_unpack(record^.second_entity).slot == last_slot {
+                if !builder_remove_line_record_entities(state, record) {
+                    return false
+                }
+                removed = true
+                break
+            }
+        }
+        if !removed {
+            for index := state^.builder.point_count - 1; index >= 0; index -= 1 {
+                record := &state^.builder.points[index]
+                if record^.entity != 0 &&
+                    shapemodel.shape_entity_unpack(record^.entity).slot == last_slot {
+                    if !builder_remove_point_record_entity(state, record) {
+                        return false
+                    }
+                    removed = true
+                    break
+                }
+            }
+        }
+        if !removed {
+            return false
+        }
+    }
+    return true
 }
 
 // Forget Builder identities after the animation lifecycle rewinds the shape world.
@@ -640,6 +1293,7 @@ builder_reset_after_animation_rewind :: proc(
         generation = generation,
         next_command_id = 1,
         next_point_id = 1,
+        next_line_id = 1,
         base_entity_count = state^.shape_world.registry.entity_count,
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
@@ -699,34 +1353,74 @@ builder_cancel_active_operation :: proc(
     return true
 }
 
-// Verify that every point is the contiguous entity suffix owned by this generation.
-builder_points_match_world_suffix :: proc(
+// Verify that points and three-entity lines exactly cover the owned world suffix.
+builder_entities_match_world_suffix :: proc(
     runtime: ^buildermodel.Runtime, world: ^shapemodel.Shape_World) -> bool {
     if runtime == nil || world == nil {
         return false
     }
-    created: u32
-    for record in runtime^.points[:runtime^.point_count] {
-        if record.entity != 0 {
-            created += 1
-        }
-    }
-    if world.registry.entity_count != runtime^.base_entity_count + created {
+    if world.registry.entity_count < runtime^.base_entity_count {
         return false
     }
-    expected := runtime^.base_entity_count
+    expected_count := int(world.registry.entity_count - runtime^.base_entity_count)
+    if expected_count > BUILDER_OWNED_ENTITY_CAPACITY {
+        return false
+    }
+    entity_map: Builder_Owned_Entity_Map = {
+        base_slot = runtime^.base_entity_count,
+        max_slot = world.registry.entity_count,
+    }
     for record in runtime^.points[:runtime^.point_count] {
-        if record.entity == 0 {
-            continue
+        if record.entity != 0 && !builder_mark_owned_entity(
+            world, shapemodel.shape_entity_unpack(record.entity), &entity_map) {
+            return false
         }
-        expected += 1
-        entity := shapemodel.shape_entity_unpack(record.entity)
-        if entity.slot != expected ||
-            !shapemodel.shape_registry_resolves(&world.registry, entity) {
+    }
+    for &record in runtime^.lines[:runtime^.line_count] {
+        if !builder_mark_line_entities(world, &record, &entity_map) {
+            return false
+        }
+    }
+    for index in 0..<expected_count {
+        if !entity_map.occupied[index] {
             return false
         }
     }
     return true
+}
+
+// Mark one generation-qualified entity in the contiguous owned suffix.
+builder_mark_owned_entity :: proc(
+    world: ^shapemodel.Shape_World,
+    entity: shapemodel.Shape_Entity,
+    entity_map: ^Builder_Owned_Entity_Map) -> bool {
+    if entity_map == nil || entity.slot <= entity_map^.base_slot ||
+        entity.slot > entity_map^.max_slot ||
+        !shapemodel.shape_registry_resolves(&world^.registry, entity) {
+        return false
+    }
+    index := int(entity.slot - entity_map^.base_slot - 1)
+    if entity_map^.occupied[index] {
+        return false
+    }
+    entity_map^.occupied[index] = true
+    return true
+}
+
+// Mark all three consecutive native entities owned by one line record.
+builder_mark_line_entities :: proc(
+    world: ^shapemodel.Shape_World,
+    record: ^buildermodel.Line_Record,
+    entity_map: ^Builder_Owned_Entity_Map) -> bool {
+    if record^.shape_entity == 0 {
+        return record^.first_entity == 0 && record^.second_entity == 0
+    }
+    handle := builder_line_record_handle(record)
+    return handle.first.slot == handle.shape.slot + 1 &&
+        handle.second.slot == handle.first.slot + 1 &&
+        builder_mark_owned_entity(world, handle.shape, entity_map) &&
+        builder_mark_owned_entity(world, handle.first, entity_map) &&
+        builder_mark_owned_entity(world, handle.second, entity_map)
 }
 
 // Validate a finite three-dimensional placement captured at admission.
@@ -739,7 +1433,8 @@ builder_vector_is_finite :: proc(value: geometry.Vector3) -> bool {
 // Ensure a runtime has a live generation and a still-available monotonic identity range.
 builder_is_ready :: proc(runtime: ^buildermodel.Runtime) -> bool {
     return runtime != nil && runtime^.generation != 0 &&
-        runtime^.next_command_id != 0 && runtime^.next_point_id != 0
+        runtime^.next_command_id != 0 && runtime^.next_point_id != 0 &&
+        runtime^.next_line_id != 0
 }
 
 // Reserve the high-bit request namespace for Builder operation identities.

@@ -1010,10 +1010,21 @@ Ui_Magnifier_Presentation :: struct {
 Ui_Builder_Pending_Action :: enum u8 {
     None,
     Select_Point,
+    Select_Line,
+    Arm_Point_Tool,
+    Arm_Line_Tool,
     Toggle_Tool,
     Clear_Selection,
     Hide_Point,
     Show_Point,
+    Hide_Line,
+    Show_Line,
+}
+
+Ui_Builder_Pending_Selection_Kind :: enum u8 {
+    None,
+    Point,
+    Line,
 }
 
 // Ui_Builder_Interaction_State retains Builder scrolling and deferred intent.
@@ -1026,8 +1037,11 @@ Ui_Builder_Interaction_State :: struct {
     last_clip: geometry.Rectangle,
     last_world: geometry.Rectangle,
     pending_action: Ui_Builder_Pending_Action,
+    pending_selection_kind: Ui_Builder_Pending_Selection_Kind,
     pending_point_generation: u64,
     pending_point_id: u64,
+    pending_line_generation: u64,
+    pending_line_id: u64,
 }
 
 // Euclid_Ui_Runtime_State composes persistent display-owned UI state.

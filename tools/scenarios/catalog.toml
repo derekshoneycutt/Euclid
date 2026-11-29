@@ -2,6 +2,9 @@
 [scenarios]
 builder-departure-reentry-reload-acceptance = "builder/builder-departure-reentry-reload-acceptance.jsonl"
 builder-fifo-edit-ordering-acceptance = "builder/builder-fifo-edit-ordering-acceptance.jsonl"
+builder-line-endpoint-fifo-lifecycle-acceptance = "builder/builder-line-endpoint-fifo-lifecycle-acceptance.jsonl"
+builder-line-click-placement-acceptance = "builder/builder-line-click-placement-acceptance.jsonl"
+builder-line-placement-inspection-acceptance = "builder/builder-line-placement-inspection-acceptance.jsonl"
 builder-placement-inspection-acceptance = "builder/builder-placement-inspection-acceptance.jsonl"
 builder-point-drag-acceptance = "builder/builder-point-drag-acceptance.jsonl"
 native-rolling-acceptance = "geometry/native-rolling-acceptance.jsonl"

@@ -5,9 +5,11 @@ import corecolor "../../../core/color"
 import core "../../../core"
 import contentdata "../../../core/content"
 import geometry "../../../core/geometry"
+import shapemodel "../../../shapes/model"
 import input "../../input"
 import native "../../native"
 import projection "../../world/projection"
+import viewworld "../../world"
 import worldmodel "../../world/model"
 import viewfont "../../font"
 import viewmodel "../model"
@@ -25,27 +27,48 @@ import math "core:math"
 Builder_Command_Kind :: enum u8 {
     None,
     Edit_Style,
+    Edit_Line_Style,
     Hide_Point,
     Show_Point,
+    Hide_Line,
+    Show_Line,
     Move_Point,
+    Move_Line_Endpoint,
 }
 
 BUILDER_SELECTION_BREATH_PERIOD_SECONDS :: f32(1.6)
 BUILDER_SELECTION_BREATH_MAX_EXPANSION :: f32(0.6)
 BUILDER_DRAG_THRESHOLD :: f32(4)
+BUILDER_LINE_ENDPOINT_HIT_RADIUS :: f32(12)
+BUILDER_LINE_ENDPOINT_HANDLE_RADIUS :: f32(5)
 
 Builder_Command_Request :: struct {
     kind: Builder_Command_Kind,
     point: buildermodel.Point_Identity,
+    line: buildermodel.Line_Identity,
+    endpoint: buildermodel.Line_Endpoint_Kind,
     style: buildermodel.Point_Style_Edit,
     position: geometry.Vector3,
 }
 
 Builder_Placement_Request :: struct {
+    kind: Builder_Placement_Kind,
     active: bool,
+    anchor_position: geometry.Vector3,
     position: geometry.Vector3,
     color: corecolor.Color_RGBA8,
     brush_size: f32,
+}
+
+Builder_Placement_Kind :: enum u8 {
+    Point,
+    Line,
+}
+
+Builder_Hit_Accumulator :: struct {
+    selection: buildermodel.Selection,
+    distance_squared: f32,
+    creation_order: u64,
 }
 
 Builder_Surface_Layout :: struct {
@@ -57,6 +80,7 @@ Builder_Surface_Layout :: struct {
     clip: geometry.Rectangle,
     select_tool: geometry.Rectangle,
     tool: geometry.Rectangle,
+    line_tool: geometry.Rectangle,
     palette: [4]geometry.Rectangle,
     brush_row_y: f32,
     hide: geometry.Rectangle,
@@ -91,7 +115,7 @@ Builder_Surface_Sections :: struct {
     tool_clip: geometry.Rectangle,
     options_section: geometry.Rectangle,
     options_clip: geometry.Rectangle,
-    toolbar: [2]geometry.Rectangle,
+    toolbar: [3]geometry.Rectangle,
     options: Builder_Options_Layout,
 }
 
@@ -100,12 +124,14 @@ Builder_Surface_Preparation :: struct {
     layout: Builder_Surface_Layout,
     select_button: uiwidgets.Text_Button_Result,
     tool_button: uiwidgets.Text_Button_Result,
+    line_button: uiwidgets.Text_Button_Result,
     palette_buttons: [4]uiwidgets.Text_Button_Result,
     brush: uiwidgets.Integer_Slider_Result,
     hide_button: uiwidgets.Text_Button_Result,
     show_button: uiwidgets.Text_Button_Result,
     scroll: uiwidgets.Scroll_Container_Update_Result,
     tool_active: bool,
+    line_tool_active: bool,
     contextual_options_visible: bool,
     command: Builder_Command_Request,
     placement: Builder_Placement_Request,
@@ -131,7 +157,7 @@ Builder_Pointer_Gesture_Input :: struct {
 Builder_Visibility_Button_Input :: struct {
     layout: Builder_Surface_Layout,
     interactive: bool,
-    point_visible: bool,
+    selected_visible: bool,
     show: bool,
 }
 
@@ -198,13 +224,13 @@ prepare_builder_surface :: proc(
     }
     if !is_builder_selected(state) {
         if state^.builder.gesture_active || state^.builder.drag_active ||
+            state^.builder.line_endpoint_drag_active ||
             builder_control_press_id(state^.ui_runtime.input.press_owner.id) {
             builder_release_surface_capture(state)
         }
         return result
     }
     runtime := &state^.ui_runtime
-    builder := &state^.builder
     panel := geometry.Rectangle(runtime^.layout.ui_regions.text_rect)
     clip := geometry.Rectangle(uiaccordion.ui_presentation_clip(
         &runtime^.layout, panel))
@@ -223,7 +249,6 @@ prepare_builder_surface :: proc(
     builder_prepare_surface_interactions(
         state, surface_frame, interactive,
         visible && !builder_surface_overlay_active(state), &result)
-    result.tool_active = builder^.tool == .Point
     return result
 }
 
@@ -235,6 +260,7 @@ builder_prepare_surface_interactions :: proc(
     builder := &state^.builder
     builder_prepare_scroll(state, frame, interactive, result)
     builder_reconcile_waiting_point(builder)
+    builder_reconcile_waiting_line(builder)
     builder_prepare_selection_draft(builder)
     builder_prepare_pending_action(state, &result^.command)
     if result^.command.kind == .None && !builder_brush_slider_captured(state) {
@@ -244,6 +270,8 @@ builder_prepare_surface_interactions :: proc(
         state, semantics_visible, result^.layout.panel_clip)
     builder_prepare_surface_controls(state, frame, interactive, result)
     builder_prepare_board_gesture(state, frame, result)
+    result^.tool_active, result^.line_tool_active =
+        builder^.tool == .Point, builder^.tool == .Line
 }
 
 // Release Builder captures and gate input behind focus loss or modal overlays.
@@ -317,6 +345,20 @@ builder_surface_layout_sections :: proc(
     }
 }
 
+// Clear the transient waiting line only after its own construction completes.
+builder_reconcile_waiting_line :: proc(builder: ^buildermodel.Runtime) {
+    if builder^.waiting_line.generation == 0 {
+        return
+    }
+    line := builder_find_line(builder, builder^.waiting_line)
+    if line == nil || line^.state == .Ready || line^.state == .Failed {
+        builder^.waiting_line = {}
+        if builder^.placement_phase == .Waiting {
+            builder^.placement_phase = .Idle
+        }
+    }
+}
+
 // Assemble all prepared Builder geometry into its public layout record.
 builder_surface_layout_result :: proc(
     panel: geometry.Rectangle, sections: Builder_Surface_Sections,
@@ -330,6 +372,7 @@ builder_surface_layout_result :: proc(
         clip = sections.options_clip,
         select_tool = sections.toolbar[0],
         tool = sections.toolbar[1],
+        line_tool = sections.toolbar[2],
         palette = sections.options.palette,
         brush_row_y = sections.options.brush_row_y,
         hide = sections.options.hide,
@@ -341,15 +384,16 @@ builder_surface_layout_result :: proc(
     }
 }
 
-// Lay out the fixed neutral and Point controls in their shared toolbar row.
+// Lay out the fixed neutral, Point, and Line controls in the toolbar row.
 builder_toolbar_buttons_layout :: proc(
     section: geometry.Rectangle,
-    padding, button_size, gap: f32) -> [2]geometry.Rectangle {
+    padding, button_size, gap: f32) -> [3]geometry.Rectangle {
     x := section.x + padding
     y := section.y + padding
     return {
         {x, y, button_size, button_size},
         {x + button_size + gap, y, button_size, button_size},
+        {x + (button_size + gap) * 2, y, button_size, button_size},
     }
 }
 
@@ -529,6 +573,7 @@ builder_prepare_surface_controls :: proc(
     visible: bool, result: ^Builder_Surface_Preparation) {
     builder_prepare_select_button(state, frame, visible, result)
     builder_prepare_tool_button(state, frame, visible, result)
+    builder_prepare_line_tool_button(state, frame, visible, result)
     result^.contextual_options_visible =
         builder_contextual_options_visible(&state^.builder)
     if !result^.contextual_options_visible {
@@ -548,7 +593,7 @@ builder_prepare_select_button :: proc(
     layout := result^.layout
     label := viewmessages.shell_message(state, .Builder_Tool_Select)
     selected := builder^.tool == .None &&
-        builder^.selected_point.generation == 0
+        builder^.selection.kind == .None
     result^.select_button = uiwidgets.prepare_text_button({
         id = BUILDER_SELECT_BUTTON_ID,
         rect = layout.select_tool,
@@ -565,7 +610,7 @@ builder_prepare_select_button :: proc(
             order = 1,
             clip = layout.tool_clip,
             interactive = interactive,
-            value = builder_tool_semantic_value(state, builder^.tool),
+            value = builder_tool_semantic_value(state, builder^.tool, .None),
             selected = selected,
         }),
     }, &runtime^.input.press_owner, interactive)
@@ -576,11 +621,11 @@ builder_prepare_select_button :: proc(
     }
 }
 
-// Show style controls only while placing or inspecting a point.
+// Show style controls while either tool is armed or a shape is selected.
 builder_contextual_options_visible :: #force_inline proc(
     builder: ^buildermodel.Runtime) -> bool {
-    return builder^.tool == .Point ||
-        builder^.selected_point.generation != 0 ||
+    return builder^.tool != .None ||
+        builder^.selection.kind != .None ||
         builder^.placement_phase != .Idle
 }
 
@@ -592,7 +637,7 @@ builder_prepare_tool_button :: proc(
     builder := &state^.builder
     layout := result^.layout
     tool_label := viewmessages.shell_message(state, .Builder_Tool_Point)
-    tool_value := builder_tool_semantic_value(state, builder^.tool)
+    tool_value := builder_tool_semantic_value(state, builder^.tool, .Point)
     result^.tool_button = uiwidgets.prepare_text_button({
         id = BUILDER_TOOL_BUTTON_ID,
         rect = layout.tool,
@@ -616,7 +661,41 @@ builder_prepare_tool_button :: proc(
     builder_offer_toolbar_tooltip(state, BUILDER_TOOL_BUTTON_ID, tool_label,
         layout.tool, result^.tool_button)
     if result^.tool_button.action.activated {
-        builder_apply_tool_button_activation(state, result)
+        builder_apply_tool_button_activation(state, .Point, result)
+    }
+}
+
+// Prepare the Line tool beside Point with matching localized semantics.
+builder_prepare_line_tool_button :: proc(
+    state: ^core.Euclid_General_State, frame: input.Input_Frame,
+    interactive: bool, result: ^Builder_Surface_Preparation) {
+    runtime := &state^.ui_runtime
+    builder := &state^.builder
+    label := viewmessages.shell_message(state, .Builder_Tool_Line)
+    result^.line_button = uiwidgets.prepare_text_button({
+        id = BUILDER_LINE_TOOL_BUTTON_ID,
+        rect = result^.layout.line_tool,
+        label = label,
+        enabled = true,
+        mouse = frame,
+        interaction_space_rect = result^.layout.tool_clip,
+        interaction_enabled = interactive,
+        font = viewfont.cache_borrow(&state^.font_cache, .Regular),
+        font_resolver = viewfont.cache_terminal_resolver(&state^.font_cache),
+        semantics = builder_button_semantics(runtime, {
+            id = BUILDER_LINE_TOOL_BUTTON_ID,
+            label = label,
+            order = 3,
+            clip = result^.layout.tool_clip,
+            interactive = interactive,
+            value = builder_tool_semantic_value(state, builder^.tool, .Line),
+            selected = builder^.tool == .Line,
+        }),
+    }, &runtime^.input.press_owner, interactive)
+    builder_offer_toolbar_tooltip(state, BUILDER_LINE_TOOL_BUTTON_ID, label,
+        result^.layout.line_tool, result^.line_button)
+    if result^.line_button.action.activated {
+        builder_apply_tool_button_activation(state, .Line, result)
     }
 }
 
@@ -645,7 +724,7 @@ builder_apply_select_button_activation :: proc(
     result: ^Builder_Surface_Preparation) {
     builder := &state^.builder
     if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
-        builder_defer_action(state, .Clear_Selection, builder^.selected_point)
+        builder_defer_action(state, .Clear_Selection, builder^.selection)
         if !builder_brush_slider_captured(state) {
             result^.command = builder_pending_style_request(builder)
         }
@@ -658,7 +737,10 @@ builder_apply_select_button_activation :: proc(
 builder_clear_selection :: proc(builder: ^buildermodel.Runtime) {
     builder^.tool = .None
     builder^.selected_point = {}
+    builder^.selected_line = {}
+    builder^.selection = {}
     builder^.style_draft_point = {}
+    builder^.style_draft_line = {}
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
     if builder^.placement_phase != .Waiting {
@@ -670,22 +752,28 @@ builder_clear_selection :: proc(builder: ^buildermodel.Runtime) {
 // Preserve a dirty point-style draft before toggling the construction tool.
 builder_apply_tool_button_activation :: proc(
     state: ^core.Euclid_General_State,
+    requested: buildermodel.Tool_Mode,
     result: ^Builder_Surface_Preparation) {
     builder := &state^.builder
     if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
-        builder_defer_action(state, .Toggle_Tool, {})
+        action := viewmodel.Ui_Builder_Pending_Action.Arm_Point_Tool
+        if requested == .Line {
+            action = .Arm_Line_Tool
+        }
+        builder_defer_action(state, action, builder^.selection)
         if !builder_brush_slider_captured(state) {
             result^.command = builder_pending_style_request(builder)
         }
         return
     }
-    builder_toggle_tool(builder)
+    builder_activate_tool(builder, requested)
 }
 
 // Describe the localized active or inactive tool value for accessibility.
 builder_tool_semantic_value :: proc(
-    state: ^core.Euclid_General_State, tool: buildermodel.Tool_Mode) -> string {
-    if tool == .Point {
+    state: ^core.Euclid_General_State,
+    tool, requested: buildermodel.Tool_Mode) -> string {
+    if tool == requested {
         return viewmessages.shell_message(state, .Builder_Tool_Active)
     }
     return viewmessages.shell_message(state, .Builder_Tool_Inactive)
@@ -754,21 +842,54 @@ builder_button_semantics :: proc(
 builder_palette_is_selected :: #force_inline proc(
     builder: ^buildermodel.Runtime, index: int) -> bool {
     color := builder^.color
-    if builder^.selected_point.generation != 0 {
+    if builder^.selection.kind != .None {
         color = builder^.style_draft_color
     }
     return color == builder_palette_color(index)
 }
 
-// Apply a Point tool toggle and relinquish a prior point selection when arming it.
-builder_toggle_tool :: proc(builder: ^buildermodel.Runtime) {
-    if builder^.tool == .Point {
+// Report whether the inspector draft belongs to the currently tagged selection.
+builder_style_draft_matches_selection :: #force_inline proc(
+    builder: ^buildermodel.Runtime) -> bool {
+    if builder^.selection.kind == .Point {
+        return builder^.style_draft_point == builder^.selection.point
+    }
+    if builder^.selection.kind == .Line {
+        return builder^.style_draft_line == builder^.selection.line
+    }
+    return false
+}
+
+// Resolve visibility from the selected generation-qualified object.
+builder_selected_visibility :: proc(
+    builder: ^buildermodel.Runtime) -> (bool, bool) {
+    if builder^.selection.kind == .Point {
+        record := builder_find_record(builder, builder^.selection.point)
+        if record != nil {
+            return record^.visible, true
+        }
+    } else if builder^.selection.kind == .Line {
+        record := builder_find_line(builder, builder^.selection.line)
+        if record != nil {
+            return record^.visible, true
+        }
+    }
+    return false, false
+}
+
+// Apply a tool toggle and relinquish a prior selection when arming a tool.
+builder_activate_tool :: proc(
+    builder: ^buildermodel.Runtime, requested: buildermodel.Tool_Mode) {
+    if builder^.tool == requested {
         builder^.tool = .None
         return
     }
-    builder^.tool = .Point
+    builder^.tool = requested
     builder^.selected_point = {}
+    builder^.selected_line = {}
+    builder^.selection = {}
     builder^.style_draft_point = {}
+    builder^.style_draft_line = {}
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
 }
@@ -777,11 +898,23 @@ builder_toggle_tool :: proc(builder: ^buildermodel.Runtime) {
 builder_defer_action :: proc(
     state: ^core.Euclid_General_State,
     action: viewmodel.Ui_Builder_Pending_Action,
-    point: buildermodel.Point_Identity) {
+    selection: buildermodel.Selection) {
     pending := &state^.ui_runtime.builder
     pending^.pending_action = action
-    pending^.pending_point_generation = point.generation
-    pending^.pending_point_id = point.id
+    pending^.pending_selection_kind = .None
+    pending^.pending_point_generation = 0
+    pending^.pending_point_id = 0
+    pending^.pending_line_generation = 0
+    pending^.pending_line_id = 0
+    if selection.kind == .Point {
+        pending^.pending_selection_kind = .Point
+        pending^.pending_point_generation = selection.point.generation
+        pending^.pending_point_id = selection.point.id
+    } else if selection.kind == .Line {
+        pending^.pending_selection_kind = .Line
+        pending^.pending_line_generation = selection.line.generation
+        pending^.pending_line_id = selection.line.id
+    }
 }
 
 // Apply deferred navigation only after all style fields have entered the FIFO.
@@ -793,8 +926,11 @@ builder_prepare_pending_action :: proc(
     if pending^.pending_action == .None {
         return
     }
-    if pending^.pending_point_generation != 0 &&
-        pending^.pending_point_generation != builder^.generation {
+    selection := builder_pending_action_selection(pending)
+    if (selection.kind == .Point &&
+            selection.point.generation != builder^.generation) ||
+        (selection.kind == .Line &&
+            selection.line.generation != builder^.generation) {
         builder_clear_pending_action(pending)
         return
     }
@@ -814,44 +950,118 @@ builder_apply_pending_navigation :: proc(
     command: ^Builder_Command_Request) {
     switch pending^.pending_action {
     case .Select_Point:
-        identity := builder_pending_action_point(pending)
-        if builder_find_record(builder, identity) != nil {
-            builder_select_point(builder, identity)
-        }
-        builder_clear_pending_action(pending)
+        builder_apply_pending_selection(builder, pending, false)
+    case .Select_Line:
+        builder_apply_pending_selection(builder, pending, true)
+    case .Arm_Point_Tool:
+        builder_apply_pending_tool(builder, pending, .Point)
+    case .Arm_Line_Tool:
+        builder_apply_pending_tool(builder, pending, .Line)
     case .Toggle_Tool:
-        builder_toggle_tool(builder)
-        builder_clear_pending_action(pending)
+        builder_apply_pending_tool(builder, pending, .Point)
     case .Clear_Selection:
-        builder_clear_selection(builder)
-        builder_clear_pending_action(pending)
+        builder_apply_pending_clear(builder, pending)
     case .Hide_Point:
-        command^ = {
-            kind = .Hide_Point,
-            point = builder_pending_action_point(pending),
-        }
+        builder_set_pending_visibility_command(
+            pending, command, .Hide_Point)
     case .Show_Point:
-        command^ = {
-            kind = .Show_Point,
-            point = builder_pending_action_point(pending),
-        }
+        builder_set_pending_visibility_command(
+            pending, command, .Show_Point)
+    case .Hide_Line:
+        builder_set_pending_visibility_command(
+            pending, command, .Hide_Line)
+    case .Show_Line:
+        builder_set_pending_visibility_command(
+            pending, command, .Show_Line)
     case .None:
+    }
+}
+
+// Apply a deferred typed selection and clear its completed navigation intent.
+builder_apply_pending_selection :: proc(
+    builder: ^buildermodel.Runtime,
+    pending: ^viewmodel.Ui_Builder_Interaction_State,
+    line: bool) {
+    selection := builder_pending_action_selection(pending)
+    if line {
+        if builder_find_line(builder, selection.line) != nil {
+            builder_select_line(builder, selection.line)
+        }
+    } else if builder_find_record(builder, selection.point) != nil {
+        builder_select_point(builder, selection.point)
+    }
+    builder_clear_pending_action(pending)
+}
+
+// Apply a deferred tool choice and clear its completed navigation intent.
+builder_apply_pending_tool :: proc(
+    builder: ^buildermodel.Runtime,
+    pending: ^viewmodel.Ui_Builder_Interaction_State,
+    tool: buildermodel.Tool_Mode) {
+    builder_activate_tool(builder, tool)
+    builder_clear_pending_action(pending)
+}
+
+// Clear the selection after a deferred clear action.
+builder_apply_pending_clear :: proc(
+    builder: ^buildermodel.Runtime,
+    pending: ^viewmodel.Ui_Builder_Interaction_State) {
+    builder_clear_selection(builder)
+    builder_clear_pending_action(pending)
+}
+
+// Build a pending visibility command with its tagged target identity.
+builder_set_pending_visibility_command :: proc(
+    pending: ^viewmodel.Ui_Builder_Interaction_State,
+    command: ^Builder_Command_Request,
+    kind: Builder_Command_Kind) {
+    selection := builder_pending_action_selection(pending)
+    if selection.kind == .Line {
+        command^ = {
+            kind = kind,
+            line = selection.line,
+        }
+    } else {
+        command^ = {
+            kind = kind,
+            point = selection.point,
+        }
     }
 }
 
 // Clear one completed deferred command without disturbing scroll state.
 builder_clear_pending_action :: proc(pending: ^viewmodel.Ui_Builder_Interaction_State) {
     pending^.pending_action = .None
+    pending^.pending_selection_kind = .None
     pending^.pending_point_generation = 0
     pending^.pending_point_id = 0
+    pending^.pending_line_generation = 0
+    pending^.pending_line_id = 0
 }
 
-// Rebuild the stable point identity retained by one deferred action.
-builder_pending_action_point :: #force_inline proc(
-    pending: ^viewmodel.Ui_Builder_Interaction_State) -> buildermodel.Point_Identity {
-    return {
+// Rebuild the tagged identity retained by one deferred action.
+builder_pending_action_selection :: #force_inline proc(
+    pending: ^viewmodel.Ui_Builder_Interaction_State) -> buildermodel.Selection {
+    if pending^.pending_selection_kind == .Line {
+        line: buildermodel.Line_Identity = {
+            generation = pending^.pending_line_generation,
+            id = pending^.pending_line_id,
+        }
+        return {
+            kind = .Line,
+            line = line,
+        }
+    }
+    if pending^.pending_selection_kind != .Point {
+        return {}
+    }
+    point: buildermodel.Point_Identity = {
         generation = pending^.pending_point_generation,
         id = pending^.pending_point_id,
+    }
+    return {
+        kind = .Point,
+        point = point,
     }
 }
 
@@ -859,12 +1069,12 @@ builder_pending_action_point :: #force_inline proc(
 builder_apply_palette_choice :: proc(
     builder: ^buildermodel.Runtime, index: int,
     command: ^Builder_Command_Request) {
-    if builder^.selected_point.generation == 0 {
+    if builder^.selection.kind == .None {
         builder^.color = builder_palette_color(index)
         builder^.palette_index = index
         return
     }
-    if builder^.style_draft_point != builder^.selected_point {
+    if !builder_style_draft_matches_selection(builder) {
         builder_prepare_selection_draft(builder)
     }
     builder^.style_draft_color = builder_palette_color(index)
@@ -879,7 +1089,7 @@ builder_prepare_brush_slider :: proc(
     interactive: bool, result: ^Builder_Surface_Preparation) {
     runtime := &state^.ui_runtime
     builder := &state^.builder
-    selected := builder^.selected_point.generation != 0
+    selected := builder^.selection.kind != .None
     brush_value := int(builder^.brush_size)
     if selected {
         brush_value = int(builder^.style_draft_brush_size)
@@ -955,7 +1165,7 @@ builder_apply_brush_slider_change :: proc(
         return
     }
     builder := &state^.builder
-    selected := builder^.selected_point.generation != 0
+    selected := builder^.selection.kind != .None
     if !selected {
         builder^.brush_size = f32(result^.brush.value)
         return
@@ -981,24 +1191,24 @@ builder_prepare_visibility_buttons :: proc(
     state: ^core.Euclid_General_State, frame: input.Input_Frame,
     interactive: bool, result: ^Builder_Surface_Preparation) {
     builder := &state^.builder
-    if builder^.selected_point.generation == 0 {
+    if builder^.selection.kind == .None {
         return
     }
-    record := builder_find_record(builder, builder^.selected_point)
-    if record == nil {
+    visible, found := builder_selected_visibility(builder)
+    if !found {
         return
     }
     result^.hide_button = builder_prepare_visibility_button(
         state, frame, {
             layout = result^.layout,
             interactive = interactive,
-            point_visible = record^.visible,
+            selected_visible = visible,
         })
     result^.show_button = builder_prepare_visibility_button(
         state, frame, {
             layout = result^.layout,
             interactive = interactive,
-            point_visible = record^.visible,
+            selected_visible = visible,
             show = true,
         })
     if result^.hide_button.action.activated {
@@ -1020,13 +1230,13 @@ builder_prepare_visibility_button :: proc(
     bounds := request.layout.hide
     message := contentdata.Content_Message_Id.Builder_Hide
     order := u32(7)
-    enabled := request.point_visible
+    enabled := request.selected_visible
     if request.show {
         id = BUILDER_SHOW_BUTTON_ID
         bounds = request.layout.show
         message = .Builder_Show
         order = 8
-        enabled = !request.point_visible
+        enabled = !request.selected_visible
     }
     label := viewmessages.shell_message(state, message)
     return uiwidgets.prepare_text_button({
@@ -1049,7 +1259,7 @@ builder_prepare_visibility_button :: proc(
     }, &runtime^.input.press_owner, request.interactive)
 }
 
-// Preserve style-before-visibility FIFO ordering for selected-point actions.
+// Preserve style-before-visibility FIFO ordering for selected-shape actions.
 builder_prepare_visibility_request :: proc(
     state: ^core.Euclid_General_State, builder: ^buildermodel.Runtime, visible: bool,
     command: ^Builder_Command_Request) {
@@ -1058,29 +1268,42 @@ builder_prepare_visibility_request :: proc(
         if visible {
             action = .Show_Point
         }
-        builder_defer_action(state, action, builder^.selected_point)
+        if builder^.selection.kind == .Line {
+            action = .Hide_Line
+            if visible {
+                action = .Show_Line
+            }
+        }
+        builder_defer_action(state, action, builder^.selection)
         if !builder_brush_slider_captured(state) {
             command^ = builder_pending_style_request(builder)
         }
         return
     }
-    command.kind = Builder_Command_Kind.Hide_Point
-    if visible {
-        command.kind = .Show_Point
+    if builder^.selection.kind == .Line {
+        command.kind = .Hide_Line
+        if visible {
+            command.kind = .Show_Line
+        }
+        command.line = builder^.selection.line
+    } else {
+        command.kind = .Hide_Point
+        if visible {
+            command.kind = .Show_Point
+        }
+        command.point = builder^.selection.point
     }
-    command.point = builder^.selected_point
 }
 
 // Build the next retryable style request from only fields edited but not admitted.
 builder_pending_style_request :: proc(
     builder: ^buildermodel.Runtime) -> Builder_Command_Request {
-    if builder^.selected_point.generation == 0 ||
+    if builder^.selection.kind == .None ||
         (!builder^.style_draft_color_dirty && !builder^.style_draft_brush_dirty) {
         return {}
     }
-    return {
+    request: Builder_Command_Request = {
         kind = .Edit_Style,
-        point = builder^.selected_point,
         style = {
             color_set = builder^.style_draft_color_dirty,
             color = builder^.style_draft_color,
@@ -1088,9 +1311,16 @@ builder_pending_style_request :: proc(
             brush_size = builder^.style_draft_brush_size,
         },
     }
+    if builder^.selection.kind == .Line {
+        request.kind = .Edit_Line_Style
+        request.line = builder^.selection.line
+        return request
+    }
+    request.point = builder^.selection.point
+    return request
 }
 
-// Resolve a frame's point selection, placement gesture, or one-shot placement.
+// Resolve a frame's selection, placement gesture, or one-shot placement.
 builder_prepare_board_gesture :: proc(
     state: ^core.Euclid_General_State, frame: input.Input_Frame,
     result: ^Builder_Surface_Preparation) {
@@ -1106,6 +1336,14 @@ builder_prepare_board_gesture :: proc(
         return
     }
     if builder_continue_drag(state, {
+        frame = frame,
+        mouse = mouse,
+        over_board = over_board,
+        shake_enabled = shake_enabled,
+    }, result) {
+        return
+    }
+    if builder_continue_line_endpoint_drag(state, {
         frame = frame,
         mouse = mouse,
         over_board = over_board,
@@ -1144,7 +1382,11 @@ builder_continue_pointer_gesture :: proc(
         position, valid := projection.cartesian_to_iso_board(
             gesture.mouse, state^.iso_scale, gesture.shake_enabled)
         if valid && builder_board_position_valid(position) {
-            builder^.placement_position = position
+            second, resolved := builder_resolve_placement_endpoint(
+                builder, position)
+            if resolved {
+                builder^.placement_position = second
+            }
         }
     }
     if uiwidgets.input_frame_left_released(gesture.frame) {
@@ -1160,16 +1402,19 @@ builder_finish_pointer_gesture :: proc(
     builder := &state^.builder
     position, valid := projection.cartesian_to_iso_board(
         gesture.mouse, state^.iso_scale, gesture.shake_enabled)
-    if gesture.over_board && valid && builder_board_position_valid(position) &&
+    second, resolved := builder_resolve_placement_endpoint(builder, position)
+    if gesture.over_board && valid && resolved &&
         !builder^.style_draft_color_dirty &&
         !builder^.style_draft_brush_dirty {
         result^.placement = {
             active = true,
-            position = position,
+            kind = builder_placement_kind(builder^.gesture_tool),
+            anchor_position = builder^.placement_anchor_position,
+            position = second,
             color = builder^.gesture_style.color,
             brush_size = builder^.gesture_style.brush_size,
         }
-        builder^.placement_position = position
+        builder^.placement_position = second
         builder^.placement_phase = .Waiting
     } else {
         builder^.placement_phase = .Idle
@@ -1177,20 +1422,51 @@ builder_finish_pointer_gesture :: proc(
     builder_cancel_gesture(state)
 }
 
-// Capture an eligible board press or select the point beneath it.
+// Resolve a line endpoint from the fixed anchor or preserve a point target.
+builder_resolve_placement_endpoint :: proc(
+    builder: ^buildermodel.Runtime,
+    pointer: geometry.Vector3) -> (geometry.Vector3, bool) {
+    if builder^.gesture_tool != .Line {
+        return pointer, builder_board_position_valid(pointer)
+    }
+    line, valid := buildermodel.line_resolve_creation(
+        builder^.placement_anchor_position, pointer)
+    return line.second, valid
+}
+
+// Map a captured model tool to its typed placement request.
+builder_placement_kind :: #force_inline proc(
+    tool: buildermodel.Tool_Mode) -> Builder_Placement_Kind {
+    if tool == .Line {
+        return .Line
+    }
+    return .Point
+}
+
+// Capture an eligible board press or select the nearest completed shape.
 builder_begin_pointer_gesture :: proc(
     state: ^core.Euclid_General_State, mouse: geometry.Vector2,
     shake_enabled: bool, result: ^Builder_Surface_Preparation) {
     if state^.ui_runtime.input.press_owner.active {
         return
     }
-    builder := &state^.builder
-    hit := builder_hit_test(state, mouse)
-    if hit.generation != 0 {
-        builder_handle_point_press(state, hit, mouse, shake_enabled, result)
+    if builder_try_begin_line_endpoint_drag(state, mouse, shake_enabled) {
         return
     }
-    if builder^.tool != .Point || builder^.style_draft_color_dirty ||
+    builder_begin_ordinary_pointer_gesture(state, mouse, shake_enabled, result)
+}
+
+// Select a hit shape or begin placement with the active tool.
+builder_begin_ordinary_pointer_gesture :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    shake_enabled: bool, result: ^Builder_Surface_Preparation) {
+    builder := &state^.builder
+    hit := builder_hit_test(state, mouse)
+    if hit.kind != .None {
+        builder_handle_selection_press(state, hit, mouse, shake_enabled, result)
+        return
+    }
+    if builder^.tool == .None || builder^.style_draft_color_dirty ||
         builder^.style_draft_brush_dirty {
         return
     }
@@ -1199,14 +1475,26 @@ builder_begin_pointer_gesture :: proc(
     if !valid || !builder_board_position_valid(position) {
         return
     }
+    builder_begin_placement_gesture(state, position)
+}
+
+// Capture the selected tool's style and owner for a new placement gesture.
+builder_begin_placement_gesture :: proc(
+    state: ^core.Euclid_General_State, position: geometry.Vector3) {
+    builder := &state^.builder
     builder^.gesture_active = true
+    builder^.gesture_tool = builder^.tool
     builder^.gesture_style = {
         color_set = true,
         color = builder^.color,
         brush_set = true,
         brush_size = builder^.brush_size,
     }
-    builder^.placement_position = position
+    if !builder_set_placement_anchor(builder, position) {
+        builder^.gesture_active = false
+        builder^.gesture_tool = .None
+        return
+    }
     builder^.placement_phase = .Held
     state^.ui_runtime.input.press_owner = {
         active = true,
@@ -1215,21 +1503,206 @@ builder_begin_pointer_gesture :: proc(
     }
 }
 
-// Select a newly hit point or capture a second press after inspector edits.
-builder_handle_point_press :: proc(
-    state: ^core.Euclid_General_State, hit: buildermodel.Point_Identity,
+// Begin resizing when an eligible selected-line handle is hit.
+builder_try_begin_line_endpoint_drag :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    shake_enabled: bool) -> bool {
+    endpoint, hit := builder_selected_line_endpoint_hit(
+        state, mouse, shake_enabled)
+    if !hit || state^.builder.style_draft_color_dirty ||
+        state^.builder.style_draft_brush_dirty {
+        return false
+    }
+    builder_begin_line_endpoint_drag(state, endpoint, mouse, shake_enabled)
+    return true
+}
+
+// Find a targetable selected-line endpoint before ordinary shape hit testing.
+builder_selected_line_endpoint_hit :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    shake_enabled: bool) -> (buildermodel.Line_Endpoint_Kind, bool) {
+    builder := &state^.builder
+    if builder^.selection.kind != .Line {
+        return .First, false
+    }
+    line := builder_find_line(builder, builder^.selection.line)
+    if line == nil || line^.state != .Ready || !line^.visible {
+        return .First, false
+    }
+    scale := state^.iso_scale
+    _ = projection.screenshake_apply_origin(&scale, shake_enabled)
+    effective := builder_effective_line_geometry(builder, line)
+    first := projection.iso_to_cartesian(effective.first, scale)
+    second := projection.iso_to_cartesian(effective.second, scale)
+    first_distance := builder_screen_distance_squared(mouse, first)
+    second_distance := builder_screen_distance_squared(mouse, second)
+    radius_squared := BUILDER_LINE_ENDPOINT_HIT_RADIUS *
+        BUILDER_LINE_ENDPOINT_HIT_RADIUS
+    first_hit := first_distance <= radius_squared
+    second_hit := second_distance <= radius_squared
+    if !first_hit && !second_hit {
+        return .First, false
+    }
+    if first_hit && (!second_hit || first_distance <= second_distance) {
+        return .First, true
+    }
+    return .Second, true
+}
+
+// Capture the line's fixed endpoint and the pointer's board-space grab offset.
+builder_begin_line_endpoint_drag :: proc(
+    state: ^core.Euclid_General_State,
+    endpoint: buildermodel.Line_Endpoint_Kind,
+    mouse: geometry.Vector2, shake_enabled: bool) {
+    builder := &state^.builder
+    line := builder_find_line(builder, builder^.selection.line)
+    pointer, valid := projection.cartesian_to_iso_board(
+        mouse, state^.iso_scale, shake_enabled)
+    if line == nil || !valid || line^.state != .Ready || !line^.visible {
+        return
+    }
+    original := builder_effective_line_geometry(builder, line)
+    endpoint_position := builder_line_endpoint_position(original, endpoint)
+    builder^.line_endpoint_drag_active = true
+    builder^.line_endpoint_drag_moved = false
+    builder^.line_endpoint_drag_line = line^.identity
+    builder^.line_endpoint_drag_endpoint = endpoint
+    builder^.line_endpoint_drag_press = mouse
+    builder^.line_endpoint_drag_offset = endpoint_position - pointer
+    builder^.line_endpoint_drag_original = original
+    builder^.line_endpoint_drag_preview = original
+    state^.ui_runtime.input.press_owner = {
+        active = true,
+        kind = .Builder_Placement,
+        id = BUILDER_LINE_ENDPOINT_PRESS_ID,
+    }
+}
+
+// Continue a captured resize and retain only valid board-space previews.
+builder_continue_line_endpoint_drag :: proc(
+    state: ^core.Euclid_General_State,
+    gesture: Builder_Pointer_Gesture_Input,
+    result: ^Builder_Surface_Preparation) -> bool {
+    builder := &state^.builder
+    if !builder^.line_endpoint_drag_active {
+        return false
+    }
+    if !builder_line_endpoint_drag_is_valid(state) {
+        builder_cancel_gesture(state)
+        return true
+    }
+    delta := gesture.mouse - builder^.line_endpoint_drag_press
+    if delta.x * delta.x + delta.y * delta.y >=
+        BUILDER_DRAG_THRESHOLD * BUILDER_DRAG_THRESHOLD {
+        builder^.line_endpoint_drag_moved = true
+    }
+    requested, valid := builder_line_drag_position(state, gesture)
+    builder_update_line_endpoint_drag_preview(builder, requested, valid)
+    if uiwidgets.input_frame_left_released(gesture.frame) {
+        builder_finish_line_endpoint_drag(
+            state, result, requested, gesture.over_board && valid)
+    } else if !uiwidgets.input_frame_left_down(gesture.frame) {
+        builder_cancel_gesture(state)
+    }
+    return true
+}
+
+// Require the original captured owner and visible selected line to remain valid.
+builder_line_endpoint_drag_is_valid :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    builder := &state^.builder
+    owner := state^.ui_runtime.input.press_owner
+    record := builder_find_line(builder, builder^.line_endpoint_drag_line)
+    return owner.active && owner.kind == .Builder_Placement &&
+        owner.id == BUILDER_LINE_ENDPOINT_PRESS_ID && !builder^.failed &&
+        record != nil && record^.state == .Ready && record^.visible &&
+        builder^.selection.line == builder^.line_endpoint_drag_line
+}
+
+// Keep the last valid minimum-length preview while the pointer remains captured.
+builder_update_line_endpoint_drag_preview :: proc(
+    builder: ^buildermodel.Runtime, requested: geometry.Vector3, valid: bool) {
+    if !builder^.line_endpoint_drag_moved || !valid {
+        return
+    }
+    preview, resolved := buildermodel.line_resolve_endpoint_move(
+        builder^.line_endpoint_drag_original,
+        builder^.line_endpoint_drag_endpoint, requested)
+    if resolved {
+        builder^.line_endpoint_drag_preview = preview
+    }
+}
+
+// Convert a captured screen pointer to its offset-preserving board target.
+builder_line_drag_position :: proc(
+    state: ^core.Euclid_General_State,
+    gesture: Builder_Pointer_Gesture_Input) -> (geometry.Vector3, bool) {
+    position, valid := projection.cartesian_to_iso_board(
+        gesture.mouse, state^.iso_scale, gesture.shake_enabled)
+    position += state^.builder.line_endpoint_drag_offset
+    return position, gesture.over_board && valid &&
+        builder_board_position_valid(position)
+}
+
+// Admit one validated endpoint move only on release; otherwise discard the drag.
+builder_finish_line_endpoint_drag :: proc(
+    state: ^core.Euclid_General_State,
+    result: ^Builder_Surface_Preparation,
+    requested: geometry.Vector3, valid: bool) {
+    builder := &state^.builder
+    if builder^.line_endpoint_drag_moved && valid &&
+        result^.command.kind == .None {
+        result^.command = {
+            kind = .Move_Line_Endpoint,
+            line = builder^.line_endpoint_drag_line,
+            endpoint = builder^.line_endpoint_drag_endpoint,
+            position = requested,
+        }
+    }
+    builder_cancel_gesture(state)
+}
+
+// Set the captured anchor and its initial point or minimum-length line endpoint.
+builder_set_placement_anchor :: proc(
+    builder: ^buildermodel.Runtime, position: geometry.Vector3) -> bool {
+    builder^.placement_anchor_position = position
+    builder^.placement_position = position
+    if builder^.gesture_tool != .Line {
+        return true
+    }
+    line, resolved := buildermodel.line_resolve_creation(position, position)
+    if !resolved {
+        return false
+    }
+    builder^.placement_position = line.second
+    return true
+}
+
+// Select a newly hit shape or preserve its style draft before switching.
+builder_handle_selection_press :: proc(
+    state: ^core.Euclid_General_State, hit: buildermodel.Selection,
     mouse: geometry.Vector2, shake_enabled: bool,
     result: ^Builder_Surface_Preparation) {
     builder := &state^.builder
     if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
-        builder_defer_action(state, .Select_Point, hit)
+        action := viewmodel.Ui_Builder_Pending_Action.Select_Point
+        if hit.kind == .Line {
+            action = .Select_Line
+        }
+        builder_defer_action(state, action, hit)
         if result^.command.kind == .None {
             result^.command = builder_pending_style_request(builder)
         }
-    } else if hit == builder^.selected_point && result^.command.kind == .None {
-        builder_begin_drag(state, hit, mouse, shake_enabled)
-    } else {
-        builder_select_point(builder, hit)
+    } else if hit.kind == .Point &&
+        hit.point == builder^.selected_point &&
+        result^.command.kind == .None {
+        builder_begin_drag(state, hit.point, mouse, shake_enabled)
+    } else if hit.kind == .Line &&
+        hit.line != builder^.selected_line {
+        builder_select_line(builder, hit.line)
+    } else if hit.kind == .Point &&
+        hit.point != builder^.selected_point {
+        builder_select_point(builder, hit.point)
     }
 }
 
@@ -1324,11 +1797,19 @@ builder_update_placement_preview :: proc(
         builder_cancel_gesture(state)
         return
     }
-    if builder^.tool == .Point && over_board {
+    if builder^.tool != .None && over_board {
         position, valid := projection.cartesian_to_iso_board(
             mouse, state^.iso_scale, shake_enabled)
         if valid && builder_board_position_valid(position) {
-            builder^.placement_position = position
+            builder^.gesture_tool = builder^.tool
+            builder^.placement_anchor_position = position
+            second, resolved := builder_resolve_placement_endpoint(
+                builder, position)
+            if !resolved {
+                builder^.placement_phase = .Idle
+                return
+            }
+            builder^.placement_position = second
             builder^.placement_phase = .Hover
             return
         }
@@ -1344,18 +1825,28 @@ builder_board_position_valid :: #force_inline proc(position: geometry.Vector3) -
         position.y >= 0 && position.y <= 1
 }
 
-// Select the nearest completed visible point under the pointer.
+// Select the nearest completed visible point or line under the pointer.
 builder_hit_test :: proc(
     state: ^core.Euclid_General_State,
-    mouse: geometry.Vector2) -> buildermodel.Point_Identity {
-    builder := &state^.builder
+    mouse: geometry.Vector2) -> buildermodel.Selection {
     scale := state^.iso_scale
     shake_enabled :=
         state^.gif_capture_status.gif_capture_phase != .Recording &&
         !viewpresentation.presentation_reduced_motion_enabled(state)
     _ = projection.screenshake_apply_origin(&scale, shake_enabled)
-    best: buildermodel.Point_Identity
-    best_distance := f32(1.0e30)
+    best: Builder_Hit_Accumulator
+    best.distance_squared = 1.0e30
+    builder_consider_point_hits(state, mouse, scale, &best)
+    builder_consider_line_hits(state, mouse, scale, &best)
+    return best.selection
+}
+
+// Consider completed visible points against the nearest screen-space hit.
+builder_consider_point_hits :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    scale: worldmodel.Iso_Scale,
+    best: ^Builder_Hit_Accumulator) {
+    builder := &state^.builder
     for index in 0..<builder^.point_count {
         point := &builder^.points[index]
         if point^.state != .Ready || !point^.visible ||
@@ -1373,14 +1864,113 @@ builder_hit_test :: proc(
             point^.brush_size, state^.iso_scale,
             state^.ui_runtime.preferences.values.animation.scale_percent) + 6)
         distance := dx * dx + dy * dy
-        if distance <= radius * radius &&
-            (distance < best_distance ||
-                distance == best_distance && point^.identity.id > best.id) {
-            best = point^.identity
-            best_distance = distance
+        if builder_hit_candidate_is_better(
+            distance, radius, point^.creation_order,
+            best^.creation_order, best^.distance_squared) {
+            best^.selection = {
+                kind = .Point,
+                point = point^.identity,
+            }
+            best^.distance_squared = distance
+            best^.creation_order = point^.creation_order
         }
     }
-    return best
+}
+
+// Consider completed visible line segments against the nearest screen-space hit.
+builder_consider_line_hits :: proc(
+    state: ^core.Euclid_General_State, mouse: geometry.Vector2,
+    scale: worldmodel.Iso_Scale,
+    best: ^Builder_Hit_Accumulator) {
+    builder := &state^.builder
+    for index in 0..<builder^.line_count {
+        line := &builder^.lines[index]
+        if line^.state != .Ready || !line^.visible ||
+            line^.identity.generation != builder^.generation {
+            continue
+        }
+        effective := builder_effective_line_geometry(builder, line)
+        first_screen := projection.iso_to_cartesian(effective.first, scale)
+        second_screen := projection.iso_to_cartesian(effective.second, scale)
+        distance := builder_screen_segment_distance_squared(
+            mouse, first_screen, second_screen)
+        radius := max(f32(8), projection.effective_ink_size(
+            line^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent) + 6)
+        if builder_hit_candidate_is_better(
+            distance, radius, line^.creation_order,
+            best^.creation_order, best^.distance_squared) {
+            best^.selection = {
+                kind = .Line,
+                line = line^.identity,
+            }
+            best^.distance_squared = distance
+            best^.creation_order = line^.creation_order
+        }
+    }
+}
+
+// Choose candidates by distance first, then stable FIFO creation order.
+builder_hit_candidate_is_better :: #force_inline proc(
+    distance, radius: f32, order, best_order: u64,
+    best_distance: f32) -> bool {
+    return distance <= radius * radius &&
+        (distance < best_distance ||
+            distance == best_distance && order > best_order)
+}
+
+// Measure the closest screen-space distance to a projected line segment.
+builder_screen_segment_distance_squared :: #force_inline proc(
+    point, first, second: geometry.Vector2) -> f32 {
+    segment := second - first
+    length_squared := segment.x * segment.x + segment.y * segment.y
+    if length_squared <= 0 {
+        delta := point - first
+        return delta.x * delta.x + delta.y * delta.y
+    }
+    offset := point - first
+    amount := clamp((offset.x * segment.x + offset.y * segment.y) /
+        length_squared, 0, 1)
+    closest := first + segment * amount
+    delta := point - closest
+    return delta.x * delta.x + delta.y * delta.y
+}
+
+// Measure squared screen-space distance without changing hit radius policy.
+builder_screen_distance_squared :: #force_inline proc(
+    first, second: geometry.Vector2) -> f32 {
+    delta := first - second
+    return delta.x * delta.x + delta.y * delta.y
+}
+
+// Resolve the newest live line geometry, including the active drag preview.
+builder_effective_line_geometry :: #force_inline proc(
+    builder: ^buildermodel.Runtime,
+    line: ^buildermodel.Line_Record) -> buildermodel.Line_Geometry {
+    if builder^.line_endpoint_drag_active &&
+        builder^.line_endpoint_drag_line == line^.identity {
+        return builder^.line_endpoint_drag_preview
+    }
+    if line^.preview_active {
+        return {
+            first = line^.preview_first,
+            second = line^.preview_second,
+        }
+    }
+    return {
+        first = line^.first_position,
+        second = line^.second_position,
+    }
+}
+
+// Select one coordinate from a typed line geometry endpoint.
+builder_line_endpoint_position :: #force_inline proc(
+    line: buildermodel.Line_Geometry,
+    endpoint: buildermodel.Line_Endpoint_Kind) -> geometry.Vector3 {
+    if endpoint == .First {
+        return line.first
+    }
+    return line.second
 }
 
 // Apply a new selection and initialize its inspector draft from committed style.
@@ -1391,8 +1981,37 @@ builder_select_point :: proc(
         return
     }
     builder^.selected_point = identity
+    builder^.selected_line = {}
+    builder^.selection = {
+        kind = .Point,
+        point = identity,
+    }
     builder^.tool = .None
     builder^.style_draft_point = identity
+    builder^.style_draft_line = {}
+    builder^.style_draft_color = record^.color
+    builder^.style_draft_brush_size = record^.brush_size
+    builder^.style_draft_color_dirty = false
+    builder^.style_draft_brush_dirty = false
+    builder^.palette_index = builder_palette_index(record^.color)
+}
+
+// Apply a new line selection and initialize its inspector draft.
+builder_select_line :: proc(
+    builder: ^buildermodel.Runtime, identity: buildermodel.Line_Identity) {
+    record := builder_find_line(builder, identity)
+    if record == nil {
+        return
+    }
+    builder^.selected_point = {}
+    builder^.selected_line = identity
+    builder^.selection = {
+        kind = .Line,
+        line = identity,
+    }
+    builder^.tool = .None
+    builder^.style_draft_point = {}
+    builder^.style_draft_line = identity
     builder^.style_draft_color = record^.color
     builder^.style_draft_brush_size = record^.brush_size
     builder^.style_draft_color_dirty = false
@@ -1412,21 +2031,33 @@ builder_palette_index :: proc(value: corecolor.Color_RGBA8) -> int {
 
 // Rebase an inspector draft after the selected point changes or commits style.
 builder_prepare_selection_draft :: proc(builder: ^buildermodel.Runtime) {
-    if builder^.selected_point.generation == 0 {
+    if builder^.selection.kind == .None {
         return
     }
-    if builder^.style_draft_point == builder^.selected_point {
+    if builder_style_draft_matches_selection(builder) {
         return
     }
-    record := builder_find_record(builder, builder^.selected_point)
-    if record == nil {
-        builder^.selected_point = {}
+    if builder^.selection.kind == .Point {
+        record := builder_find_record(builder, builder^.selection.point)
+        if record == nil {
+            builder_clear_selection(builder)
+            return
+        }
+        builder^.style_draft_point = builder^.selection.point
+        builder^.style_draft_line = {}
+        builder^.style_draft_color = record^.color
+        builder^.style_draft_brush_size = record^.brush_size
+    } else {
+        record := builder_find_line(builder, builder^.selection.line)
+        if record == nil {
+            builder_clear_selection(builder)
+            return
+        }
         builder^.style_draft_point = {}
-        return
+        builder^.style_draft_line = builder^.selection.line
+        builder^.style_draft_color = record^.color
+        builder^.style_draft_brush_size = record^.brush_size
     }
-    builder^.style_draft_point = builder^.selected_point
-    builder^.style_draft_color = record^.color
-    builder^.style_draft_brush_size = record^.brush_size
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
 }
@@ -1438,6 +2069,22 @@ builder_find_record :: proc(
     for index in 0..<builder^.point_count {
         if builder^.points[index].identity == identity {
             return &builder^.points[index]
+        }
+    }
+    return nil
+}
+
+// Find one retained logical line without exposing a bounded slot as its identity.
+builder_find_line :: proc(
+    builder: ^buildermodel.Runtime,
+    identity: buildermodel.Line_Identity) -> ^buildermodel.Line_Record {
+    if builder == nil || identity.generation == 0 ||
+        identity.generation != builder^.generation {
+        return nil
+    }
+    for index in 0..<builder^.line_count {
+        if builder^.lines[index].identity == identity {
+            return &builder^.lines[index]
         }
     }
     return nil
@@ -1468,14 +2115,23 @@ builder_cancel_gesture :: proc(state: ^core.Euclid_General_State) {
         }
     }
     builder^.drag_active = false
+    builder^.line_endpoint_drag_active = false
+    builder^.line_endpoint_drag_moved = false
+    builder^.line_endpoint_drag_line = {}
+    builder^.line_endpoint_drag_endpoint = .First
+    builder^.line_endpoint_drag_offset = {}
+    builder^.line_endpoint_drag_original = {}
+    builder^.line_endpoint_drag_preview = {}
     builder^.gesture_active = false
+    builder^.gesture_tool = .None
     if builder^.placement_phase == .Held {
         builder^.placement_phase = .Idle
     }
     owner := &state^.ui_runtime.input.press_owner
     if owner^.active && owner^.kind == .Builder_Placement &&
         (owner^.id == BUILDER_PLACEMENT_PRESS_ID ||
-            owner^.id == BUILDER_DRAG_PRESS_ID) {
+            owner^.id == BUILDER_DRAG_PRESS_ID ||
+            owner^.id == BUILDER_LINE_ENDPOINT_PRESS_ID) {
         owner^ = {}
     }
 }
@@ -1504,17 +2160,58 @@ builder_placement_result :: proc(
         return
     }
     builder^.selected_point = identity
+    builder^.selected_line = {}
+    builder^.selection = {
+        kind = .Point,
+        point = identity,
+    }
     builder^.tool = .None
     builder^.waiting_point = identity
+    builder^.waiting_line = {}
     builder^.style_draft_point = {}
+    builder^.style_draft_line = {}
+}
+
+// Select and retain one admitted line while its native pen operation is pending.
+builder_line_placement_result :: proc(
+    builder: ^buildermodel.Runtime,
+    identity: buildermodel.Line_Identity,
+    status: buildermodel.Placement_Status) {
+    builder^.placement_status = status
+    if status != .Line_Queued || identity.generation == 0 {
+        builder^.waiting_line = {}
+        if builder^.placement_phase == .Waiting {
+            builder^.placement_phase = .Idle
+        }
+        return
+    }
+    builder^.selected_point = {}
+    builder^.selected_line = identity
+    builder^.selection = {
+        kind = .Line,
+        line = identity,
+    }
+    builder^.tool = .None
+    builder^.waiting_point = {}
+    builder^.waiting_line = identity
+    builder^.style_draft_point = {}
+    builder^.style_draft_line = {}
 }
 
 // Clear only the style fields admitted by the shared Builder scheduler.
 builder_style_command_result :: proc(
     builder: ^buildermodel.Runtime, request: Builder_Command_Request,
     admitted: bool) {
-    if !admitted || request.kind != .Edit_Style ||
-        request.point != builder^.selected_point {
+    if !admitted {
+        return
+    }
+    is_point := request.kind == .Edit_Style &&
+        builder^.selection.kind == .Point &&
+        request.point == builder^.selection.point
+    is_line := request.kind == .Edit_Line_Style &&
+        builder^.selection.kind == .Line &&
+        request.line == builder^.selection.line
+    if !is_point && !is_line {
         return
     }
     if request.style.color_set &&
@@ -1526,6 +2223,9 @@ builder_style_command_result :: proc(
         builder^.style_draft_brush_dirty = false
     }
     builder^.placement_status = .Point_Queued
+    if is_line {
+        builder^.placement_status = .Line_Queued
+    }
 }
 
 // Keep an admitted preview until its exact FIFO command commits, or restore it.
@@ -1555,12 +2255,18 @@ builder_command_result :: proc(
         return
     }
     pending := &state^.ui_runtime.builder
-    point := builder_pending_action_point(pending)
-    if request.point == point &&
+    selection := builder_pending_action_selection(pending)
+    same_point := selection.kind == .Point && request.point == selection.point
+    same_line := selection.kind == .Line && request.line == selection.line
+    if (same_point || same_line) &&
         ((pending^.pending_action == .Hide_Point &&
             request.kind == .Hide_Point) ||
             (pending^.pending_action == .Show_Point &&
-                request.kind == .Show_Point)) {
+                request.kind == .Show_Point) ||
+            (pending^.pending_action == .Hide_Line &&
+                request.kind == .Hide_Line) ||
+            (pending^.pending_action == .Show_Line &&
+                request.kind == .Show_Line)) {
         builder_clear_pending_action(pending)
     }
 }
@@ -1583,6 +2289,72 @@ draw_world_marker :: proc(
     builder := &state^.builder
     builder_draw_placement_markers(state, encoder, builder)
     builder_draw_selected_point_marker(state, encoder, builder)
+    builder_draw_selected_line_handles(state, encoder, builder)
+}
+
+// Apply endpoint previews and selected-line breathing to the frame-local cache.
+builder_prepare_frame_draw_cache :: proc(state: ^core.Euclid_General_State) {
+    if state == nil {
+        return
+    }
+    builder := &state^.builder
+    cache := &state^.shape_world.draw_cache
+    for index in 0..<cache^.item_count {
+        switch &item in &cache^.items[index] {
+        case shapemodel.Shapes_Line_Draw:
+            line := builder_find_draw_line(
+                builder, item.source_index, item.source_generation)
+            if line == nil {
+                continue
+            }
+            effective := builder_effective_line_geometry(builder, line)
+            item.point1, item.point2 = effective.first, effective.second
+            item.brush_size = builder_line_display_brush_size(state, line)
+        case shapemodel.Shapes_Label_Draw, shapemodel.Shapes_Point_Draw,
+            shapemodel.Shapes_Circle_Draw,
+            shapemodel.Shapes_Filled_Circle_Draw,
+            shapemodel.Shapes_Curve_Draw, shapemodel.Shapes_Polygon_Draw,
+            shapemodel.Shapes_Trochoid_Tool_Draw,
+            shapemodel.Shapes_Cycloid_Tool_Draw,
+            shapemodel.Shapes_Parabola_Tool_Draw,
+            shapemodel.Shapes_Hyperbola_Tool_Draw,
+            shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
+        }
+    }
+}
+
+// Find a Builder line by the generation-qualified draw-cache source identity.
+builder_find_draw_line :: proc(
+    builder: ^buildermodel.Runtime,
+    source_index: int, source_generation: u32) -> ^buildermodel.Line_Record {
+    for index in 0..<builder^.line_count {
+        line := &builder^.lines[index]
+        if line^.shape_entity == 0 {
+            continue
+        }
+        shape := shapemodel.shape_entity_unpack(line^.shape_entity)
+        if int(shape.slot) - 1 == source_index &&
+            shape.generation == source_generation {
+            return line
+        }
+    }
+    return nil
+}
+
+// Return the immutable line brush with the selected, ready pulse applied.
+builder_line_display_brush_size :: proc(
+    state: ^core.Euclid_General_State,
+    line: ^buildermodel.Line_Record) -> f32 {
+    selected := state^.builder.selection.kind == .Line &&
+        state^.builder.selection.line == line^.identity &&
+        line^.state == .Ready && line^.visible
+    if !selected {
+        return line^.brush_size
+    }
+    reduced_motion := viewpresentation.presentation_reduced_motion_enabled(state)
+    scale := builder_selection_breathing_scale(
+        state^.simulation_time, reduced_motion)
+    return line^.brush_size * scale
 }
 
 // Draw the transient placement preview for the active Builder.
@@ -1603,7 +2375,55 @@ builder_draw_placement_markers :: proc(
             color = preview_color,
             brush_size = builder^.brush_size,
         })
+    } else if builder^.tool == .Line &&
+        (builder^.placement_phase == .Hover ||
+            builder^.placement_phase == .Held) {
+        builder_draw_line_preview(state, encoder, builder)
     }
+}
+
+// Draw a line preview using captured style while held and current style on hover.
+builder_draw_line_preview :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    builder: ^buildermodel.Runtime) {
+    alpha := u8(110)
+    if builder^.placement_phase == .Held {
+        alpha = 220
+    }
+    color := builder^.gesture_style.color
+    brush_size := builder^.brush_size
+    if builder^.placement_phase == .Hover {
+        color = builder^.color
+    } else {
+        brush_size = builder^.gesture_style.brush_size
+    }
+    color[3] = alpha
+    builder_draw_line_segment(state, encoder,
+        [2]geometry.Vector3{
+            builder^.placement_anchor_position,
+            builder^.placement_position,
+        }, color, brush_size)
+}
+
+// Draw a frame-local line preview through the ordinary projected stroke path.
+builder_draw_line_segment :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    positions: [2]geometry.Vector3, color: corecolor.Color_RGBA8,
+    brush_size: f32) {
+    points: [2]geometry.Vector2 = {
+        projection.iso_to_cartesian(positions[0], state^.iso_scale),
+        projection.iso_to_cartesian(positions[1], state^.iso_scale),
+    }
+    width := projection.effective_ink_size(brush_size, state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent)
+    _ = native.draw_encoder_polyline(encoder, points[:], nil, {
+        width = width,
+        miter_limit = 2,
+        color = color,
+        topology = .Open,
+        start_cap = .Round,
+        finish_cap = .Round,
+    })
 }
 
 // Draw the pending construction marker until its operation finishes.
@@ -1620,6 +2440,17 @@ builder_draw_waiting_marker :: proc(
             brush_size = waiting^.brush_size,
             waiting = true,
         })
+    }
+    waiting_line := builder_find_line(builder, builder^.waiting_line)
+    if waiting_line != nil && waiting_line^.state != .Ready &&
+        waiting_line^.state != .Failed {
+        color := waiting_line^.color
+        color[3] = 120
+        builder_draw_line_segment(state, encoder,
+            [2]geometry.Vector3{
+                waiting_line^.first_position,
+                waiting_line^.second_position,
+            }, color, waiting_line^.brush_size)
     }
 }
 
@@ -1642,6 +2473,36 @@ builder_draw_selected_point_marker :: proc(
             state^.simulation_time, reduced_motion)
         _ = native.draw_encoder_circle(encoder, projected, radius, selected^.color)
     }
+}
+
+// Draw stable, separately targetable handles for one selected visible line.
+builder_draw_selected_line_handles :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    builder: ^buildermodel.Runtime) {
+    if builder^.selection.kind != .Line {
+        return
+    }
+    line := builder_find_line(builder, builder^.selection.line)
+    if line == nil || line^.state != .Ready || !line^.visible {
+        return
+    }
+    positions := builder_effective_line_geometry(builder, line)
+    builder_draw_endpoint_handle(state, encoder, positions.first, line^.color)
+    builder_draw_endpoint_handle(state, encoder, positions.second, line^.color)
+}
+
+// Draw one fixed-size endpoint affordance using the live authored-color policy.
+builder_draw_endpoint_handle :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    position: geometry.Vector3, authored_color: corecolor.Color_RGBA8) {
+    screen := projection.iso_to_cartesian(position, state^.iso_scale)
+    center := geometry.Vector2(screen)
+    _ = native.draw_encoder_ring(
+        encoder, center, 6, 8, theme.UI_BORDER_COLOR)
+    handle_color := viewworld.resolve_animation_authored_ink(
+        state, authored_color)
+    _ = native.draw_encoder_circle(
+        encoder, center, BUILDER_LINE_ENDPOINT_HANDLE_RADIUS, handle_color)
 }
 
 // Return the visible radius scale for one selected-point breathing cycle.
@@ -1708,12 +2569,12 @@ builder_draw_surface_sections :: proc(
         encoder, layout.options_section, 1, theme.UI_BORDER_COLOR)
 }
 
-// Draw the neutral cursor and Point controls with shared hover feedback.
+// Draw the neutral, Point, and Line controls with shared hover feedback.
 builder_draw_toolbar_controls :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     prepared: Builder_Surface_Preparation) {
     select_active := state^.builder.tool == .None &&
-        state^.builder.selected_point.generation == 0
+        state^.builder.selection.kind == .None
     builder_draw_toolbar_button(
         encoder, prepared.layout.select_tool, prepared.select_button,
         select_active, prepared.layout.scale)
@@ -1724,6 +2585,11 @@ builder_draw_toolbar_controls :: proc(
         prepared.tool_active, prepared.layout.scale)
     builder_draw_point_icon(encoder, prepared.layout.tool,
         theme.draw_color(encoder, .Text))
+    builder_draw_toolbar_button(
+        encoder, prepared.layout.line_tool, prepared.line_button,
+        prepared.line_tool_active, prepared.layout.scale)
+    builder_draw_line_icon(encoder, prepared.layout.line_tool,
+        theme.draw_color(encoder, .Text))
 }
 
 // Draw contextual style controls, point visibility actions, and status.
@@ -1733,7 +2599,7 @@ builder_draw_contextual_controls :: proc(
     if prepared.contextual_options_visible {
         builder_draw_palette(state, encoder, prepared)
         builder_draw_slider(state, encoder, prepared.brush, prepared.layout)
-        if state^.builder.selected_point.generation != 0 {
+        if state^.builder.selection.kind != .None {
             builder_draw_text_button(state, encoder, {
                 bounds = prepared.layout.hide,
                 prepared = prepared.hide_button,
@@ -1749,6 +2615,24 @@ builder_draw_contextual_controls :: proc(
         }
         builder_draw_status(state, encoder, prepared)
     }
+}
+
+// Draw the Line tool's diagonal stroke icon.
+builder_draw_line_icon :: proc(
+    encoder: ^native.Draw_Encoder, bounds: geometry.Rectangle,
+    color: corecolor.Color_RGBA8) {
+    points: [2]geometry.Vector2 = {
+        {bounds.x + bounds.width * 0.26, bounds.y + bounds.height * 0.72},
+        {bounds.x + bounds.width * 0.74, bounds.y + bounds.height * 0.28},
+    }
+    _ = native.draw_encoder_polyline(encoder, points[:], nil, {
+        width = max(f32(2), bounds.width * 0.08),
+        miter_limit = 2,
+        color = color,
+        topology = .Open,
+        start_cap = .Round,
+        finish_cap = .Round,
+    })
 }
 
 // Draw a compact square toolbar button with the shared selected and hover feedback.
@@ -1873,32 +2757,68 @@ builder_draw_status :: proc(
         prepared.layout.status_y)
 }
 
-// Select the localized status implied by the active point and selection.
+// Select the localized status implied by the active tool and selected shape.
 builder_status_message :: proc(
     builder: ^buildermodel.Runtime) -> contentdata.Content_Message_Id {
     message_id := contentdata.Content_Message_Id.Builder_Status_Idle
     if builder^.tool == .Point {
         message_id = .Builder_Status_Armed
+    } else if builder^.tool == .Line {
+        message_id = .Builder_Status_Line_Armed
     }
-    if builder^.selected_point.generation != 0 {
-        point := builder_find_record(builder, builder^.selected_point)
+    if builder^.selection.kind == .Point {
+        point := builder_find_record(builder, builder^.selection.point)
         if point != nil {
-            message_id = .Builder_Status_Selected
-            if point^.state == .Pending || point^.state == .Constructing {
-                message_id = .Builder_Status_Constructing
-            } else if point^.state == .Failed {
-                message_id = .Builder_Status_Point_Failed
-            } else if !point^.visible {
-                message_id = .Builder_Status_Hidden
-            } else if builder^.job_count > 0 {
-                message_id = .Builder_Status_Queued
-            }
+            return builder_point_status_message(builder, point)
+        }
+    } else if builder^.selection.kind == .Line {
+        line := builder_find_line(builder, builder^.selection.line)
+        if line != nil {
+            return builder_line_status_message(builder, line)
         }
     }
     return message_id
 }
 
-// Give queue and capacity failures precedence over ordinary point status.
+// Select status for a selected point and its pending ordered changes.
+builder_point_status_message :: proc(
+    builder: ^buildermodel.Runtime,
+    point: ^buildermodel.Point_Record) -> contentdata.Content_Message_Id {
+    if point^.state == .Pending || point^.state == .Constructing {
+        return .Builder_Status_Constructing
+    }
+    if point^.state == .Failed {
+        return .Builder_Status_Point_Failed
+    }
+    if !point^.visible {
+        return .Builder_Status_Hidden
+    }
+    if builder^.job_count > 0 {
+        return .Builder_Status_Queued
+    }
+    return .Builder_Status_Selected
+}
+
+// Select status for a selected line and its pending ordered changes.
+builder_line_status_message :: proc(
+    builder: ^buildermodel.Runtime,
+    line: ^buildermodel.Line_Record) -> contentdata.Content_Message_Id {
+    if line^.state == .Pending || line^.state == .Constructing {
+        return .Builder_Status_Line_Constructing
+    }
+    if line^.state == .Failed {
+        return .Builder_Status_Line_Failed
+    }
+    if !line^.visible {
+        return .Builder_Status_Hidden
+    }
+    if builder^.job_count > 0 {
+        return .Builder_Status_Line_Queued
+    }
+    return .Builder_Status_Line_Selected
+}
+
+// Give queue and capacity failures precedence over ordinary shape status.
 builder_status_override :: proc(
     builder: ^buildermodel.Runtime,
     current: contentdata.Content_Message_Id) -> contentdata.Content_Message_Id {
@@ -1907,6 +2827,8 @@ builder_status_override :: proc(
         message_id = .Builder_Status_Queue_Full
     } else if builder^.placement_status == .Point_Capacity_Full {
         message_id = .Builder_Status_Point_Capacity
+    } else if builder^.placement_status == .Line_Capacity_Full {
+        message_id = .Builder_Status_Line_Capacity
     } else if builder^.placement_status == .Failed {
         message_id = .Builder_Status_Failed
     }

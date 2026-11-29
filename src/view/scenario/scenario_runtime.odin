@@ -1191,6 +1191,8 @@ scenario_builder_control_id :: proc(
     switch control {
     case .Tool:
         control_id = builderui.BUILDER_TOOL_BUTTON_ID
+    case .Line_Tool:
+        control_id = builderui.BUILDER_LINE_TOOL_BUTTON_ID
     case .Select:
         control_id = builderui.BUILDER_SELECT_BUTTON_ID
     case .Palette0, .Palette1, .Palette2, .Palette3:
@@ -1237,17 +1239,52 @@ scenario_builder_focus_action :: proc(
 scenario_builder_observation_matches :: proc(
     state: ^core.Euclid_General_State,
     expected: scenario.Builder_Observation) -> bool {
-    if state == nil {
+    if state == nil ||
+        !scenario_builder_required_observation_matches(&state^.builder, expected) {
         return false
     }
-    builder := &state^.builder
-    if builder^.generation != expected.generation ||
-        builder^.point_count != expected.point_count ||
-        builder^.job_count != expected.queue_count ||
-        builder^.selected_point.id != expected.selected_point_id ||
-        builder^.failed != expected.failed {
+    return scenario_builder_optional_observations_match(&state^.builder, expected)
+}
+
+// Compare the required generation, counts, selection, and failure state.
+scenario_builder_required_observation_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    return builder^.generation == expected.generation &&
+        builder^.point_count == expected.point_count &&
+        builder^.job_count == expected.queue_count &&
+        builder^.selected_point.id == expected.selected_point_id &&
+        builder^.failed == expected.failed
+}
+
+// Compare every optional Builder observation requested by a scenario command.
+scenario_builder_optional_observations_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    return scenario_builder_optional_counts_match(builder, expected) &&
+        scenario_builder_optional_placement_match(builder, expected) &&
+        scenario_builder_optional_details_match(builder, expected)
+}
+
+// Compare optional line count and selection identities.
+scenario_builder_optional_counts_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    if expected.line_count_present &&
+        builder^.line_count != expected.line_count {
         return false
     }
+    if expected.selected_line_present &&
+        builder^.selected_line.id != expected.selected_line_id {
+        return false
+    }
+    return true
+}
+
+// Compare optional placement phase, status, and active tool.
+scenario_builder_optional_placement_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
     if expected.phase_present &&
         scenario_builder_phase(builder^.placement_phase) != expected.phase {
         return false
@@ -1260,8 +1297,19 @@ scenario_builder_observation_matches :: proc(
         scenario_builder_tool(builder^.tool) != expected.tool {
         return false
     }
+    return true
+}
+
+// Compare optional point, line, and FIFO-head details.
+scenario_builder_optional_details_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
     if expected.point_present &&
         !scenario_builder_point_matches(builder, expected.point) {
+        return false
+    }
+    if expected.line_present &&
+        !scenario_builder_line_matches(builder, expected.line) {
         return false
     }
     if expected.queue_head_present &&
@@ -1269,6 +1317,59 @@ scenario_builder_observation_matches :: proc(
         return false
     }
     return true
+}
+
+// Compare one exact generation-qualified line and its committed native geometry.
+scenario_builder_line_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Line_Observation) -> bool {
+    for index in 0..<builder^.line_count {
+        line := &builder^.lines[index]
+        if line^.identity.generation != builder^.generation ||
+            line^.identity.id != expected.id {
+            continue
+        }
+        if scenario_builder_line_state(line^.state) != expected.state ||
+            math.abs(line^.first_position.x - expected.first_position[0]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.first_position.y - expected.first_position[1]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.first_position.z - expected.first_position[2]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.second_position.x - expected.second_position[0]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.second_position.y - expected.second_position[1]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.second_position.z - expected.second_position[2]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            line^.brush_size != expected.brush_size ||
+            line^.visible != expected.visible {
+            return false
+        }
+        for color_index in 0..<4 {
+            if line^.color[color_index] != expected.color[color_index] {
+                return false
+            }
+        }
+        return true
+    }
+    return false
+}
+
+// Translate native line lifecycle into the shared bounded scenario vocabulary.
+scenario_builder_line_state :: proc(
+    value: buildermodel.Line_State) -> scenario.Builder_Point_State {
+    switch value {
+    case .Pending:
+        return .Pending
+    case .Constructing:
+        return .Constructing
+    case .Ready:
+        return .Ready
+    case .Failed:
+        return .Failed
+    }
+    return .Failed
 }
 
 // Translate native placement phases into the bounded scenario vocabulary.
@@ -1295,10 +1396,14 @@ scenario_builder_status :: proc(
         return .Ready
     case .Point_Queued:
         return .Point_Queued
+    case .Line_Queued:
+        return .Line_Queued
     case .Queue_Full:
         return .Queue_Full
     case .Point_Capacity_Full:
         return .Point_Capacity_Full
+    case .Line_Capacity_Full:
+        return .Line_Capacity_Full
     case .Failed:
         return .Failed
     }
@@ -1313,6 +1418,8 @@ scenario_builder_tool :: proc(
         return .None
     case .Point:
         return .Point
+    case .Line:
+        return .Line
     }
     return .None
 }
@@ -1356,11 +1463,32 @@ scenario_builder_queue_head_matches :: proc(
         return false
     }
     job := builder^.jobs[builder^.job_head]
-    return job.identity.generation == builder^.generation &&
+    matches := job.identity.generation == builder^.generation &&
         job.identity.id == expected.command_id &&
-        job.point.generation == builder^.generation &&
-        job.point.id == expected.point_id &&
         scenario_builder_queue_kind(job.kind) == expected.kind
+    if expected.kind == .Construct || expected.kind == .Edit_Style ||
+        expected.kind == .Hide || expected.kind == .Show ||
+        expected.kind == .Move {
+        return matches && job.point.generation == builder^.generation &&
+            job.point.id == expected.point_id
+    }
+    if !matches || job.line.generation != builder^.generation ||
+        job.line.id != expected.line_id {
+        return false
+    }
+    if expected.endpoint_present {
+        return scenario_builder_line_endpoint(job.endpoint) == expected.endpoint
+    }
+    return true
+}
+
+// Translate a native endpoint selector into the scenario's stable spelling.
+scenario_builder_line_endpoint :: proc(
+    value: buildermodel.Line_Endpoint_Kind) -> scenario.Builder_Line_Endpoint {
+    if value == .First {
+        return .First
+    }
+    return .Second
 }
 
 // Convert a native Builder point state to the bounded scenario vocabulary.
@@ -1385,14 +1513,24 @@ scenario_builder_queue_kind :: proc(
     switch value {
     case .Construct_Point:
         return .Construct
+    case .Construct_Line:
+        return .Construct_Line
     case .Edit_Point_Style:
         return .Edit_Style
+    case .Edit_Line_Style:
+        return .Edit_Line_Style
     case .Hide_Point:
         return .Hide
+    case .Hide_Line:
+        return .Hide_Line
     case .Show_Point:
         return .Show
+    case .Show_Line:
+        return .Show_Line
     case .Move_Point:
         return .Move
+    case .Move_Line_Endpoint:
+        return .Move_Line_Endpoint
     }
     return .Construct
 }

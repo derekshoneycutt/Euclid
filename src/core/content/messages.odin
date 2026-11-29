@@ -239,6 +239,13 @@ Content_Message_Id :: enum u16 {
     Builder_Status_Point_Capacity = 1544,
     Builder_Status_Failed = 1545,
     Builder_Tool_Select = 1546,
+    Builder_Tool_Line = 1547,
+    Builder_Status_Line_Armed = 1548,
+    Builder_Status_Line_Selected = 1549,
+    Builder_Status_Line_Constructing = 1550,
+    Builder_Status_Line_Failed = 1551,
+    Builder_Status_Line_Capacity = 1552,
+    Builder_Status_Line_Queued = 1553,
 }
 
 // One native ID/key identity shared by admission and runtime lookup.
@@ -247,7 +254,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 229
+CONTENT_SHIPPED_MESSAGE_COUNT :: 236
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {1001, "ui.navigation.library"},
     {1002, "ui.gif.save"},
@@ -478,6 +485,13 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {1544, "ui.builder.status.point_capacity"},
     {1545, "ui.builder.status.failed"},
     {1546, "ui.builder.tool.select"},
+    {1547, "ui.builder.tool.line"},
+    {1548, "ui.builder.status.line_armed"},
+    {1549, "ui.builder.status.line_selected"},
+    {1550, "ui.builder.status.line_constructing"},
+    {1551, "ui.builder.status.line_failed"},
+    {1552, "ui.builder.status.line_capacity"},
+    {1553, "ui.builder.status.line_queued"},
 }
 
 // Explicit formatting failure; no error is a successful English fallback.

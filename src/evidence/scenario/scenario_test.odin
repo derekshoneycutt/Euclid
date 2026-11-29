@@ -995,6 +995,41 @@ scenario_test_builder_commands_and_observations :: proc(t: ^testing.T) {
     testing.expect_value(t, program.commands[4].timeout_ms, u32(1000))
 }
 
+// Parse generation-qualified line geometry and endpoint FIFO observations.
+@(test)
+scenario_test_builder_line_observation_and_controls :: proc(t: ^testing.T) {
+    program: Program
+    source := "{\"builder_control\":{\"name\":\"line_tool\"," +
+        "\"action\":\"activate\"}}\n" +
+        "{\"assert_builder\":{\"generation\":4,\"point_count\":0," +
+        "\"line_count\":1,\"queue_count\":1,\"selected_point\":0," +
+        "\"selected_line\":8,\"failed\":false,\"tool\":\"none\"," +
+        "\"line\":{\"id\":8,\"state\":\"ready\"," +
+        "\"first_x\":0.25,\"first_y\":0.3,\"first_z\":0," +
+        "\"second_x\":0.75,\"second_y\":0.3,\"second_z\":0," +
+        "\"r\":70,\"g\":130,\"b\":180,\"a\":255," +
+        "\"brush_size\":5,\"visible\":true}," +
+        "\"queue_head\":{\"command_id\":12,\"kind\":\"move_line_endpoint\"," +
+        "\"line_id\":8,\"endpoint\":\"second\"}}}\n"
+    testing.expect_value(t, parse(source, &program), Parse_Error.None)
+    testing.expect_value(t, program.count, 2)
+    testing.expect_value(t, program.commands[0].builder_control.control,
+        Builder_Control.Line_Tool)
+    observation := program.commands[1].builder_observation
+    testing.expect(t, observation.line_count_present &&
+        observation.line_count == 1 && observation.selected_line_present &&
+        observation.selected_line_id == 8)
+    testing.expect(t, observation.line_present &&
+        observation.line.id == 8 &&
+        observation.line.first_position == [3]f32{0.25, 0.3, 0} &&
+        observation.line.second_position == [3]f32{0.75, 0.3, 0})
+    testing.expect(t, observation.queue_head_present &&
+        observation.queue_head.kind == .Move_Line_Endpoint &&
+        observation.queue_head.line_id == 8 &&
+        observation.queue_head.endpoint_present &&
+        observation.queue_head.endpoint == .Second)
+}
+
 // Reject malformed or out-of-range Builder observations before runtime execution.
 @(test)
 scenario_test_builder_payload_validation :: proc(t: ^testing.T) {
@@ -1012,6 +1047,20 @@ scenario_test_builder_payload_validation :: proc(t: ^testing.T) {
         "{\"assert_builder\":{\"generation\":1,\"point_count\":0," +
             "\"queue_count\":0,\"selected_point\":0,\"failed\":false," +
             "\"phase\":\"unknown\"}}\n",
+        "{\"assert_builder\":{\"generation\":1,\"point_count\":0," +
+            "\"line_count\":65,\"queue_count\":0,\"selected_point\":0," +
+            "\"failed\":false}}\n",
+        "{\"assert_builder\":{\"generation\":1,\"point_count\":0," +
+            "\"queue_count\":1,\"selected_point\":0,\"failed\":false," +
+            "\"queue_head\":{\"command_id\":3,\"kind\":\"move_line_endpoint\"," +
+            "\"line_id\":1,\"endpoint\":\"unknown\"}}}\n",
+        "{\"assert_builder\":{\"generation\":1,\"point_count\":0," +
+            "\"queue_count\":0,\"selected_point\":0,\"failed\":false," +
+            "\"line\":{\"id\":1,\"state\":\"ready\"," +
+            "\"first_x\":0,\"first_y\":0,\"first_z\":0," +
+            "\"second_x\":1.1,\"second_y\":1,\"second_z\":0," +
+            "\"r\":1,\"g\":2,\"b\":3,\"a\":255," +
+            "\"brush_size\":5,\"visible\":true}}}\n",
     }
     for source in invalid {
         program: Program

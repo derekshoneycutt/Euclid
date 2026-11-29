@@ -51,7 +51,7 @@ end
         counts = [count(record -> record["kind"] == kind, canonical)
             for kind in 1:13]
         @test counts == [
-            6, 1, 229, counts[4], 229, 142, 141, 141, 3, 142, 141, 1, 0]
+            6, 1, 236, counts[4], 236, 142, 141, 141, 3, 142, 141, 1, 0]
         @test counts[4] <= 32
         exercise = only(filter(record -> record["kind"] == 12, canonical))
         @test exercise["exercise_id"] == "a9237c51-c9f6-4d54-8bf5-f8c651906e1c"
