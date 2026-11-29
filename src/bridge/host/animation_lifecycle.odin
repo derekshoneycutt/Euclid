@@ -50,7 +50,8 @@ schedule_animation_tick :: proc(state: ^core.Euclid_General_State, dt: f32) {
         }
     }
     if state^.julia_interface^.current_animation == nil ||
-       state^.julia_interface^.current_animation^.node_kind != .Animation {
+       (state^.julia_interface^.current_animation^.node_kind != .Animation &&
+        state^.julia_interface^.current_animation^.node_kind != .Terminal) {
         clear_animation_accumulated_time(state^.julia_runtime_service)
         audio.set_drawing_activity(&state^.chalk_audio, false)
         return

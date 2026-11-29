@@ -333,6 +333,36 @@ builder_steady_state_does_not_submit_animation_ticks :: proc(t: ^testing.T) {
     testing.expect_value(t, service^.animation_tick_sequence, u64(0))
 }
 
+// Terminal and authored animations schedule ticks and respect both pause controls.
+@(test)
+terminal_and_animation_schedule_ticks_unless_paused :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    service := new(bridgemodel.Julia_Runtime_Service, context.allocator)
+    defer free(service, context.allocator)
+    ji := &state^.julia_interface_slots[0]
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state^.julia_interface = ji
+    state^.julia_runtime_service = service
+    ji^.selected_animation = &animation
+    ji^.current_animation = &animation
+    service^.animation_generation = 1
+    service^.animation_tick_pending = true
+    for kind in ([?]bridgemodel.Animation_Node_Kind{.Terminal, .Animation}) {
+        animation.node_kind = kind
+        schedule_animation_tick(state, 0.03125)
+        testing.expect_value(t, service^.animation_accumulated_dt, f32(0.03125))
+        state^.ui_runtime.playback.construction_paused = true
+        schedule_animation_tick(state, 0.03125)
+        testing.expect_value(t, service^.animation_accumulated_dt, f32(0))
+        state^.ui_runtime.playback.construction_paused = false
+        state^.ui_runtime.playback.animation_policy_paused = true
+        schedule_animation_tick(state, 0.03125)
+        testing.expect_value(t, service^.animation_accumulated_dt, f32(0))
+        state^.ui_runtime.playback.animation_policy_paused = false
+    }
+}
+
 //   Verify retirement emits clear effects while animation geometry is still valid.
 @(test)
 animation_retirement_emits_before_world_rewind :: proc(t: ^testing.T) {
