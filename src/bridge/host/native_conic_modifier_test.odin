@@ -52,16 +52,18 @@ native_conic_test_state :: proc(t: ^testing.T) -> ^core.Euclid_General_State {
 native_conic_test_sample :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State,
     request: modifier.Modifier_Request) {
-    batch: bridge_scene.Scene_Command_Batch
-    bridge_scene.begin_native_scene_command_batch(state, &batch)
+    batch: ^bridge_scene.Scene_Command_Batch = new(
+        bridge_scene.Scene_Command_Batch, context.allocator)
+    defer free(batch)
+    bridge_scene.begin_native_scene_command_batch(state, batch)
     command, captured := bridge_scene.append_scene_command(state, .Apply_Native_Modifier)
     testing.expect(t, captured && command != nil)
     command.modifier = request
     bridge_scene.end_scene_command_batch(state)
     drawing := request.kind == .Parabola_Draw || request.kind == .Hyperbola_Draw
     testing.expect_value(t,
-        bridge_scene.scene_command_batch_has_drawing_activity(&batch), drawing)
-    testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
+        bridge_scene.scene_command_batch_has_drawing_activity(batch), drawing)
+    testing.expect(t, bridge_scene.commit_scene_command_batch(state, batch))
 }
 
 // Preserve host orientation, configured linkage, brush and exact reversed frontier.

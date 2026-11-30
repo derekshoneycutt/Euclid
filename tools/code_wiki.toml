@@ -145,6 +145,13 @@ navigation_order = 51
 owner = "guide_authors"
 
 [[guides]]
+title = "Terminal Animation Commands"
+path = "Guides/TerminalAnimationCommands.md"
+summary = "Julia prompt commands and examples for drawing, moving, and managing Terminal designs."
+navigation_order = 52
+owner = "guide_authors"
+
+[[guides]]
 title = "Testing Strategy"
 path = "Guides/TestingStrategy.md"
 summary = "Semantic trace, deterministic harness execution, scenario testing, and E2E direction."

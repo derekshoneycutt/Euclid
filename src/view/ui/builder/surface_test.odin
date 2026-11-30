@@ -1690,9 +1690,6 @@ builder_line_frame_cache_uses_effective_geometry_and_breathing :: proc(
     builder_surface_test_expect_line_draw_cache(
         t, state, record^.preview_first, record^.preview_second, 8)
     testing.expect_value(t, record^.brush_size, f32(5))
-    record^.state = .Constructing
-    builder_surface_test_expect_line_draw_cache(
-        t, state, record^.preview_first, record^.preview_second, 5)
     record^.state = .Ready
     state^.ui_runtime.preferences.values.interface.reduce_motion = true
     builder_surface_test_expect_line_draw_cache(
@@ -1700,6 +1697,31 @@ builder_line_frame_cache_uses_effective_geometry_and_breathing :: proc(
     record^.visible = false
     builder_surface_test_expect_line_draw_cache(
         t, state, record^.preview_first, record^.preview_second, 5)
+}
+
+// Preserve the native partial stroke even when an edit preview is queued.
+@(test)
+builder_line_frame_cache_preserves_constructing_stroke :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    record := builder_surface_test_line_draw_cache_setup(state)
+    record^.state = .Constructing
+    first: geometry.Vector3 = {0.25, 0.3, 0}
+    for tip in ([3]geometry.Vector3{
+        first, {0.5, 0.3, 0}, {0.75, 0.3, 0},
+    }) {
+        state^.shape_world.draw_cache.items[0] = shapemodel.Shapes_Line_Draw{
+            base = {
+                kind = .Line,
+                source_index = 4,
+                source_generation = 9,
+                brush_size = 5,
+            },
+            point1 = first,
+            point2 = tip,
+        }
+        builder_surface_test_expect_line_draw_cache(t, state, first, tip, 5)
+    }
 }
 
 // Prepare one selected line and frame-cache item for focused display assertions.

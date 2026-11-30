@@ -352,10 +352,12 @@ prepare_sdl_frame :: proc(
     prepared^ = {}
     frame_dt := native.sdl_frame_clock_step(clock)
     service_sdl_frame_runtime(state, ctx, frame_dt, device_frame.sample_time_seconds)
-    popup_event_storage: Sdl_Ui_Input_Storage
+    popup_event_storage: ^Sdl_Ui_Input_Storage =
+        new(Sdl_Ui_Input_Storage, context.temp_allocator)
     input_frame, ui_geometry := prepare_sdl_ui_input(
-        state, ctx, device_frame, frame_dt, &popup_event_storage)
-    routed_event_storage: [input.INPUT_EVENT_CAPACITY]input.Input_Event
+        state, ctx, device_frame, frame_dt, popup_event_storage)
+    routed_event_storage: []input.Input_Event =
+        make([]input.Input_Event, input.INPUT_EVENT_CAPACITY, context.temp_allocator)
     routed_frame := route_ui_keyboard_frame(state, input_frame, routed_event_storage[:])
     prepare_sdl_frame_owners(state, ctx, Sdl_Frame_Update{
         frame_dt = frame_dt,
@@ -1053,26 +1055,26 @@ encode_sdl_geometry_frame :: proc(
     state: ^core.Euclid_General_State, ctx: Window_Frame_Context,
     prepared: ^Frame_Draw_Preparation) -> native.Sdl_Frame_Result {
     font.cache_frame_begin(&state^.font_cache)
-    encoder: native.Draw_Encoder
-    _ = native.draw_encoder_begin(&encoder, ctx.draw_runtime^.storage, {
+    encoder: ^native.Draw_Encoder = new(native.Draw_Encoder, context.temp_allocator)
+    _ = native.draw_encoder_begin(encoder, ctx.draw_runtime^.storage, {
         f32(ctx.platform^.metrics.logical_width),
         f32(ctx.platform^.metrics.logical_height),
     }, {ctx.platform^.scene_width, ctx.platform^.scene_height})
-    uitheme.prepare_draw_colors(&encoder, prepared^.increased_contrast,
+    uitheme.prepare_draw_colors(encoder, prepared^.increased_contrast,
         state^.ui_runtime.preferences.values.interface.text_size_percent)
-    native.draw_encoder_enable_strokes(&encoder, ctx.draw_runtime^.stroke_ready)
+    native.draw_encoder_enable_strokes(encoder, ctx.draw_runtime^.stroke_ready)
     native.draw_encoder_enable_dust_instancing(
-        &encoder, ctx.draw_runtime^.dust_ready)
+        encoder, ctx.draw_runtime^.dust_ready)
     font.cache_ink_capture_begin(&state^.font_cache)
-    encode_sdl_world_geometry(state, ctx, &encoder)
-    native.draw_encoder_seal_world(&encoder)
+    encode_sdl_world_geometry(state, ctx, encoder)
+    native.draw_encoder_seal_world(encoder)
     viewtelemetry.collect_particle_counts(&state^.telemetry.particle_counts,
         native.sdl_time_ticks(), {
             dust = state^.particle_system.last_render_low,
             trail = state^.particle_system.last_render_mid,
             ui_dust = ctx.presentation^.dust.live_count,
         })
-    encode_sdl_ui_geometry(state, ctx, &encoder, prepared)
+    encode_sdl_ui_geometry(state, ctx, encoder, prepared)
     magnifier: native.Sdl_Magnifier_Presentation = {
         visible = prepared^.magnifier.visible,
         source_x = prepared^.magnifier.source.x,
@@ -1083,7 +1085,7 @@ encode_sdl_geometry_frame :: proc(
         lens_height = prepared^.magnifier.lens_rect.height,
         zoom = viewmagnifier.MAGNIFIER_ZOOM,
     }
-    result := present_sdl_geometry_with_capture(state, ctx, &encoder, magnifier)
+    result := present_sdl_geometry_with_capture(state, ctx, encoder, magnifier)
     font.cache_frame_end(&state^.font_cache)
     return result
 }

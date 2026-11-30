@@ -818,6 +818,8 @@ remain display concerns.
 
 ## EuclidRepl And Tick Streams
 
+For signatures and examples at the Julia prompt, see [Terminal Animation Commands](TerminalAnimationCommands.md).
+
 Session helpers retain the generation-local `EuclidReplRuntime` and a borrowed,
 lifetime-stable Odin state pointer, not a process-global session registry.
 

@@ -2980,8 +2980,10 @@ builder_prepare_frame_draw_cache :: proc(state: ^core.Euclid_General_State) {
             if line == nil {
                 continue
             }
-            effective := builder_effective_line_geometry(builder, line)
-            item.point1, item.point2 = effective.first, effective.second
+            if line^.state != .Constructing {
+                effective := builder_effective_line_geometry(builder, line)
+                item.point1, item.point2 = effective.first, effective.second
+            }
             item.brush_size = builder_line_display_brush_size(state, line)
         case shapemodel.Shapes_Circle_Draw:
             builder_prepare_circle_draw(state, &item)

@@ -3,8 +3,7 @@ package files
 // The main point here is to unpack assets.pkg from next to the executable into a
 // user-writable location and provide the unpacked file paths to other modules.
 
-import "core:bytes"
-import "core:compress/gzip"
+import "core:compress/deflate"
 import "core:crypto/sha2"
 import "core:fmt"
 import "core:mem"
@@ -1141,17 +1140,25 @@ prepare_unpack_directory :: proc(unpack_dir: string) -> bool {
 
 //   Decode archive gzip payload and extract tar entries into unpack directory.
 decode_and_extract_archive_payload :: proc(archive_path, unpack_dir: string) -> bool {
-    decompressed: bytes.Buffer = {}
-    defer bytes.buffer_destroy(&decompressed)
-
-    gzip_err := gzip.load_from_file(archive_path, &decompressed)
-    if gzip_err != nil {
-        fmt.eprintln("asset unpack failed: gzip decode failed for ", archive_path)
+    compressed, read_err := os.read_entire_file(archive_path, context.allocator)
+    defer delete(compressed, context.allocator)
+    if read_err != nil {
+        fmt.eprintln(
+            "asset unpack failed: archive read failed for ", archive_path, ": ", read_err)
         return false
     }
 
-    payload := bytes.buffer_to_bytes(&decompressed)
-    if !extract_packaged_assets_blob(unpack_dir, payload) {
+    decompressed: [dynamic]u8
+    defer delete(decompressed)
+    gzip_err := deflate.inflate_gzip(
+        &decompressed, compressed, allocator = context.allocator)
+    if gzip_err != nil {
+        fmt.eprintln(
+            "asset unpack failed: gzip decode failed for ", archive_path, ": ", gzip_err)
+        return false
+    }
+
+    if !extract_packaged_assets_blob(unpack_dir, decompressed[:]) {
         fmt.eprintln("asset unpack failed: tar payload parse/write failed")
         return false
     }

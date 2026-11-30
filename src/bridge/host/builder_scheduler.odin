@@ -119,12 +119,13 @@ builder_commit_circle_edit :: proc(
         !buildermodel.circle_geometry_is_valid(job.circle_geometry) {
         return builder_fail_head(state, .Invalid_Argument)
     }
-    batch: bridge_scene.Scene_Command_Batch
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
     bridge_scene.begin_native_scene_command_batch(
-        state, &batch, builder_job_request_id(job.identity))
+        state, batch, builder_job_request_id(job.identity))
     edits_ok := builder_capture_circle_job(state, job, record)
     bridge_scene.end_scene_command_batch(state)
-    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, &batch) {
+    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, batch) {
         return builder_fail_head(state, .Native_Failure)
     }
     builder_apply_circle_record_edit(record, job)
@@ -1058,7 +1059,7 @@ builder_create_reserved_line_entities :: proc(
     state: ^core.Euclid_General_State, record: ^buildermodel.Line_Record,
     predicted: shapemodel.Shape_Line_Handle) -> bool {
     line, create_status := shapes.world_create_line(
-        &state^.shape_world, record^.first_position, record^.second_position, {
+        &state^.shape_world, record^.first_position, record^.first_position, {
             color = record^.color,
             brush_size = record^.brush_size,
         })
@@ -1365,12 +1366,13 @@ builder_commit_line_edit :: proc(
         }) {
         return builder_fail_head(state, .Invalid_Argument)
     }
-    batch: bridge_scene.Scene_Command_Batch
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
     bridge_scene.begin_native_scene_command_batch(
-        state, &batch, builder_job_request_id(job.identity))
+        state, batch, builder_job_request_id(job.identity))
     edits_ok := builder_capture_line_job(state, job, record)
     bridge_scene.end_scene_command_batch(state)
-    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, &batch) {
+    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, batch) {
         return builder_fail_head(state, .Native_Failure)
     }
     builder_apply_line_record_edit(record, job)
@@ -1412,30 +1414,38 @@ builder_commit_edit :: proc(
     if point_status != .Ok || record^.state != .Ready || record^.entity == 0 {
         return builder_fail_head(state, .Point_Not_Found)
     }
-    batch: bridge_scene.Scene_Command_Batch
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
     bridge_scene.begin_native_scene_command_batch(
-        state, &batch, builder_job_request_id(job.identity))
+        state, batch, builder_job_request_id(job.identity))
     edits_ok := builder_capture_job(state, job, record^.entity)
     bridge_scene.end_scene_command_batch(state)
-    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, &batch) {
+    if !edits_ok || !bridge_scene.commit_scene_command_batch(state, batch) {
         return builder_fail_head(state, .Native_Failure)
     }
     builder_apply_record_edit(record, job)
     if job.kind == .Move_Point {
-        transform, found := shapemodel.shape_component_get_mut(
-            &state^.shape_world.transforms, &state^.shape_world.registry,
-            shapemodel.shape_entity_unpack(record^.entity))
-        assert(found)
-        transform^.previous_position = job.position
+        builder_commit_point_move(state, record, job)
     }
-    if job.kind == .Move_Point && record^.preview_command == job.identity {
+    builder_pop_head(&state^.builder)
+    return .Ok
+}
+
+// Synchronize interpolation and retire the committed point-move preview.
+builder_commit_point_move :: proc(
+    state: ^core.Euclid_General_State,
+    record: ^buildermodel.Point_Record, job: buildermodel.Job) {
+    transform, found := shapemodel.shape_component_get_mut(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.entity))
+    assert(found)
+    transform^.previous_position = job.position
+    if record^.preview_command == job.identity {
         record^.preview_command = {}
         if !state^.builder.drag_active || state^.builder.drag_point != job.point {
             record^.preview_active = false
         }
     }
-    builder_pop_head(&state^.builder)
-    return .Ok
 }
 
 // Capture style or visibility changes without mutating canonical state early.
@@ -1985,9 +1995,10 @@ builder_reset_tool :: proc(
     if tool == 0 {
         return true
     }
-    batch: bridge_scene.Scene_Command_Batch
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
     bridge_scene.begin_native_scene_command_batch(
-        state, &batch, BUILDER_REQUEST_ID_PREFIX)
+        state, batch, BUILDER_REQUEST_ID_PREFIX)
     feature_status := bridge_scene.shape_set_active_feature(state, tool, 0)
     visible_status := bridge_scene.shape_set_visible(state, tool, 0)
     bridge_scene.end_scene_command_batch(state)
@@ -1997,7 +2008,7 @@ builder_reset_tool :: proc(
             tool, feature_status, visible_status)
         return false
     }
-    if !bridge_scene.commit_scene_command_batch(state, &batch) {
+    if !bridge_scene.commit_scene_command_batch(state, batch) {
         log.errorf("builder_tool_cleanup_commit_failed entity=%d generation=%d",
             tool, state^.builder.generation)
         return false

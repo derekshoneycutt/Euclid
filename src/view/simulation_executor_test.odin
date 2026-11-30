@@ -1,5 +1,6 @@
 package view
 
+import bridge "../bridge"
 import bridgemodel "../bridge/model"
 import dynviewmodel "../dynview/model"
 import particlemodel "../particles/model"
@@ -21,6 +22,9 @@ import filepath "core:path/filepath"
 import testing "core:testing"
 import viewsimulation "simulation"
 import viewevidence "evidence"
+
+// Link Julia's native callbacks into standalone view test executables.
+_ :: bridge
 
 //   Enable all typed evidence lanes on one lightweight test state.
 init_test_evidence :: proc(state: ^app_core.Euclid_General_State) {

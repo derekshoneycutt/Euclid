@@ -166,8 +166,9 @@ advance_one_active_operation :: proc(
 commit_active_operation_sample :: proc(
     state: ^core.Euclid_General_State, producer_id: u64,
     sample: Active_Operation_Sample) -> bool {
-    batch: bridge_scene.Scene_Command_Batch
-    bridge_scene.begin_native_scene_command_batch(state, &batch, producer_id)
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
+    bridge_scene.begin_native_scene_command_batch(state, batch, producer_id)
     defer bridge_scene.end_scene_command_batch(state)
     if sample.interval_seconds > 0 {
         batch.native_interval_step = state^.fixed_step + 1
@@ -180,7 +181,7 @@ commit_active_operation_sample :: proc(
         return false
     }
     bridge_scene.end_scene_command_batch(state)
-    return bridge_scene.commit_scene_command_batch(state, &batch)
+    return bridge_scene.commit_scene_command_batch(state, batch)
 }
 
 // Expand group output into one preflighted scene batch before any target changes.

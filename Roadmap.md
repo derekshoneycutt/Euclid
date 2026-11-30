@@ -13,11 +13,18 @@ there are some things that do need to start early.
 -----------------
 
 - v1 Logic/Tarski animations
-- v1 Algebra animations
-- v1 Veblen?
-- v1 Scott?
+- v1 Veblen
+- v1 Scott
+- v1 Burnside
+- v1 Groups animations
 - Euclid book 1 animations
 - Proclus animations
+
+-----------------
+
+- Animation movement speed adjustments (linear vs exponential vs whatever)
+- Runtime hardening
+- Release validation
 
 ## v1
 
@@ -63,7 +70,7 @@ Core Content (>260 animations; 119 complete):
     - [ ] Bhaskara II's proof
     - [ ] Xuan Tu
     - [ ] Others? -- TBD --
-- [X] Hilbert, Chapter 1 (54 animations; all complete)
+- [X] Hilbert, Chapter 1, "axioms" (54 animations; all complete)
   - [X] Section 1 (null animations)
   - [X] Section 2 (9 animations)
   - [X] Section 3 (6 animations)
@@ -72,7 +79,8 @@ Core Content (>260 animations; 119 complete):
   - [X] Section 6 (8 animations)
   - [X] Section 7 (17 animations)
   - [X] Section 8 (2 animations)
-- [ ] Tarski Chap 1-5 Intro to Logic (9+; 2 prelim complete, to be redone generally tho)
+- [ ] Tarski Chap 1-5 Intro to Logic, geometry requirement
+   (9+; 2 prelim complete, to be redone generally tho)
   - [X] And
   - [X] Not
   - [ ] Or
@@ -94,9 +102,9 @@ Core Content (>260 animations; 119 complete):
   - [ ] Axiom 12-19
   - [ ] Axiom 20, 20_1
   - [ ] Axiom 21-24
-- [ ] Veblen Projective Geometry Chp 1 (tbd)
-- [ ] Scott Analytic Geometry Chp 1 (tbd)
-- [ ] Burnside Chp 1-4 (tbd)
+- [ ] Scott Analytic Geometry Chp 1 Point & Line Coordinates (tbd)
+- [ ] Veblen Projective Geometry Chp 1 Axioms of Alignment (tbd)
+- [ ] Burnside Chp 1-4, Permutations, groups, and subgroups (tbd)
 - [ ] Algebraic groups (14+ animations; 7 complete)
   - [ ] Definitions (14 animations)
     - [X] $\mathbb{Z}_2$ (irregular poly reflecting about line; special case of $C_n$)
@@ -306,8 +314,14 @@ Content (24+ animations):
     - 1-5
     - 6-10
     - 11-14
-- More curves
-- Group theory (8+ animations)
+- Euclid's Data
+- Tarski Intro to Logic 6, Deductive Systems
+- Scott 2-3, Infinity Transformation & Figured of 4 elements
+- Veblen Analysis Situs 1-2 initial topology
+- Veblen Projective Geom 2-4, Projection, Harmonic Sets, & Projectivities
+- Āryabhaṭīya Ganita-pada, The Pure Math Chapter
+- Burnside 5-8, Composition, automorphisms, abelian groups, and prime-power groups
+- Groups (8+ animations)
   - Klein 4 Group
   - Frieze groups
   - $Sim(2)$ (same as $E(2)$ but with scaling as well)
@@ -318,6 +332,7 @@ Content (24+ animations):
   - $(\pi_1(R_n)\cong F_n)$ Free group $F_n$ via the rose $R_n$ (draw roses of size $n_a$;
    where for $m$ passes $n_a$ varies constantly +1 for each $a\in \{1, ..., m\}$,
    line disintegrating as drawing with new effect)
+- More curves (?)
 
 Core Features:
 
@@ -353,6 +368,13 @@ Core Features:
 - Euclid Elements, Book 3 "about circles"
   - Definitions
   - Propositions (37)
+- Euclid Phaenomena
+- Archimedes On Spirals
+- Āryabhaṭīya Gola-pada, The Celestial Sphere
+- Tarski Logic 7-10, The Meta-Theory, Consistency, and Completeness
+- Scott 4-5, Duality, Properties of curves
+- Veblen Projective Geom 5-6, Conics, Pascal's Theorem, & Polarity
+- Burnside 9-12, Sylow theory and permutation representations
 - More group theory
   - $U(1)$ (show points on a polygon all at different distance from center,
    spinning individually around individual circles, one at a time, dynamically)
@@ -364,6 +386,9 @@ Core Features:
   - $PSL(2, R)$ (Polygon can be transformed by never crosses below a boundary)
   - $PGL(2, C)$ (animated advanced transformation; changes center and
    radius because transformation preserves circles)
+- More curves (?)
+
+
 - Complex numbers support handling
 - More primitives (spirals)
 - Scaled Cartesian coordinate system
@@ -374,8 +399,17 @@ Core Features:
 - Euclid Elements, Book 4 "regular polygons related to circles"
   - Definitions
   - Propositions (16)
-- Intro rings
-- Hilbert chap 3,4
+- Euclid Optics 1-30, cones and perspective
+- Apollonius Conics 1 (part), conic slices
+- Bhāskara II - Līlāvatī
+- Hilbert chap 3,4, Proportion and Plane areas; rings
+- Descartes Geometry
+- Scott 6-8, Metric curves, unicursal curves
+- Veblen Projective Geom 7-8, Coordinate Algebras & Analytic Projectivities
+- Burnside 13-16, Linear representations and characters
+- Wedderburn On Hypercomplex Numbers (matrices, rings)
+- More curves (?)
+
 - Scaled polynomial section drawing
 - Maybe a server with downloadable content?
 
@@ -384,21 +418,127 @@ Core Features:
 - Euclid Elements, Book 5 "proportion and magnitude"
   - Definitions
   - Propositions (25)
-- Fields
-- Hilbert chap 5,6,7
+- Euclid Optics 31-58, irrors, reflections, etc
+- Apollonius 1-2 (parts), symptoma
+- Bhāskara II - Bījagaṇita
+- Hilbert chap 5,6,7, Desargue, Pascal, Constructions; fields
+- Scott 9-10, Cross-ratio, homography, involution, projection/linear transformation,
+  invariants/covariants
+- Veblen Projective Geom 9-11, Affine, Euclidean, & Inversion Geometries
+- Burnside 17-20, Invariants, graphical realizations, and congruence groups
+- Dickson Linear Algebras (linear algebra, fields)
+- Galois would be cool?
 
-## References
+### v6
 
-Schopenhauer uses a diagram like this, very roughly. It includes a square with the
-diagonals crossing. The top triangle made by this diagonal is shaded. On either side
-right/left, additional triangles the same size as the inner ones extend outward, creating
-diagonal squares with the triangles mirrored inside the initial square.
+- Euclid Elements, Book 6 "similar figures and scaling"
+- Euclid Divisions
+- Apollonius 2 (part), Asymptotes & Tangents
+- Archimedes (sand reckoner, on equilibrium of planes, on floating bodies)
+- Veblen Analysis Situs 3-5, Topology Masterclass
+- Scott 11-12, Correspondence, Absolute
+- Veblen Projective Geom 2 ch1, Foundations & The Principle of Invariance
+- Category theory with Eilenberg/MacLane? (additional theory/meta-theory perspective)
+- Somerville (intro Connexion; introducing science alongside Archimedes) ?
 
-```text
-  /\----/\
- / |\##/| \
-/  | \/ |  \
-\  | /\ |  /
- \ |/  \| /
-  \/____\/
-```
+### v7
+
+- Euclid Elements, Book 7 "number theory"
+- Apollonius Conics 3 foci and intersecting chords
+- Ptolemy start (solidifying connection to astronomy)
+- Āryabhaṭīya Kuttaka
+- Sūrya-siddhānta
+- Bhāskara II - Golādhyāya
+- Veblen Projective Geom 2 ch 2, Elementary Theorems on Order
+- Sommerville (Connexion; continued science)
+- more Eilenberg/Maclane ?
+- Benjamin Banneker? (a view of application via the almanack)
+
+### v8
+
+- Euclid Elements, Book 8 "geometric sequences"
+- Apollonius Conics 4, intersecting conics
+- Ptolemy ?
+- Veblen Projective Geom 2 ch3, The Affine Group in the Plane
+- Eilenberg/Maclane?
+- Elbert Frank Cox?
+
+### v9
+
+- Euclid Elements, Book 9 "infinite primes, etc"
+- Apollonius Conics 5, maxima, minima, normal lines
+- Veblen Projective Geom 2 ch 4, Euclidean Plane Geometry
+- Diophantus?
+
+### v10
+
+- Euclid Elements, Book 10 "commensurabilty"
+- Apolloinus Conics 6, conic similarities
+- Al-kwarizmi old algebra?
+- Veblen Projective Geom 2 ch 5, Ordinal and Metric Properties of Conics
+
+### v11
+
+- Euclid Elements, Book 11 "initial solid geometry"
+- Apollonius Conics 7, conjugate diameters and curvilinear proportions
+- Copernicus De revolutinibus orbium coelestium (1543)
+- Veblen Projective Geom 2 ch 6, Inversion Geometry and Related Topics
+
+### v12
+
+- Euclid Elements, Book 12 "solid areas and volumes"
+- Archimedes (On sphere and cylinder)
+- Veblen Projective Geom 2 ch7, Affine and Euclidean Geometry of Three Dimensions
+
+### v13
+
+- Euclid Elements, Book 13 "platonic solids"
+- Start pappus?
+- Kepler Mysterium Cosmographicum?
+- Veblen Projective Geom 2 ch 8, Non-Euclidean Geometries (Hyperbolic & Elliptic)
+- Somerville Mechanism?
+
+-----------------
+
+## Proposed books to include
+
+This is a list of proposed books/papers proposed to at least evaluate, if not include
+eventually.
+
+- Euclid Elements 13 books
+- Euclid Data
+- Euclid On Divisions
+- Euclid Phaenomena
+- Euclid Optics
+- Proclus's Commentaries on Book 1
+- Archimedes (collection)
+- Apollonius Conics
+- Ptolemy
+- Diophantus maybe
+- Pappus
+- Āryabhaṭīya
+- Bhāskara II
+- Sūrya-siddhānta
+- Hilbert's Foundations of Geometry
+- Tarski's Introduction to Logic
+- Tarski's Geometry axioms
+- Charlotte Scott - Analytical Geometry
+- Veblen - Projective Geometry (volume 1 and 2)
+- Veblen - Analysis Situs (Topology)
+- Burnside - Theory of groups of finite order
+- Descartes - Geometry
+- Wedderburn - On Hypercomplex Numbers
+- Dickson Linear Algebras
+- something galois
+- Category theory with Eilenberg/MacLane
+- Mary Somerville Connexion
+- Mary Somerville Mechanism
+- Benjamin Banneker
+- Elbert Frank Cox
+- Al-kwarizmi
+- Copernicus De revolutinibus orbium coelestium
+- Kepler Mysterium Cosmographicum
+
+- Various pythagorean alternatives (not a book/paper, but collected from many)
+- Various groups (not book/paper, selected for interest)
+- Various curves (not book/paper, selected for interest)

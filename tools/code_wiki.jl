@@ -90,7 +90,8 @@ end
 """Remove the compiler's opaque location suffix from a declaration."""
 function strip_odin_location_suffix(declaration::AbstractString)
     stripped = strip(replace(
-        String(declaration), r"\s*/\*\s*\d+!\d+\s*\*/\s*$" => ""))
+        String(declaration),
+        r"\s*/\*\s*(?:\d+|[^*\r\n]*\.odin)!\d+\s*\*/\s*$" => ""))
     return String(stripped)
 end
 

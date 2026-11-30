@@ -48,9 +48,9 @@ Large_Block_Finish_Context :: struct {
     payload_size: int,
 }
 
-// Parse one source with bounded owner allocations and the requested feed chunk size.
+// Parse into backing owned by the result; the caller's arena must outlive the result.
 sharing_test_parse :: proc(
-    source: string, chunk_size: int,
+    arena: ^mem.Arena, source: string, chunk_size: int,
     limits := SHARING_TEST_LIMITS) -> Sharing_Test_Result {
     document: Staged_Document
     backing, backing_error := make([]u8, 128 * 1024, context.allocator)
@@ -59,9 +59,8 @@ sharing_test_parse :: proc(
             rule = .Staged_Capacity_Exceeded,
         }
     }
-    arena: mem.Arena
-    mem.arena_init(&arena, backing)
-    allocator := mem.arena_allocator(&arena)
+    mem.arena_init(arena, backing)
+    allocator := mem.arena_allocator(arena)
     if rule := staged_document_init(&document, allocator, limits);
        rule != .None {
         return {
@@ -71,10 +70,13 @@ sharing_test_parse :: proc(
         }
     }
     line, line_error := make([]u8, limits.record_bytes, context.allocator)
+    defer delete(line, context.allocator)
     scratch, scratch_error := make(
         []u8, 4 * limits.record_bytes, context.allocator)
+    defer delete(scratch, context.allocator)
     block, block_error := make(
         []u8, max(limits.note_bytes, 1), context.allocator)
+    defer delete(block, context.allocator)
     if line_error != nil || scratch_error != nil || block_error != nil {
         return {
             document = document,
@@ -82,9 +84,6 @@ sharing_test_parse :: proc(
             backing = backing,
         }
     }
-    defer delete(line)
-    defer delete(scratch)
-    defer delete(block)
     reader: Reader
     if rule := reader_init(
         &reader, {line, scratch, block}, &document, limits); rule != .None {
@@ -107,6 +106,22 @@ sharing_test_parse :: proc(
         document = document,
         backing = backing,
     }
+}
+
+// Returned documents retain a usable caller-owned arena after parsing completes.
+@(test)
+sharing_test_parse_retains_caller_arena :: proc(t: ^testing.T) {
+    arena: mem.Arena
+    source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
+        "\"schema_version\":1,\"requires\":[]}\n" +
+        "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\"}\n"
+    result := sharing_test_parse(&arena, source, len(source))
+    defer delete(result.backing, context.allocator)
+    testing.expect_value(t, result.rule, Sharing_Rule.None)
+    testing.expect_value(t, result.document.allocator.data, rawptr(&arena))
+    allocated, alloc_error := make([]u8, 16, result.document.allocator)
+    testing.expect(t, alloc_error == nil)
+    testing.expect_value(t, len(allocated), 16)
 }
 
 // Feed chunks until the staging reader succeeds or reports a stable failure.
@@ -150,9 +165,10 @@ sharing_reader_accepts_delimited_notes_in_single_byte_chunks :: proc(t: ^testing
         "{\"type\":\"notes\",\"mime\":\"text/plain\",\"block_end\":\"::end::\"}\n" +
         "Hello\n::end::\n" +
         "{\"end\":\"e\"}\n{\"end\":\"c\"}\n"
-    one := sharing_test_parse(source, 1)
+    one_arena, whole_arena: mem.Arena
+    one := sharing_test_parse(&one_arena, source, 1)
     defer delete(one.backing)
-    whole := sharing_test_parse(source, len(source))
+    whole := sharing_test_parse(&whole_arena, source, len(source))
     defer delete(whole.backing)
     testing.expect_value(t, one.rule, Sharing_Rule.None)
     testing.expect_value(t, whole.rule, Sharing_Rule.None)
@@ -176,7 +192,8 @@ sharing_reader_rejects_duplicate_animation :: proc(t: ^testing.T) {
         "{\"type\":\"collection\",\"id\":\"c2\",\"name\":\"Other\",\"begin\":true}\n" +
         "{\"type\":\"entry\",\"id\":\"e3\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440001\"}\n" +
         "{\"end\":\"c2\"}\n"
-    result := sharing_test_parse(source, len(source))
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, len(source))
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.None)
     testing.expect(t, result.document.valid)
@@ -195,7 +212,8 @@ sharing_reader_rejects_unsupported_hierarchy :: proc(t: ^testing.T) {
         "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\",\"begin\":true}\n" +
         "{\"type\":\"entry\",\"id\":\"e1\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"begin\":true}\n" +
         "{\"type\":\"entry\",\"id\":\"e2\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440001\"}\n"
-    result := sharing_test_parse(source, 17)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 17)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.Unsupported_Hierarchy)
     diagnostic := result.document.diagnostics[0]
@@ -208,7 +226,8 @@ sharing_reader_rejects_unsupported_hierarchy :: proc(t: ^testing.T) {
 sharing_reader_reports_unknown_requirement :: proc(t: ^testing.T) {
     source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
         "\"schema_version\":1,\"requires\":[\"x.future.capability\"]}\n"
-    result := sharing_test_parse(source, 7)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 7)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.Unknown_Requirement)
     detail_length := result.document.diagnostics[0].detail_length
@@ -223,7 +242,8 @@ sharing_reader_reports_unknown_content_name :: proc(t: ^testing.T) {
     source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
         "\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"future.geometry.construct\"}\n"
-    result := sharing_test_parse(source, 9)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 9)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.Unsupported_Content)
     diagnostic := result.document.diagnostics[0]
@@ -242,7 +262,8 @@ sharing_reader_rejects_invalid_note_mime :: proc(t: ^testing.T) {
         "{\"type\":\"entry\",\"id\":\"e\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"begin\":true}\n" +
         "{\"type\":\"notes\",\"mime\":\"application/unknown\",\"block_bytes\":0}\n\n" +
         "{\"end\":\"e\"}\n{\"end\":\"c\"}\n"
-    result := sharing_test_parse(source, len(source))
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, len(source))
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.None)
     testing.expect(t, result.document.valid)
@@ -256,7 +277,8 @@ sharing_reader_rejects_empty_collection_id :: proc(t: ^testing.T) {
     source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
         "\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"collection\",\"id\":\"\",\"name\":\"C\"}\n"
-    result := sharing_test_parse(source, 5)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 5)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.Invalid_Scope)
 }
@@ -268,7 +290,8 @@ sharing_reader_rejects_collection_animation_reference :: proc(t: ^testing.T) {
         "\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\"," +
         "\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\"}\n"
-    result := sharing_test_parse(source, 7)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 7)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.Invalid_Collection)
 }
@@ -288,9 +311,10 @@ sharing_reader_stages_equivalent_block_forms :: proc(t: ^testing.T) {
         "{\"type\":\"entry\",\"id\":\"e\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"begin\":true}\n" +
         "{\"type\":\"notes\",\"mime\":\"text/plain\",\"block_bytes\":6}\n" +
         "Hello\n\n{\"end\":\"e\"}\n{\"end\":\"c\"}\n"
-    text := sharing_test_parse(delimiter, 7)
+    text_arena, bytes_arena: mem.Arena
+    text := sharing_test_parse(&text_arena, delimiter, 7)
     defer delete(text.backing)
-    bytes := sharing_test_parse(counted, 11)
+    bytes := sharing_test_parse(&bytes_arena, counted, 11)
     defer delete(bytes.backing)
     testing.expect_value(t, text.rule, Sharing_Rule.None)
     testing.expect_value(t, bytes.rule, Sharing_Rule.None)
@@ -317,7 +341,8 @@ sharing_reader_reports_counted_note_length_mismatch :: proc(t: ^testing.T) {
         "Hello\n{\"end\":\"e\"}\n{\"end\":\"c\"}\n",
     }
     for source in sources {
-        result := sharing_test_parse(source, 5)
+        arena: mem.Arena
+        result := sharing_test_parse(&arena, source, 5)
         defer delete(result.backing)
         testing.expect_value(t, result.rule, Sharing_Rule.Invalid_Block_Framing_Lf)
         testing.expect_value(t, result.line, 4)
@@ -336,7 +361,8 @@ sharing_reader_skips_optional_scope_subtree :: proc(t: ^testing.T) {
         "{\"end\":\"x\"}\n" +
         "{\"type\":\"entry\",\"id\":\"visible\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440001\"}\n" +
         "{\"end\":\"c\"}\n"
-    result := sharing_test_parse(source, 13)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 13)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.None)
     testing.expect_value(t, result.document.collections[0].entry_count, 1)
@@ -416,7 +442,8 @@ sharing_reader_enforces_entries_per_document :: proc(t: ^testing.T) {
         "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\",\"begin\":true}\n" +
         "{\"type\":\"entry\",\"id\":\"e1\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\"}\n" +
         "{\"type\":\"entry\",\"id\":\"e2\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440001\"}\n"
-    result := sharing_test_parse(source, 19, limits)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 19, limits)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.Too_Many_Entries)
     testing.expect(t, !result.document.valid)
@@ -428,7 +455,9 @@ sharing_reader_enforces_entries_per_document :: proc(t: ^testing.T) {
 sharing_reader_enforces_collection_count_and_name_limits :: proc(t: ^testing.T) {
     collection_limits := SHARING_TEST_LIMITS
     collection_limits.collection_count = 1
+    collections_arena, name_arena: mem.Arena
     collections := sharing_test_parse(
+        &collections_arena,
         "{\"format\":\"euclid-collections\",\"framing_version\":1,\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"collection\",\"id\":\"c1\",\"name\":\"C1\"}\n" +
         "{\"type\":\"collection\",\"id\":\"c2\",\"name\":\"C2\"}\n",
@@ -439,6 +468,7 @@ sharing_reader_enforces_collection_count_and_name_limits :: proc(t: ^testing.T) 
     name_limits := SHARING_TEST_LIMITS
     name_limits.name_bytes = 3
     name := sharing_test_parse(
+        &name_arena,
         "{\"format\":\"euclid-collections\",\"framing_version\":1,\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"Long\"}\n",
         32,
@@ -455,7 +485,9 @@ sharing_reader_enforces_collection_count_and_name_limits :: proc(t: ^testing.T) 
 sharing_reader_enforces_configured_note_limits :: proc(t: ^testing.T) {
     note_limits := SHARING_TEST_LIMITS
     note_limits.note_bytes = 4
+    note_arena, delimiter_note_arena: mem.Arena
     note := sharing_test_parse(
+        &note_arena,
         "{\"format\":\"euclid-collections\",\"framing_version\":1,\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\",\"begin\":true}\n" +
         "{\"type\":\"entry\",\"id\":\"e\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"begin\":true}\n" +
@@ -469,6 +501,7 @@ sharing_reader_enforces_configured_note_limits :: proc(t: ^testing.T) {
     testing.expect_value(
         t, note.document.collections[0].reason, Collection_Reason.Note_Too_Large)
     delimiter_note := sharing_test_parse(
+        &delimiter_note_arena,
         "{\"format\":\"euclid-collections\",\"framing_version\":1,\"schema_version\":1,\"requires\":[]}\n" +
         "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\",\"begin\":true}\n" +
         "{\"type\":\"entry\",\"id\":\"e\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"begin\":true}\n" +
@@ -490,14 +523,15 @@ sharing_reader_enforces_configured_note_limits :: proc(t: ^testing.T) {
 sharing_reader_enforces_byte_limits :: proc(t: ^testing.T) {
     record_limits := SHARING_TEST_LIMITS
     record_limits.record_bytes = 16
+    record_arena, document_arena: mem.Arena
     record := sharing_test_parse(
-        "{\"format\":\"euclid-collections\"}\n", 1, record_limits)
+        &record_arena, "{\"format\":\"euclid-collections\"}\n", 1, record_limits)
     defer delete(record.backing)
     testing.expect_value(t, record.rule, Sharing_Rule.Record_Too_Large)
     document_limits := SHARING_TEST_LIMITS
     document_limits.document_bytes = 24
     document := sharing_test_parse(
-        "{\"format\":\"euclid-collections\"}\n", 1, document_limits)
+        &document_arena, "{\"format\":\"euclid-collections\"}\n", 1, document_limits)
     defer delete(document.backing)
     testing.expect_value(t, document.rule, Sharing_Rule.Document_Too_Large)
 }
@@ -518,7 +552,8 @@ sharing_reader_preserves_literal_note_contents :: proc(t: ^testing.T) {
         "{\"type\":\"entry\",\"id\":\"e3\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440002\",\"begin\":true}\n" +
         "{\"type\":\"notes\",\"mime\":\"text/plain\",\"block_bytes\":3}\nx\n\n\n" +
         "{\"end\":\"e3\"}\n{\"end\":\"c\"}\n"
-    result := sharing_test_parse(source, 23)
+    arena: mem.Arena
+    result := sharing_test_parse(&arena, source, 23)
     defer delete(result.backing)
     testing.expect_value(t, result.rule, Sharing_Rule.None)
     entries := result.document.collections[0].entries

@@ -660,7 +660,8 @@ terminal_draw_content :: proc(
     origin := geometry.Vector2(draw.origin)
     terminal_draw_rasters(
         term, raster_renderer, draw.layout, origin, .Behind_Text)
-    exclusions: [termattachment.DEFAULT_PLACEMENT_CAPACITY]geometry.Rectangle
+    exclusions: []geometry.Rectangle = make([]geometry.Rectangle,
+        termattachment.DEFAULT_PLACEMENT_CAPACITY, context.temp_allocator)
     previous := draw.encoder^.ink_sink
     excluded_count := terminal_foreground_raster_bounds(
         term, draw.layout, origin, raster_renderer, exclusions[:])

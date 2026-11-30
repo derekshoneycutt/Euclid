@@ -509,6 +509,8 @@ builder_line_constructs_and_commits_captured_geometry :: proc(t: ^testing.T) {
     testing.expect_value(t, record^.state, buildermodel.Line_State.Constructing)
     testing.expect(t, record^.shape_entity != 0 &&
         record^.first_entity != 0 && record^.second_entity != 0)
+    builder_test_expect_line_transform_position(t, state, record^.first_entity, first)
+    builder_test_expect_line_transform_position(t, state, record^.second_entity, first)
     progress, found := operations.active_operation_observe(
         &state^.active_operations, state^.builder.active_reservation.execution)
     testing.expect(t, found)
@@ -527,6 +529,61 @@ builder_line_constructs_and_commits_captured_geometry :: proc(t: ^testing.T) {
     testing.expect_value(t, second_transform.position, second)
     testing.expect_value(t, record^.color, line_color)
     testing.expect_value(t, record^.brush_size, f32(0.08))
+}
+
+// Keep the first visible sample interpolated from the start, then follow pen progress.
+@(test)
+builder_line_construction_advances_from_empty_geometry :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    first: geometry.Vector3 = {0.2, 0.3, 0}
+    second: geometry.Vector3 = {0.8, 0.7, 0}
+    result := builder_enqueue_line(state, first, second, {12, 34, 56, 255}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    record, status := builder_find_line(&state^.builder, result.line)
+    testing.expect_value(t, status, Builder_Status.Ok)
+    shapes.shape_world_update_previous_values(&state^.shape_world)
+    state^.fixed_step += 1
+    advance_active_operations(state, 2.17)
+    builder_test_expect_line_transform_position(t, state, record^.second_entity, first)
+    shapes.shape_world_update_previous_values(&state^.shape_world)
+    state^.fixed_step += 1
+    advance_active_operations(state, 0.01)
+    transform, found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.second_entity))
+    testing.expect(t, found)
+    testing.expect_value(t, transform.previous_position, first)
+    testing.expect(t, transform.position.x > first.x && transform.position.x < second.x)
+    builder_test_expect_line_midpoint(t, state, record, first, second)
+    state^.fixed_step += 1
+    advance_active_operations(state, 3.75)
+    builder_test_expect_line_transform_position(t, state, record^.first_entity, first)
+    transform, found = shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.second_entity))
+    testing.expect(t, found)
+    testing.expect_value(t, transform.position, second)
+}
+
+// Verify midpoint interpolation and pen position during line construction.
+builder_test_expect_line_midpoint :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    record: ^buildermodel.Line_Record, first, second: geometry.Vector3) {
+    shapes.shape_world_update_previous_values(&state^.shape_world)
+    state^.fixed_step += 1
+    advance_active_operations(state, 1.57)
+    transform, found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(record^.second_entity))
+    testing.expect(t, found)
+    testing.expect(t, math.abs(transform.position.x - (first.x + second.x) * 0.5) < 1e-5)
+    testing.expect(t, math.abs(transform.position.y - (first.y + second.y) * 0.5) < 1e-5)
+    testing.expect(t, transform.previous_position.x < transform.position.x)
+    pen := bridge_scene.shape_get_view(
+        state, shapemodel.shape_entity_pack(state^.world_pen.joint1))
+    testing.expect_value(t, pen.position, transform.position)
 }
 
 // Keep the line head pending when the shared FIFO is full and enforce line-record bounds.

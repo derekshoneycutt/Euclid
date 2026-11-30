@@ -3,6 +3,7 @@ package sharing
 
 import syntax "./syntax"
 import uuid "core:encoding/uuid"
+import "core:mem"
 import "core:strings"
 import "core:testing"
 
@@ -139,7 +140,8 @@ sharing_writer_round_trips_notes_names_and_delimiter_collisions :: proc(t: ^test
     testing.expect(t, strings.contains(
         string(destination[:length]), "\"block_end\":\"::end-c1-e1-1::\""))
 
-    parsed := sharing_test_parse(string(destination[:length]), 13)
+    arena: mem.Arena
+    parsed := sharing_test_parse(&arena, string(destination[:length]), 13)
     defer delete(parsed.backing)
     testing.expect_value(t, parsed.rule, Sharing_Rule.None)
     sharing_writer_test_expect_round_trip(t, &parsed.document, rows[:])
@@ -241,7 +243,8 @@ sharing_writer_emits_empty_collections_without_begin :: proc(t: ^testing.T) {
     text := string(destination[:length])
     testing.expect(t, strings.contains(
         text, "{\"type\":\"collection\",\"id\":\"c1\",\"name\":\"Empty\"}\n"))
-    parsed := sharing_test_parse(text, 5)
+    arena: mem.Arena
+    parsed := sharing_test_parse(&arena, text, 5)
     defer delete(parsed.backing)
     testing.expect_value(t, parsed.rule, Sharing_Rule.None)
     testing.expect(t, parsed.document.valid)

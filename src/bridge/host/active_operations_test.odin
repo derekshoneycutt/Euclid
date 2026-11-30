@@ -600,8 +600,10 @@ active_operation_test_create_conic_host :: proc(
 active_operation_test_capture_conic :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State, request_id: u64,
     request: Bridge_Native_Modifier_Request) -> operations.Active_Operation_Reservation {
-    batch: bridge_scene.Scene_Command_Batch
-    active_operation_test_begin_julia_batch(state, &batch)
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.allocator)
+    defer free(batch)
+    active_operation_test_begin_julia_batch(state, batch)
     testing.expect_value(t, submit_active_modifier(state, request_id, request),
         i32(bridgemodel.BRIDGE_STATUS_OK))
     submission := batch.active_operation_submissions[0].request
@@ -615,13 +617,13 @@ active_operation_test_capture_conic :: proc(
     testing.expect(t, operations.active_operation_claim_set_contains(
         claims, shapemodel.shape_entity_pack(apparatus)))
     testing.expect(t, bridge_scene.scene_active_operation_marker_valid(
-        state, &batch, &batch.commands[0]))
+        state, batch, &batch.commands[0]))
     testing.expect(t, bridge_scene.scene_active_operation_initial_samples_match(
-        &batch, 0, submission))
+        batch, 0, submission))
     testing.expect(t, bridge_scene.scene_active_operation_submission_prior_claims_clear(
-        &batch, 0, submission))
+        batch, 0, submission))
     bridge_scene.end_scene_command_batch(state)
-    testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
+    testing.expect(t, bridge_scene.commit_scene_command_batch(state, batch))
     return batch.active_operation_submissions[0].reservation
 }
 
@@ -692,17 +694,19 @@ active_rolling_test_submit :: proc(
     }
     testing.expect(t, bridge_scene.validate_native_modifier_marker(
         state, &command), "initial rolling sample must pass native validation")
-    batch: bridge_scene.Scene_Command_Batch
-    active_operation_test_begin_julia_batch(state, &batch)
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.allocator)
+    defer free(batch)
+    active_operation_test_begin_julia_batch(state, batch)
     testing.expect_value(t,
         submit_active_modifier(state, request_id, request),
         i32(bridgemodel.BRIDGE_STATUS_OK))
     marker := &batch.commands[0]
     submission := batch.active_operation_submissions[0].request
     active_rolling_test_claims_cover_tools(t, state, submission)
-    active_rolling_test_marker_is_valid(t, state, &batch, marker, submission)
+    active_rolling_test_marker_is_valid(t, state, batch, marker, submission)
     bridge_scene.end_scene_command_batch(state)
-    testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
+    testing.expect(t, bridge_scene.commit_scene_command_batch(state, batch))
     return batch.active_operation_submissions[0].reservation
 }
 
@@ -1562,10 +1566,12 @@ active_operation_test_reject_julia_write :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State, entity: u64) {
     state^.julia_interface^.current_animation =
         &state^.julia_interface^.null_animation
-    batch: bridge_scene.Scene_Command_Batch
-    bridge_scene.begin_scene_command_batch(state, &batch)
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.allocator)
+    defer free(batch)
+    bridge_scene.begin_scene_command_batch(state, batch)
     status := bridge_scene.shape_set_position(state, entity, {9, 9, 9})
     bridge_scene.end_scene_command_batch(state)
     testing.expect_value(t, status, i32(bridgemodel.BRIDGE_STATUS_OK))
-    testing.expect(t, !bridge_scene.commit_scene_command_batch(state, &batch))
+    testing.expect(t, !bridge_scene.commit_scene_command_batch(state, batch))
 }
