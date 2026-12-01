@@ -1,12 +1,14 @@
 package view
 
+import bridge_animation "../bridge/animation"
+
 import capturemodel "capture/model"
 
 import bridgemodel "../bridge/model"
 import shapemodel "../shapes/model"
 import viewcontent "content"
 import setting_model "../settings"
-import user_data "../userdata"
+import user_data "../persistence/userdata"
 import core "../core"
 import color "../core/color"
 import dynview "../dynview"
@@ -17,10 +19,11 @@ import evidence_session "../evidence/session"
 import evidence_trace "../evidence/trace"
 import files "../files"
 import shapes "../shapes"
-import julia "../bridge"
+import julia "../bridge/host"
 import taskpool "../taskpool"
 import fmt "core:fmt"
 import log "core:log"
+import runtime "base:runtime"
 import math "core:math"
 import linalg "core:math/linalg"
 import time "core:time"
@@ -30,15 +33,18 @@ import simulationmodel "simulation/model"
 import viewmodel "ui/model"
 import viewcapture "capture"
 import geometry "../core/geometry"
-import particlemodel "../particles/model"
 import viewpresentation "presentation"
 import terminalservice "terminal/service"
+import terminalview "terminal"
+import viewuserdata "userdata"
 import viewsimulation "simulation"
 import viewscenario "scenario"
 import viewevidence "evidence"
 import viewpreferences "preferences"
+import viewsharing "sharing"
 import uiregions "ui/layout/regions"
 import collections "../collections"
+import operations "../animation/operations"
 
 when !core.SCENARIOS_ENABLED {
     _ :: observe
@@ -47,46 +53,32 @@ when !core.SCENARIOS_ENABLED {
 // Carry app-resolved settings and borrowed store ownership into the view session.
 Session_Startup_Inputs :: struct {
     preferences: setting_model.Preferences,
-    collections: collections.Set,
+    collections: ^collections.Set,
     user_store: ^user_data.Store,
 }
 
 Euclid_Runtime_Session :: struct {
-    state : ^core.Euclid_General_State,
-    julia_service : ^bridgemodel.Julia_Runtime_Service,
-    presentation : ^viewpresentation.Presentation_Runtime,
+    state: ^core.Euclid_General_State,
+    julia_service: ^bridgemodel.Julia_Runtime_Service,
+    presentation: ^viewpresentation.Presentation_Runtime,
     content_service: ^viewcontent.Content_Service,
     startup: Session_Startup_Inputs,
 }
 
 //   Created Julia runtime service plus its completed initialize request id.
 Session_Julia_Service :: struct {
-    service : ^bridgemodel.Julia_Runtime_Service,
-    initialize_id : u64,
-}
-
-//   Allocated canonical shape world plus its baseline tools.
-Session_Shape_Storage :: struct {
-    world : ^shapemodel.Shape_World,
-    world_trochoid_tool : shapemodel.Shape_Trochoid_Tool_Handle,
-    world_cycloid_tool : shapemodel.Shape_Cycloid_Tool_Handle,
-    world_compass : shapemodel.Shape_Compass_Handle,
-    world_pen : shapemodel.Shape_Pen_Handle,
+    service: ^bridgemodel.Julia_Runtime_Service,
+    initialize_id: u64,
 }
 
 // Supply no-database defaults for existing direct runtime-session callers.
 session_startup_inputs :: proc(
     startup: ^Session_Startup_Inputs) -> Session_Startup_Inputs {
     if startup != nil {
-        resolved := startup^
-        if resolved.collections.collection_count == 0 {
-            collections.initialize(&resolved.collections)
-        }
-        return resolved
+        return startup^
     }
     defaults: Session_Startup_Inputs
     defaults.preferences = setting_model.default_preferences()
-    collections.initialize(&defaults.collections)
     return defaults
 }
 
@@ -99,7 +91,7 @@ wait_for_julia_request :: proc(
 
     started_at := time.tick_now()
     for {
-        event, ok := julia.try_route_julia_egress(service)
+        event, ok := julia.try_route_julia_egress(service, request_id, expected_kind)
         if ok && event.request_id == request_id && event.kind == expected_kind {
             return event.succeeded
         }
@@ -122,7 +114,7 @@ session_start_julia_service :: proc(
     profile_path: string = "",
     asset_config: ^files.Asset_Root_Config = nil) -> bool {
     julia_service, service_err := julia.create_julia_runtime_service(
-        profile_path, asset_config)
+        context.allocator, profile_path, asset_config)
     if service_err != .None || julia_service == nil {
         log.errorf("julia_startup_failed phase=service_create error=%d",
             int(service_err))
@@ -190,7 +182,7 @@ session_materialize_content :: proc(
     content_service: ^viewcontent.Content_Service) -> bool {
     state^.content_service = content_service
     generation := viewcontent.content_service_generation(content_service)
-    if generation == nil || !julia.content_generation_materialize(
+    if generation == nil || !bridge_animation.content_generation_materialize(
         state^.julia_interface, generation) {
         return false
     }
@@ -273,15 +265,19 @@ session_finalize_presentation :: proc(
     content_service: ^viewcontent.Content_Service,
     out_session: ^Euclid_Runtime_Session,
     startup: ^Session_Startup_Inputs = nil) -> bool {
-    session := Euclid_Runtime_Session{
+    session: Euclid_Runtime_Session = {
         state = state,
         julia_service = julia_service,
         content_service = content_service,
         startup = session_startup_inputs(startup),
     }
-    session_apply_startup_preferences(
+    if !session_apply_startup_preferences(
         state, session.startup.preferences,
-        session.startup.collections, session.startup.user_store)
+        session.startup.collections, session.startup.user_store) {
+        log.error("runtime_startup_failed phase=collections_clone")
+        _ = shutdown_runtime_session(session)
+        return false
+    }
     if !session_start_presentation(&session) {
         _ = shutdown_runtime_session(session)
         return false
@@ -294,23 +290,39 @@ session_finalize_presentation :: proc(
 session_apply_startup_preferences :: proc(
     state: ^core.Euclid_General_State,
     preferences: setting_model.Preferences,
-    collection_state: collections.Set,
-    store: ^user_data.Store) {
-    if state == nil || state^.particle_system == nil {
-        return
+    collection_state: ^collections.Set,
+    store: ^user_data.Store) -> bool {
+    if state == nil {
+        return false
     }
-    state^.ui_runtime.settings_preferences = preferences
+    state^.ui_runtime.preferences.values = preferences
     state^.preferences_runtime.settings_store = store
-    state^.preferences_runtime.collections_state = collection_state
-    state^.ui_runtime.settings_store_available = store != nil
-    state^.ui_runtime.settings_save_status =
+    if store != nil {
+        terminalview.history_runtime_start(
+            &state^.terminal_history_runtime, &store^.connection)
+    } else {
+        terminalview.history_runtime_start(
+            &state^.terminal_history_runtime, nil)
+    }
+    if collection_state != nil {
+        if !collections.clone(
+            &state^.preferences_runtime.collections_state, collection_state) {
+            return false
+        }
+    } else if !collections.initialize(
+        &state^.preferences_runtime.collections_state) {
+        return false
+    }
+    state^.ui_runtime.preferences.store_available = store != nil
+    state^.ui_runtime.preferences.save_status =
         .Saved if store != nil else .Unavailable
-    state^.ui_runtime.display_fps = preferences.interface.display_fps
-    state^.ui_runtime.limit_fps = preferences.rendering.limit_fps
+    state^.ui_runtime.rendering.display_fps = preferences.interface.display_fps
+    state^.ui_runtime.rendering.limit_fps = preferences.rendering.limit_fps
     state^.user_drawing_sound_enabled = preferences.drawing.sound_enabled
-    state^.particle_system^.use_max_dust_particles = preferences.drawing.dust_limit
-    state^.ui_runtime.use_simd_batch_projection =
+    state^.particle_system.use_max_dust_particles = preferences.drawing.dust_limit
+    state^.ui_runtime.rendering.use_simd_batch_projection =
         preferences.rendering.simd && projection.simd_batch_projection_available()
+    return true
 }
 
 //   Prepare runtime-owned subsystems and state without initializing presentation resources.
@@ -352,21 +364,18 @@ create_runtime_session :: proc(
     return session, true
 }
 
-//   Allocate and initialize the isometric projection scale.
-make_iso_scale :: proc() -> ^worldmodel.Iso_Scale {
-    iso_scale := new(worldmodel.Iso_Scale, context.allocator)
+// Initialize the isometric projection scale in its application-owned storage.
+make_iso_scale :: proc(iso_scale: ^worldmodel.Iso_Scale) {
     iso_scale^.scale = worldmodel.ISO_SCALE_VALUE
     iso_scale^.x_offset = worldmodel.ISO_X_OFFSET
     iso_scale^.y_offset = worldmodel.ISO_Y_OFFSET
     projection.recompute_iso_scale_precompute(iso_scale)
     iso_scale^.main_light_dir = linalg.normalize(geometry.Vector3{0.35, -0.45, -1.0})
     iso_scale^.use_directional_shadow = true
-    return iso_scale
 }
 
-//   Allocate and initialize the drawing surface quad.
-make_drawing_surface :: proc() -> ^worldmodel.Euclid_Drawing_Surface {
-    drawing_surface := new(worldmodel.Euclid_Drawing_Surface, context.allocator)
+// Initialize the drawing surface quad in its application-owned storage.
+make_drawing_surface :: proc(drawing_surface: ^worldmodel.Euclid_Drawing_Surface) {
     edge := f32(worldmodel.SURFACE_EDGE_SIZE)
     drawing_surface^.zeros = geometry.Vector3{0 - edge, 0 - edge, 0}
     drawing_surface^.right_up = geometry.Vector3{1 + edge, 0 - edge, 0}
@@ -375,55 +384,109 @@ make_drawing_surface :: proc() -> ^worldmodel.Euclid_Drawing_Surface {
     drawing_surface^.color = color.Color_RGBA8(worldmodel.SURFACE_COLOR)
     drawing_surface^.edge_color = color.Color_RGBA8(worldmodel.SURFACE_EDGE_COLOR)
     drawing_surface^.edge_size = worldmodel.SURFACE_EDGE_SIZE
-    return drawing_surface
 }
 
-//   Allocate the canonical shape world and build its baseline tools.
-make_shape_storage :: proc(out: ^Session_Shape_Storage) -> bool {
-    world := new(shapemodel.Shape_World, context.allocator)
+// Initialize the canonical shape world in the application root and build its baseline tools.
+make_shape_storage :: proc(state: ^core.Euclid_General_State) -> bool {
+    world := &state^.shape_world
     world_trochoid_tool, trochoid_tool_status := shapes.world_create_trochoid_tool(
-        world, {mode = .External, fixed_radius = 0.2, rolling_radius = 0.1,
-            style = {color = color.Color_RGBA8(worldmodel.TOOL_COLOR), brush_size = 5}})
+        world, {
+            mode = .External,
+            fixed_radius = 0.2,
+            rolling_radius = 0.1,
+            style = {
+                color = color.Color_RGBA8(worldmodel.TOOL_COLOR),
+                brush_size = 5,
+            },
+        })
     world_cycloid_tool, cycloid_tool_status := shapes.world_create_cycloid_tool(
-        world, {first = {0.04, 0.38, 0}, second = {0.96, 0.38, 0},
-            rolling_radius = 0.06, parameter_start = 0,
+        world, {
+            first = {0.04, 0.38, 0},
+            second = {0.96, 0.38, 0},
+            rolling_radius = 0.06,
+            parameter_start = 0,
             parameter_finish = 4 * math.PI,
-            style = {color = color.Color_RGBA8(worldmodel.TOOL_COLOR), brush_size = 5}})
+            style = {
+                color = color.Color_RGBA8(worldmodel.TOOL_COLOR),
+                brush_size = 5,
+            },
+        })
+    world_parabola_tool, parabola_tool_status := shapes.world_create_parabola_tool(
+        world, {
+            vertex = {0.37, 0.5, 0},
+            focal_distance = 0.075,
+            link_length = 0.16,
+            parameter_start = -1.6,
+            parameter_finish = 1.6,
+            style = {
+                color = color.Color_RGBA8(worldmodel.TOOL_COLOR),
+                brush_size = 5,
+            },
+        })
+    world_hyperbola_tool, hyperbola_tool_status := shapes.world_create_hyperbola_tool(
+        world, {
+            center = {0.5, 0.5, 0},
+            semimajor = 0.12,
+            semiminor = 0.10,
+            parameter_start = -1.35,
+            parameter_finish = 1.35,
+            rail_half_length = 0.4,
+            style = {
+                color = color.Color_RGBA8(worldmodel.TOOL_COLOR),
+                brush_size = 5,
+            },
+        })
     world_compass, compass_status := shapes.world_create_compass(world, {
-        joint1 = {0, 0, 0}, pivot = {0.01, 0.01, 0.01},
-        joint2 = {0.02, 0.02, 0}, limb_length = worldmodel.TOOL_LENGTH,
-        style = {color = color.Color_RGBA8(worldmodel.TOOL_COLOR), brush_size = 5}})
+        joint1 = {0, 0, 0},
+        pivot = {0.01, 0.01, 0.01},
+        joint2 = {0.02, 0.02, 0},
+        limb_length = worldmodel.TOOL_LENGTH,
+        style = {
+            color = color.Color_RGBA8(worldmodel.TOOL_COLOR),
+            brush_size = 5,
+        },
+    })
     world_pen, pen_status := shapes.world_create_pen(world, {
-        joint1 = {0, 0, 0}, joint2 = {0, 0, 0}, length = worldmodel.TOOL_LENGTH,
-        style = {color = color.Color_RGBA8(worldmodel.TOOL_COLOR), brush_size = 5}})
+        joint1 = {0, 0, 0},
+        joint2 = {0, 0, 0},
+        length = worldmodel.TOOL_LENGTH,
+        style = {
+            color = color.Color_RGBA8(worldmodel.TOOL_COLOR),
+            brush_size = 5,
+        },
+    })
     if trochoid_tool_status != .Ok || cycloid_tool_status != .Ok ||
+        parabola_tool_status != .Ok || hyperbola_tool_status != .Ok ||
         compass_status != .Ok || pen_status != .Ok ||
         shapemodel.shape_world_freeze_baseline(world) != .Ok {
-        free(world)
         return false
     }
     shapes.world_apply_all_constraints_to_error(
         world, simulationmodel.ALLOWED_CONSTRAINT_ERROR)
     shapes.shape_world_update_previous_values(world)
-    out.world = world
-    out.world_trochoid_tool = world_trochoid_tool
-    out.world_cycloid_tool = world_cycloid_tool
-    out.world_compass = world_compass
-    out.world_pen = world_pen
+    state^.world_trochoid_tool = world_trochoid_tool
+    state^.world_cycloid_tool = world_cycloid_tool
+    state^.world_parabola_tool = world_parabola_tool
+    state^.world_hyperbola_tool = world_hyperbola_tool
+    state^.world_compass = world_compass
+    state^.world_pen = world_pen
     return true
 }
 
 //   Derive initial split pixels and portrait-entry state from the resolved mode.
 init_ui_layout_pixels :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State, width, height: int) {
-    if runtime^.current_layout_mode == .Portrait {
-        runtime^.vertical_split_x = f32(width)
-        runtime^.horizontal_split_y = f32(height) * runtime^.portrait.world_height_ratio
-        runtime^.portrait.entered = true
+    if runtime^.layout.current_layout_mode == .Portrait {
+        runtime^.layout.vertical_split_x = f32(width)
+        runtime^.layout.horizontal_split_y =
+            f32(height) * runtime^.layout.portrait.world_height_ratio
+        runtime^.layout.portrait.entered = true
         return
     }
-    runtime^.vertical_split_x = f32(width) * runtime^.landscape.vertical_ratio
-    runtime^.horizontal_split_y = f32(height) * runtime^.landscape.horizontal_ratio
+    runtime^.layout.vertical_split_x =
+        f32(width) * runtime^.layout.landscape.vertical_ratio
+    runtime^.layout.horizontal_split_y =
+        f32(height) * runtime^.layout.landscape.horizontal_ratio
 }
 
 //   Initialize display-owned GIF capture preferences and status.
@@ -437,54 +500,55 @@ init_gif_capture_fields :: proc(runtime: ^capturemodel.Gif_Capture_Status) {
 
 // Resolve the initial accordion section and presentation visibility from layout.
 init_ui_active_section :: proc(runtime: ^viewmodel.Euclid_Ui_Runtime_State) {
-    runtime^.active_accordion_section = runtime^.landscape.active_section
-    if runtime^.current_layout_mode == .Portrait {
-        runtime^.active_accordion_section = runtime^.portrait.active_section
+    runtime^.layout.active_accordion_section = runtime^.layout.landscape.active_section
+    if runtime^.layout.current_layout_mode == .Portrait {
+        runtime^.layout.active_accordion_section = runtime^.layout.portrait.active_section
     }
-    runtime^.presentation_visible =
-        runtime^.current_layout_mode == .Landscape ||
-        runtime^.active_accordion_section == .View
+    runtime^.presentation.visible =
+        runtime^.layout.current_layout_mode == .Landscape ||
+        runtime^.layout.active_accordion_section == .View
 }
 
 //   Initialize display-owned UI policy and layout memory from run settings.
 init_ui_semantic_focus :: proc(
-    runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> bool {
-    if runtime == nil {
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    focus: ^viewmodel.Ui_Semantic_Focus_State) -> bool {
+    if runtime == nil || focus == nil {
         return false
     }
-    runtime^.semantic_focus = new(
-        viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    return runtime^.semantic_focus != nil
+    runtime^.semantic_focus = focus
+    return true
 }
 
 //   Initialize display-owned UI policy and layout memory from run settings.
 init_ui_runtime_fields :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    focus: ^viewmodel.Ui_Semantic_Focus_State,
     settings: ^core.Euclid_Run_Settings) -> bool {
-    if settings == nil || !init_ui_semantic_focus(runtime) {
+    if settings == nil || !init_ui_semantic_focus(runtime, focus) {
         return false
     }
-    runtime^.limit_fps = settings^.limit_fps
-    runtime^.simulation_paused = false
-    runtime^.use_simd_batch_projection =
+    runtime^.rendering.limit_fps = settings^.limit_fps
+    runtime^.playback.simulation_paused = false
+    runtime^.rendering.use_simd_batch_projection =
         settings^.use_simd_batch_projection &&
         projection.simd_batch_projection_available()
-    runtime^.use_gpu_dust_instancing = false
-    runtime^.window = {
+    runtime^.rendering.use_gpu_dust_instancing = false
+    runtime^.layout.window = {
         width = settings^.window.width,
         height = settings^.window.height,
     }
-    runtime^.layout_preference = settings^.window.layout
-    runtime^.landscape = {
+    runtime^.layout.layout_preference = settings^.window.layout
+    runtime^.layout.landscape = {
         vertical_ratio = f32(worldmodel.VIEW_WIDTH) / f32(viewmodel.WINDOW_WIDTH),
         horizontal_ratio = f32(worldmodel.VIEW_HEIGHT) / f32(viewmodel.WINDOW_HEIGHT),
         active_section = .Library,
     }
-    runtime^.portrait = {
+    runtime^.layout.portrait = {
         world_height_ratio = 0.5,
         active_section = .View,
     }
-    runtime^.current_layout_mode = uiregions.resolve_initial_layout_mode(
+    runtime^.layout.current_layout_mode = uiregions.resolve_initial_layout_mode(
         settings^.window.layout,
         f32(settings^.window.width), f32(settings^.window.height))
     init_ui_active_section(runtime)
@@ -495,6 +559,9 @@ init_ui_runtime_fields :: proc(
 //   Populate the simulation/UI scalar fields on the general state.
 init_runtime_fields :: proc(
     state: ^core.Euclid_General_State, settings: ^core.Euclid_Run_Settings) -> bool {
+    if !operations.active_operation_storage_init(&state^.active_operations) {
+        return false
+    }
     state^.julia_interface_active_slot = 0
     state^.julia_interface = &state^.julia_interface_slots[0]
     state^.user_drawing_sound_enabled = false
@@ -502,12 +569,13 @@ init_runtime_fields :: proc(
     state^.simulation_time = 0
     state^.current_delta_time = simulationmodel.FIXED_DT
     state^.accumulator = 0
-    if !init_ui_runtime_fields(&state^.ui_runtime, settings) {
+    if !init_ui_runtime_fields(
+        &state^.ui_runtime, &state^.semantic_focus, settings) {
         return false
     }
     init_gif_capture_fields(&state^.gif_capture_status)
     dynview.set_enabled(&state.dynview, dynview.DYNVIEW_ENABLED_DEFAULT)
-    projection.screenshake_clear(state^.iso_scale)
+    projection.screenshake_clear(&state^.iso_scale)
     return true
 }
 
@@ -543,20 +611,19 @@ init_evidence_session :: proc(
 init_animations_state_resources :: proc(
     state: ^core.Euclid_General_State,
     julia_service: ^bridgemodel.Julia_Runtime_Service,
-    settings: ^core.Euclid_Run_Settings,
-    particle_system: ^particlemodel.Particle_System,
-    shapes_state: Session_Shape_Storage) -> bool {
+    settings: ^core.Euclid_Run_Settings) -> bool {
+    if state == nil || settings == nil {
+        return false
+    }
     state^.evidence_allocations = settings^.evidence_allocations
     state^.saved_context = context
     state^.julia_runtime_service = julia_service
-    state^.iso_scale = make_iso_scale()
-    state^.draw_surface = make_drawing_surface()
-    state^.particle_system = particle_system
-    state^.shape_world = shapes_state.world
-    state^.world_trochoid_tool = shapes_state.world_trochoid_tool
-    state^.world_cycloid_tool = shapes_state.world_cycloid_tool
-    state^.world_compass = shapes_state.world_compass
-    state^.world_pen = shapes_state.world_pen
+    state^.particle_system.use_max_dust_particles = settings^.dust_particle_max
+    make_iso_scale(&state^.iso_scale)
+    make_drawing_surface(&state^.draw_surface)
+    if !make_shape_storage(state) {
+        return false
+    }
     return init_runtime_fields(state, settings)
 }
 
@@ -582,6 +649,8 @@ init_runtime_executors :: proc(state: ^core.Euclid_General_State) -> bool {
         return true
     }
     fmt.eprintln("Failed to initialize terminal graphics.")
+    viewsimulation.destroy_simulation_executor(state^.simulation_executor)
+    state^.simulation_executor = nil
     return false
 }
 
@@ -589,21 +658,14 @@ init_runtime_executors :: proc(state: ^core.Euclid_General_State) -> bool {
 make_animations_state :: proc(
     julia_service: ^bridgemodel.Julia_Runtime_Service,
     settings: ^core.Euclid_Run_Settings) -> ^core.Euclid_General_State {
-    particle_system := new(particlemodel.Particle_System, context.allocator)
-    particle_system^.use_max_dust_particles = settings^.dust_particle_max
-    shape_storage: Session_Shape_Storage
-    if !make_shape_storage(&shape_storage) {
-        free(particle_system)
+    state := new(core.Euclid_General_State, context.allocator)
+    if state == nil {
         return nil
     }
-    state := new(core.Euclid_General_State, context.allocator)
-    if init_animations_state_resources(
-        state, julia_service, settings, particle_system, shape_storage) {
+    if init_animations_state_resources(state, julia_service, settings) {
         return state
     }
-    free(state)
-    free(particle_system)
-    free(shape_storage.world)
+    free(state, context.allocator)
     return nil
 }
 
@@ -615,7 +677,7 @@ initiate_animations_state :: proc(
     if state == nil {
         return nil
     }
-    if !julia.animation_storage_init(
+    if !bridge_animation.animation_storage_init(
         &state^.animation_memory,
         &state^.animation_values,
         &state^.dynview_documents) {
@@ -639,6 +701,18 @@ initiate_animations_state :: proc(
 }
 
 when core.SCENARIOS_ENABLED {
+    // Join display and final-frame native observations without borrowing callback storage.
+    observe_scenario_library_storage :: proc(
+        runtime: ^viewscenario.Scenario_Runtime) -> observe.Library_Storage {
+        result := viewevidence.observe_library_storage(
+            runtime^.state, runtime^.native_memory)
+        result.native_control_count = runtime^.native_control_count
+        result.native_text_bytes = runtime^.native_text_bytes
+        result.native_toolkit_updates = runtime^.native_toolkit_updates
+        result.native_toolkit_nodes = runtime^.native_toolkit_nodes
+        return result
+    }
+
     //   Write the terminal scenario artifact when one was requested.
     write_scenario_artifact :: proc(
         session: Euclid_Runtime_Session, runtime: ^viewscenario.Scenario_Runtime,
@@ -647,7 +721,7 @@ when core.SCENARIOS_ENABLED {
             return true
         }
         result := evidence_artifact.Result.Inconclusive
-        if runtime.runner.status == .Passed {
+        if runtime^.runner.status == .Passed {
             result = .Passed
         } else if runtime.runner.status == .Failed {
             result = .Failed
@@ -668,11 +742,13 @@ when core.SCENARIOS_ENABLED {
                 last_trace_sequence = last_trace_sequence,
             },
             events = events,
-            state = viewevidence.observe_display_state(session.state),
+            state = viewevidence.observe_display_state(session.state,
+                viewpresentation.presentation_effects_observe(session.presentation)),
             julia_host = observe.julia_host(session.julia_service),
             simulation = simulation,
             allocations = observe.allocation(session.state.evidence_allocations),
             arena_baselines = session.state.evidence_arena_baselines,
+            library_storage = observe_scenario_library_storage(runtime),
         })
     }
 }
@@ -728,8 +804,14 @@ shutdown_runtime_session :: proc(
     julia_egress_router_detach(session.state, session.presentation)
     viewpresentation.destroy_presentation_runtime(session.presentation)
     terminalservice.terminal_graphics_runtime_destroy(session.state)
-    viewpreferences.settings_save_shutdown(
-        session.state, &session.state^.simulation_executor^.pool)
+    if session.state^.simulation_executor != nil &&
+        !viewsharing.exchange_runtime_shutdown(
+            session.state, &session.state^.simulation_executor^.pool) {
+        fmt.eprintln("Unable to join collection exchange before database teardown.")
+        runtime.exit(1)
+    }
+    shutdown_shared_user_data(
+        session.state, &session.state^.simulation_executor^.pool, true)
     taskpool.task_pool_shutdown(&session.state^.simulation_executor^.pool)
     simulation := viewevidence.observe_simulation_executor(
         session.state^.simulation_executor)
@@ -747,6 +829,112 @@ shutdown_runtime_session :: proc(
         return 1
     }
     return 0
+}
+
+// Drain both SQLite borrowers before finalizing history statements or closing the pool.
+shutdown_shared_user_data :: proc(
+    state: ^core.Euclid_General_State,
+    pool: ^taskpool.Task_Pool,
+    close_history: bool) {
+    if state == nil || pool == nil {
+        return
+    }
+    if !viewsharing.exchange_runtime_shutdown(state, pool) {
+        fmt.eprintln("Unable to join collection exchange before database teardown.")
+        runtime.exit(1)
+    }
+    shutdown_shared_user_data_prepare(state, close_history)
+    history := &state^.terminal_history_runtime
+    for {
+        settings_done, history_done :=
+            shutdown_shared_user_data_step(state, pool, close_history)
+        shutdown_shared_user_data_validate(state)
+        if settings_done && history_done {
+            if close_history &&
+                state^.ui_runtime.library.collection_note.dirty {
+                fmt.eprintln("Collection notes could not be saved before shutdown.")
+                runtime.exit(1)
+            }
+            return
+        }
+        // A joined borrower can release the peer's turn without leaving active work.
+        if state^.preferences_runtime.settings_save_active || history^.task_active {
+            taskpool.task_pool_wait_for_progress(pool)
+        }
+    }
+}
+
+// Drain note, settings, and history ownership before the shutdown join loop.
+shutdown_shared_user_data_prepare :: proc(
+    state: ^core.Euclid_General_State, close_history: bool) {
+    if close_history {
+        note := &state^.ui_runtime.library.collection_note
+        if note^.dirty {
+            note^.leave_editing_after_save = true
+            note^.debounce_remaining_seconds = 0
+            _ = viewpreferences.settings_save_collection_note_flush(state)
+        }
+    }
+    viewuserdata.connection_admission_begin_drain(&state^.user_data_admission)
+    history := &state^.terminal_history_runtime
+    if close_history {
+        terminalview.history_runtime_begin_shutdown(history)
+    } else {
+        terminalview.history_runtime_retire_reads(history)
+    }
+}
+
+// Advance each eligible SQLite borrower once and report their settled states.
+shutdown_shared_user_data_step :: proc(
+    state: ^core.Euclid_General_State,
+    pool: ^taskpool.Task_Pool,
+    close_history: bool) -> (bool, bool) {
+    settings_ready := viewpreferences.settings_save_ready(state)
+    history := &state^.terminal_history_runtime
+    history_ready := terminalview.history_runtime_has_work(history)
+    settings_done := viewpreferences.settings_save_shutdown_step(
+        state, pool, history_ready)
+    if close_history {
+        history_done := terminalview.history_runtime_shutdown_step(
+            history, &state^.user_data_admission, pool, settings_ready)
+        return settings_done, history_done
+    }
+    terminalview.history_runtime_service(
+        history, &state^.user_data_admission, pool, settings_ready, true)
+    return settings_done, !terminalview.history_runtime_has_pending_tasks(history)
+}
+
+// Refuse teardown if a stale task handle leaves SQLite ownership unresolved.
+shutdown_shared_user_data_validate :: proc(state: ^core.Euclid_General_State) {
+    settings := &state^.preferences_runtime
+    history := &state^.terminal_history_runtime
+    if settings^.settings_save_active &&
+       state^.ui_runtime.preferences.save_status == .Failed {
+        fmt.eprintln("Unable to join settings work before database teardown.")
+        runtime.exit(1)
+    }
+    if history^.task_active && history^.status == .Failed {
+        fmt.eprintln("Unable to join Terminal history work before database teardown.")
+        runtime.exit(1)
+    }
+    if state^.user_data_admission.owner == .Settings_Save &&
+       !settings^.settings_save_active {
+        fmt.eprintln("Settings connection admission remained owned after join.")
+        runtime.exit(1)
+    }
+    if state^.user_data_admission.owner == .Terminal_History &&
+       !history^.task_active {
+        fmt.eprintln("History connection admission remained owned after join.")
+        runtime.exit(1)
+    }
+    if state^.user_data_admission.owner == .Collection_Exchange {
+        fmt.eprintln("Collection exchange admission remained owned after join.")
+        runtime.exit(1)
+    }
+    if history^.shutdown_failed {
+        fmt.eprintln("Terminal history shutdown could not complete safely.")
+        runtime.exit(1)
+    }
 }
 
 // Retire content only after Julia lifecycle readers have acknowledged shutdown.

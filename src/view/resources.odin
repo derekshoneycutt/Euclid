@@ -32,6 +32,12 @@ sdl_draw_shader_paths :: proc() -> native.Sdl_Draw_Shader_Paths {
         textured_fragment = files.packaged_asset_path(
             "shaders/draw2d_textured.frag" + native.SDL_GPU_SHADER_SUFFIX,
             context.temp_allocator),
+        magnifier_vertex = files.packaged_asset_path(
+            "shaders/magnifier.vert" + native.SDL_GPU_SHADER_SUFFIX,
+            context.temp_allocator),
+        magnifier_fragment = files.packaged_asset_path(
+            "shaders/magnifier.frag" + native.SDL_GPU_SHADER_SUFFIX,
+            context.temp_allocator),
     }
 }
 
@@ -56,6 +62,9 @@ sdl_dust_shader_paths :: proc() -> native.Sdl_Dust_Shader_Paths {
         fragment = files.packaged_asset_path(
             "shaders/dust_instanced.frag" + native.SDL_GPU_SHADER_SUFFIX,
             context.temp_allocator),
+        light = files.packaged_asset_path(
+            "shaders/leaper_light.frag" + native.SDL_GPU_SHADER_SUFFIX,
+            context.temp_allocator),
     }
 }
 
@@ -64,8 +73,8 @@ initialize_sdl_render_resources :: proc(
     settings: ^core.Euclid_Run_Settings, state: ^core.Euclid_General_State,
     font_owner: ^Sdl_Font_Texture_Context,
     platform: ^native.Sdl_Platform, draw_runtime: ^native.Sdl_Draw_Runtime) -> bool {
-    state^.ui_runtime.gpu_dust_instancing_available = draw_runtime^.dust_ready
-    state^.ui_runtime.use_gpu_dust_instancing =
+    state^.ui_runtime.rendering.gpu_dust_instancing_available = draw_runtime^.dust_ready
+    state^.ui_runtime.rendering.use_gpu_dust_instancing =
         settings^.use_gpu_dust_instancing && draw_runtime^.dust_ready
     if !initialize_sdl_font_resources(state, font_owner) {
         log.error("display_font_start_failed")
@@ -138,7 +147,7 @@ sdl_font_texture_upload :: proc(
         return false
     }
     texture := request.texture
-    sampled := native.Sampled_Texture{texture.handle, texture.width, texture.height}
+    sampled: native.Sampled_Texture = {texture.handle, texture.width, texture.height}
     queued := native.texture_operation_enqueue_upload(
         &owner.runtime^.texture_operations, {
             kind = .Create,
@@ -166,7 +175,7 @@ sdl_font_texture_release :: proc(
     if owner == nil {
         return
     }
-    sampled := native.Sampled_Texture{
+    sampled: native.Sampled_Texture = {
         texture.handle,
         texture.width,
         texture.height,

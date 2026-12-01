@@ -20,7 +20,7 @@ expect_vec2_close :: proc(
 
 //   Build an Iso_Scale with the given scale and offsets, precomputing coefficients.
 make_iso_scale :: proc(scale, x_offset, y_offset: f32) -> worldmodel.Iso_Scale {
-    iso := worldmodel.Iso_Scale{
+    iso: worldmodel.Iso_Scale = {
         scale = scale,
         x_offset = x_offset,
         y_offset = y_offset,
@@ -70,10 +70,45 @@ screenshake_update_decays_and_clears_deterministically :: proc(t: ^testing.T) {
     testing.expect_value(t, scale.screenshake_offset_y, 0.0)
 }
 
+//   Verify an enabled shake shifts the fitted origin and restore returns it exactly.
+@(test)
+screenshake_apply_origin_shifts_and_restores_fitted_origin :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(
+        &scale, worldmodel.VIEW_WIDTH * 2, worldmodel.VIEW_HEIGHT * 2)
+    screenshake_on_dust_kick(&scale)
+    screenshake_update(&scale, 0.01)
+    fitted: geometry.Vector2 = {scale.x_offset, scale.y_offset}
+
+    base := screenshake_apply_origin(&scale, true)
+
+    expect_vec2_close(t, base, fitted, "apply returns unshaken origin")
+    expect_vec2_close(t, {scale.x_offset, scale.y_offset},
+        fitted + geometry.Vector2{
+            scale.screenshake_offset_x, scale.screenshake_offset_y} * 2,
+        "shake scales with viewport fit")
+    screenshake_restore_origin(&scale, base)
+    expect_vec2_close(t, {scale.x_offset, scale.y_offset}, fitted, "restore")
+}
+
+//   Verify a disabled shake leaves the origin untouched despite active trauma.
+@(test)
+screenshake_apply_origin_disabled_keeps_origin :: proc(t: ^testing.T) {
+    scale := make_iso_scale(800, 450, 250)
+    screenshake_on_dust_kick(&scale)
+
+    base := screenshake_apply_origin(&scale, false)
+
+    expect_vec2_close(t, base, {450, 250}, "base origin")
+    expect_vec2_close(t, {scale.x_offset, scale.y_offset}, {450, 250}, "unchanged")
+}
+
 //   Verify recompute_iso_scale_precompute sets the cached half/quarter coefficients.
 @(test)
 recompute_iso_scale_precompute_sets_cached_coefficients :: proc(t: ^testing.T) {
-    iso := worldmodel.Iso_Scale{scale = 800}
+    iso: worldmodel.Iso_Scale = {
+        scale = 800,
+    }
 
     recompute_iso_scale_precompute(&iso)
 
@@ -84,7 +119,7 @@ recompute_iso_scale_precompute_sets_cached_coefficients :: proc(t: ^testing.T) {
 //   Verify viewport fitting preserves baseline projection values.
 @(test)
 fit_iso_scale_to_viewport_preserves_baseline :: proc(t: ^testing.T) {
-    iso := worldmodel.Iso_Scale{}
+    iso: worldmodel.Iso_Scale
 
     fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT)
 
@@ -98,7 +133,7 @@ fit_iso_scale_to_viewport_preserves_baseline :: proc(t: ^testing.T) {
 //   Verify viewport fitting uses the limiting axis and proportional anchors.
 @(test)
 fit_iso_scale_to_viewport_uses_limiting_axis :: proc(t: ^testing.T) {
-    iso := worldmodel.Iso_Scale{}
+    iso: worldmodel.Iso_Scale
 
     fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH * 0.5, worldmodel.VIEW_HEIGHT)
     testing.expect_value(t, iso.scale, f32(worldmodel.ISO_SCALE_VALUE) * 0.5)
@@ -109,6 +144,50 @@ fit_iso_scale_to_viewport_uses_limiting_axis :: proc(t: ^testing.T) {
     testing.expect_value(t, iso.scale, f32(worldmodel.ISO_SCALE_VALUE) * 0.5)
     testing.expect_value(t, iso.x_offset, f32(worldmodel.ISO_X_OFFSET))
     testing.expect_value(t, iso.y_offset, f32(worldmodel.ISO_Y_OFFSET) * 0.5)
+}
+
+// Verify authored ink sizes follow the fitted projection uniformly.
+@(test)
+effective_ink_size_tracks_reference_viewport_fit :: proc(t: ^testing.T) {
+    iso: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT)
+    testing.expect_value(t, effective_ink_size(4, iso), f32(4))
+
+    fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH * 0.5,
+        worldmodel.VIEW_HEIGHT)
+    testing.expect_value(t, effective_ink_size(4, iso), f32(2))
+
+    fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH * 2,
+        worldmodel.VIEW_HEIGHT * 2)
+    testing.expect_value(t, effective_ink_size(4, iso), f32(8))
+}
+
+// Verify the saved animation multiplier composes with the viewport fit.
+@(test)
+effective_ink_size_applies_user_multiplier :: proc(t: ^testing.T) {
+    iso: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT)
+    testing.expect_value(t, effective_ink_size(4, iso, 50), f32(2))
+    testing.expect_value(t, effective_ink_size(4, iso, 100), f32(4))
+    testing.expect_value(t, effective_ink_size(4, iso, 200), f32(8))
+
+    fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH * 0.5,
+        worldmodel.VIEW_HEIGHT)
+    testing.expect_value(t, effective_ink_size(4, iso, 50), f32(1))
+    testing.expect_value(t, effective_ink_size(4, iso, 100), f32(2))
+    testing.expect_value(t, effective_ink_size(4, iso, 200), f32(4))
+}
+
+// Verify projection translation does not affect a reference ink size.
+@(test)
+effective_ink_size_ignores_projection_translation :: proc(t: ^testing.T) {
+    iso: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&iso, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT)
+    expected := effective_ink_size(20, iso)
+    iso.x_offset += 125
+    iso.y_offset -= 80
+
+    testing.expect_value(t, effective_ink_size(20, iso), expected)
 }
 
 //   Verify the inline component projection matches the isometric formula.
@@ -122,11 +201,48 @@ iso_to_cartesian_components_inline_matches_projection_formula :: proc(t: ^testin
         "components inline projection should match formula")
 }
 
+// Verify board coordinates round-trip through the current fitted projection.
+@(test)
+cartesian_to_iso_board_round_trips_projection :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale = {
+        scale = 240,
+        x_offset = 315,
+        y_offset = 184,
+    }
+    recompute_iso_scale_precompute(&scale)
+    expected: geometry.Vector3 = {7.25, -3.5, 0}
+    screen := iso_to_cartesian(expected, scale)
+    actual, valid := cartesian_to_iso_board(screen, scale)
+    testing.expect(t, valid)
+    testing.expect_value(t, actual.x, expected.x)
+    testing.expect_value(t, actual.y, expected.y)
+    testing.expect_value(t, actual.z, f32(0))
+}
+
+// Verify screen shake is removed before inverting a displayed board position.
+@(test)
+cartesian_to_iso_board_round_trips_screen_shake :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(
+        &scale, worldmodel.VIEW_WIDTH * 2, worldmodel.VIEW_HEIGHT * 2)
+    screenshake_on_dust_kick(&scale)
+    screenshake_update(&scale, 0.01)
+    expected: geometry.Vector3 = {0.37, 0.64, 0}
+    base := screenshake_apply_origin(&scale, true)
+    shaken_screen := iso_to_cartesian(expected, scale)
+    screenshake_restore_origin(&scale, base)
+
+    actual, valid := cartesian_to_iso_board(shaken_screen, scale, true)
+    testing.expect(t, valid)
+    expect_vec2_close(t, {actual.x, actual.y}, {expected.x, expected.y},
+        "board inverse under screen shake")
+}
+
 //   Verify the coordinate, inline, and component projection variants agree.
 @(test)
 iso_to_cartesian_variants_match_each_other :: proc(t: ^testing.T) {
     iso := make_iso_scale(640, 320, 240)
-    input := geometry.Vector3{3, 1, -2}
+    input: geometry.Vector3 = {3, 1, -2}
 
     via_coord := iso_to_cartesian(input, iso)
     via_inline := iso_to_cartesian_inline(input, iso)
@@ -144,9 +260,9 @@ iso_to_cartesian_variants_match_each_other :: proc(t: ^testing.T) {
 iso_to_cartesian_components_batch_respects_shortest_input_length :: proc(t: ^testing.T) {
     iso := make_iso_scale(800, 450, 450)
 
-    xs := []f32{0, 1, 2, 3}
-    ys := []f32{0, 1}
-    zs := []f32{0, 0, 0}
+    xs: []f32 = {0, 1, 2, 3}
+    ys: []f32 = {0, 1}
+    zs: []f32 = {0, 0, 0}
     out: [4]geometry.Vector2
 
     count := iso_to_cartesian_components_batch(xs, ys, zs, out[:], iso)
@@ -166,9 +282,9 @@ iso_to_cartesian_components_batch_selected_scalar_path_matches_batch :: proc(
     t: ^testing.T) {
     iso := make_iso_scale(500, 100, -50)
 
-    xs := []f32{1, 2, 3, 4}
-    ys := []f32{2, 3, 4, 5}
-    zs := []f32{0, 1, 2, 3}
+    xs: []f32 = {1, 2, 3, 4}
+    ys: []f32 = {2, 3, 4, 5}
+    zs: []f32 = {0, 1, 2, 3}
 
     out_batch: [4]geometry.Vector2
     out_selected: [4]geometry.Vector2

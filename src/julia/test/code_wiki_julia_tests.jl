@@ -83,10 +83,24 @@ end
     repository_root = abspath(joinpath(@__DIR__, "..", "..", ".."))
     config = JuliaWikiConfig(repository_root=repository_root)
 
+    animations = extract_julia_module(config, "src/julia/animations.jl")
+    @test animations.stable_id == "julia:EuclidAnimations"
+    @test "src/julia/animations.jl" in
+        ["src/julia/" * path for path in animations.source_files]
+    @test all(path -> path in animations.source_files,
+        ["animations/$name.jl" for name in
+            ("common", "transforms", "pen", "compass", "strokes", "circles",
+                "completion", "repl", "cycloids", "trochoids", "conics")])
+    @test all(name -> any(symbol -> symbol.name == name && symbol.visibility == :public,
+        animations.symbols),
+        ("animate_draw_point", "animate_draw_line", "animate_draw_circle",
+            "animate_repl_draw_circle", "animate_draw_trochoid",
+            "animate_draw_cycloid", "animate_draw_parabola", "animate_draw_hyperbola"))
+
     geometry = extract_julia_module(config, "src/julia/geometry.jl")
     @test geometry.display_name == "EuclidGeometry"
     @test occursin("Shared geometric intersection helpers", geometry.doc_markdown)
-    @test length(filter(symbol -> !isempty(symbol.doc_markdown), geometry.symbols)) == 15
+    @test length(filter(symbol -> !isempty(symbol.doc_markdown), geometry.symbols)) == 18
 
     latex = extract_julia_module(config, "src/julia/latex.jl")
     @test latex.display_name == "EuclidLatex"
@@ -106,7 +120,7 @@ end
 
     bridge = extract_julia_module(config, "src/julia/odin-julia-bridge.jl")
     @test bridge.display_name == "OdinJuliaBridge"
-    @test length(bridge.source_files) == 8
+    @test length(bridge.source_files) == 12
     create_label = only(filter(symbol -> symbol.name == "create_new_label", bridge.symbols))
     @test length(create_label.method_signatures) >= 6
     @test occursin("Construct a new label", create_label.doc_markdown)

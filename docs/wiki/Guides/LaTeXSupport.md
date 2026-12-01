@@ -44,7 +44,7 @@ get_view_content(_state_ptr) = Definition
 `TeXDocument` and raw, non-interpolating `tex"..."` literals serialize as
 unwrapped `text/latex` documents. Ordinary strings are always `text/plain`.
 `OdinJuliaBridge.presented_text` selects one exact representation, while
-`publish_view_content` transfers it through bounded producer-owned storage.
+`publish_view_content` copies it into bounded consumer-owned mailbox storage.
 
 Production animations return one canonical displayable from `get_view_content`.
 Use `tex"..."` or `TeXDocument` for complete documents and `L"..."` for one
@@ -112,6 +112,7 @@ Document mode supports a deliberately small LaTeX-like prose language:
 - `itemize`, `enumerate`, and `description` environments for semantic lists.
 - `quote` and `quotation` environments for indented quoted prose.
 - Comments from an unescaped `%` through the source newline.
+- Reference-only exercise links with `\href{euclid:exercise/...}{label}`.
 - Inline Euclid shapes through `\euclidpoint`, `\euclidline`,
     `\euclidcircle`, `\euclidbox`, `\euclidangle`, `\euclidsemicircle`,
     `\euclidperpendicular`, `\euclidtriangle`, and `\euclidpentagon`.
@@ -121,7 +122,7 @@ A single source newline in prose normalizes to one breakable space. A blank line
 semantic block with measured vertical spacing; authors should not add blank lines merely
 to pad a display.
 
-Document grammar revision 30 retains bounded, font-independent levels: at most 256
+Document grammar revision 31 retains bounded, font-independent levels: at most 256
 paragraph, display, or list-item blocks and at most 2,048 inline text, space, math, shape,
 penalty, or forced-break nodes, plus at most 512 technical display rows. Inline and row
 records preserve source byte spans, style and color,
@@ -129,6 +130,22 @@ math-program identity, and shape values. Breakable and nonbreaking spaces remain
 distinct; each carries one canonical space byte for shaping, and `~` produces
 nonbreaking space semantics. Capacity exhaustion rejects the complete structured
 document and publishes the exact canonical source literally.
+
+An exercise link has the form
+`\href{euclid:exercise/{builtin|user}/{alias}}{label}` or
+`\href{euclid:exercise/{builtin|user}/uuid/{uuid}}{label}`. Aliases contain 1-16
+lowercase ASCII letters, digits, hyphens, or underscores; UUIDs are canonical
+lowercase nonzero UUIDs. The parser accepts syntactically valid references without
+checking database availability. It rejects nested links and malformed targets; a
+rejected document follows the ordinary exact-source literal fallback. Link targets
+are bounded metadata, not content: exercise instructions are resolved only after user
+activation. The label remains ordinary semantic prose, so selection and copied text
+include the label but never the target. Each parsed document admits at most 64 links;
+the composed document reserves at most 128 link identities. Layout derives visible
+link regions from measured glyph geometry, so wrapping, scrolling, and clipping use
+the same positions as drawing. Dynview asks where to open an exercise by default;
+Settings can make primary activation open Builder or Terminal directly. The link's
+context menu still offers both destinations.
 
 ### Prose Style And Alignment Matrix
 
@@ -180,28 +197,21 @@ the native semantic layout; command-layout construction remains limited to stand
 math imported from canonical MIME bytes. The display thread draws, scrolls, and
 computes copy interaction geometry from the resulting sealed semantic layout.
 
+Placement-scoped collection notes use the same document grammar. Native composition
+parses the note and animation bodies independently, preserving their source spans and
+chosen order in one reading layout. This isolates malformed TeX and avoids accidental
+environment or comment continuation across bodies. Animation `text/plain` and rejected
+TeX become literal semantic prose, not executable TeX; valid neighboring content remains
+formatted. Nonempty notes also render without animation text. No heading or rule is
+inserted by the application.
+
 ## Document Line Breaking
 
-Paragraph layout searches legal semantic spaces and explicit penalties for the
-lowest-demerit complete line sequence. Cubic line badness uses each space's measured
-stretch and shrink, semantic penalties influence candidate selection, and abrupt
-changes between tight, normal, loose, and very loose lines receive an additional cost.
-Forced breaks terminate the current search path. Hyphenation is not supported.
-
-Interior paragraph lines remain left anchored and adjust their breakable spaces to the
-available width. Stretch uses the measured stretch ratio; shrink stops at the measured
-shrink capacity. Final lines and lines ending at an explicit forced break remain ragged
-with natural spacing. Centered and right-aligned display blocks retain their block
-alignment after line breaking. Ordinary left-aligned paragraphs reserve a one-em
-first-line indent during breaking and placement; `\noindent` and alignment environments
-suppress that reservation. An indivisible sequence wider than the available measure is
-retained as an explicit overfull line.
-
-Search storage and work are bounded: one candidate per layout node plus the terminal
-boundary, four fitness states per candidate, and at most 1,048,576 transition checks per
-block. Candidate, state, or work exhaustion discards the incomplete search and runs the
-deterministic last-fitting greedy breaker over the complete block. Greedy fallback uses
-natural spacing and preserves the same forced-break and overfull-atom behavior.
+Prose uses natural-width spaces and last-fitting greedy line breaks, with block
+alignment applied after breaking. See
+[`greedy.odin`](../../../src/dynview/layout/greedy.odin) and
+[`document_build.odin`](../../../src/dynview/layout/document_build.odin) for the
+layout and copy-separator implementation.
 
 Inline and display math select different TeX math styles. `$...$` and `\(...\)`
 compile at Text style; `$$...$$` and `\[...\]` compile at Display style. Text style
@@ -648,12 +658,13 @@ Bridge status failures also stop publication without exposing partial content.
 
 ## Visual Semantic Acceptance
 
-The checked-in `tools/scenarios/elements-tex-math-corpus.jsonl` and
-`tools/scenarios/elements-tex-document-corpus.jsonl` programs publish the supported
-math and document corpus through `set_view_content`. Every independently published
-group waits for correlated `presentation_semantic_published` evidence before capture,
-so literal fallback cannot satisfy the acceptance condition. These scenarios are run
-explicitly and are not discovered automatically by the standard `check` target.
+The checked-in `tools/scenarios/presentation/tex/elements-tex-math-corpus.jsonl` and
+`tools/scenarios/presentation/tex/elements-tex-document-corpus.jsonl` programs publish
+the supported math and document corpus through `set_view_content`. Every independently
+published group waits for correlated `presentation_semantic_published` evidence
+before capture, so literal fallback cannot satisfy the acceptance condition.
+These scenarios are run explicitly and are not discovered automatically by the
+standard `check` target.
 
 ## Appendix: Module Architecture
 
@@ -668,7 +679,7 @@ compilation.
 | `src/julia/latex/facade.jl` | Canonical document representation and priming | `TeXDocument`, `tex_str`, `prime_latex!` |
 | `src/dynview/parse/` | Classification, bounded parsing, normalization, semantic lowering | document/math grammars and semantic builders |
 | `src/dynview/core/document_store.odin` | Generation-scoped exact-source interning | immutable document handles and diagnostics |
-| `src/bridge/dynview_native_tex.odin` | Native semantic replay into snapshot staging | transactional span rewriting and record import |
+| `src/view/presentation/importer/native_tex.odin` | Native semantic replay into snapshot staging | transactional span rewriting and record import |
 
 ### Include And Dependency Direction
 
@@ -711,7 +722,7 @@ flowchart LR
 | --- | --- | --- |
 | Tokenization, parsing, and normalization | `src/dynview/parse/` | Preserves frozen recovery behavior or rejects atomically |
 | Semantic reuse | `src/dynview/core/document_store.odin` | Bounded exact-source interning and stable negative caching |
-| Snapshot staging | `src/bridge/dynview_native_tex.odin` | Rebases pointer-free document ranges and publishes no partial fragment |
+| Snapshot staging | `src/view/presentation/importer/native_tex.odin` | Rebases pointer-free document ranges and publishes no partial fragment |
 | Shaping, layout, and derived caches | `src/dynview/math/`, `src/dynview/layout/`, `src/dynview/compile/` | Publishes exact literal source when semantic content cannot be rebuilt |
 | User-visible copy/failure contract | Canonical MIME presentation | Uses the exact selected bytes |
 

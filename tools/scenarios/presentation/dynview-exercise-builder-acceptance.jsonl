@@ -1,0 +1,74 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"builder_pointer":{"x":410,"y":330,"action":"hover"}}
+{"set_setting":{"key":"interface.enable_particle_effects","value":false}}
+{"select_animation":"Proposition I","as":"source"}
+{"wait_event":"animation_selected","correlation":"source","timeout_ms":10000}
+{"do":"pause_animation"}
+{"set_view_content":{"mime":"text/latex","source":"\\href{euclid:exercise/builtin/elements-i-1}{Do as Exercise}"},"as":"prompt"}
+{"wait_event":"presentation_semantic_published","correlation":"prompt","timeout_ms":10000}
+{"wait_state":"presentation_idle","timeout_ms":10000}
+{"key":{"name":"tab","shift":true}}
+{"assert_focus":"presentation_link"}
+{"key":"enter"}
+{"assert_focus":"exercise_menu_builder"}
+{"key":"space"}
+{"wait_state":"exercise_header_visible","timeout_ms":20000}
+{"assert_exercise_header":"On a given finite straight line to construct an equilateral triangle."}
+{"wait_builder":{"generation":1,"point_count":0,"queue_count":0,"selected_point":0,"failed":false,"status":"ready"},"timeout_ms":10000}
+{"do":"resume_animation"}
+{"builder_pointer":{"x":65,"y":530,"action":"press"}}
+{"builder_pointer":{"x":65,"y":530,"action":"release"}}
+{"assert_builder":{"generation":1,"point_count":0,"queue_count":0,"selected_point":0,"failed":false,"tool":"point"}}
+{"builder_pointer":{"x":410,"y":330,"action":"hover"}}
+{"builder_pointer":{"x":410,"y":330,"action":"press"}}
+{"builder_pointer":{"x":410,"y":330,"action":"release"}}
+{"wait_builder":{"generation":1,"point_count":1,"queue_count":0,"selected_point":1,"failed":false},"timeout_ms":20000}
+{"do":"pause_animation"}
+{"set_setting":{"key":"interface.exercise_link_destination","value":2}}
+{"select_animation":"Proposition I","as":"again"}
+{"wait_event":"animation_selected","correlation":"again","timeout_ms":10000}
+{"set_view_content":{"mime":"text/latex","source":"\\href{euclid:exercise/builtin/elements-i-1}{Do as Exercise}"},"as":"again_prompt"}
+{"wait_event":"presentation_semantic_published","correlation":"again_prompt","timeout_ms":10000}
+{"wait_state":"presentation_idle","timeout_ms":10000}
+{"key":{"name":"tab","shift":true}}
+{"assert_focus":"presentation_link"}
+{"key":"enter"}
+{"wait_state":"terminal_ready","timeout_ms":20000}
+{"wait_state":"exercise_header_visible","timeout_ms":20000}
+{"assert_exercise_header":"On a given finite straight line to construct an equilateral triangle."}
+{"assert_terminal_editor":{"source":"","mode":"julia","cursor":0,"anchor":0,"evaluation_requests":0}}
+{"set_setting":{"key":"interface.exercise_link_destination","value":1}}
+{"select_animation":"Proposition I","as":"direct_builder"}
+{"wait_event":"animation_selected","correlation":"direct_builder","timeout_ms":10000}
+{"set_view_content":{"mime":"text/latex","source":"\\href{euclid:exercise/builtin/elements-i-1}{Do as Exercise}"},"as":"direct_prompt"}
+{"wait_event":"presentation_semantic_published","correlation":"direct_prompt","timeout_ms":10000}
+{"wait_state":"presentation_idle","timeout_ms":10000}
+{"key":{"name":"tab","shift":true}}
+{"assert_focus":"presentation_link"}
+{"key":"menu"}
+{"assert_focus":"exercise_menu_builder"}
+{"key":"escape"}
+{"assert_focus":"presentation_link"}
+{"key":"enter"}
+{"wait_state":"exercise_header_visible","timeout_ms":20000}
+{"assert_builder":{"generation":5,"point_count":0,"queue_count":0,"selected_point":0,"failed":false}}
+{"assert_exercise_header":"On a given finite straight line to construct an equilateral triangle."}
+{"assert_setting":{"key":"interface.exercise_link_destination","value":1}}
+{"select_animation":"Proposition I","as":"override"}
+{"wait_event":"animation_selected","correlation":"override","timeout_ms":10000}
+{"set_view_content":{"mime":"text/latex","source":"\\href{euclid:exercise/builtin/elements-i-1}{Do as Exercise}"},"as":"override_prompt"}
+{"wait_event":"presentation_semantic_published","correlation":"override_prompt","timeout_ms":10000}
+{"wait_state":"presentation_idle","timeout_ms":10000}
+{"key":{"name":"tab","shift":true}}
+{"assert_focus":"presentation_link"}
+{"key":{"name":"f10","shift":true}}
+{"key":"down"}
+{"assert_focus":"exercise_menu_terminal"}
+{"key":"enter"}
+{"wait_state":"terminal_ready","timeout_ms":20000}
+{"wait_state":"exercise_header_visible","timeout_ms":20000}
+{"assert_exercise_header":"On a given finite straight line to construct an equilateral triangle."}
+{"assert_terminal_editor":{"source":"","mode":"julia","cursor":0,"anchor":0,"evaluation_requests":0}}
+{"assert_setting":{"key":"interface.exercise_link_destination","value":1}}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

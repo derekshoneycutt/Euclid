@@ -88,22 +88,18 @@ document_blocks_share_list_item :: #force_inline proc(
         previous.item_ordinal == current.item_ordinal
 }
 
-// Report whether one source block begins a semantic document.
-document_block_starts_document :: #force_inline proc(
-    documents: []dynviewmodel.Dynview_Document,
-    block_index: int) -> bool {
-    for document in documents {
-        if document.block_start == block_index {
-            return true
-        }
-    }
-    return false
-}
-
 // Identify blocks that begin a fresh spacing context with no prior glue.
 document_block_starts_spacing_group :: #force_inline proc(
     documents: []dynviewmodel.Dynview_Document, block_index: int) -> bool {
-    return block_index == 0 || document_block_starts_document(documents, block_index)
+    if block_index == 0 {
+        return true
+    }
+    for document in documents {
+        if document.block_start == block_index {
+            return !document.separated_body
+        }
+    }
+    return false
 }
 
 // Resolve collapsed vertical glue before one block from adjacent block kinds.
@@ -200,10 +196,9 @@ document_place_line_contents :: proc(
         if target.item_index < 0 || target.item_index >= builders^.items.count {
             return false
         }
-        item := builders^.items.storage[target.item_index]
         target.x += line.x
-        target.y = item.top
-        target.height = item.ascent+item.descent
+        target.y = line.top
+        target.height = line.bottom-line.top
     }
     return true
 }
@@ -353,7 +348,9 @@ document_place_block_contents :: proc(
         {block.content_width, first_line_indent, block.content_origin})
     for line, relative_index in lines {
         if !document_place_line_contents(
-            ctx.builders, block.line_start+relative_index, line) {return false}
+            ctx.builders, block.line_start+relative_index, line) {
+            return false
+        }
     }
     return true
 }
@@ -364,7 +361,9 @@ document_list_label_has_adjacent_body :: proc(
     source_index: int) -> bool {
 
     if source_index < 0 || source_index >= len(blocks)-1 ||
-        blocks[source_index].kind != .List_Item {return false}
+        blocks[source_index].kind != .List_Item {
+        return false
+    }
     label := blocks[source_index]
     body := blocks[source_index+1]
     return body.kind != .List_Item && body.item_first_block &&
@@ -382,9 +381,11 @@ document_place_vertical_layout :: proc(
     if !style_ok || cache^.last_cell_height <= 0 {
         return .Invalid_Argument
     }
-    ctx := Document_Vertical_Context{
-        runtime = runtime, builders = builders,
-        style = style, available_width = available_width,
+    ctx: Document_Vertical_Context = {
+        runtime = runtime,
+        builders = builders,
+        style = style,
+        available_width = available_width,
     }
     row_cursor := 0
     for block_index in 0..<builders^.blocks.count {

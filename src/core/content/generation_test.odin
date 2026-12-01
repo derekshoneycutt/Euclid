@@ -27,7 +27,7 @@ content_generation_test_build :: proc(
     testing.expect_value(t, content_generation_append_text(
         generation, "root.jl", CATALOG_PATH_BYTE_CAPACITY, &path_ref),
         Content_Generation_Status.Ok)
-    root := Content_Generation_Record{
+    root: Content_Generation_Record = {
         stable_id = root_id,
         node_kind = .Animation,
         sibling_order = 0,
@@ -43,21 +43,26 @@ content_generation_test_build :: proc(
     return true
 }
 
-// Append one deterministic child animation and one root Terminal record.
+// Append one deterministic child animation and both root native destinations.
 content_generation_test_append_child :: proc(
     t: ^testing.T, generation: ^Content_Generation,
     identity: u8, path: string) {
     child_name: Content_Text_Ref
     child_path: Content_Text_Ref
     terminal_name: Content_Text_Ref
+    builder_name: Content_Text_Ref
     content_generation_test_append_text(t, generation, "Child",
         CATALOG_NAME_BYTE_CAPACITY, &child_name)
     content_generation_test_append_text(t, generation, path,
         CATALOG_PATH_BYTE_CAPACITY, &child_path)
     content_generation_test_append_text(t, generation, "Terminal",
         CATALOG_NAME_BYTE_CAPACITY, &terminal_name)
-    empty_path := Content_Text_Ref{offset = u32(generation.text_builder.count)}
-    child := Content_Generation_Record{
+    content_generation_test_append_text(t, generation, "Builder",
+        CATALOG_NAME_BYTE_CAPACITY, &builder_name)
+    empty_path: Content_Text_Ref = {
+        offset = u32(generation.text_builder.count),
+    }
+    child: Content_Generation_Record = {
         stable_id = content_generation_test_id(identity),
         parent_stable_id = content_generation_test_id(1),
         has_parent = true,
@@ -67,7 +72,7 @@ content_generation_test_append_child :: proc(
         display_name = child_name,
         implementation_path = child_path,
     }
-    terminal := Content_Generation_Record{
+    terminal: Content_Generation_Record = {
         stable_id = content_generation_test_id(255),
         node_kind = .Terminal,
         sibling_order = 1,
@@ -75,9 +80,19 @@ content_generation_test_append_child :: proc(
         display_name = terminal_name,
         implementation_path = empty_path,
     }
+    builder: Content_Generation_Record = {
+        stable_id = content_generation_test_id(254),
+        node_kind = .Builder,
+        sibling_order = 2,
+        catalog_order = 3,
+        display_name = builder_name,
+        implementation_path = empty_path,
+    }
     testing.expect_value(t, content_generation_append_record(generation, child),
         Content_Generation_Status.Ok)
     testing.expect_value(t, content_generation_append_record(generation, terminal),
+        Content_Generation_Status.Ok)
+    testing.expect_value(t, content_generation_append_record(generation, builder),
         Content_Generation_Status.Ok)
 }
 
@@ -109,7 +124,7 @@ content_generation_packs_text_and_seals_immutable_records :: proc(t: ^testing.T)
     testing.expect_value(t, name, "Child")
     testing.expect_value(t, path, "child.jl")
     testing.expect_value(t, string(generation.text_bytes),
-        "Rootroot.jlChildchild.jlTerminal")
+        "Rootroot.jlChildchild.jlTerminalBuilder")
     rejected_ref: Content_Text_Ref
     testing.expect_value(t, content_generation_append_text(
         &generation, "late", CATALOG_NAME_BYTE_CAPACITY, &rejected_ref),
@@ -119,7 +134,7 @@ content_generation_packs_text_and_seals_immutable_records :: proc(t: ^testing.T)
         Content_Generation_Status.Invalid_State)
 }
 
-// Verify nullable paths use an empty reference without consuming bytes.
+// Verify the Terminal path uses an empty reference without consuming bytes.
 @(test)
 content_generation_represents_terminal_path_as_empty_reference :: proc(
     t: ^testing.T) {
@@ -194,7 +209,8 @@ content_generation_rejects_invalid_text_references :: proc(t: ^testing.T) {
     defer content_generation_destroy(&generation)
     testing.expect(t, content_generation_test_build(t, &generation, 20, false))
     generation.records[0].display_name = Content_Text_Ref{
-        offset = max(u32), length = max(u32),
+        offset = max(u32),
+        length = max(u32),
     }
     testing.expect_value(t, content_generation_seal(&generation),
         Content_Generation_Status.Invalid_Reference)
@@ -205,7 +221,8 @@ content_generation_rejects_invalid_text_references :: proc(t: ^testing.T) {
         Content_Generation_Status.Ok)
     testing.expect(t, content_generation_test_build_recordless_root(t, &generation))
     generation.records[0].display_name = Content_Text_Ref{
-        offset = max(u32), length = max(u32),
+        offset = max(u32),
+        length = max(u32),
     }
     testing.expect_value(t, content_generation_seal(&generation),
         Content_Generation_Status.Invalid_Reference)
@@ -216,6 +233,7 @@ content_generation_test_build_recordless_root :: proc(
     t: ^testing.T, generation: ^Content_Generation) -> bool {
     content_generation_test_append_root(t, generation)
     content_generation_test_append_terminal(t, generation)
+    content_generation_test_append_builder(t, generation)
     return true
 }
 
@@ -228,7 +246,7 @@ content_generation_test_append_root :: proc(
         CATALOG_NAME_BYTE_CAPACITY, &name)
     content_generation_test_append_text(t, generation, "root.jl",
         CATALOG_PATH_BYTE_CAPACITY, &path)
-    root := Content_Generation_Record{
+    root: Content_Generation_Record = {
         stable_id = content_generation_test_id(1),
         node_kind = .Animation,
         sibling_order = 0,
@@ -249,7 +267,7 @@ content_generation_test_append_terminal :: proc(
         CATALOG_NAME_BYTE_CAPACITY, &terminal_name)
     content_generation_test_append_text(t, generation, "",
         CATALOG_PATH_BYTE_CAPACITY, &empty_path)
-    terminal := Content_Generation_Record{
+    terminal: Content_Generation_Record = {
         stable_id = content_generation_test_id(255),
         node_kind = .Terminal,
         sibling_order = 1,
@@ -258,6 +276,27 @@ content_generation_test_append_terminal :: proc(
         implementation_path = empty_path,
     }
     testing.expect_value(t, content_generation_append_record(generation, terminal),
+        Content_Generation_Status.Ok)
+}
+
+// Append the unique root Builder used by invalid-reference tests.
+content_generation_test_append_builder :: proc(
+    t: ^testing.T, generation: ^Content_Generation) {
+    builder_name: Content_Text_Ref
+    empty_path: Content_Text_Ref
+    content_generation_test_append_text(t, generation, "Builder",
+        CATALOG_NAME_BYTE_CAPACITY, &builder_name)
+    content_generation_test_append_text(t, generation, "",
+        CATALOG_PATH_BYTE_CAPACITY, &empty_path)
+    builder: Content_Generation_Record = {
+        stable_id = content_generation_test_id(254),
+        node_kind = .Builder,
+        sibling_order = 2,
+        catalog_order = 2,
+        display_name = builder_name,
+        implementation_path = empty_path,
+    }
+    testing.expect_value(t, content_generation_append_record(generation, builder),
         Content_Generation_Status.Ok)
 }
 

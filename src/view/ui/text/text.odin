@@ -13,23 +13,23 @@ import theme "../theme"
 //   coherent value.
 Wrapped_Text_Content_Params :: struct {
     encoder: ^native.Draw_Encoder,
-    panel : geometry.Rectangle,
-    scroll_y : f32,
-    font : view_font.Font_Face,
-    text_padding : f32,
-    text_row_height : f32,
-    text_color : color.Color_RGBA8,
-    wrap_advance : f32,
-    font_size : f32,
-    font_cache : ^view_font.Font_Cache,
-    font_key : view_font.Font_Key,
+    panel: geometry.Rectangle,
+    scroll_y: f32,
+    font: view_font.Font_Face,
+    text_padding: f32,
+    text_row_height: f32,
+    text_color: color.Color_RGBA8,
+    wrap_advance: f32,
+    font_size: f32,
+    font_cache: ^view_font.Font_Cache,
+    font_key: view_font.Font_Key,
 }
 
 
 //   Font and size pair for UI text draw calls.
 Ui_Text_Font :: struct {
-    font : view_font.Font_Face,
-    font_size : f32,
+    font: view_font.Font_Face,
+    font_size: f32,
 }
 
 //   Complete inputs for one atomic shaped-or-unshaped text draw.
@@ -41,6 +41,25 @@ Shaped_Text_Draw :: struct {
     position: geometry.Vector2,
     color: color.Color_RGBA8,
     font: Ui_Text_Font,
+}
+
+// Copy one coverage-weighted glyph ink point in logical screen coordinates.
+Ui_Text_Ink_Sample :: struct {
+    position: geometry.Vector2,
+    coverage: u8,
+}
+
+Ui_Text_Glyph_Ink_Placement :: struct {
+    destination: geometry.Rectangle,
+    scale: f32,
+    valid: bool,
+}
+
+Ui_Text_Ink_Sample_Status :: enum {
+    Ready,
+    Invalid,
+    Pending_Glyph,
+    Capacity,
 }
 
 //   Complete inputs for one page-aware unshaped text draw.
@@ -134,8 +153,8 @@ Shaped_Run_Preflight :: struct {
 // Bind logical font size and actual encoder scale to the cache's face generation.
 ui_text_raster_request :: proc(
     resolver: view_font.Font_Resolver, key: view_font.Font_Key,
-    font_size: f32, encoder: ^native.Draw_Encoder) ->
-    (view_font.Font_Raster_Request, bool) {
+    font_size: f32,
+    encoder: ^native.Draw_Encoder) -> (view_font.Font_Raster_Request, bool) {
 
     if font_size <= 0 {
         return {}, false
@@ -148,16 +167,23 @@ ui_text_raster_request :: proc(
             f32(encoder.physical_extent[1])/encoder.logical_extent.y)
     }
     if resolver.request_raster == nil {
-        return {key = key, logical_size = font_size,
-            scene_pixels_per_logical_unit = scene_scale}, true
+        return {
+            key = key,
+            logical_size = font_size,
+            scene_pixels_per_logical_unit = scene_scale,
+        }, true
     }
     return resolver.request_raster(
         resolver.user_data, key, font_size, scene_scale)
 }
 
-//   Wrap a font with the default UI text size.
-ui_text_font :: #force_inline proc(font: view_font.Font_Face) -> Ui_Text_Font {
-    return Ui_Text_Font{font = font, font_size = theme.TREE_FONT_SIZE}
+// Wrap a font with the active or explicitly supplied UI text size.
+ui_text_font :: #force_inline proc(
+    font: view_font.Font_Face, text_size_percent := 100) -> Ui_Text_Font {
+    return Ui_Text_Font{
+        font = font,
+        font_size = theme.ui_font_size(text_size_percent),
+    }
 }
 
 //   Record one shaped-text fallback without retaining source content.
@@ -242,9 +268,30 @@ ui_text_draw_resolved_glyph :: proc(draw: Resolved_Glyph_Draw) {
         return
     }
     resolved := draw.resolved
-    _ = native.draw_encoder_texture_quad(draw.encoder,
-        quad.destination, quad.uv, draw.color,
-        {texture = resolved.texture.handle, sampler = .Linear})
+    scale, scale_valid := ui_text_resolved_raster_scale(draw)
+    if !scale_valid {
+        return
+    }
+    ui_text_draw_glyph_ink(draw.encoder, resolved, quad, draw.color, scale)
+}
+
+// ui_text_draw_glyph_ink shares coverage placement and ink-only visibility across glyph paths.
+ui_text_draw_glyph_ink :: proc(
+    encoder: ^native.Draw_Encoder, resolved: view_font.Resolved_Glyph,
+    quad: Resolved_Glyph_Quad, tint: color.Color_RGBA8, scale: f32) {
+    if !native.draw_encoder_texture_quad(encoder, quad.destination, quad.uv,
+        native.draw_encoder_glyph_color(encoder, quad.destination, tint), {
+            texture = resolved.texture.handle,
+            sampler = .Linear,
+        }) {
+        return
+    }
+    for sample in resolved.coverage_samples {
+        native.draw_encoder_record_ink_sample(encoder, {
+            quad.destination.x+(f32(sample.x)+0.5)*scale,
+            quad.destination.y+(f32(sample.y)+0.5)*scale,
+        }, tint, sample.coverage)
+    }
 }
 
 // Build the destination and atlas coordinates for a normalized resident glyph.
@@ -300,7 +347,7 @@ ui_text_resolved_glyph_destination :: proc(draw: Resolved_Glyph_Draw) -> (
     if !valid_top {
         return {}, false
     }
-    destination := geometry.Rectangle{
+    destination: geometry.Rectangle = {
         x = draw.position.x + f32(resolved.offset_x)*scale +
             f32(draw.x_offset)*offset_scale,
         y = bitmap_top + f32(draw.y_offset)*offset_scale,
@@ -474,12 +521,18 @@ ui_text_resolve_codepoint :: proc(
     raster_request: view_font.Font_Raster_Request) -> Codepoint_Resolution {
 
     if resolver.resolve_codepoint == nil {
-        return {status = .Unsupported}
+        return {
+            status = .Unsupported,
+        }
     }
     resolved, status := resolver.resolve_codepoint(
         resolver.user_data, key, codepoint, raster_request)
     if status == .Resident {
-        return {glyph = resolved, status = status, drawable = true}
+        return {
+            glyph = resolved,
+            status = status,
+            drawable = true,
+        }
     }
     replacement, replacement_status := resolver.resolve_codepoint(
         resolver.user_data, key, rune(0xfffd), raster_request)
@@ -731,7 +784,9 @@ ui_text_shaped_geometry_preflight :: proc(
     request: Shaped_Text_Draw) -> Shaped_Run_Preflight {
 
     resolver := request.resolver
-    result := Shaped_Run_Preflight{reason = .Invalid_Result}
+    result: Shaped_Run_Preflight = {
+        reason = .Invalid_Result,
+    }
     if len(request.text) > len(resolver.workspace) {
         result.reason = .Workspace_Overflow
         return result
@@ -810,12 +865,114 @@ ui_text_shaped :: proc(
     return ui_text_shaped_f32(request)
 }
 
+// Copy the resident shaped glyph coverage used by the crisp label draw path.
+ui_text_collect_shaped_ink_samples :: proc(
+    request: Shaped_Text_Draw,
+    output: []Ui_Text_Ink_Sample) -> (int, Ui_Text_Ink_Sample_Status) {
+    preflight := ui_text_shaped_geometry_preflight(request)
+    if !preflight.ready {
+        return 0, .Invalid
+    }
+    raster_request, valid := ui_text_raster_request(
+        request.resolver, request.key, request.font.font_size, request.encoder)
+    if !valid {
+        return 0, .Invalid
+    }
+    selection, selected := ui_text_shape_glyphs_are_resident(
+        request.resolver, request.key, preflight.glyphs, raster_request)
+    if !selected {
+        return 0, .Pending_Glyph
+    }
+    count := 0
+    for glyph in preflight.glyphs {
+        resolved, resident := ui_text_resolve_selected_glyph(
+            request.resolver, request.key, glyph.glyph_id,
+            raster_request, selection)
+        if !resident {
+            return 0, .Pending_Glyph
+        }
+        next_count, ready := ui_text_append_glyph_ink_samples(
+            request, glyph, resolved, output, count)
+        if !ready {
+            return 0, .Capacity
+        }
+        count = next_count
+    }
+    if count == 0 {
+        return 0, .Invalid
+    }
+    return count, .Ready
+}
+
+// Append one glyph's cached coverage centroids at their rendered placement.
+ui_text_append_glyph_ink_samples :: proc(
+    request: Shaped_Text_Draw,
+    glyph: view_font.Shaped_Glyph,
+    resolved: view_font.Resolved_Glyph,
+    output: []Ui_Text_Ink_Sample,
+    count: int) -> (int, bool) {
+    column_advance, advance_valid := ui_text_column_advance(
+        request.font.font, request.font.font_size)
+    if !advance_valid {
+        return count, false
+    }
+    placement := ui_text_glyph_ink_placement(
+        request, glyph, resolved, column_advance)
+    if !placement.valid {
+        return count, false
+    }
+    next_count := count
+    for sample in resolved.coverage_samples {
+        if next_count >= len(output) {
+            return next_count, false
+        }
+        output[next_count] = {
+            position = {
+                placement.destination.x + (f32(sample.x)+0.5)*placement.scale,
+                placement.destination.y + (f32(sample.y)+0.5)*placement.scale,
+            },
+            coverage = sample.coverage,
+        }
+        next_count += 1
+    }
+    return next_count, true
+}
+
+// Place copied ink at the same snapped baseline and shaped column as its glyph.
+ui_text_glyph_ink_placement :: proc(
+    request: Shaped_Text_Draw,
+    glyph: view_font.Shaped_Glyph,
+    resolved: view_font.Resolved_Glyph,
+    column_advance: f32) -> Ui_Text_Glyph_Ink_Placement {
+    column, valid := ui_text_cluster_column(request.text, glyph.cluster)
+    if !valid {
+        return {}
+    }
+    draw: Resolved_Glyph_Draw = {
+        encoder = request.encoder,
+        resolved = resolved,
+        position = {
+            request.position.x + f32(column)*column_advance,
+            request.position.y,
+        },
+        font_size = request.font.font_size,
+        x_offset = glyph.x_offset,
+        y_offset = glyph.y_offset,
+    }
+    destination, positioned := ui_text_resolved_glyph_destination(draw)
+    scale, scaled := ui_text_resolved_raster_scale(draw)
+    if !positioned || !scaled {
+        return {}
+    }
+    return {destination, scale, true}
+}
+
 //   Draw one visible wrapped row through the configured font path.
 draw_wrapped_text_row :: proc(
     text: string, row_y: f32, params: Wrapped_Text_Content_Params) {
 
-    text_font := Ui_Text_Font{params.font, params.font_size}
-    position := geometry.Vector2{params.panel.x + params.text_padding, row_y}
+    text_font: Ui_Text_Font = {params.font, params.font_size}
+    position: geometry.Vector2 = {params.panel.x + params.text_padding, row_y}
     if params.font_cache == nil {
         return
     }

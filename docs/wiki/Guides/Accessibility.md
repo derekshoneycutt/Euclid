@@ -4,8 +4,9 @@
 
 Last consolidated: 2026-09-30.
 
-Euclid provides a bounded native accessibility projection for its application shell and
-sidebar on Linux, macOS, and Windows through AccessKit C 0.23.1. The supported surface
+Euclid provides a scope-limited native accessibility projection for its application
+shell and sidebar on Linux, macOS, and Windows through AccessKit C 0.23.1.
+The supported surface
 is the ordinary controls, Library Search, Library Tree, and content-free context-menu
 entry points described in this guide.
 All three platforms consume the same semantic publication, identity, validation, and
@@ -38,6 +39,29 @@ This document is a work in progress. Unlike other guides for this project, this 
 several technical details and historical records for re-evaluation upon returning to this
 part of the project. Accessibility is currently a massive work-in-progress for Euclid,
 and limitations in AccessKit complicate what we want to document at the current stage.
+
+## Construction Playback And Particles
+
+Pause/Resume holds authored construction while loose dust, independent presentation
+effects and already-admitted reveals continue. It does not advance tools, authored
+phases or curve frontiers. While paused, fast-forward offers **Show completed figure**
+with an end-stop badge instead of changing the remembered 1x/2x/4x speed. Play from the
+completed form disperses it and starts again. Restart always starts ordinary playback.
+
+Two independent saved Settings checkboxes control this behavior:
+
+- **Enable particle effects** (`interface.enable_particle_effects`, default on).
+  Turning it off immediately clears world and presentation particles and resolves
+  their reveals into readable ink. Capacity and GPU-instancing choices are retained.
+  Turning it back on permits future effects without replaying old ones.
+- **Open animations at their completed figure** (`animation.open_completed`, default
+  off). Applies to subsequent catalog selections, not the current construction or
+  Terminal. The initial incomplete geometry/tools are not presented while the
+  completed form is prepared. Play starts construction at the remembered speed.
+
+Reduced interface motion and drawing sound remain separate preferences. Pending
+completion is not success: the held scene remains until transactional publication;
+failure leaves it held with localized transport help and correlated diagnostics.
 
 ## Scope
 
@@ -92,10 +116,135 @@ needed to reach a child, without waiting for unrelated branch motion.
 Search and programmatic reveal remain immediate, and the tree retains one Tab stop,
 stable item UUIDs, and ordinary expansion/selection semantics.
 
+The selected Favorites placement exposes a localized "Actions for {name}" disclosure
+button and an attached actions panel, separate from tree branch expansion. The
+panel extends the selected row's background across its full width, with distinct
+borderless action-button fills even at rest and when disabled. Enabled
+actions retain pointer feedback and visible keyboard-focus outlines. The
+ellipsis disclosure inverts its fill and dots while open; the collapsed appearance
+is unchanged. Its explicit
+Tab stops follow the tree: disclosure, enabled Move Up, then enabled Move Down.
+Enter or Space activates the focused control; opening retains disclosure focus.
+Escape is claimed only by these action controls and closes the drawer with focus on
+the disclosure. Interior moves retain action focus; reaching an endpoint returns
+focus to the disclosure. Retired owners repair to the tree or panel without stealing
+focus from a new selection. Addressed focus reveals the control, while ordinary
+scrolling preserves the open choice and removes clipped controls from traversal.
+
+Accepted Favorites moves update sibling order and endpoint states immediately, then
+animate the selected placement and its attached drawer vertically over displaced
+neighbors using the shared 180 ms interface easing. Repeated or reversed moves
+retarget from sampled positions without disabling actions. Pointer targets, focus
+outlines, and native bounds follow the same visible geometry; native sibling order
+remains the committed logical order. Passing rows are clipped behind the selected
+block, including their labels, and cannot capture pointer input through it.
+Focused-action reveal considers the committed destination once rather than forcing
+scrolling each animation frame. Ordinary scrolling preserves running content-space
+motion. Drawer closure, selection or context changes, incompatible topology, reload,
+viewport changes, and reduced motion settle the visual offsets to committed order;
+drawer disclosure retains its independent closing-tail policy.
+
+Native records use placement-qualified, content-generation-qualified identities,
+clipped bounds, current enabled and expanded states, and a disclosure-to-panel relation.
+Buttons do not increase Favorites membership counts. Sibling positions and native
+child order follow the saved ordering. Native and keyboard activation revalidate
+selection, ancestry, drawer state, clipping, and sibling policy at the display owner;
+queued requests cannot operate a closed, deselected, or retired drawer. These facts
+extend the bounded projection, not its screen-reader speech or platform-parity claims.
+
 When the Settings viewport is short, its retained scrollbar provides wheel and thumb
 navigation plus a focusable scroll-panel tab stop with Page Up and Page Down actions.
 Scrolling can reveal the final preference and persistence status without changing the
 accordion's height or making clipped controls operable.
+
+### App-Owned Text Size
+
+Settings provides a persisted text-size preference with four stops: 100%, 125%, 150%,
+and 175%. It is an Euclid control rather than a query of operating-system text-size
+settings, which do not provide one consistent cross-platform preference for this
+application. The selected scale applies to interface chrome, Dynview text and
+mathematics, and Terminal text and layout. It reflows those surfaces without changing
+the authored size of labels on the animation canvas or the SDL display scale.
+
+This visual preference does not expand the native accessibility projection. Dynview
+document content and Terminal content remain excluded as described below; larger
+rendered text is not a substitute for screen-reader semantics.
+
+### Interface/Control Size
+
+Settings > Accessibility offers **Control Size**, a persisted setting at
+`interface.control_size_percent`. It defaults to 100% and provides five bounded stops
+from 100% through 200% in 25-point increments. This preference is independent of text
+size: it enlarges control geometry and pointer targets without changing fonts,
+authored animation geometry, or the SDL display scale.
+
+The scale applies to shared control surfaces such as sliders, splitters, scrollbars,
+Library rows and actions, animation controls, accordion headers, and transient menus.
+Existing text-driven minimums remain when needed to fit selected fonts; fixed target
+geometry follows Control Size alone. At 100%, the previous geometry remains intact
+for every text-size setting. Pointer hit bounds, visible geometry, layout reservations,
+focus indication, and published native accessibility bounds are prepared from the
+same owner geometry. Panels retain their normal scrolling when larger controls no
+longer fit the viewport.
+
+Control Size improves motor access, but does not make authored animation content
+larger and is not a substitute for text size or screen-reader support.
+
+### Opt-In Hover Focus
+
+Settings > Accessibility offers **Focus follows mouse hover**, persisted as
+`interface.hover_focus` and off by default. When enabled, pointer movement may move
+logical focus to the topmost visible, enabled, focusable control under the pointer.
+The ordinary semantic bounds and clips determine eligibility, including controls in
+the Library tree and its attached actions.
+
+Hover focus changes focus only. It never activates a control, toggles a checkbox,
+selects a tree item, or moves an input caret or selection. It applies on pointer
+movement rather than reasserting focus every stationary frame, so keyboard traversal
+can move focus while the pointer remains still. A pointer capture, unfocused window,
+context menu, or membership popup keeps its existing owner routing and suppresses this
+general rule. Disabled, hidden, and clipped controls cannot become focused. Keyboard-
+origin focus indication remains unchanged.
+
+The checkbox's localized help is available through the normal pointer and keyboard
+tooltip path. This preference supplements ordinary pointer use; it does not broaden
+the native accessibility projection or imply screen-reader completeness or WCAG
+conformance.
+
+### Opt-In Pointer and Caret Magnifier
+
+Settings > Accessibility offers **Show magnifier**, persisted as
+`interface.show_magnifier` and off by default. When enabled, a 240-by-160 logical-pixel
+lens enlarges the completed scene by 2.5×. By default, it follows the pointer. The
+separate **Lock magnifier to text input** option, persisted as
+`interface.magnifier_input_lock`, switches the same lens to caret mode and is available
+only while the magnifier is enabled. In either mode, the lens chooses an above/below
+placement, clamps to the window edges, and uses the existing brief position easing
+unless reduced motion is requested. A high-contrast frame separates the sampled region
+and magnified view from the ordinary scene.
+
+The magnifier is output-only. It does not change pointer hit targets, native semantic
+bounds, keyboard focus, text carets, or the operating-system cursor. In pointer mode,
+it appears only while the application window is focused and the pointer is inside it.
+In caret mode, it appears only while an eligible mutable input
+owns focus and its prepared caret intersects the visible clip. This includes app-owned
+text fields and the Terminal's current editable draft or history query. With no
+eligible, visible caret, the lens hides; caret mode never falls back to pointer mode.
+The source indicator follows the visible caret geometry, not the mouse.
+
+The renderer samples the already-resolved scene in a final GPU composition pass; it
+does not read pixels back to the CPU or render the world a second time. Screen and GIF
+capture continue to use their existing scene source, without the magnifier overlay. The
+feature assists visual inspection of animation framing and text, but does not expand the
+native accessibility projection or constitute a screen-reader or WCAG conformance
+claim.
+
+The renderer is integrated with the supported SDL GPU backends, but platform support
+must not be inferred from a shader build or a run on another backend. Linux/Vulkan has
+had a live startup and ordinary-presentation run; a magnifier-enabled visual check and
+native macOS/Metal and Windows/D3D12 runtime validation remain outstanding. The
+single-pass design avoids CPU readback, duplicate scene rendering, and per-frame image
+allocation, but no comparative GPU frame-time measurement is claimed here.
 
 ### Explicitly Excluded: Dynview
 
@@ -144,10 +293,10 @@ The flow is:
 1. The display thread commits one semantic UI snapshot.
 2. Visible supported nodes are copied into one complete native-ready candidate.
 3. The candidate is validated for identities, hierarchy, relations, UTF-8, ranges,
-   bounds, and capacities.
+   bounds, representable widths, and allocation success.
 4. Qualified semantic identities resolve to monotonic session-local native IDs.
 5. One protected immutable tree generation is published to AccessKit.
-6. Native callbacks may only read protected publication, copy bounded requests, update
+6. Native callbacks acquire an immutable publication lease, copy bounded requests, update
    content-free diagnostics, and release transferred native values.
 7. The display thread drains requests, revalidates target identity, generation, action,
    state, and payload, then routes an ordinary semantic UI command to the owner.
@@ -163,12 +312,36 @@ and owner convergence are in `src/view/view.odin`.
 A native target is keyed by domain, owner domain, local ID, stable UUID, and generation.
 Surviving semantic controls keep their native ID for the window session. Removed IDs
 are retired and never reused, so a retained native element cannot retarget a later
-control. Exhaustion rejects publication rather than wrapping IDs.
+control. Mapping slots are recycled after retirement, but their numeric native IDs are
+not. Both qualified-identity and native-ID lookups are indexed. Numeric ID exhaustion
+rejects publication rather than wrapping IDs.
 
 The display owner creates and destroys each platform adapter. Teardown closes protected
 publication and action admission before AccessKit is freed and before the SDL window is
 destroyed. New callbacks are rejected while already accepted bounded work remains safe
-to drain. Native callbacks hold no display-owned pointers and cannot mutate UI state.
+to drain. Native callbacks borrow only immutable native-owned generation storage, never
+mutable UI or Library storage, and cannot mutate UI state.
+
+Each adapter owns a separate TLSF domain for copied control records, text, character
+metadata, child lists, staging, and mappings. Only the display owner allocates or frees
+in this domain. It is not the display Library allocator. Callback acquisition and release
+change synchronized reader counts only. Replacement retires the predecessor without
+invalidating existing leases; subsequent display collection reclaims generations whose
+last reader has released. Native destruction closes admission, releases the upstream
+adapter, joins outstanding leases, and drains the domain before its owner can disappear.
+The nonblocking drain API retains storage and reports incomplete while any lease survives.
+`protected_control_snapshot` is a display-owner-only borrowed descriptor, not a callback
+snapshot API.
+
+Logical equality compares committed facts and used text, not slice addresses, spare
+capacity, or generations. Unchanged publications retain the generation and backing
+storage without rebuilding the candidate or issuing a redundant native update. Hierarchy
+validation and child grouping use indexed identities and linear traversal; callbacks
+consume precomputed immutable child lists without allocating display scratch.
+
+[Native owner tests](../../../src/view/native/accessibility/publication_owner_test.odin)
+cover publication reuse and callback drain. TLSF samples and AccessKit construction
+counts are separate observations, not platform-native AT qualification.
 
 ### Validation and Failure Policy
 
@@ -181,24 +354,30 @@ native actions are rejected without owner mutation.
 Diagnostics may retain generations, IDs, counts, capacities, statuses, failure stages,
 and queue pressure. They must not log arbitrary Search, Dynview, or Terminal content.
 
-## Published Model and Hard Limits
+## Published Storage and Bounded Action Ingress
 
-The current model is deliberately fixed-capacity and allocation-free in callback paths.
+Control publication and mapping storage are actual-sized and owner-backed. They no
+longer impose the former 320-control, 32-KiB copied-text, 1,024-character, or
+4,096-mapping limits. Allocation failure rejects the complete candidate and retains
+its predecessor;
+publication never silently truncates accepted Library records. Tree levels and sibling
+facts are `u32`; copied text and character offsets/counts use checked `int` sizes.
+The action ingress protocol remains deliberately bounded:
 
 | Limit | Current value | Behavior at limit |
 | --- | ---: | --- |
-| Published control nodes | 320 | Reject the complete candidate. |
-| Copied labels, values, and placeholders | 32 KiB total | Reject the complete candidate. |
-| UTF-8 character and word-boundary entries | 1,024 | Reject the complete candidate. |
-| Session-local native ID registry | 4,096 entries, including the root | Reject new identity allocation without ID reuse. |
 | Queued native actions | 64 | Reject additional ingress and increment overflow diagnostics. |
 | Text payload per action | 512 bytes | Reject the action. |
 | Static bootstrap label | 64 bytes | Reject invalid bootstrap publication. |
 
 Text offsets from the UI owner are UTF-8 byte offsets. Publication validates boundaries
-and converts them to bounded native character positions. The current projection carries
+and converts them to native character positions. Native action selections outside the
+bounded ingress representation are rejected before narrowing. The projection carries
 one caret/selection pair and basic word starts, not a complete styled text document or
 arbitrary text geometry.
+AccessKit's optional word-start positions use byte-wide indices. When a text run has
+a word start outside that representation, its word-start hint is omitted as a whole;
+the full UTF-8 value, character widths, and selection are retained.
 
 Published roles are Label, TextRun, Button, Checkbox, Slider, AccordionHeader, Panel,
 Status, SearchInput, Tree, TreeItem, Menu, and MenuItem. The current UI projection uses
@@ -215,8 +394,8 @@ pane, including in Terminal. Outside presses dismiss and use normal click-throug
 routing; presses inside retain their release ownership even after dismissal.
 
 Menu identities include an opening generation. Closed or replaced menu actions are
-rejected, and native IDs are retired without reuse. Repeated openings consume the
-existing bounded session registry; exhaustion rejects native publication explicitly.
+rejected, and native IDs are retired without numeric reuse. Repeated openings recycle
+mapping slots rather than accumulating retired entries for the rest of the session.
 Menu callbacks enqueue bounded owner requests and never read clipboard or pane text.
 Menu-role/action translation and stale/disabled rejection have automated coverage;
 complete screen-reader menu workflows remain unqualified on all three platforms.

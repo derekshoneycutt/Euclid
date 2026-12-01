@@ -21,6 +21,9 @@ Operation :: enum {
     Finalize,
     Bind,
     Column,
+    Function,
+    Value,
+    Progress,
 }
 
 Step_Status :: enum {
@@ -58,6 +61,7 @@ Error :: struct {
 // One explicitly opened SQLite connection with exclusive sequential thread ownership.
 Connection :: struct {
     handle: ^raw.Database,
+    progress: Progress_Handler,
 }
 
 // One persistent statement tied to its connection's lifetime.
@@ -88,5 +92,8 @@ sqlite_make_error :: proc(
 // Describe one substrate-side validation failure without fabricating an SQLite code.
 sqlite_make_validation_error :: proc(
     operation: Operation, validation: Validation_Error) -> Error {
-    return Error{operation = operation, validation = validation}
+    return {
+        operation = operation,
+        validation = validation,
+    }
 }

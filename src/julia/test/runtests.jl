@@ -7,6 +7,13 @@ using Test
 
     @testset "EuclidRepl" begin
         include("euclidrepl_tests.jl")
+        include("repl_transforms_tests.jl")
+        include("exercise_header_tests.jl")
+        include("exercise_query_tests.jl")
+    end
+
+    @testset "Syntax Highlighting Adapter" begin
+        include("highlighting_tests.jl")
     end
 
     @testset "Bridge Helpers" begin
@@ -19,6 +26,17 @@ using Test
 
     @testset "Animation Catalog" begin
         include("animation_catalog_tests.jl")
+    end
+
+    @testset "Conic Animations" begin
+        include("conic_animation_tests.jl")
+    end
+
+    @testset "Native Modifier Compatibility Inventory" begin
+        include("native_modifier_inventory_tests.jl")
+        include("native_compound_adapter_tests.jl")
+        include("native_rolling_adapter_tests.jl")
+        include("native_conic_adapter_tests.jl")
     end
 
     @testset "Localized Content" begin
@@ -35,6 +53,15 @@ using Test
 
     @testset "Runtime Host" begin
         include("runtime_host_tests.jl")
+        include("exercise_menu_tests.jl")
+    end
+
+    @testset "Completion Adapter" begin
+        include("completion_tests.jl")
+    end
+
+    @testset "Highlighting Service" begin
+        include("highlighting_service_tests.jl")
     end
 
     @testset "Code Wiki Odin" begin

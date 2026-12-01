@@ -6,7 +6,7 @@ import color "../../core/color"
 import storage "../../core/storage"
 
 DYNVIEW_MAX_COMMANDS :: 1024
-DYNVIEW_MAX_TEXT_BYTES :: presentation_model.PRESENTATION_MAX_SOURCE_BYTES
+DYNVIEW_MAX_TEXT_BYTES :: presentation_model.PRESENTATION_MAX_COMPOSED_SOURCE_BYTES
 FONT_SHAPED_GLYPH_CAPACITY :: fontmodel.FONT_SHAPED_GLYPH_CAPACITY
 DYNVIEW_MAX_LAYOUT_LINES :: 4096
 DYNVIEW_MAX_LAYOUT_ITEMS :: 8192
@@ -19,6 +19,7 @@ DYNVIEW_MAX_DOCUMENTS :: 256
 DYNVIEW_MAX_DOCUMENT_BLOCKS :: 256
 DYNVIEW_MAX_DOCUMENT_INLINES :: 2048
 DYNVIEW_MAX_DOCUMENT_DISPLAY_ROWS :: 512
+DYNVIEW_MAX_DOCUMENT_LINKS :: 128
 DYNVIEW_MAX_DOCUMENT_BYTES :: 128 * 1024
 DYNVIEW_MAX_DOCUMENT_SHAPED_RUNS :: DYNVIEW_MAX_DOCUMENT_INLINES
 DYNVIEW_MAX_DOCUMENT_SHAPED_GLYPHS :: DYNVIEW_MAX_DOCUMENT_BYTES
@@ -571,6 +572,7 @@ Dynview_Document :: struct {
     inline_count: int,
     display_row_start: int,
     display_row_count: int,
+    separated_body: bool,
 }
 
 // Identify the document-level policy for one technical display environment.
@@ -630,6 +632,9 @@ Dynview_Document_Inline :: struct {
     root_style: Dynview_Math_Style_Level,
     math_program_id: int,
     penalty: i32,
+    link_id: u16,
+    link_target_offset: int,
+    link_target_count: int,
 }
 
 // Retain one generation-specific JuliaMono measurement for a semantic prose inline.
@@ -643,6 +648,7 @@ Dynview_Document_Shaped_Run :: struct {
     effective_font_key: fontmodel.Font_Key,
     font_generation: u64,
     base_pixel_size: f32,
+    column_advance: f32,
     raster_ascent: f32,
     width: f32,
     ascent: f32,
@@ -673,6 +679,9 @@ Dynview_Document_Layout_Node :: struct {
     source_count: int,
     text_offset: int,
     text_count: int,
+    link_id: u16,
+    link_target_offset: int,
+    link_target_count: int,
     width: f32,
     ascent: f32,
     descent: f32,
@@ -692,6 +701,9 @@ Dynview_Document_Layout_Item :: struct {
     source_count: int,
     text_offset: int,
     text_count: int,
+    link_id: u16,
+    link_target_offset: int,
+    link_target_count: int,
     x: f32,
     top: f32,
     baseline: f32,
@@ -766,6 +778,9 @@ Dynview_Document_Layout_Copy_Target :: struct {
     y: f32,
     width: f32,
     height: f32,
+    link_id: u16,
+    link_target_offset: int,
+    link_target_count: int,
     canonical_text: bool,
     separator_before: Dynview_Document_Selection_Separator,
 }
@@ -843,6 +858,7 @@ Dynview_Compile_Cache :: struct {
     document_layout_items: []Dynview_Document_Layout_Item,
     document_layout_copy_targets: []Dynview_Document_Layout_Copy_Target,
     document_layout_total_height: f32,
+    document_layout_revision: u64,
     document_layout_is_valid: bool,
     document_layout_used_greedy_fallback: bool,
     document_layout_break_fallback_code: i32,

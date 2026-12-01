@@ -13,13 +13,25 @@ import uiterminal "terminal"
 import uiaccordion "layout/accordion"
 import uisplitter "layout/splitter"
 import uigif "gif"
+import uisharing "sharing"
 import uilibrary "library"
+import builderui "builder"
+
+// Eligible world-overlay controls share one geometry admission fact.
+Ui_Animation_Control_Eligibility :: struct {
+    favorite: bool,
+    membership: bool,
+    exercise_header_visible: bool,
+    exercise_header: uianimation.Exercise_Header_Layout,
+    exercise_header_scroll_dragging: bool,
+}
 
 // Inputs needed to resolve one immutable device frame against current UI geometry.
 Ui_Interaction_Route_Input :: struct {
     frame: input.Input_Frame,
     terminal_present: bool,
-    animation_favorite_eligible: bool,
+    builder_present: bool,
+    animation_controls: Ui_Animation_Control_Eligibility,
     capture: viewmodel.Ui_Press_Owner_State,
     capture_view: capturemodel.Gif_Capture_View,
 }
@@ -35,12 +47,18 @@ ui_icon_button_capture_target :: proc(
 // ui_scrollbar_capture_target classifies one scrollbar by its owning surface.
 ui_scrollbar_capture_target :: proc(
     capture: viewmodel.Ui_Press_Owner_State) -> viewmodel.Ui_Interaction_Target {
+    if capture.id == uianimation.EXERCISE_HEADER_SCROLLBAR_ID {
+        return viewmodel.ui_interaction_target(.Scrollbar, .None, capture.id)
+    }
     focus := viewmodel.Ui_Focus_Kind.Accordion
     if capture.id == uipresentation.UI_PRESENTATION_SCROLLBAR_ID {
         focus = .Presentation
     }
     if capture.id == uiterminal.UI_TERMINAL_SCROLLBAR_ID {
         focus = .Terminal
+    }
+    if capture.id == builderui.BUILDER_SCROLLBAR_ID {
+        focus = .Builder
     }
     return viewmodel.ui_interaction_target(.Scrollbar, focus, capture.id)
 }
@@ -51,6 +69,26 @@ ui_capture_target :: proc(
     if !capture.active {
         return {}
     }
+    presentation := ui_presentation_control_capture_target(capture)
+    if presentation.kind != .None {
+        return presentation
+    }
+    return ui_capture_kind_target(capture)
+}
+
+// Classify a legacy Presentation button or checkbox capture.
+ui_presentation_control_capture_target :: proc(
+    capture: viewmodel.Ui_Press_Owner_State) -> viewmodel.Ui_Interaction_Target {
+    if uipresentation.ui_presentation_owns_capture(capture) &&
+        (capture.kind == .Text_Button || capture.kind == .Checkbox) {
+        return viewmodel.ui_interaction_target(.Control, .Presentation, capture.id)
+    }
+    return {}
+}
+
+// Resolve legacy capture ownership by widget kind.
+ui_capture_kind_target :: proc(
+    capture: viewmodel.Ui_Press_Owner_State) -> viewmodel.Ui_Interaction_Target {
     switch capture.kind {
     case .Splitter:
         return viewmodel.ui_interaction_target(.Splitter, id = capture.id)
@@ -58,6 +96,8 @@ ui_capture_target :: proc(
         return ui_scrollbar_capture_target(capture)
     case .Dynview_Selection:
         return viewmodel.ui_interaction_target(.Control, .Presentation, capture.id)
+    case .Builder_Placement:
+        return viewmodel.ui_interaction_target(.World, .Builder, capture.id)
     case .Icon_Button:
         return ui_icon_button_capture_target(capture)
     case .Input_Box:
@@ -65,9 +105,18 @@ ui_capture_target :: proc(
     case .None:
         return {}
     case .List_Item, .Text_Button, .Checkbox, .Slider:
-        return viewmodel.ui_interaction_target(.Control, .Accordion, capture.id)
+        return ui_legacy_control_capture_target(capture)
     }
     return {}
+}
+
+// Classify a legacy control capture by its stable owning surface.
+ui_legacy_control_capture_target :: proc(
+    capture: viewmodel.Ui_Press_Owner_State) -> viewmodel.Ui_Interaction_Target {
+    if builderui.builder_control_press_id(capture.id) {
+        return viewmodel.ui_interaction_target(.Control, .Builder, capture.id)
+    }
+    return viewmodel.ui_interaction_target(.Control, .Accordion, capture.id)
 }
 
 
@@ -78,11 +127,16 @@ ui_capture_target :: proc(
 // Resolve a visible Presentation or Terminal target.
 ui_presentation_target :: proc(
     mouse: geometry.Vector2, regions: viewmodel.Ui_Regions,
-    terminal_present: bool) -> viewmodel.Ui_Interaction_Target {
+    terminal_present: bool,
+    builder_present := false) -> viewmodel.Ui_Interaction_Target {
     if terminal_present &&
         geometry.rectangle_contains(
             geometry.Rectangle(regions.terminal_rect), mouse) {
         return viewmodel.ui_interaction_target(.Panel_Content, .Terminal)
+    }
+    if builder_present &&
+        geometry.rectangle_contains(geometry.Rectangle(regions.text_rect), mouse) {
+        return viewmodel.ui_interaction_target(.Panel_Content, .Builder)
     }
     if geometry.rectangle_contains(
         geometry.Rectangle(regions.text_rect), mouse) {
@@ -93,9 +147,9 @@ ui_presentation_target :: proc(
 
 // ui_accordion_pointer_is_revealed admits only positive-area visible child bounds.
 ui_accordion_pointer_is_revealed :: proc(
-    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    layout: ^viewmodel.Ui_Layout_State,
     section: viewmodel.Ui_Accordion_Section, mouse: geometry.Vector2) -> bool {
-    clip := uiaccordion.accordion_content_clip(runtime, section)
+    clip := uiaccordion.accordion_content_clip(layout, section)
     return clip.width > 0 && clip.height > 0 &&
         geometry.rectangle_contains(clip, mouse)
 }
@@ -105,15 +159,26 @@ ui_world_hover_target :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
     mouse: geometry.Vector2,
     phase: capturemodel.Gif_Capture_Phase,
-    animation_favorite_eligible: bool) -> viewmodel.Ui_Interaction_Target {
+    controls: Ui_Animation_Control_Eligibility,
+    builder_present := false) -> viewmodel.Ui_Interaction_Target {
     control_id, over_control := uianimation.animation_control_hit_test(
-        geometry.Rectangle(runtime^.ui_regions.world_rect),
-        phase, animation_favorite_eligible, mouse)
+        geometry.Rectangle(runtime^.layout.ui_regions.world_rect),
+        phase, mouse, {
+            favorite = controls.favorite,
+            membership = controls.membership,
+            hidden = runtime.playback.controls_hidden,
+            exercise_header_visible = controls.exercise_header_visible,
+            exercise_header = controls.exercise_header,
+        },
+        runtime^.preferences.values.interface.control_size_percent)
     if over_control {
         return viewmodel.ui_interaction_target(.Control, id = control_id)
     }
     if geometry.rectangle_contains(
-        geometry.Rectangle(runtime^.ui_regions.world_rect), mouse) {
+        geometry.Rectangle(runtime^.layout.ui_regions.world_rect), mouse) {
+        if builder_present {
+            return viewmodel.ui_interaction_target(.World, .Builder)
+        }
         return viewmodel.ui_interaction_target(.World)
     }
     return {}
@@ -128,9 +193,12 @@ ui_splitter_hover_target :: proc(
         return {}
     }
     axis, hovered := uisplitter.splitter_hovered_axis(mouse,
-        runtime^.current_layout_mode,
-        runtime^.vertical_split_x, runtime^.horizontal_split_y,
-        runtime^.window)
+        uisplitter.splitter_geometry_context(
+            runtime^.layout.current_layout_mode,
+            runtime^.layout.vertical_split_x,
+            runtime^.layout.horizontal_split_y,
+            runtime^.layout.window,
+            runtime^.preferences.values.interface.control_size_percent))
     if !hovered {
         return {}
     }
@@ -144,21 +212,26 @@ ui_splitter_hover_target :: proc(
 // Resolve the topmost static target under the current pointer sample.
 ui_hover_target :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
-    frame: input.Input_Frame,
-    terminal_present: bool,
-    capture_view: capturemodel.Gif_Capture_View = {},
-    animation_favorite_eligible := false) -> viewmodel.Ui_Interaction_Target {
+    route: Ui_Interaction_Route_Input) -> viewmodel.Ui_Interaction_Target {
+    frame := route.frame
+    capture_view := route.capture_view
     mouse := uiwidgets.input_frame_mouse_position(frame)
     splitter := ui_splitter_hover_target(runtime, mouse, capture_view.phase)
     if splitter.kind != .None {
         return splitter
     }
-    regions := runtime^.ui_regions
-    if uipresentation.ui_presentation_is_visible(runtime) &&
-        (runtime^.current_layout_mode != .Portrait ||
-            ui_accordion_pointer_is_revealed(runtime, .View, geometry.Vector2(mouse))) {
+    regions := runtime^.layout.ui_regions
+    if uipresentation.ui_presentation_is_visible(&runtime^.presentation) &&
+        (runtime^.layout.current_layout_mode != .Portrait ||
+            ui_accordion_pointer_is_revealed(
+                &runtime^.layout, .View, geometry.Vector2(mouse))) {
+        note_target := ui_note_hover_target(runtime, geometry.Vector2(mouse))
+        if note_target.kind != .None {
+            return note_target
+        }
         target := ui_presentation_target(
-            geometry.Vector2(mouse), regions, terminal_present)
+            geometry.Vector2(mouse), regions,
+            route.terminal_present, route.builder_present)
         if target.kind != .None {
             return target
         }
@@ -168,31 +241,84 @@ ui_hover_target :: proc(
         return accordion
     }
     return ui_world_hover_target(runtime, geometry.Vector2(mouse),
-        capture_view.phase, animation_favorite_eligible)
+        capture_view.phase, route.animation_controls, route.builder_present)
+}
+
+// Resolve the editor and splitter before the presentation backing under them.
+ui_note_hover_target :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    mouse: geometry.Vector2) -> viewmodel.Ui_Interaction_Target {
+    note := &runtime^.library.collection_note
+    if note^.status != .Ready || !note^.editing {
+        return {}
+    }
+    if note^.generation > 0 && geometry.rectangle_contains(note^.splitter_rect, mouse) {
+        return viewmodel.ui_interaction_target(
+            .Splitter, id = viewmodel.PRESENTATION_NOTE_SPLITTER_ID)
+    }
+    if geometry.rectangle_contains(note^.editor_clip_rect, mouse) {
+        if geometry.rectangle_contains(note^.done_rect, mouse) {
+            return viewmodel.ui_interaction_target(
+                .Control, .Presentation, viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID)
+        }
+        if geometry.rectangle_contains(note^.order_rect, mouse) {
+            return viewmodel.ui_interaction_target(
+                .Control, .Presentation, viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID)
+        }
+    }
+    if geometry.rectangle_contains(note^.editor_rect, mouse) &&
+        geometry.rectangle_contains(note^.editor_clip_rect, mouse) {
+        return viewmodel.ui_interaction_target(
+            .Control, .Input_Box, viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID)
+    }
+    return {}
+}
+
+// Resolve input targets within the revealed accordion content.
+ui_accordion_input_hover_target :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State, mouse: geometry.Vector2,
+    capture_view: capturemodel.Gif_Capture_View) -> viewmodel.Ui_Interaction_Target {
+    if uisharing.png_path_input_visible(runtime) &&
+       geometry.rectangle_contains(uisharing.png_path_input_rect(runtime), mouse) {
+        return viewmodel.ui_interaction_target(
+            .Control, .Input_Box, uisharing.PNG_PATH_INPUT_ID)
+    }
+    if uigif.gif_path_input_visible(runtime, capture_view) &&
+       geometry.rectangle_contains(
+        uigif.gif_path_input_rect(runtime), geometry.Vector2(mouse)) {
+        return viewmodel.ui_interaction_target(
+            .Control, .Input_Box, uigif.GIF_PATH_INPUT_BOX_ID)
+    }
+    if uilibrary.library_search_visible(runtime) &&
+       geometry.rectangle_contains(
+            uilibrary.library_search_input_rect(runtime), geometry.Vector2(mouse)) {
+        return viewmodel.ui_interaction_target(
+            .Control, .Input_Box, uilibrary.LIBRARY_SEARCH_INPUT_ID)
+    }
+    if uilibrary.library_entry_name_visible(runtime) &&
+        geometry.rectangle_contains(runtime^.library.entry_name.rect,
+            geometry.Vector2(mouse)) &&
+        geometry.rectangle_contains(runtime^.library.entry_name.clip_rect,
+            geometry.Vector2(mouse)) {
+        return viewmodel.ui_interaction_target(
+            .Control, .Input_Box, uilibrary.TREE_ENTRY_NAME_INPUT_ID)
+    }
+    return {}
 }
 
 // Resolve revealed accordion inputs before the surrounding panel background.
 ui_accordion_hover_target :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State, mouse: geometry.Vector2,
     capture_view: capturemodel.Gif_Capture_View) -> viewmodel.Ui_Interaction_Target {
-    child_visible := ui_accordion_pointer_is_revealed(
-        runtime, runtime^.active_accordion_section, geometry.Vector2(mouse))
-    if child_visible &&
-       uigif.gif_path_input_visible(runtime, capture_view) &&
-       geometry.rectangle_contains(
-        uigif.gif_path_input_rect(runtime), geometry.Vector2(mouse)) {
-        return viewmodel.ui_interaction_target(
-            .Control, .Input_Box, uigif.GIF_PATH_INPUT_BOX_ID)
-    }
-    if child_visible &&
-       uilibrary.library_search_visible(runtime) &&
-       geometry.rectangle_contains(
-            uilibrary.library_search_input_rect(runtime), geometry.Vector2(mouse)) {
-        return viewmodel.ui_interaction_target(
-            .Control, .Input_Box, uilibrary.LIBRARY_SEARCH_INPUT_ID)
+    if ui_accordion_pointer_is_revealed(
+        &runtime^.layout, runtime^.layout.active_accordion_section, mouse) {
+        target := ui_accordion_input_hover_target(runtime, mouse, capture_view)
+        if target.kind != .None {
+            return target
+        }
     }
     if geometry.rectangle_contains(
-        geometry.Rectangle(runtime^.ui_regions.accordion_rect), mouse) {
+        geometry.Rectangle(runtime^.layout.ui_regions.accordion_rect), mouse) {
         return viewmodel.ui_interaction_target(.Panel_Content, .Accordion)
     }
     return {}
@@ -203,41 +329,114 @@ ui_route_logical_focus :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
     input: Ui_Interaction_Route_Input,
     pointer_target: viewmodel.Ui_Interaction_Target) -> viewmodel.Ui_Focus_Target {
-    result := runtime^.interaction.logical_focus
-    if result.kind == .Input_Box && result.id == uigif.GIF_PATH_INPUT_BOX_ID &&
-        !uigif.gif_path_input_visible(runtime, input.capture_view) {
-        result = {}
-    }
-    if result.kind == .Input_Box && result.id == uilibrary.LIBRARY_SEARCH_INPUT_ID &&
-        !uilibrary.library_search_visible(runtime) {
-        result = {}
-    }
-    terminal_present := input.terminal_present
-    visible := uipresentation.ui_presentation_is_visible(runtime)
-    if terminal_present && visible && !runtime^.interaction.terminal_was_present {
-        result = {kind = .Terminal}
-    } else if (!terminal_present || !visible) && result.kind == .Terminal {
-        result = {}
-    }
+    result := ui_reconcile_existing_focus(
+        runtime, runtime^.input.interaction.logical_focus, input.capture_view)
+    result = ui_reconcile_surface_focus(runtime, input, result)
     if uiwidgets.input_frame_left_pressed(input.frame) && !input.capture.active {
         result = pointer_target.focus
     }
     return result
 }
 
+// Clear focus for controls that ceased to be visible or editable.
+ui_reconcile_existing_focus :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    focus: viewmodel.Ui_Focus_Target,
+    capture_view: capturemodel.Gif_Capture_View) -> viewmodel.Ui_Focus_Target {
+    result := focus
+    if result.kind == .Input_Box && result.id == uisharing.PNG_PATH_INPUT_ID &&
+        !uisharing.png_path_input_visible(runtime) {
+        result = {}
+    }
+    if result.kind == .Input_Box && result.id == uigif.GIF_PATH_INPUT_BOX_ID &&
+        !uigif.gif_path_input_visible(runtime, capture_view) {
+        result = {}
+    }
+    if result.kind == .Input_Box && result.id == uilibrary.LIBRARY_SEARCH_INPUT_ID &&
+        !uilibrary.library_search_visible(runtime) {
+        result = {}
+    }
+    if result.kind == .Input_Box &&
+        result.id == uilibrary.TREE_ENTRY_NAME_INPUT_ID &&
+        !uilibrary.library_entry_name_visible(runtime) {
+        result = {}
+    }
+    if !ui_note_focus_is_valid(runtime, result) {
+        result = {}
+    }
+    return result
+}
+
+// Synchronize logical focus when native view surfaces enter or leave Presentation.
+ui_reconcile_surface_focus :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    input: Ui_Interaction_Route_Input,
+    focus: viewmodel.Ui_Focus_Target) -> viewmodel.Ui_Focus_Target {
+    result := focus
+    visible := uipresentation.ui_presentation_is_visible(&runtime^.presentation)
+    if input.terminal_present && visible &&
+        !runtime^.input.interaction.terminal_was_present {
+        result = {
+            kind = .Terminal,
+        }
+    } else if (!input.terminal_present || !visible) && result.kind == .Terminal {
+        result = {}
+    }
+    if input.builder_present && visible &&
+        !runtime^.input.interaction.builder_was_present {
+        result = {
+            kind = .Builder,
+        }
+    } else if (!input.builder_present || !visible) && result.kind == .Builder {
+        result = {}
+    }
+    return result
+}
+
+// Retain note focus only while its editable presentation control is visible.
+ui_note_focus_is_valid :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    focus: viewmodel.Ui_Focus_Target) -> bool {
+    if focus.kind != .Input_Box ||
+       focus.id != viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID {
+        return true
+    }
+    note := &runtime^.library.collection_note
+    return note^.status == .Ready && note^.editing &&
+        uipresentation.ui_presentation_is_visible(&runtime^.presentation)
+}
+
 // ui_valid_capture_owner releases input-box capture after its control disappears.
 ui_valid_capture_owner :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
     owner: viewmodel.Ui_Press_Owner_State,
-    capture_view: capturemodel.Gif_Capture_View) -> viewmodel.Ui_Press_Owner_State {
+    capture_view: capturemodel.Gif_Capture_View,
+    header_scroll_valid := false) -> viewmodel.Ui_Press_Owner_State {
+    if owner.kind == .Scrollbar &&
+        owner.id == uianimation.EXERCISE_HEADER_SCROLLBAR_ID {
+        if header_scroll_valid {
+            return owner
+        }
+        runtime^.input.press_owner = {}
+        return {}
+    }
     if owner.kind != .Input_Box ||
+        owner.id == uisharing.PNG_PATH_INPUT_ID &&
+        uisharing.png_path_input_visible(runtime) ||
         owner.id == uigif.GIF_PATH_INPUT_BOX_ID &&
         uigif.gif_path_input_visible(runtime, capture_view) ||
         owner.id == uilibrary.LIBRARY_SEARCH_INPUT_ID &&
-        uilibrary.library_search_visible(runtime) {
+        uilibrary.library_search_visible(runtime) ||
+        owner.id == uilibrary.TREE_ENTRY_NAME_INPUT_ID &&
+        uilibrary.library_entry_name_visible(runtime) ||
+        owner.id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID &&
+        runtime^.library.collection_note.status == .Ready &&
+        runtime^.library.collection_note.editing &&
+        runtime^.library.collection_note.editor_rect.width > 0 &&
+        uipresentation.ui_presentation_is_visible(&runtime^.presentation) {
         return owner
     }
-    runtime^.ui_press_owner = {}
+    runtime^.input.press_owner = {}
     return {}
 }
 
@@ -256,9 +455,12 @@ ui_interaction_wheel_target :: #force_inline proc(
 ui_route_interaction_frame :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
     input: Ui_Interaction_Route_Input) -> viewmodel.Ui_Interaction_Frame {
-    hover := ui_hover_target(runtime, input.frame, input.terminal_present,
-        input.capture_view, input.animation_favorite_eligible)
-    capture_owner := ui_valid_capture_owner(runtime, input.capture, input.capture_view)
+    hover := ui_hover_target(runtime, input)
+    header_scroll_valid := input.animation_controls.exercise_header_visible &&
+        input.animation_controls.exercise_header.expanded &&
+        input.animation_controls.exercise_header_scroll_dragging
+    capture_owner := ui_valid_capture_owner(
+        runtime, input.capture, input.capture_view, header_scroll_valid)
     capture := ui_capture_target(capture_owner)
     pointer_target := hover
     if capture.kind != .None {
@@ -267,27 +469,26 @@ ui_route_interaction_frame :: proc(
     logical_focus := ui_route_logical_focus(runtime, input, pointer_target)
     terminal_focused := uiterminal.ui_terminal_effectively_focused(
         logical_focus, input.frame.window_focused, input.terminal_present,
-        uipresentation.ui_presentation_is_visible(runtime))
+        uipresentation.ui_presentation_is_visible(&runtime^.presentation))
     wheel_target := ui_interaction_wheel_target(
         input.frame.mouse_wheel_delta, capture, hover)
-    result := viewmodel.Ui_Interaction_Frame{
+    result: viewmodel.Ui_Interaction_Frame = {
         logical_focus = logical_focus,
+        effective_focus = logical_focus if input.frame.window_focused else {},
         hover = hover,
         pointer_capture = capture,
         pointer_target = pointer_target,
         wheel_target = wheel_target,
         terminal_focus_changed = terminal_focused !=
-            runtime^.interaction.terminal_effectively_focused,
+            runtime^.input.interaction.terminal_effectively_focused,
         terminal_focused = terminal_focused,
     }
-    if input.frame.window_focused {
-        result.effective_focus = logical_focus
-    }
     viewmodel.ui_refresh_surface_interaction(&result)
-    runtime^.interaction.logical_focus = logical_focus
-    runtime^.interaction.terminal_was_present = input.terminal_present
-    runtime^.interaction.terminal_effectively_focused = terminal_focused
-    runtime^.interaction_frame = result
+    runtime^.input.interaction.logical_focus = logical_focus
+    runtime^.input.interaction.terminal_was_present = input.terminal_present
+    runtime^.input.interaction.builder_was_present = input.builder_present
+    runtime^.input.interaction.terminal_effectively_focused = terminal_focused
+    runtime^.input.interaction_frame = result
     return result
 }
 
@@ -299,18 +500,23 @@ ui_apply_semantic_focus :: proc(
     if !present {
         return
     }
-    routed := &runtime^.interaction_frame
-    prior_terminal := runtime^.interaction.terminal_effectively_focused
+    id := runtime^.semantic_focus^.logical_focus
+    if target.kind == .Input_Box && id.domain == .Library_Action &&
+        id.local_id == uilibrary.TREE_ENTRY_NAME_INPUT {
+        target.id = uilibrary.TREE_ENTRY_NAME_INPUT_ID
+    }
+    routed := &runtime^.input.interaction_frame
+    prior_terminal := runtime^.input.interaction.terminal_effectively_focused
     terminal_focused := uiterminal.ui_terminal_effectively_focused(
         target, frame.window_focused, terminal_present,
-        uipresentation.ui_presentation_is_visible(runtime))
+        uipresentation.ui_presentation_is_visible(&runtime^.presentation))
     routed^.logical_focus = target
     routed^.effective_focus = target if frame.window_focused else {}
     routed^.terminal_focus_changed = routed^.terminal_focus_changed ||
         terminal_focused != prior_terminal
     routed^.terminal_focused = terminal_focused
-    runtime^.interaction.logical_focus = target
-    runtime^.interaction.terminal_effectively_focused = terminal_focused
+    runtime^.input.interaction.logical_focus = target
+    runtime^.input.interaction.terminal_effectively_focused = terminal_focused
     viewmodel.ui_refresh_surface_interaction(routed)
 }
 
@@ -323,7 +529,8 @@ ui_reconcile_focus :: proc(
     return ui_route_interaction_frame(runtime, {
         frame = frame,
         terminal_present = terminal_present,
-        capture = runtime^.ui_press_owner,
+        builder_present = false,
+        capture = runtime^.input.press_owner,
         capture_view = capture_view,
     })
 }

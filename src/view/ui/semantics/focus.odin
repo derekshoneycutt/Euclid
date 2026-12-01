@@ -17,9 +17,10 @@ Semantic_Control_Registration :: struct {
     states: viewmodel.Ui_Node_State,
     actions: viewmodel.Ui_Node_Action_Set,
     region: viewmodel.Ui_Focus_Region,
-    traversal_order: u16,
+    traversal_order: u32,
     bounds: geometry.Rectangle,
     clip_bounds: geometry.Rectangle,
+    text_input_area: geometry.Rectangle,
     numeric_range: viewmodel.Ui_Numeric_Range,
     label: string,
     value: string,
@@ -27,9 +28,9 @@ Semantic_Control_Registration :: struct {
     text_cursor_byte: int,
     text_anchor_byte: int,
     text_present: bool,
-    level: u16,
-    position_in_set: u16,
-    set_size: u16,
+    level: u32,
+    position_in_set: u32,
+    set_size: u32,
 }
 
 // External_Text_Action_Input carries one validated native text request.
@@ -41,10 +42,24 @@ External_Text_Action_Input :: struct {
     focus: u16,
 }
 
+// Semantic_Hover_Focus_Input carries the owner-approved pointer-focus request for publication.
+Semantic_Hover_Focus_Input :: struct {
+    enabled: bool,
+    window_focused: bool,
+    pointer_moved: bool,
+    pointer_captured: bool,
+    modal_routing: bool,
+    pointer_target: viewmodel.Ui_Interaction_Target,
+    position: geometry.Vector2,
+}
+
 // semantic_control_id qualifies one existing widget identity by owning domain.
 semantic_control_id :: #force_inline proc(
     domain: viewmodel.Ui_Node_Domain, local_id: int) -> viewmodel.Ui_Node_Id {
-    return {domain = domain, local_id = u64(local_id)}
+    return {
+        domain = domain,
+        local_id = u64(local_id),
+    }
 }
 
 // semantic_snapshot returns the immutable snapshot used for current routing.
@@ -75,6 +90,10 @@ semantic_begin :: proc(state: ^viewmodel.Ui_Semantic_Focus_State) -> bool {
     staging^.node_count = 0
     staging^.text_count = 0
     staging^.generation = 0
+    staging^.lookup_probes = 0
+    for &slot in staging^.identity_index {
+        slot = 0
+    }
     state^.staging_active = true
     state^.staging_rejected = false
     state^.staging_accordion_parent = {}
@@ -86,21 +105,13 @@ semantic_begin :: proc(state: ^viewmodel.Ui_Semantic_Focus_State) -> bool {
 semantic_node_index :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     id: viewmodel.Ui_Node_Id) -> int {
-    if snapshot == nil {
-        return -1
-    }
-    for index in 0..<snapshot^.node_count {
-        if snapshot^.nodes[index].id == id {
-            return index
-        }
-    }
-    return -1
+    return viewmodel.ui_semantic_snapshot_find(snapshot, id)
 }
 
 // semantic_node_text returns one validated text span owned by its snapshot.
 semantic_node_text :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
-    offset: u32, length: u16) -> string {
+    offset, length: u32) -> string {
     if snapshot == nil {
         return ""
     }
@@ -132,7 +143,7 @@ semantic_registration_status :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     registration: viewmodel.Ui_Semantic_Node_Registration) ->
     viewmodel.Ui_Semantic_Status {
-    empty_id := viewmodel.Ui_Node_Id{}
+    empty_id: viewmodel.Ui_Node_Id = {}
     if registration.node.id == empty_id {
         return .Invalid_Id
     }
@@ -144,18 +155,14 @@ semantic_registration_status :: proc(
        !utf8.valid_string(registration.placeholder) {
         return .Invalid_Utf8
     }
-    if len(registration.label) > int(max(u16)) ||
-       len(registration.value) > int(max(u16)) ||
-       len(registration.placeholder) > int(max(u16)) {
+    required_text := u64(len(registration.label)) + u64(len(registration.value)) +
+        u64(len(registration.placeholder))
+    if required_text > u64(max(u32)) ||
+        u64(snapshot^.text_count) > u64(max(u32)) - required_text {
         return .Text_Capacity
     }
-    if snapshot^.node_count >= viewmodel.UI_SEMANTIC_NODE_CAPACITY {
+    if snapshot^.node_count == max(int) {
         return .Node_Capacity
-    }
-    required_text := len(registration.label) + len(registration.value) +
-        len(registration.placeholder)
-    if required_text > viewmodel.UI_SEMANTIC_TEXT_CAPACITY - snapshot^.text_count {
-        return .Text_Capacity
     }
     return .Ok
 }
@@ -176,23 +183,39 @@ semantic_register_node :: proc(
     if status != .Ok {
         return semantic_reject(state, status, registration.node.id)
     }
+    required_text := snapshot^.text_count + len(registration.label) +
+        len(registration.value) + len(registration.placeholder)
+    if !viewmodel.ui_semantic_snapshot_init(snapshot) ||
+        !viewmodel.ui_semantic_snapshot_reserve_nodes(
+            snapshot, snapshot^.node_count + 1) ||
+        !viewmodel.ui_semantic_snapshot_reserve_text(snapshot, required_text) {
+        return semantic_reject(state, .Allocation_Failed, registration.node.id)
+    }
+    semantic_copy_registration(snapshot, registration)
+    return .Ok
+}
+
+// Copy admitted text and update the identity index only after all growth succeeds.
+semantic_copy_registration :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    registration: viewmodel.Ui_Semantic_Node_Registration) {
     node := registration.node
     node.label_offset = u32(snapshot^.text_count)
-    node.label_length = u16(len(registration.label))
+    node.label_length = u32(len(registration.label))
     copy(snapshot^.text[snapshot^.text_count:], transmute([]u8)registration.label)
     snapshot^.text_count += len(registration.label)
     node.value_offset = u32(snapshot^.text_count)
-    node.value_length = u16(len(registration.value))
+    node.value_length = u32(len(registration.value))
     copy(snapshot^.text[snapshot^.text_count:], transmute([]u8)registration.value)
     snapshot^.text_count += len(registration.value)
     node.placeholder_offset = u32(snapshot^.text_count)
-    node.placeholder_length = u16(len(registration.placeholder))
+    node.placeholder_length = u32(len(registration.placeholder))
     copy(snapshot^.text[snapshot^.text_count:],
         transmute([]u8)registration.placeholder)
     snapshot^.text_count += len(registration.placeholder)
     snapshot^.nodes[snapshot^.node_count] = node
+    viewmodel.ui_semantic_snapshot_index_node(snapshot, snapshot^.node_count)
     snapshot^.node_count += 1
-    return .Ok
 }
 
 // semantic_control_parent resolves the active accordion panel when applicable.
@@ -220,7 +243,8 @@ semantic_control_reveal :: proc(
         clip = uilayout.stack_panel_clamp_x(uilayout.stack_panel_clamp_y(clip,
             geometry.Rectangle(state^.staging_accordion_clip)),
             geometry.Rectangle(state^.staging_accordion_clip))
-        if !geometry.rectangles_intersect(geometry.Rectangle(control.bounds), clip) {
+        if control.role != .Tree_Item &&
+            !geometry.rectangles_intersect(geometry.Rectangle(control.bounds), clip) {
             states -= {.Visible, .Focusable, .Tab_Stop}
         }
     }
@@ -249,9 +273,12 @@ semantic_register_control :: proc(
             traversal_order = control.traversal_order,
             bounds = control.bounds,
             clip_bounds = geometry.Rectangle(clip),
+            text_input_area = control.text_input_area,
             numeric_range = control.numeric_range,
-            text_cursor_byte = u16(max(0, control.text_cursor_byte)),
-            text_anchor_byte = u16(max(0, control.text_anchor_byte)),
+            text_cursor_byte = u32(
+                clamp(control.text_cursor_byte, 0, len(control.value))),
+            text_anchor_byte = u32(
+                clamp(control.text_anchor_byte, 0, len(control.value))),
             text_present = control.text_present,
             level = control.level,
             position_in_set = control.position_in_set,
@@ -265,7 +292,7 @@ semantic_register_control :: proc(
 
 // semantic_node_is_focus_candidate reports whether a published node admits focus.
 semantic_node_is_focus_candidate :: proc(node: viewmodel.Ui_Semantic_Node) -> bool {
-    required := viewmodel.Ui_Node_State{.Visible, .Enabled, .Focusable}
+    required: viewmodel.Ui_Node_State = {.Visible, .Enabled, .Focusable}
     return node.states & required == required
 }
 
@@ -282,7 +309,10 @@ semantic_validate_snapshot :: proc(
     if snapshot == nil {
         return .Invalid_Argument, {}
     }
-    root_parent := viewmodel.Ui_Node_Id{}
+    root_parent: viewmodel.Ui_Node_Id = {}
+    for &slot in snapshot^.traversal_index {
+        slot = 0
+    }
     for node, index in snapshot^.nodes[:snapshot^.node_count] {
         if node.parent != root_parent &&
              semantic_node_index(snapshot, node.parent) < 0 {
@@ -295,15 +325,68 @@ semantic_validate_snapshot :: proc(
         if !semantic_node_is_tab_stop(node) {
             continue
         }
-        for prior in snapshot^.nodes[:index] {
-            if semantic_node_is_tab_stop(prior) &&
-                 prior.region == node.region &&
-                 prior.traversal_order == node.traversal_order {
-                return .Traversal_Collision, node.id
+        if !semantic_index_traversal(snapshot, index) {
+            return .Traversal_Collision, node.id
+        }
+    }
+    return semantic_validate_parent_chains(snapshot)
+}
+
+// Mark parent chains iteratively so malformed hierarchies cannot trap focus repair.
+semantic_validate_parent_chains :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot) ->
+    (viewmodel.Ui_Semantic_Status, viewmodel.Ui_Node_Id) {
+    marks := snapshot^.traversal_index[:snapshot^.node_count]
+    for &mark in marks {
+        mark = 0
+    }
+    empty_id: viewmodel.Ui_Node_Id = {}
+    for start in 0..<snapshot^.node_count {
+        index := start
+        for index >= 0 && marks[index] == 0 {
+            marks[index] = 1
+            parent := snapshot^.nodes[index].parent
+            index = -1
+            if parent != empty_id {
+                index = semantic_node_index(snapshot, parent)
+            }
+        }
+        if index >= 0 && marks[index] == 1 {
+            return .Missing_Parent, snapshot^.nodes[index].id
+        }
+        index = start
+        for index >= 0 && marks[index] == 1 {
+            marks[index] = 2
+            parent := snapshot^.nodes[index].parent
+            index = -1
+            if parent != empty_id {
+                index = semantic_node_index(snapshot, parent)
             }
         }
     }
     return .Ok, {}
+}
+
+// Detect tab-order collisions in linear expected work without pairwise scans.
+semantic_index_traversal :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot, index: int) -> bool {
+    node := snapshot^.nodes[index]
+    key: viewmodel.Ui_Node_Id = {
+        local_id = u64(node.traversal_order),
+        generation = u64(node.region),
+    }
+    mask := len(snapshot^.traversal_index) - 1
+    slot := int(viewmodel.ui_semantic_identity_hash(key) & u64(mask))
+    for snapshot^.traversal_index[slot] != 0 {
+        prior := snapshot^.nodes[snapshot^.traversal_index[slot] - 1]
+        if prior.region == node.region &&
+            prior.traversal_order == node.traversal_order {
+            return false
+        }
+        slot = (slot + 1) & mask
+    }
+    snapshot^.traversal_index[slot] = index + 1
+    return true
 }
 
 // semantic_tab_stop_before reports explicit global traversal order.
@@ -408,14 +491,22 @@ semantic_command_requested :: proc(
 semantic_simple_action_capability :: proc(
     kind: viewmodel.Ui_Focus_Command_Kind) -> viewmodel.Ui_Node_Action {
     #partial switch kind {
-    case .Activate: return .Activate
-    case .Toggle: return .Toggle
-    case .Increment: return .Increment
-    case .Decrement: return .Decrement
-    case .Select: return .Select
-    case .Expand: return .Expand
-    case .Collapse: return .Collapse
-    case .Show_Context_Menu: return .Show_Context_Menu
+    case .Activate:
+        return .Activate
+    case .Toggle:
+        return .Toggle
+    case .Increment:
+        return .Increment
+    case .Decrement:
+        return .Decrement
+    case .Select:
+        return .Select
+    case .Expand:
+        return .Expand
+    case .Collapse:
+        return .Collapse
+    case .Show_Context_Menu:
+        return .Show_Context_Menu
     }
     return .Focus
 }
@@ -426,7 +517,10 @@ semantic_simple_external_action :: proc(
     target: viewmodel.Ui_Node_Id, kind: viewmodel.Ui_Focus_Command_Kind) -> bool {
     required_action := semantic_simple_action_capability(kind)
     if required_action != .Focus && required_action in node.actions {
-        return semantic_append_command(state, {target = target, kind = kind})
+        return semantic_append_command(state, {
+            target = target,
+            kind = kind,
+        })
     }
     return false
 }
@@ -442,11 +536,17 @@ semantic_external_scroll_action :: proc(
             amount = -1
         }
         return semantic_append_command(state, {
-            target = target, kind = kind, amount = amount})
+            target = target,
+            kind = kind,
+            amount = amount,
+        })
     }
     if kind == .Set_Scroll_Value && .Scroll in node.actions {
         return semantic_append_command(state, {
-            target = target, kind = kind, numeric_value = numeric_value})
+            target = target,
+            kind = kind,
+            numeric_value = numeric_value,
+        })
     }
     return false
 }
@@ -466,7 +566,7 @@ semantic_apply_external_action :: proc(
         return false
     }
     node := snapshot^.nodes[index]
-    required_states := viewmodel.Ui_Node_State{.Visible, .Enabled, .Focusable}
+    required_states: viewmodel.Ui_Node_State = {.Visible, .Enabled, .Focusable}
     if node.states & required_states != required_states {
         return false
     }
@@ -479,7 +579,10 @@ semantic_apply_external_action :: proc(
     }
     if kind == .Set_Value && .Set_Value in node.actions {
         return semantic_append_command(state, {
-            target = target, kind = kind, numeric_value = numeric_value})
+            target = target,
+            kind = kind,
+            numeric_value = numeric_value,
+        })
     }
     if semantic_external_scroll_action(state, node, target, kind, numeric_value) {
         return true
@@ -501,13 +604,17 @@ semantic_apply_external_text_action :: proc(
         return false
     }
     node := snapshot^.nodes[index]
-    required := viewmodel.Ui_Node_State{.Visible, .Enabled, .Focusable}
+    required: viewmodel.Ui_Node_State = {.Visible, .Enabled, .Focusable}
     if node.states & required != required {
         return false
     }
-    command := viewmodel.Ui_Focus_Command{target = input.target, kind = input.kind,
-        payload_length = u16(len(input.payload)), selection_anchor = input.anchor,
-        selection_focus = input.focus}
+    command: viewmodel.Ui_Focus_Command = {
+        target = input.target,
+        kind = input.kind,
+        payload_length = u16(len(input.payload)),
+        selection_anchor = input.anchor,
+        selection_focus = input.focus,
+    }
     if input.kind == .Replace_Selected_Text &&
        .Replace_Selected_Text in node.actions {
         copy(command.payload[:len(input.payload)], transmute([]u8)input.payload)
@@ -643,11 +750,16 @@ semantic_tree_command :: proc(
         return .None
     }
     #partial switch key {
-    case .Up: return .Tree_Previous
-    case .Down: return .Tree_Next
-    case .Home: return .Tree_First
-    case .End: return .Tree_Last
-    case .Enter: return .Select
+    case .Up:
+        return .Tree_Previous
+    case .Down:
+        return .Tree_Next
+    case .Home:
+        return .Tree_First
+    case .End:
+        return .Tree_Last
+    case .Enter:
+        return .Select
     }
     return .None
 }
@@ -662,6 +774,10 @@ semantic_command_for_event :: proc(
     if .Control in event.modifiers || .Alt in event.modifiers ||
         .Super in event.modifiers {
         return .None, 0
+    }
+    if node.id.domain == .Library_Action && event.kind == .Press &&
+        event.key == .Escape {
+        return .Dismiss, 0
     }
     #partial switch node.role {
     case .Button, .Accordion_Header, .Menu_Item:
@@ -708,7 +824,10 @@ semantic_route_traversal :: proc(
     state^.last_region = node.region
     state^.last_traversal_order = node.traversal_order
     return semantic_append_command(state, {
-        target = node.id, kind = .Focus, event_index = u16(event_index)})
+        target = node.id,
+        kind = .Focus,
+        event_index = u16(event_index),
+    })
 }
 
 // semantic_route_focused_command routes one non-traversal event to current focus.
@@ -727,15 +846,19 @@ semantic_route_focused_command :: proc(
         return
     }
     _ = semantic_append_command(state, {
-        target = state^.logical_focus, kind = kind, amount = amount,
-        event_index = u16(event_index)})
+        target = state^.logical_focus,
+        kind = kind,
+        amount = amount,
+        event_index = u16(event_index),
+    })
 }
 
 // semantic_route_keyboard claims traversal and emits bounded role commands in order.
 semantic_route_keyboard :: proc(
     state: ^viewmodel.Ui_Semantic_Focus_State,
     frame: input.Input_Frame,
-    terminal_owns_keyboard: bool = false) -> input.Input_Event_Claim_State {
+    terminal_owns_keyboard: bool = false,
+    composing: bool = false) -> input.Input_Event_Claim_State {
     claims: input.Input_Event_Claim_State
     if state == nil {
         return claims
@@ -743,7 +866,13 @@ semantic_route_keyboard :: proc(
     state^.window_focused = frame.window_focused
     state^.command_count = 0
     snapshot := semantic_snapshot(state)
+    composition_active := composing
     for _, event_index in frame.events {
+        if input.input_event_composition_owns_key(
+            frame.events[event_index], &composition_active) {
+            _ = input.input_event_claim(frame, event_index, &claims)
+            continue
+        }
         if semantic_route_traversal(state, frame, event_index,
             terminal_owns_keyboard, &claims) {
             continue
@@ -777,18 +906,103 @@ semantic_legacy_focus :: proc(
         return {}, true
     }
     if node.role == .Terminal || node.id.domain == .Terminal {
-        return {kind = .Terminal}, true
+        return {
+            kind = .Terminal,
+        }, true
     }
     if node.role == .Document || node.id.domain == .Presentation {
-        return {kind = .Presentation}, true
+        return {
+            kind = .Presentation,
+        }, true
+    }
+    if node.id.domain == .Builder {
+        return {
+            kind = .Builder,
+        }, true
     }
     if node.role == .Input {
-        return {kind = .Input_Box, id = int(node.id.local_id)}, true
+        return {
+            kind = .Input_Box,
+            id = int(node.id.local_id),
+        }, true
     }
     if node.id.domain == .Animation_Control {
         return {}, true
     }
-    return {kind = .Accordion}, true
+    return {
+        kind = .Accordion,
+    }, true
+}
+
+// Check whether one semantic node belongs to the routed top-level hover surface.
+semantic_hover_node_matches_target :: proc(
+    node: viewmodel.Ui_Semantic_Node,
+    target: viewmodel.Ui_Interaction_Target) -> bool {
+    #partial switch target.kind {
+    case .Splitter:
+        return node.id.domain == .Application &&
+            node.id.local_id == u64(target.id)
+    case .Control:
+        if target.focus.kind == .None {
+            return node.id.domain == .Animation_Control &&
+                node.id.local_id == u64(target.id)
+        }
+        if target.focus.kind == .Builder {
+            return node.id.domain == .Builder
+        }
+        return target.focus.kind == .Input_Box && node.role == .Input
+    case .Panel_Content:
+        #partial switch target.focus.kind {
+        case .Accordion:
+            return node.region == .Accordion_Headers ||
+                node.region == .Accordion_Content
+        case .Presentation:
+            return node.id.domain == .Presentation
+        case .Terminal:
+            return node.id.domain == .Terminal || node.role == .Terminal
+        case .Builder:
+            return node.id.domain == .Builder
+        }
+    }
+    return false
+}
+
+// Find the topmost visible, clipped focus target in the routed hover surface.
+semantic_hover_focus_candidate :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    hover: Semantic_Hover_Focus_Input) -> int {
+    for offset in 0..<snapshot^.node_count {
+        index := snapshot^.node_count - offset - 1
+        node := snapshot^.nodes[index]
+        if .Visible not_in node.states || .Focusable not_in node.states ||
+            !semantic_hover_node_matches_target(node, hover.pointer_target) ||
+            !geometry.rectangle_contains(node.bounds, hover.position) ||
+            !geometry.rectangle_contains(node.clip_bounds, hover.position) {
+            continue
+        }
+        return index
+    }
+    return -1
+}
+
+// Apply pointer-origin focus only after the staging tree has passed validation.
+semantic_apply_hover_focus :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State,
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    hover: Semantic_Hover_Focus_Input) {
+    if !hover.enabled || !hover.window_focused || !hover.pointer_moved ||
+        hover.pointer_captured || hover.modal_routing {
+        return
+    }
+    index := semantic_hover_focus_candidate(snapshot, hover)
+    if index < 0 || !semantic_node_is_focus_candidate(snapshot^.nodes[index]) {
+        return
+    }
+    node := snapshot^.nodes[index]
+    state^.logical_focus = node.id
+    state^.focus_origin = .Pointer
+    state^.last_region = node.region
+    state^.last_traversal_order = node.traversal_order
 }
 
 // semantic_nearest_candidate finds the next, then prior, candidate in one local order.
@@ -868,7 +1082,7 @@ semantic_find_repair_candidate :: proc(
         return replacement
     }
     previous_node := previous^.nodes[previous_index]
-    empty_id := viewmodel.Ui_Node_Id{}
+    empty_id: viewmodel.Ui_Node_Id = {}
     if previous_node.parent != empty_id {
         sibling := semantic_nearest_candidate(current, previous_node, true)
         if sibling >= 0 {
@@ -891,7 +1105,7 @@ semantic_find_repair_candidate :: proc(
 semantic_reconcile_focus :: proc(
     state: ^viewmodel.Ui_Semantic_Focus_State,
     current, previous: ^viewmodel.Ui_Semantic_Snapshot) {
-    empty_id := viewmodel.Ui_Node_Id{}
+    empty_id: viewmodel.Ui_Node_Id = {}
     if state^.logical_focus == empty_id {
         return
     }
@@ -932,7 +1146,8 @@ semantic_refresh_focus_visible :: proc(
 
 // semantic_publish validates, reconciles, and atomically commits the staging snapshot.
 semantic_publish :: proc(
-    state: ^viewmodel.Ui_Semantic_Focus_State) -> viewmodel.Ui_Semantic_Status {
+    state: ^viewmodel.Ui_Semantic_Focus_State,
+    hover: Semantic_Hover_Focus_Input = {}) -> viewmodel.Ui_Semantic_Status {
     staging := semantic_staging_snapshot(state)
     if staging == nil {
         return .Not_Staging
@@ -947,10 +1162,14 @@ semantic_publish :: proc(
         state^.staging_active = false
         return status
     }
+    semantic_apply_hover_focus(state, staging, hover)
     previous := semantic_snapshot(state)
     semantic_reconcile_focus(state, staging, previous)
     semantic_refresh_focus_visible(state, staging)
-    staging^.generation = previous^.generation + 1
+    staging^.generation = previous^.generation
+    if !semantic_snapshots_equal(staging, previous) {
+        staging^.generation += 1
+    }
     state^.committed_index = state^.staging_index
     state^.staging_active = false
     state^.diagnostics.node_high_water = max(
@@ -960,4 +1179,24 @@ semantic_publish :: proc(
     state^.diagnostics.last_rejection = .Ok
     state^.diagnostics.offending_id = {}
     return .Ok
+}
+
+// Compare populated content only; retained capacities and lookup work are not output.
+semantic_snapshots_equal :: proc(
+    first, second: ^viewmodel.Ui_Semantic_Snapshot) -> bool {
+    if first^.node_count != second^.node_count ||
+        first^.text_count != second^.text_count {
+        return false
+    }
+    for node, index in first^.nodes[:first^.node_count] {
+        if node != second^.nodes[index] {
+            return false
+        }
+    }
+    for value, index in first^.text[:first^.text_count] {
+        if value != second^.text[index] {
+            return false
+        }
+    }
+    return true
 }

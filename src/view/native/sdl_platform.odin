@@ -41,6 +41,13 @@ Sdl_Frame_Result :: enum u8 {
     Failed,
 }
 
+// Sdl_Frame_Admission reports target readiness without claiming a presentation occurred.
+Sdl_Frame_Admission :: enum u8 {
+    Ready,
+    Unavailable,
+    Failed,
+}
+
 // Sdl_Window_Metrics records one stable logical and physical window observation.
 Sdl_Window_Metrics :: struct {
     window_width: int,
@@ -59,7 +66,11 @@ Sdl_Input_Diagnostics :: struct {
     key_events: u64,
     unmapped_key_events: u64,
     text_runes: u64,
+    text_commits: u64,
+    text_preedit_events: u64,
     invalid_text_events: u64,
+    oversized_text_events: u64,
+    unowned_text_events: u64,
     button_events: u64,
     wheel_events: u64,
     focus_events: u64,
@@ -111,12 +122,21 @@ SDL_CAPTURE_COMPLETION_OPERATIONS :: Sdl_Capture_Completion_Operations{
     release_fence = sdl_capture_release_fence,
 }
 
+// Sdl_World_Capture owns optional targets for one frame's sealed world command prefix.
+Sdl_World_Capture :: struct {
+    requested: bool,
+    ready: bool,
+    targets: Sdl_Scene_Targets,
+}
+
 // Sdl_Platform owns display-thread native state for one window session.
 Sdl_Platform :: struct {
     window: ^sdl.Window,
+    collection_dialog: Sdl_File_Dialog,
     device: ^sdl.GPUDevice,
     scene_target: ^sdl.GPUTexture,
     multisample_target: ^sdl.GPUTexture,
+    world_capture: Sdl_World_Capture,
     default_cursor: ^sdl.Cursor,
     text_cursor: ^sdl.Cursor,
     resize_ew_cursor: ^sdl.Cursor,
@@ -130,6 +150,9 @@ Sdl_Platform :: struct {
     close_requested: bool,
     resize_pending: bool,
     text_input_active: bool,
+    text_input_area: sdl.Rect,
+    text_input_cursor: int,
+    text_input_area_valid: bool,
     window_focused: bool,
     accessibility_admission_attempted: bool,
     window_show_attempted: bool,
@@ -137,6 +160,7 @@ Sdl_Platform :: struct {
     unavailable_frames: u64,
     input_diagnostics: Sdl_Input_Diagnostics,
     motion: Sdl_Motion_Preference,
+    contrast: Sdl_Contrast_Preference,
     accessibility_process_state: native_accessibility.Adapter_Process_State,
     accessibility: native_accessibility.Adapter,
 }
@@ -173,10 +197,33 @@ Sdl_Scene_Targets :: struct {
     multisample: ^sdl.GPUTexture,
 }
 
+// Sdl_Scene_Target_Operations isolates transactional target admission, not frame scheduling.
+Sdl_Scene_Target_Operations :: struct {
+    metrics: proc(window: ^sdl.Window) -> (Sdl_Window_Metrics, bool),
+    create: proc(device: ^sdl.GPUDevice, width, height: u32,
+        samples: sdl.GPUSampleCount) -> Sdl_Scene_Targets,
+    wait: proc(device: ^sdl.GPUDevice) -> bool,
+    release: proc(device: ^sdl.GPUDevice, scene, multisample: ^sdl.GPUTexture),
+}
+
+SDL_SCENE_TARGET_OPERATIONS :: Sdl_Scene_Target_Operations{
+    metrics = sdl_platform_metrics,
+    create = sdl_scene_targets_create,
+    wait = sdl_scene_target_wait,
+    release = sdl_scene_targets_release,
+}
+
 SDL_WINDOWS_ACCESSIBILITY_OPERATIONS :: Sdl_Windows_Accessibility_Operations{
     hwnd = sdl_windows_native_hwnd,
     publish = sdl_windows_native_publish,
     show = sdl_windows_native_show,
+}
+
+// Retire operation-scoped PNG targets after readback or any failed frame submission.
+sdl_world_capture_release :: proc(platform: ^Sdl_Platform) {
+    sdl_scene_targets_release(platform.device, platform.world_capture.targets.scene,
+        platform.world_capture.targets.multisample)
+    platform.world_capture = {}
 }
 
 // sdl_scale_or_one normalizes failed SDL scale queries.
@@ -222,7 +269,8 @@ sdl_platform_metrics :: proc(window: ^sdl.Window) -> (Sdl_Window_Metrics, bool) 
     window_width, window_height: i32
     pixel_width, pixel_height: i32
     if window == nil || !sdl.GetWindowSize(window, &window_width, &window_height) ||
-       !sdl.GetWindowSizeInPixels(window, &pixel_width, &pixel_height) {
+       !sdl.GetWindowSizeInPixels(window, &pixel_width, &pixel_height) ||
+       window_width <= 0 || window_height <= 0 || pixel_width <= 0 || pixel_height <= 0 {
         return {}, false
     }
     pixel_density := sdl_scale_or_one(sdl.GetWindowPixelDensity(window))
@@ -281,10 +329,14 @@ sdl_scene_sample_count :: proc(
 // sdl_scene_sample_count_value returns the physical sample count for diagnostics.
 sdl_scene_sample_count_value :: proc(sample_count: sdl.GPUSampleCount) -> int {
     switch sample_count {
-    case ._1: return 1
-    case ._2: return 2
-    case ._4: return 4
-    case ._8: return 8
+    case ._1:
+        return 1
+    case ._2:
+        return 2
+    case ._4:
+        return 4
+    case ._8:
+        return 8
     }
     return 1
 }
@@ -303,7 +355,7 @@ sdl_scene_multisample_target_create :: proc(
 sdl_scene_targets_create :: proc(
     device: ^sdl.GPUDevice, width, height: u32,
     sample_count: sdl.GPUSampleCount) -> Sdl_Scene_Targets {
-    targets := Sdl_Scene_Targets{
+    targets: Sdl_Scene_Targets = {
         scene = sdl_scene_target_create(device, width, height, ._1),
     }
     if targets.scene == nil {
@@ -331,51 +383,65 @@ sdl_scene_targets_release :: proc(
 }
 
 // sdl_platform_refresh_target atomically replaces a mismatched scene target.
-sdl_platform_refresh_target :: proc(platform: ^Sdl_Platform) -> bool {
-    metrics, ok := sdl_platform_metrics(platform^.window)
+sdl_platform_refresh_target :: proc(
+    platform: ^Sdl_Platform, operations := SDL_SCENE_TARGET_OPERATIONS) -> bool {
+    metrics, ok := operations.metrics(platform^.window)
     if !ok {
         return false
     }
-    platform^.metrics = metrics
     width := u32(metrics.pixel_width)
     height := u32(metrics.pixel_height)
     if platform^.scene_target != nil && platform^.scene_width == width &&
        platform^.scene_height == height {
+        platform^.metrics = metrics
         platform^.resize_pending = false
         return true
     }
-    candidate := sdl_scene_targets_create(
+    candidate := operations.create(
         platform^.device, width, height, platform^.sample_count)
     if candidate.scene == nil {
        return false
     }
     if platform^.scene_target != nil {
-        if !sdl.WaitForGPUIdle(platform^.device) {
-            sdl_scene_targets_release(
+        if !operations.wait(platform^.device) {
+            operations.release(
                 platform^.device, candidate.scene, candidate.multisample)
             return false
         }
-        sdl_scene_targets_release(platform^.device, platform^.scene_target,
+        operations.release(platform^.device, platform^.scene_target,
             platform^.multisample_target)
     }
     platform^.scene_target = candidate.scene
     platform^.multisample_target = candidate.multisample
-    platform^.scene_width = width
-    platform^.scene_height = height
+    platform^.scene_width, platform^.scene_height = width, height
+    platform^.metrics = metrics
     platform^.resize_pending = false
     return true
+}
+
+// sdl_scene_target_wait retains the conservative global fence until resize stall acceptance is measured.
+sdl_scene_target_wait :: proc(device: ^sdl.GPUDevice) -> bool {
+    return sdl.WaitForGPUIdle(device)
 }
 
 // sdl_scene_color_target_info resolves optional MSAA into the capture target.
 sdl_scene_color_target_info :: proc(
     platform: ^Sdl_Platform, clear_color: sdl.FColor) -> sdl.GPUColorTargetInfo {
     if platform^.multisample_target == nil {
-        return {texture = platform^.scene_target, clear_color = clear_color,
-            load_op = .CLEAR, store_op = .STORE}
+        return {
+            texture = platform^.scene_target,
+            clear_color = clear_color,
+            load_op = .CLEAR,
+            store_op = .STORE,
+        }
     }
-    return {texture = platform^.multisample_target,
-        clear_color = clear_color, load_op = .CLEAR, store_op = .RESOLVE,
-        resolve_texture = platform^.scene_target}
+    return {
+        texture = platform^.multisample_target,
+        clear_color = clear_color,
+        load_op = .CLEAR,
+        store_op = .RESOLVE,
+        resolve_texture = platform^.scene_target,
+    }
 }
 
 // sdl_swapchain_acquire acquires one command buffer and its presentation image.
@@ -395,14 +461,38 @@ sdl_swapchain_acquire :: proc(
     return image, true
 }
 
-// sdl_platform_present_draw submits one bounded encoded scene and swapchain blit.
-sdl_platform_present_draw :: proc(
-    platform: ^Sdl_Platform, runtime: ^Sdl_Draw_Runtime,
-    encoder: ^Draw_Encoder, clear_color: sdl.FColor) -> Sdl_Frame_Result {
-    if platform^.resize_pending && !sdl_platform_refresh_target(platform) {
+// sdl_platform_prepare_frame admits a complete target and metrics before any frame encoding.
+sdl_platform_prepare_frame :: proc(platform: ^Sdl_Platform) -> Sdl_Frame_Admission {
+    if .MINIMIZED in sdl.GetWindowFlags(platform^.window) {
+        return .Unavailable
+    }
+    metrics, ok := sdl_platform_metrics(platform^.window)
+    if !ok {
         platform^.unavailable_frames += 1
         return .Unavailable
     }
+    changed := metrics != platform^.metrics
+    if changed {
+        platform^.resize_pending = true
+    }
+    if platform^.resize_pending && !sdl_platform_refresh_target(platform) {
+        log.errorf("sdl_frame_target_admission_failed error=%s", sdl.GetError())
+        return .Failed
+    }
+    if changed {
+        log.debugf("sdl_frame_extent_admitted logical=%dx%d pixels=%dx%d target=%dx%d",
+            platform^.metrics.logical_width, platform^.metrics.logical_height,
+            platform^.metrics.pixel_width, platform^.metrics.pixel_height,
+            platform^.scene_width, platform^.scene_height)
+    }
+    return .Ready
+}
+
+// sdl_platform_present_draw submits one bounded scene and final presentation.
+sdl_platform_present_draw :: proc(
+    platform: ^Sdl_Platform, runtime: ^Sdl_Draw_Runtime,
+    encoder: ^Draw_Encoder, clear_color: sdl.FColor,
+    magnifier: Sdl_Magnifier_Presentation) -> Sdl_Frame_Result {
     command_buffer: ^sdl.GPUCommandBuffer
     image, acquired := sdl_swapchain_acquire(platform, &command_buffer)
     if !acquired {
@@ -415,8 +505,16 @@ sdl_platform_present_draw :: proc(
         }
         return .Unavailable
     }
+    if image.width != platform^.scene_width || image.height != platform^.scene_height {
+        platform^.resize_pending = true
+        platform^.unavailable_frames += 1
+        if !sdl.CancelGPUCommandBuffer(command_buffer) {
+            return .Failed
+        }
+        return .Unavailable
+    }
     if !sdl_draw_submit(platform, runtime, encoder,
-        {command_buffer, image, clear_color}) {
+        {command_buffer, image, clear_color, magnifier}) {
         return .Failed
     }
     return .Presented
@@ -466,7 +564,7 @@ sdl_capture_copy_rgba8 :: proc(
 // sdl_capture_wait waits for one submitted capture fence through SDL.
 sdl_capture_wait :: proc(
     _: rawptr, device: ^sdl.GPUDevice, fence: ^sdl.GPUFence) -> bool {
-    fences := [1]^sdl.GPUFence{fence}
+    fences: [1]^sdl.GPUFence = {fence}
     return sdl.WaitForGPUFences(device, true, raw_data(fences[:]), len(fences))
 }
 
@@ -502,7 +600,9 @@ sdl_capture_complete :: proc(
         operations.user_data, completion.device, completion.fence)
     wait_started_at := sdl_time_ticks()
     if !operations.wait(
-        operations.user_data, completion.device, completion.fence) {return false}
+        operations.user_data, completion.device, completion.fence) {
+        return false
+    }
     wait_finished_at := sdl_time_ticks()
     mapped := operations.map_transfer(
         operations.user_data, completion.device, completion.transfer)
@@ -534,10 +634,16 @@ sdl_capture_submit_scene :: proc(
         _ = sdl.CancelGPUCommandBuffer(command_buffer)
         return nil
     }
-    sdl.DownloadFromGPUTexture(copy_pass, {texture = platform^.scene_target,
-        w = platform^.scene_width, h = platform^.scene_height, d = 1}, {
-        transfer_buffer = transfer, pixels_per_row = u32(layout.pitch_bytes / 4),
-        rows_per_layer = platform^.scene_height})
+    sdl.DownloadFromGPUTexture(copy_pass, {
+        texture = platform^.scene_target,
+        w = platform^.scene_width,
+        h = platform^.scene_height,
+        d = 1,
+    }, {
+        transfer_buffer = transfer,
+        pixels_per_row = u32(layout.pitch_bytes / 4),
+        rows_per_layer = platform^.scene_height,
+    })
     sdl.EndGPUCopyPass(copy_pass)
     return sdl.SubmitGPUCommandBufferAndAcquireFence(command_buffer)
 }
@@ -559,7 +665,9 @@ sdl_platform_read_scene_rgba8 :: proc(
        return false
     }
     transfer := sdl.CreateGPUTransferBuffer(platform^.device, {
-        usage = .DOWNLOAD, size = u32(layout.transfer_bytes)})
+        usage = .DOWNLOAD,
+        size = u32(layout.transfer_bytes),
+    })
     if transfer == nil {
        return false
     }
@@ -629,12 +737,17 @@ sdl_platform_destroy :: proc(platform: ^Sdl_Platform) {
     if platform == nil {
         return
     }
+    sdl_contrast_native_destroy(&platform^.contrast)
     diagnostics := platform^.input_diagnostics
     log.infof(
-        "sdl_input_summary keys=%d unmapped=%d text=%d invalid_text=%d " +
-        "buttons=%d wheels=%d focus=%d overflows=%d",
+        "sdl_input_summary keys=%d unmapped=%d text_runes=%d commits=%d " +
+        "preedit=%d invalid_text=%d oversized_text=%d unowned_text=%d " +
+        "buttons=%d " +
+        "wheels=%d focus=%d overflows=%d",
         diagnostics.key_events, diagnostics.unmapped_key_events,
-        diagnostics.text_runes, diagnostics.invalid_text_events,
+        diagnostics.text_runes, diagnostics.text_commits,
+        diagnostics.text_preedit_events, diagnostics.invalid_text_events,
+        diagnostics.oversized_text_events, diagnostics.unowned_text_events,
         diagnostics.button_events, diagnostics.wheel_events,
         diagnostics.focus_events, diagnostics.event_overflows)
     if platform^.text_input_active && platform^.window != nil {
@@ -652,7 +765,6 @@ sdl_platform_destroy :: proc(platform: ^Sdl_Platform) {
         sdl_platform_destroy_cursors(platform)
         sdl.DestroyWindow(platform^.window)
     }
-    sdl.Quit()
     platform^ = {}
 }
 
@@ -848,6 +960,12 @@ sdl_platform_log_ready :: proc(
         platform^.metrics.window_height, platform^.metrics.pixel_width,
         platform^.metrics.pixel_height, platform^.metrics.pixel_density,
         platform^.metrics.display_scale, platform^.metrics.content_scale)
+}
+
+// Return the claimed window's swapchain format for the final presentation pipeline.
+sdl_platform_swapchain_format :: proc(
+    platform: ^Sdl_Platform) -> sdl.GPUTextureFormat {
+    return sdl.GetGPUSwapchainTextureFormat(platform^.device, platform^.window)
 }
 
 // sdl_platform_window_flags selects platform-specific initial visibility.

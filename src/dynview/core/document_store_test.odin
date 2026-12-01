@@ -81,13 +81,21 @@ document_parse_builds_are_isolated_from_store_state :: proc(t: ^testing.T) {
     defer free(document_result, context.temp_allocator)
     math_source := "x^2"
     document_source := "first $x$\n\nsecond"
-    tasks := [2]Dynview_Parse_Test_Task{
-        {source = math_source, generation = 31, result = math_result,
+    tasks: [2]Dynview_Parse_Test_Task = {
+        {
+            source = math_source,
+            generation = 31,
+            result = math_result,
             key = document_store_key(math_source, 1, .Math, .Display,
-                document_store_source_hash(math_source))},
-        {source = document_source, generation = 31, result = document_result,
+                document_store_source_hash(math_source)),
+        },
+        {
+            source = document_source,
+            generation = 31,
+            result = document_result,
             key = document_store_key(document_source, 1, .Document, .Display,
-                document_store_source_hash(document_source))},
+                document_store_source_hash(document_source)),
+        },
     }
     before := document_store_diagnostics(&store)
     document_parse_test_run_concurrently(&tasks)
@@ -293,6 +301,36 @@ document_store_resolves_semantic_document_blocks :: proc(t: ^testing.T) {
         uintptr(align_of(dynparse.Tex_Document_Inline)), uintptr(0))
 }
 
+// Verify immutable interning preserves reference targets attached to label inlines.
+@(test)
+document_store_preserves_exercise_link_metadata :: proc(t: ^testing.T) {
+    memory: animation_model.Animation_Memory
+    store: dynviewmodel.Dynview_Document_Store
+    testing.expect(t, document_store_test_init(&memory, &store, 23))
+    defer document_store_test_destroy(&memory, &store)
+    source := "Intro \\href{euclid:exercise/builtin/elements-i-1}{Do as Exercise}"
+
+    handle, status := document_store_intern(
+        &store, source, .Document, .Display)
+    document, resolve_status := document_store_resolve(&store, handle)
+
+    testing.expect_value(t, status, Dynview_Document_Status.Ok)
+    testing.expect_value(t, resolve_status, Dynview_Document_Status.Ok)
+    found := false
+    for item_inline in document.document_inlines {
+        if item_inline.link_id == 0 {
+            continue
+        }
+        found = true
+        target := document.text[
+            item_inline.link_target.offset:
+                item_inline.link_target.offset+item_inline.link_target.length]
+        testing.expect_value(t, string(target),
+            "euclid:exercise/builtin/elements-i-1")
+    }
+    testing.expect(t, found)
+}
+
 // Verify technical display rows resolve from aligned generation-owned storage.
 @(test)
 document_store_resolves_technical_display_rows :: proc(t: ^testing.T) {
@@ -487,7 +525,10 @@ document_store_rejects_stale_handles :: proc(t: ^testing.T) {
 
 //   Build a deterministic allocator that fails after its test-owned allowance.
 document_store_test_allocator :: proc(remaining: ^int) -> mem.Allocator {
-    return {procedure = document_store_test_allocator_proc, data = remaining}
+    return {
+        procedure = document_store_test_allocator_proc,
+        data = remaining,
+    }
 }
 
 //   Reject exhausted allocations while forwarding cleanup to the heap allocator.

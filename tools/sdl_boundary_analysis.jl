@@ -16,6 +16,7 @@ const SdlOwnerPolicy = @NamedTuple begin
 end
 
 const SDL_OWNER_POLICIES = SdlOwnerPolicy[
+    (path="src/app/desktop.odin", category="process SDL callback entry", count=1),
     (path="src/terminal/graphics/native/sdl_image.odin",
         category="Terminal static and animated image codec", count=2),
     (path="src/view/native/sdl_gif_encoder.odin",
@@ -26,11 +27,15 @@ const SDL_OWNER_POLICIES = SdlOwnerPolicy[
     (path="src/view/native/sdl_dust_pipeline.odin", category="GPU dust renderer", count=1),
     (path="src/view/native/sdl_stroke_pipeline.odin", category="GPU stroke renderer", count=1),
     (path="src/view/native/sdl_icon.odin", category="window icon", count=2),
+    (path="src/view/native/sdl_file_dialog.odin",
+        category="native file dialog service", count=1),
     (path="src/view/native/sdl_platform.odin", category="window and GPU shell", count=1),
     (path="src/view/native/sdl_services.odin", category="platform services", count=1),
     (path="src/view/native/sdl_timing.odin", category="display timing", count=1),
     (path="src/view/input/clipboard.odin", category="system clipboard", count=1),
     (path="src/view/input/backend/sdl_input.odin", category="display input backend", count=1),
+    (path="src/view/input/backend/sdl_event_inbox.odin",
+        category="bounded callback event handoff", count=1),
 ]
 
 """Return the stable Euclid SDL-boundary extension identity."""

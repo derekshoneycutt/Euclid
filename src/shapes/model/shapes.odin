@@ -58,6 +58,13 @@ Shape_Transform :: struct {
     previous_position: Vector3,
 }
 
+// Hold unit local-to-world rotations; world rotations compose on the left.
+// Identity is 1, not zero; the bridge transports explicit XYZW components.
+Shape_Orientation :: struct {
+    orientation: quaternion128,
+    previous_orientation: quaternion128,
+}
+
 // Hold current and previous parameters for one mutable planar arc.
 Shape_Arc :: struct {
     radius: f32,
@@ -153,6 +160,81 @@ Shape_Cycloid_Tool :: struct {
     previous_orientation_phase: f32,
 }
 
+// Hold current and previous parameters for one mutable analytic parabola.
+Shape_Parabola :: struct {
+    focal_distance: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    draw_parameter: f32,
+    previous_focal_distance: f32,
+    previous_rotation: f32,
+    previous_parameter_start: f32,
+    previous_parameter_finish: f32,
+    previous_draw_parameter: f32,
+}
+
+// Select intrinsic hyperbola branches; None is reserved for inactive tool contact.
+Hyperbola_Branches :: enum i32 {
+    None = -1,
+    Both = 0,
+    Positive = 1,
+    Negative = 2,
+}
+
+// Hold immutable ink selection and mutable common geometry for one hyperbola.
+Shape_Hyperbola :: struct {
+    branches: Hyperbola_Branches,
+    semimajor: f32,
+    semiminor: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    draw_parameter: f32,
+    previous_semimajor: f32,
+    previous_semiminor: f32,
+    previous_rotation: f32,
+    previous_parameter_start: f32,
+    previous_parameter_finish: f32,
+    previous_draw_parameter: f32,
+}
+
+// Hold the mutable pose and linkage dimensions for the permanent parabola tool.
+Shape_Parabola_Tool :: struct {
+    focal_distance: f32,
+    link_length: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    parameter: f32,
+    active: bool,
+    previous_focal_distance: f32,
+    previous_link_length: f32,
+    previous_rotation: f32,
+    previous_parameter_start: f32,
+    previous_parameter_finish: f32,
+    previous_parameter: f32,
+}
+
+// Hold the mutable pose and finite rail extent for the permanent hyperbola tool.
+Shape_Hyperbola_Tool :: struct {
+    semimajor: f32,
+    semiminor: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    parameter: f32,
+    rail_half_length: f32,
+    active_branches: Hyperbola_Branches,
+    previous_semimajor: f32,
+    previous_semiminor: f32,
+    previous_rotation: f32,
+    previous_parameter_start: f32,
+    previous_parameter_finish: f32,
+    previous_parameter: f32,
+    previous_rail_half_length: f32,
+}
+
 // Hold canonical presentation state for one renderable entity.
 Shape_Render_Style :: struct {
     color: Color,
@@ -177,6 +259,10 @@ Shape_Geometry_Kind :: enum u8 {
     Trochoid_Tool,
     Cycloid,
     Cycloid_Tool,
+    Parabola,
+    Hyperbola,
+    Parabola_Tool,
+    Hyperbola_Tool,
     Polygon,
     Pen,
     Compass,
@@ -246,6 +332,10 @@ Shape_Geometry :: struct {
         trochoid_tool: Shape_Trochoid_Tool_Geometry,
         cycloid: Shape_Cycloid_Geometry,
         cycloid_tool: Shape_Cycloid_Tool_Geometry,
+        parabola: struct {},
+        hyperbola: struct {},
+        parabola_tool: struct {},
+        hyperbola_tool: struct {},
         polygon: Shape_Polygon_Geometry,
         pen: Shape_Pen_Geometry,
         compass: Shape_Compass_Geometry,
@@ -376,6 +466,10 @@ Shape_Construction_Needs :: struct {
     trochoid_tools: int,
     cycloids: int,
     cycloid_tools: int,
+    parabolas: int,
+    hyperbolas: int,
+    parabola_tools: int,
+    hyperbola_tools: int,
     render_styles: int,
     active_features: int,
     geometries: int,
@@ -496,11 +590,16 @@ Shape_World :: struct {
     draw_cache: Shapes_Draw_Cache,
     registry: Shape_Registry,
     transforms: Shape_Component_Set(Shape_Transform),
+    orientations: Shape_Component_Set(Shape_Orientation),
     arcs: Shape_Component_Set(Shape_Arc),
     trochoids: Shape_Component_Set(Shape_Trochoid),
     trochoid_tools: Shape_Component_Set(Shape_Trochoid_Tool),
     cycloids: Shape_Component_Set(Shape_Cycloid),
     cycloid_tools: Shape_Component_Set(Shape_Cycloid_Tool),
+    parabolas: Shape_Component_Set(Shape_Parabola),
+    hyperbolas: Shape_Component_Set(Shape_Hyperbola),
+    parabola_tools: Shape_Component_Set(Shape_Parabola_Tool),
+    hyperbola_tools: Shape_Component_Set(Shape_Hyperbola_Tool),
     render_styles: Shape_Component_Set(Shape_Render_Style),
     active_features: Shape_Component_Set(Shape_Active_Feature),
     geometries: Shape_Component_Set(Shape_Geometry),
@@ -599,6 +698,94 @@ shape_cycloid_tool_is_valid :: proc(value: Shape_Cycloid_Tool) -> bool {
             value.parameter_finish, value.parameter)
 }
 
+// Validate one parabola domain and frontier, including its nonflat diamond limit.
+shape_parabola_is_valid :: proc(value: Shape_Parabola) -> bool {
+    if value.focal_distance <= 0 ||
+        !shape_scalar_is_finite(value.focal_distance) ||
+        !shape_scalar_is_finite(value.rotation) ||
+        !shape_scalar_is_finite(value.parameter_start) ||
+        !shape_scalar_is_finite(value.parameter_finish) ||
+        !shape_scalar_is_finite(value.draw_parameter) ||
+        value.parameter_start == value.parameter_finish {
+        return false
+    }
+    return shape_parameter_is_in_directed_domain(
+        value.parameter_start, value.parameter_finish, value.draw_parameter)
+}
+
+// Reject unknown selection values and empty selections on constructed shapes.
+hyperbola_branches_are_valid :: proc(
+    value: Hyperbola_Branches, allow_none := false) -> bool {
+    return value == .Both || value == .Positive || value == .Negative ||
+        (allow_none && value == .None)
+}
+
+// Select one analytic sign without changing the paired apparatus geometry.
+hyperbola_branch_is_selected :: proc(value: Hyperbola_Branches, branch: i32) -> bool {
+    return value == .Both || (value == .Positive && branch == 1) ||
+        (value == .Negative && branch == -1)
+}
+
+// Validate a complete hyperbola and its common finite directed frontier.
+shape_hyperbola_is_valid :: proc(value: Shape_Hyperbola) -> bool {
+    if !hyperbola_branches_are_valid(value.branches) ||
+        value.semimajor <= 0 || value.semiminor <= 0 ||
+        !shape_scalar_is_finite(value.semimajor) ||
+        !shape_scalar_is_finite(value.semiminor) ||
+        !shape_scalar_is_finite(value.rotation) ||
+        !shape_scalar_is_finite(value.parameter_start) ||
+        !shape_scalar_is_finite(value.parameter_finish) ||
+        !shape_scalar_is_finite(value.draw_parameter) ||
+        value.parameter_start == value.parameter_finish ||
+        max(math.abs(value.parameter_start), math.abs(value.parameter_finish)) > 4 {
+        return false
+    }
+    return shape_parameter_is_in_directed_domain(
+        value.parameter_start, value.parameter_finish, value.draw_parameter)
+}
+
+// Validate an Inwards-inspired tool whose fixed links remain nondegenerate.
+shape_parabola_tool_is_valid :: proc(value: Shape_Parabola_Tool) -> bool {
+    if value.focal_distance <= 0 || value.link_length <= 0 ||
+        !shape_scalar_is_finite(value.focal_distance) ||
+        !shape_scalar_is_finite(value.link_length) ||
+        !shape_scalar_is_finite(value.rotation) ||
+        !shape_scalar_is_finite(value.parameter_start) ||
+        !shape_scalar_is_finite(value.parameter_finish) ||
+        !shape_scalar_is_finite(value.parameter) ||
+        value.parameter_start == value.parameter_finish ||
+        !shape_parameter_is_in_directed_domain(
+            value.parameter_start, value.parameter_finish, value.parameter) {
+        return false
+    }
+    extent := max(math.abs(value.parameter_start), math.abs(value.parameter_finish))
+    half_diagonal := value.focal_distance * math.sqrt(1 + extent * extent)
+    return value.link_length > half_diagonal * 1.01
+}
+
+// Validate one finite X-rail instrument and guarantee both carriages fit.
+shape_hyperbola_tool_is_valid :: proc(value: Shape_Hyperbola_Tool) -> bool {
+    if !hyperbola_branches_are_valid(value.active_branches, true) ||
+        value.semimajor <= 0 || value.semiminor <= 0 ||
+        value.rail_half_length <= 0 ||
+        !shape_scalar_is_finite(value.semimajor) ||
+        !shape_scalar_is_finite(value.semiminor) ||
+        !shape_scalar_is_finite(value.rail_half_length) ||
+        !shape_scalar_is_finite(value.rotation) ||
+        !shape_scalar_is_finite(value.parameter_start) ||
+        !shape_scalar_is_finite(value.parameter_finish) ||
+        !shape_scalar_is_finite(value.parameter) ||
+        value.parameter_start == value.parameter_finish ||
+        !shape_parameter_is_in_directed_domain(
+            value.parameter_start, value.parameter_finish, value.parameter) {
+        return false
+    }
+    extent := max(math.abs(value.parameter_start), math.abs(value.parameter_finish))
+    x := value.semimajor * math.cosh(extent)
+    y := value.semiminor * math.sinh(extent)
+    return x * x + y * y <= value.rail_half_length * value.rail_half_length
+}
+
 // Validate a literal two-point rail against one no-slip rolling interval.
 shape_cycloid_line_is_valid :: proc(
     first, second: Vector3,
@@ -627,6 +814,9 @@ shape_world_invalidate_draw_cache :: proc(world: ^Shape_World) {
     world.draw_cache.polygon_triangle_count = 0
     world.draw_cache.curve_vertex_count = 0
     world.draw_cache.draw_trochoid_tool = false
+    world.draw_cache.draw_cycloid_tool = false
+    world.draw_cache.draw_parabola_tool = false
+    world.draw_cache.draw_hyperbola_tool = false
     world.draw_cache.draw_pen = false
     world.draw_cache.draw_compass = false
 }
@@ -673,9 +863,26 @@ shape_registry_create :: proc(
         generation = 1
         registry.generations[slot_index] = generation
     }
-    entity^ = {slot = slot_index + 1, generation = generation}
+    entity^ = {
+        slot = slot_index + 1,
+        generation = generation,
+    }
     registry.entity_count += 1
     return .Ok
+}
+
+// Predict the entity identity that the next append will publish.
+shape_registry_next_entity :: proc(
+    registry: ^Shape_Registry) -> (Shape_Entity, bool) {
+    if registry == nil || registry.entity_count >= MAX_SHAPE_ENTITIES {
+        return {}, false
+    }
+    index := registry.entity_count
+    generation := registry.generations[index]
+    if generation == SHAPE_ENTITY_INVALID_GENERATION {
+        generation = 1
+    }
+    return {index + 1, generation}, true
 }
 
 // Freeze the current registry prefix as process-lifetime baseline entities.
@@ -889,6 +1096,8 @@ shape_world_has_capacity :: proc(
     if world == nil || needs.entities < 0 || needs.transforms < 0 ||
         needs.render_styles < 0 || needs.active_features < 0 ||
         needs.geometries < 0 || needs.labels < 0 || needs.label_bytes < 0 ||
+        needs.parabolas < 0 || needs.hyperbolas < 0 ||
+        needs.parabola_tools < 0 || needs.hyperbola_tools < 0 ||
         needs.vertex_references < 0 || needs.constraints < 0 {
         return false
     }
@@ -900,6 +1109,10 @@ shape_world_has_capacity :: proc(
         int(world.trochoid_tools.count) + needs.trochoid_tools <= component_capacity &&
         int(world.cycloids.count) + needs.cycloids <= component_capacity &&
         int(world.cycloid_tools.count) + needs.cycloid_tools <= component_capacity &&
+        int(world.parabolas.count) + needs.parabolas <= component_capacity &&
+        int(world.hyperbolas.count) + needs.hyperbolas <= component_capacity &&
+        int(world.parabola_tools.count) + needs.parabola_tools <= component_capacity &&
+        int(world.hyperbola_tools.count) + needs.hyperbola_tools <= component_capacity &&
         int(world.render_styles.count) + needs.render_styles <= component_capacity &&
         int(world.active_features.count) + needs.active_features <= component_capacity &&
         int(world.geometries.count) + needs.geometries <= component_capacity &&
@@ -954,8 +1167,12 @@ shape_label_store_append :: proc(
     offset := store.byte_count
     end := int(offset) + len(source)
     copy(store.bytes[offset:end], transmute([]u8)source)
-    label^ = {mime = mime, byte_offset = offset,
-        byte_count = u16(len(source)), revision = 1}
+    label^ = {
+        mime = mime,
+        byte_offset = offset,
+        byte_count = u16(len(source)),
+        revision = 1,
+    }
     store.byte_count = u16(end)
     return .Ok
 }
@@ -997,7 +1214,10 @@ shape_vertex_references_append :: proc(
     end := int(first) + len(entities)
     copy(store.entities[first:end], entities)
     store.count = u16(end)
-    geometry^ = {first_vertex = first, vertex_count = u16(len(entities))}
+    geometry^ = {
+        first_vertex = first,
+        vertex_count = u16(len(entities)),
+    }
     return .Ok
 }
 
@@ -1032,28 +1252,41 @@ shape_world_create_entity :: proc(
     return shape_registry_create(&world.registry, entity)
 }
 
+// Detect any frozen store before baseline publication can mutate world membership.
+shape_world_has_frozen_baseline_storage :: proc(world: ^Shape_World) -> bool {
+    return world.registry.baseline_frozen || world.transforms.baseline_frozen ||
+        world.orientations.baseline_frozen ||
+        world.arcs.baseline_frozen || world.trochoids.baseline_frozen ||
+        world.trochoid_tools.baseline_frozen ||
+        world.cycloids.baseline_frozen || world.cycloid_tools.baseline_frozen ||
+        world.parabolas.baseline_frozen || world.hyperbolas.baseline_frozen ||
+        world.parabola_tools.baseline_frozen || world.hyperbola_tools.baseline_frozen ||
+        world.render_styles.baseline_frozen || world.active_features.baseline_frozen ||
+        world.geometries.baseline_frozen || world.labels.baseline_frozen ||
+        world.vertex_references.baseline_frozen || world.label_store.baseline_frozen ||
+        world.constraints.baseline_frozen
+}
+
 // Freeze every current world frontier as baseline membership.
 shape_world_freeze_baseline :: proc(world: ^Shape_World) -> Shape_World_Status {
     if world == nil {
         return .Invalid_Argument
     }
-    if world.registry.baseline_frozen || world.transforms.baseline_frozen ||
-        world.arcs.baseline_frozen || world.trochoids.baseline_frozen ||
-        world.trochoid_tools.baseline_frozen ||
-        world.cycloids.baseline_frozen || world.cycloid_tools.baseline_frozen ||
-        world.render_styles.baseline_frozen || world.active_features.baseline_frozen ||
-        world.geometries.baseline_frozen || world.labels.baseline_frozen ||
-        world.vertex_references.baseline_frozen || world.label_store.baseline_frozen ||
-        world.constraints.baseline_frozen {
+    if shape_world_has_frozen_baseline_storage(world) {
         return .Illegal_State
     }
     _ = shape_registry_freeze_baseline(&world.registry)
     _ = shape_component_freeze_baseline(&world.transforms)
+    _ = shape_component_freeze_baseline(&world.orientations)
     _ = shape_component_freeze_baseline(&world.arcs)
     _ = shape_component_freeze_baseline(&world.trochoids)
     _ = shape_component_freeze_baseline(&world.trochoid_tools)
     _ = shape_component_freeze_baseline(&world.cycloids)
     _ = shape_component_freeze_baseline(&world.cycloid_tools)
+    _ = shape_component_freeze_baseline(&world.parabolas)
+    _ = shape_component_freeze_baseline(&world.hyperbolas)
+    _ = shape_component_freeze_baseline(&world.parabola_tools)
+    _ = shape_component_freeze_baseline(&world.hyperbola_tools)
     _ = shape_component_freeze_baseline(&world.render_styles)
     _ = shape_component_freeze_baseline(&world.active_features)
     _ = shape_component_freeze_baseline(&world.geometries)
@@ -1067,28 +1300,311 @@ shape_world_freeze_baseline :: proc(world: ^Shape_World) -> Shape_World_Status {
     return .Ok
 }
 
+// Remove only a newly appended standalone point, preserving every other entity identity.
+shape_world_remove_last_point :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if world == nil || !world.registry.baseline_frozen ||
+        entity.slot == 0 || entity.slot != world.registry.entity_count ||
+        entity.slot <= world.registry.animation_entity_start ||
+        !shape_registry_resolves(&world.registry, entity) {
+        return .Illegal_State
+    }
+    geometry, found := shape_component_get(
+        &world.geometries, &world.registry, entity)
+    if !found || geometry.kind != .Point ||
+        !shape_component_contains(&world.transforms, &world.registry, entity) ||
+        !shape_component_contains(&world.render_styles, &world.registry, entity) ||
+        shape_component_contains(&world.active_features, &world.registry, entity) ||
+        shape_component_contains(&world.labels, &world.registry, entity) ||
+        !shape_component_is_last(&world.geometries, &world.registry, entity) ||
+        !shape_component_is_last(&world.render_styles, &world.registry, entity) ||
+        !shape_component_is_last(&world.transforms, &world.registry, entity) ||
+        shape_world_entity_is_referenced(world, entity) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    shape_world_invalidate_draw_cache(world)
+    slot_index := entity.slot - 1
+    generation := world.registry.generations[slot_index] + 1
+    if generation == SHAPE_ENTITY_INVALID_GENERATION {
+        generation = 1
+    }
+    world.registry.generations[slot_index] = generation
+    world.registry.entity_count -= 1
+    return .Ok
+}
+
+// Remove only a newly appended standalone arc whose complete suffix is owned.
+shape_world_remove_last_arc :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_arc_removal_is_safe(world, entity) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.arcs, &world.registry, entity))
+    assert(shape_component_remove_last(&world.orientations, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    shape_world_invalidate_draw_cache(world)
+    slot_index := entity.slot - 1
+    generation := world.registry.generations[slot_index] + 1
+    if generation == SHAPE_ENTITY_INVALID_GENERATION {
+        generation = 1
+    }
+    world.registry.generations[slot_index] = generation
+    world.registry.entity_count -= 1
+    return .Ok
+}
+
+// Preflight every identity, component, and reference before suffix retirement.
+shape_world_arc_removal_is_safe :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+        entity.slot == 0 || entity.slot != world.registry.entity_count ||
+        entity.slot <= world.registry.animation_entity_start ||
+        !shape_registry_resolves(&world.registry, entity) {
+        return false
+    }
+    geometry, has_geometry := shape_component_get(
+        &world.geometries, &world.registry, entity)
+    return has_geometry && geometry.kind == .Arc &&
+        shape_component_contains(&world.arcs, &world.registry, entity) &&
+        shape_component_contains(&world.render_styles, &world.registry, entity) &&
+        shape_component_contains(&world.transforms, &world.registry, entity) &&
+        shape_component_contains(&world.orientations, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity) &&
+        shape_world_arc_host_is_exclusive(world, entity) &&
+        shape_component_is_last(&world.geometries, &world.registry, entity) &&
+        shape_component_is_last(&world.arcs, &world.registry, entity) &&
+        shape_component_is_last(&world.orientations, &world.registry, entity) &&
+        shape_component_is_last(&world.render_styles, &world.registry, entity) &&
+        shape_component_is_last(&world.transforms, &world.registry, entity) &&
+        !shape_world_entity_is_referenced(world, entity)
+}
+
+// Reject extra components that a standalone arc rollback does not own.
+shape_world_arc_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity)
+}
+
+// Remove only a newly appended standalone line and its two owned transforms.
+shape_world_remove_last_line :: proc(
+    world: ^Shape_World, handle: Shape_Line_Handle) -> Shape_World_Status {
+    if !shape_world_line_removal_is_safe(world, handle) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, handle.shape))
+    assert(shape_component_remove_last(
+        &world.render_styles, &world.registry, handle.shape))
+    assert(shape_component_remove_last(
+        &world.transforms, &world.registry, handle.second))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, handle.first))
+    shape_world_invalidate_draw_cache(world)
+    for entity in ([3]Shape_Entity{handle.second, handle.first, handle.shape}) {
+        slot := entity.slot - 1
+        generation := world.registry.generations[slot] + 1
+        if generation == SHAPE_ENTITY_INVALID_GENERATION {
+            generation = 1
+        }
+        world.registry.generations[slot] = generation
+        world.registry.entity_count -= 1
+    }
+    return .Ok
+}
+
+// Preflight every identity, reference, and component before line suffix removal.
+shape_world_line_removal_is_safe :: proc(
+    world: ^Shape_World, handle: Shape_Line_Handle) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+        handle.shape.slot == 0 ||
+        handle.shape.slot <= world.registry.animation_entity_start ||
+        handle.first.slot != handle.shape.slot + 1 ||
+        handle.second.slot != handle.first.slot + 1 ||
+        handle.second.slot != world.registry.entity_count ||
+        !shape_registry_resolves(&world.registry, handle.shape) ||
+        !shape_registry_resolves(&world.registry, handle.first) ||
+        !shape_registry_resolves(&world.registry, handle.second) {
+        return false
+    }
+    geometry, has_geometry := shape_component_get(
+        &world.geometries, &world.registry, handle.shape)
+    if !has_geometry || geometry.kind != .Line ||
+        geometry.payload.line.first != handle.first ||
+        geometry.payload.line.second != handle.second {
+        return false
+    }
+    return shape_component_contains(
+        &world.render_styles, &world.registry, handle.shape) &&
+        shape_component_contains(&world.transforms, &world.registry, handle.first) &&
+        shape_component_contains(&world.transforms, &world.registry, handle.second) &&
+        shape_world_line_host_is_exclusive(world, handle.shape) &&
+        shape_world_line_endpoint_is_exclusive(world, handle.first) &&
+        shape_world_line_endpoint_is_exclusive(world, handle.second) &&
+        !shape_world_entity_is_referenced(world, handle.shape) &&
+        !shape_world_entity_is_referenced(world, handle.first) &&
+        !shape_world_entity_is_referenced(world, handle.second) &&
+        shape_component_is_last(&world.geometries, &world.registry, handle.shape) &&
+        shape_component_is_last(&world.render_styles, &world.registry, handle.shape) &&
+        int(world.transforms.count) >= 2 &&
+        world.transforms.entities[int(world.transforms.count) - 2] == handle.first &&
+        shape_component_is_last(&world.transforms, &world.registry, handle.second)
+}
+
+// Reject extra components that a standalone line rollback does not own.
+shape_world_line_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.transforms, &world.registry, entity) &&
+        !shape_component_contains(&world.orientations, &world.registry, entity) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
+// Reject extra components that a line endpoint-transform rollback does not own.
+shape_world_line_endpoint_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.orientations, &world.registry, entity) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.render_styles, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.geometries, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
+// Reject point retirement while any topology or constraint retains its identity.
+shape_world_entity_is_referenced :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    for reference in world.vertex_references.entities[:world.vertex_references.count] {
+        if reference == entity {
+            return true
+        }
+    }
+    for constraint in world.constraints.values[:world.constraints.count] {
+        if shape_constraint_references_entity(constraint, entity) {
+            return true
+        }
+    }
+    return false
+}
+
+// Match one direct target across every fixed constraint payload variant.
+shape_constraint_references_entity :: proc(
+    constraint: Shape_Constraint, entity: Shape_Entity) -> bool {
+    #partial switch constraint.kind {
+    case .Distance:
+        return constraint.payload.distance.first == entity ||
+            constraint.payload.distance.second == entity
+    case .Floor:
+        return constraint.payload.floor.point == entity
+    case .Snap_To_Floor:
+        return constraint.payload.snap_to_floor.point == entity
+    case .Snap_Point:
+        return constraint.payload.snap_point.point == entity
+    case .Max_Angle, .Min_Angle:
+        return constraint.payload.angle.first == entity ||
+            constraint.payload.angle.pivot == entity ||
+            constraint.payload.angle.second == entity
+    case .Center_Pivot:
+        return constraint.payload.center_pivot.first == entity ||
+            constraint.payload.center_pivot.pivot == entity ||
+            constraint.payload.center_pivot.second == entity
+    }
+    return false
+}
+
+// Remove an entity only when it is the final dense member of its component store.
+shape_component_remove_last :: proc(
+    set: ^Shape_Component_Set($Value), registry: ^Shape_Registry,
+    entity: Shape_Entity) -> bool {
+    if set == nil || registry == nil ||
+        !shape_component_contains(set, registry, entity) {
+        return false
+    }
+    if !shape_component_is_last(set, registry, entity) {
+        return false
+    }
+    dense := int(set.sparse[entity.slot - 1] - 1)
+    set.sparse[entity.slot - 1] = 0
+    set.entities[dense] = {}
+    set.values[dense] = {}
+    set.count -= 1
+    return true
+}
+
+// Check that one validated entity is the final dense component entry.
+shape_component_is_last :: proc(
+    set: ^Shape_Component_Set($Value), registry: ^Shape_Registry,
+    entity: Shape_Entity) -> bool {
+    if set == nil || registry == nil ||
+        !shape_component_contains(set, registry, entity) {
+        return false
+    }
+    dense := int(set.sparse[entity.slot - 1] - 1)
+    return dense == int(set.count) - 1 && set.entities[dense] == entity
+}
+
+// Require every owning store to have a baseline before retiring animation suffixes.
+shape_world_baseline_is_frozen :: proc(world: ^Shape_World) -> bool {
+    return world.registry.baseline_frozen && world.transforms.baseline_frozen &&
+        world.orientations.baseline_frozen &&
+        world.arcs.baseline_frozen && world.trochoids.baseline_frozen &&
+        world.trochoid_tools.baseline_frozen &&
+        world.cycloids.baseline_frozen && world.cycloid_tools.baseline_frozen &&
+        world.parabolas.baseline_frozen && world.hyperbolas.baseline_frozen &&
+        world.parabola_tools.baseline_frozen && world.hyperbola_tools.baseline_frozen &&
+        world.render_styles.baseline_frozen && world.active_features.baseline_frozen &&
+        world.geometries.baseline_frozen && world.labels.baseline_frozen &&
+        world.vertex_references.baseline_frozen && world.label_store.baseline_frozen &&
+        world.constraints.baseline_frozen
+}
+
 // Retire every component suffix before invalidating animation entity identities.
 shape_world_rewind_animation :: proc(world: ^Shape_World) -> Shape_World_Status {
     if world == nil {
         return .Invalid_Argument
     }
-    if !world.registry.baseline_frozen || !world.transforms.baseline_frozen ||
-        !world.arcs.baseline_frozen || !world.trochoids.baseline_frozen ||
-        !world.trochoid_tools.baseline_frozen ||
-        !world.cycloids.baseline_frozen || !world.cycloid_tools.baseline_frozen ||
-        !world.render_styles.baseline_frozen || !world.active_features.baseline_frozen ||
-        !world.geometries.baseline_frozen || !world.labels.baseline_frozen ||
-        !world.vertex_references.baseline_frozen || !world.label_store.baseline_frozen ||
-        !world.constraints.baseline_frozen {
+    if !shape_world_baseline_is_frozen(world) {
         return .Illegal_State
     }
     shape_world_invalidate_draw_cache(world)
     _ = shape_component_rewind_animation(&world.transforms)
+    _ = shape_component_rewind_animation(&world.orientations)
     _ = shape_component_rewind_animation(&world.arcs)
     _ = shape_component_rewind_animation(&world.trochoids)
     _ = shape_component_rewind_animation(&world.trochoid_tools)
     _ = shape_component_rewind_animation(&world.cycloids)
     _ = shape_component_rewind_animation(&world.cycloid_tools)
+    _ = shape_component_rewind_animation(&world.parabolas)
+    _ = shape_component_rewind_animation(&world.hyperbolas)
+    _ = shape_component_rewind_animation(&world.parabola_tools)
+    _ = shape_component_rewind_animation(&world.hyperbola_tools)
     _ = shape_component_rewind_animation(&world.render_styles)
     _ = shape_component_rewind_animation(&world.active_features)
     _ = shape_component_rewind_animation(&world.geometries)

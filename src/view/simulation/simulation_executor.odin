@@ -9,6 +9,7 @@ import evidence_session "../../evidence/session"
 import evidence_trace "../../evidence/trace"
 import particles "../../particles"
 import shapes "../../shapes"
+import shapemodel "../../shapes/model"
 import taskpool "../../taskpool"
 import font "../font"
 import ui "../ui"
@@ -22,7 +23,7 @@ consume_scenario_dust_requests :: proc(data: ^core.Simulation_Task_Data) {
     for index in 0..<queue^.count {
         request := queue^.items[index]
         emitted := particles.emit_scenario_dust(
-            data^.state^.particle_system, request)
+            &data^.state^.particle_system, request)
         _ = evidence_session.session_record(
             &data^.state^.evidence_session, &data^.evidence_ring, {
                 lane = .Domain,
@@ -32,15 +33,17 @@ consume_scenario_dust_requests :: proc(data: ^core.Simulation_Task_Data) {
                 generation = request.generation,
                 tick = data^.state^.fixed_step + 1,
                 flags = {.Required},
-                payload = {counts = {
-                    first = request.count,
-                    second = u32(emitted),
-                }},
+                payload = {
+                    counts = {
+                        first = request.count,
+                        second = u32(emitted),
+                    },
+                },
             })
     }
     queue^.count = 0
     if data^.scenario_dust_kick_requested {
-        particles.kick_existing_dust(data^.state^.particle_system)
+        particles.kick_existing_dust(&data^.state^.particle_system)
         data^.scenario_dust_kick_requested = false
     }
 }
@@ -106,7 +109,10 @@ update_particles_task :: proc(
     payload: rawptr, _: taskpool.Task_Cancellation_Token) -> taskpool.Task_Result {
     data := cast(^core.Simulation_Task_Data)payload
     consume_scenario_dust_requests(data)
-    particles.update_particles(data^.state^.particle_system, data^.dt)
+    if data^.state^.ui_runtime.playback.construction_paused {
+        particles.formation_settle_paused(&data^.state^.particle_system, data^.dt)
+    }
+    particles.update_particles(&data^.state^.particle_system, data^.dt)
     _ = evidence_session.session_record(
         &data^.state^.evidence_session, &data^.evidence_ring, {
             lane = .Domain,
@@ -114,9 +120,11 @@ update_particles_task :: proc(
             correlation_kind = .Fixed_Step,
             correlation = data^.state^.fixed_step + 1,
             tick = data^.state^.fixed_step + 1,
-            payload = {counts = {
-                first = u32(max(data^.state^.particle_system^.next_index, 0)),
-            }},
+            payload = {
+                counts = {
+                    first = u32(max(data^.state^.particle_system.next_index, 0)),
+                },
+            },
         })
     return .Succeeded
 }
@@ -126,7 +134,7 @@ solve_constraints_task :: proc(
     payload: rawptr, _: taskpool.Task_Cancellation_Token) -> taskpool.Task_Result {
     data := cast(^core.Simulation_Task_Data)payload
     shapes.world_apply_all_constraints_to_error(
-        data^.state^.shape_world, simulationmodel.ALLOWED_CONSTRAINT_ERROR)
+        &data^.state^.shape_world, simulationmodel.ALLOWED_CONSTRAINT_ERROR)
     _ = evidence_session.session_record(
         &data^.state^.evidence_session, &data^.evidence_ring, {
             lane = .Domain,
@@ -135,9 +143,11 @@ solve_constraints_task :: proc(
             correlation = data^.state^.fixed_step + 1,
             tick = data^.state^.fixed_step + 1,
             flags = {.Required},
-            payload = {counts = {
-                first = u32(data^.state^.shape_world^.constraints.count),
-            }},
+            payload = {
+                counts = {
+                    first = u32(data^.state^.shape_world.constraints.count),
+                },
+            },
         })
     return .Succeeded
 }
@@ -147,7 +157,7 @@ build_shape_cache_task :: proc(
     payload: rawptr, _: taskpool.Task_Cancellation_Token) -> taskpool.Task_Result {
     data := cast(^core.Frame_Preparation_Task_Data)payload
     shapes.build_shape_world_draw_cache(
-        data^.state^.shape_world, data^.interpolation_alpha)
+        &data^.state^.shape_world, data^.interpolation_alpha)
     _ = evidence_session.session_record(
         &data^.state^.evidence_session, &data^.evidence_ring, {
             lane = .Presentation,
@@ -155,10 +165,12 @@ build_shape_cache_task :: proc(
             correlation_kind = .Fixed_Step,
             correlation = data^.state^.fixed_step,
             tick = data^.state^.fixed_step,
-            payload = {counts = {
-                first = u32(max(
-                    data^.state^.shape_world^.draw_cache.item_count, 0)),
-            }},
+            payload = {
+                counts = {
+                    first = u32(max(
+                        data^.state^.shape_world.draw_cache.item_count, 0)),
+                },
+            },
         })
     return .Succeeded
 }
@@ -221,7 +233,7 @@ prose_shaping_service :: proc(
     if workspace == nil {
         return {}
     }
-    result := dyncompile.Document_Prose_Shaping_Service{
+    result: dyncompile.Document_Prose_Shaping_Service = {
         user_data = &data^.state^.font_cache,
         base_pixel_size = f32(font.JULIA_MONO_FONT_SIZE),
         shape = prose_shape_run,
@@ -237,8 +249,13 @@ prose_shaping_service :: proc(
         if !ready || !raster_ready {
             return {}
         }
+        face := font.cache_borrow(&data^.state^.font_cache, identity.key)
+        if face.space_advance <= 0 || face.base_size <= 0 {
+            return {}
+        }
         result.fonts[key_index] = {
-            identity.key, identity.generation, raster_metrics.ascent}
+            identity.key, identity.generation, raster_metrics.ascent,
+            f32(face.space_advance)*result.base_pixel_size/f32(face.base_size)}
     }
     return result
 }
@@ -287,10 +304,13 @@ math_shape_run :: proc(
     glyph_count, ok := font.math_shaping_shape(
         cast(^fontmodel.Font_Math_Shaping_Capability)user_data,
         request.generation,
-        {text = request.text, role = role,
+        {
+            text = request.text,
+            role = role,
             standalone_accent = request.standalone_accent,
             flattened_accent = request.flattened_accent,
-            workspace = request.projection_workspace},
+            workspace = request.projection_workspace,
+        },
         request.glyph_output)
     return {glyph_count, ok}
 }
@@ -446,6 +466,28 @@ run_parallel_simulation_step :: proc(executor: ^core.Simulation_Executor, dt: f3
         &executor^.constraint_task.evidence_ring)
 }
 
+// Update joined frame-local point packets without mutating authoritative shapes.
+builder_apply_point_previews :: proc(state: ^core.Euclid_General_State) {
+    cache := &state^.shape_world.draw_cache
+    for index in 0..<state^.builder.point_count {
+        record := &state^.builder.points[index]
+        if !record^.preview_active || record^.entity == 0 {
+            continue
+        }
+        entity := shapemodel.shape_entity_unpack(record^.entity)
+        for item_index in 0..<cache^.item_count {
+            item := &cache^.items[item_index]
+            #partial switch &point in item {
+            case shapemodel.Shapes_Point_Draw:
+                if point.source_index == int(entity.slot) - 1 &&
+                    point.source_generation == entity.generation {
+                    point.point1 = record^.preview_position
+                }
+            }
+        }
+    }
+}
+
 //   Prepare frame-owned shape and text caches after UI geometry was resolved.
 run_parallel_frame_preparation_after_ui :: proc(
     state: ^core.Euclid_General_State, alpha: f32,
@@ -462,6 +504,7 @@ run_parallel_frame_preparation_after_ui :: proc(
             rawptr(&executor^.dynview_task))
     }
     assert(taskpool.task_fence_wait(&executor^.pool, &fence) == .Succeeded)
+    builder_apply_point_previews(state)
     evidence_session.session_accept_ring(
         &state^.evidence_session, &executor^.shape_cache_task.evidence_ring)
     evidence_session.session_accept_ring(

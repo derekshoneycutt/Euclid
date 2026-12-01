@@ -3,8 +3,7 @@ package files
 // The main point here is to unpack assets.pkg from next to the executable into a
 // user-writable location and provide the unpacked file paths to other modules.
 
-import "core:bytes"
-import "core:compress/gzip"
+import "core:compress/deflate"
 import "core:crypto/sha2"
 import "core:fmt"
 import "core:mem"
@@ -19,6 +18,7 @@ ASSET_PACKAGE_ARCHIVE :: "assets.pkg"
 ASSET_PACKAGE_IDENTITY :: "assets.pkg.identity"
 ASSET_CACHE_SCHEMA_DIR :: "v4"
 GIF_OUTPUT_DIR_NAME :: "gifs"
+PNG_OUTPUT_DIR_NAME :: "pngs"
 SYSIMAGE_CACHE_DIR_NAME :: "sysimages"
 ASSET_MANIFEST_MAX_BYTES :: 4096
 
@@ -37,11 +37,20 @@ Asset_Root_Config :: struct {
     asset_root_override: string,
 }
 
-// Gif_Output_Transaction owns one reserved sibling temporary path until publication.
-Gif_Output_Transaction :: struct {
+// Image_Output_Format selects the filename extension and destination child directory.
+Image_Output_Format :: enum {
+    Gif,
+    Png,
+}
+
+// Image_Output_Transaction owns reserved paths until publication or explicit cleanup.
+Image_Output_Transaction :: struct {
     final_path: string,
     temporary_path: string,
 }
+
+// Gif_Output_Transaction preserves the streaming encoder's existing path contract.
+Gif_Output_Transaction :: Image_Output_Transaction
 
 
 Unpack_Targets :: struct {
@@ -181,7 +190,7 @@ assign_content_manifest_field :: proc(
             &state.metadata.content_fingerprint, &state.content_fingerprint_seen,
             value, allocator), true
     case "content_schema_version":
-        if state.content_schema_ok || value != "3" {
+        if state.content_schema_ok || value != "4" {
             return false, true
         }
         state.content_schema_ok = true
@@ -250,7 +259,7 @@ parse_packaged_sysimage_manifest :: proc(
     if len(source) == 0 || len(source) > ASSET_MANIFEST_MAX_BYTES {
         return {}, false
     }
-    state := Manifest_Parse_State{}
+    state: Manifest_Parse_State = {}
     remaining := source
     for len(remaining) > 0 {
         newline := strings.index_byte(remaining, '\n')
@@ -389,7 +398,7 @@ file_matches_sha256 :: proc(path, expected: string) -> bool {
         return false
     }
     defer os.close(file)
-    hash := sha2.Context_256{}
+    hash: sha2.Context_256 = {}
     sha2.init_256(&hash)
     buffer: [64 * 1024]byte
     for {
@@ -545,7 +554,7 @@ packaged_sysimage_input_fingerprint_with_config :: proc(
 //   - config: Config containing the override root when provided.
 make_asset_root_config :: proc(
     root_dir: string, allocator: mem.Allocator) -> Asset_Root_Config {
-    config := Asset_Root_Config{}
+    config: Asset_Root_Config = {}
     if len(root_dir) > 0 {
         config.asset_root_override = strings.clone(root_dir, allocator)
     }
@@ -561,7 +570,7 @@ make_asset_root_config :: proc(
 // Returns:
 //   - none.
 destroy_asset_root_config :: proc(
-    config: ^Asset_Root_Config, allocator := context.allocator) {
+    config: ^Asset_Root_Config, allocator: mem.Allocator) {
     if config == nil {
         return
     }
@@ -582,14 +591,16 @@ destroy_asset_root_config :: proc(
 //   - output_dir: Joined output directory path when successful, otherwise "".
 //   - ok: true when join succeeded and directory exists/was created.
 resolve_writable_gif_output_dir :: proc(
-    base_dir: string, allocator := context.temp_allocator) -> (string, bool) {
+    base_dir: string, allocator := context.temp_allocator,
+    format := Image_Output_Format.Gif) -> (string, bool) {
 
     if len(base_dir) == 0 {
         return "", false
     }
 
+    folder := GIF_OUTPUT_DIR_NAME if format == .Gif else PNG_OUTPUT_DIR_NAME
     output_dir, output_err := filepath.join(
-        []string{base_dir, GIF_OUTPUT_DIR_NAME},
+        []string{base_dir, folder},
         allocator)
     if output_err != nil || !ensure_directory_exists(output_dir) {
         return "", false
@@ -607,15 +618,16 @@ resolve_writable_gif_output_dir :: proc(
 //   - output_dir: Writable path ending in GIF_OUTPUT_DIR_NAME when successful, otherwise "".
 //   - ok: true when a writable directory was resolved/created, otherwise false.
 resolve_writable_pictures_dir :: proc(
-    allocator := context.temp_allocator) -> (string, bool) {
+    allocator := context.temp_allocator,
+    format := Image_Output_Format.Gif) -> (string, bool) {
     pictures_dir, _ := os.user_pictures_dir(allocator)
     data_dir, _ := os.user_data_dir(allocator)
     cache_dir, _ := os.user_cache_dir(allocator)
     temp_dir, _ := os.temp_directory(allocator)
 
-    candidate_dirs := []string{pictures_dir, data_dir, cache_dir, temp_dir}
+    candidate_dirs: []string = {pictures_dir, data_dir, cache_dir, temp_dir}
     for base_dir in candidate_dirs {
-        output_dir, ok := resolve_writable_gif_output_dir(base_dir, allocator)
+        output_dir, ok := resolve_writable_gif_output_dir(base_dir, allocator, format)
         if ok {
             return output_dir, true
         }
@@ -626,22 +638,37 @@ resolve_writable_pictures_dir :: proc(
 
 //   Generate the timestamped filename used for one GIF export.
 gif_output_filename :: proc() -> string {
+    return image_output_filename(.Gif)
+}
+
+// Generate one timestamped image filename in operation scratch.
+image_output_filename :: proc(format: Image_Output_Format) -> string {
     now := time.now()
     year := time.year(now)
     month := int(time.month(now))
     day := time.day(now)
     hour, minute, second, nanos := time.precise_clock(now)
     millis := nanos / 1_000_000
-    return fmt.tprintf("Euclid_%04d-%02d-%02d_%02d-%02d-%02d-%03d.gif",
-        year, month, day, hour, minute, second, millis)
+    extension := ".gif" if format == .Gif else ".png"
+    return fmt.tprintf("Euclid_%04d-%02d-%02d_%02d-%02d-%02d-%03d%s",
+        year, month, day, hour, minute, second, millis, extension)
 }
 
 //   Reserve an empty sibling temporary file for one exact GIF output filename.
 reserve_gif_output_transaction_in_directory :: proc(
     output_dir, filename: string,
     allocator: mem.Allocator) -> (Gif_Output_Transaction, bool) {
+    return reserve_image_output_transaction_in_directory(
+        output_dir, filename, .Gif, allocator)
+}
+
+// Reserve format-checked final and exclusive temporary paths in caller-owned storage.
+reserve_image_output_transaction_in_directory :: proc(
+    output_dir, filename: string, format: Image_Output_Format,
+    allocator: mem.Allocator) -> (Image_Output_Transaction, bool) {
+    extension := ".gif" if format == .Gif else ".png"
     if len(output_dir) == 0 || len(filename) == 0 ||
-       filepath.base(filename) != filename || !strings.has_suffix(filename, ".gif") {
+       filepath.base(filename) != filename || !strings.has_suffix(filename, extension) {
         return {}, false
     }
 
@@ -652,8 +679,8 @@ reserve_gif_output_transaction_in_directory :: proc(
         return {}, false
     }
     temporary_path := fmt.aprintf(
-        "%s.partial.gif", final_path[:len(final_path) - len(".gif")],
-        allocator=allocator)
+        "%s.partial%s", final_path[:len(final_path) - len(extension)], extension,
+        allocator = allocator)
     temporary_file, open_error := os.open(
         temporary_path, {.Write, .Create, .Excl})
     if open_error != nil {
@@ -662,22 +689,33 @@ reserve_gif_output_transaction_in_directory :: proc(
         return {}, false
     }
     os.close(temporary_file)
-    return {final_path = final_path, temporary_path = temporary_path}, true
+    return {
+        final_path = final_path,
+        temporary_path = temporary_path,
+    }, true
 }
 
 //   Reserve one generated GIF destination and its sibling temporary file.
 reserve_gif_output_transaction :: proc(
     allocator: mem.Allocator) -> (Gif_Output_Transaction, bool) {
-    output_dir, output_ok := resolve_writable_pictures_dir(context.temp_allocator)
+    return reserve_image_output_transaction(.Gif, allocator)
+}
+
+// Reserve an automatically named image destination using the ordinary location policy.
+reserve_image_output_transaction :: proc(
+    format: Image_Output_Format,
+    allocator: mem.Allocator) -> (Image_Output_Transaction, bool) {
+    output_dir, output_ok := resolve_writable_pictures_dir(
+        context.temp_allocator, format)
     if !output_ok {
         return {}, false
     }
-    return reserve_gif_output_transaction_in_directory(
-        output_dir, gif_output_filename(), allocator)
+    return reserve_image_output_transaction_in_directory(
+        output_dir, image_output_filename(format), format, allocator)
 }
 
-//   Atomically publish a completed temporary GIF at its reserved final path.
-publish_gif_output_transaction :: proc(transaction: ^Gif_Output_Transaction) -> bool {
+// Atomically publish a completed temporary image without knowingly replacing a file.
+publish_image_output_transaction :: proc(transaction: ^Image_Output_Transaction) -> bool {
     if transaction == nil || len(transaction.final_path) == 0 ||
        len(transaction.temporary_path) == 0 || os.exists(transaction.final_path) {
         return false
@@ -685,9 +723,21 @@ publish_gif_output_transaction :: proc(transaction: ^Gif_Output_Transaction) -> 
     return os.rename(transaction.temporary_path, transaction.final_path) == nil
 }
 
-//   Remove an unpublished temporary GIF and release transaction path storage.
+
+// Preserve the GIF publication entry point for the streaming backend.
+publish_gif_output_transaction :: proc(transaction: ^Gif_Output_Transaction) -> bool {
+    return publish_image_output_transaction(transaction)
+}
+
+// Preserve the GIF teardown entry point for the streaming backend.
 destroy_gif_output_transaction :: proc(
     transaction: ^Gif_Output_Transaction, allocator: mem.Allocator) {
+    destroy_image_output_transaction(transaction, allocator)
+}
+
+// Remove an unpublished image and release caller-owned transaction path storage.
+destroy_image_output_transaction :: proc(
+    transaction: ^Image_Output_Transaction, allocator: mem.Allocator) {
     if transaction == nil {
         return
     }
@@ -836,7 +886,10 @@ packaged_content_asset_with_config :: proc(
         return {}, false
     }
     fingerprint := strings.clone(metadata.content_fingerprint, allocator)
-    return {database_path = path, corpus_fingerprint = fingerprint}, true
+    return {
+        database_path = path,
+        corpus_fingerprint = fingerprint,
+    }, true
 }
 
 //   Resolve an absolute path for a packaged asset relative path under an optional root config.
@@ -926,7 +979,7 @@ resolve_asset_unpack_dir :: proc(
     base_dir := ""
     cache_dir, _ := os.user_cache_dir(allocator)
     temp_dir, _ := os.temp_directory(allocator)
-    candidate_dirs := []string{cache_dir, temp_dir}
+    candidate_dirs: []string = {cache_dir, temp_dir}
 
     for candidate in candidate_dirs {
         if len(candidate) > 0 {
@@ -953,7 +1006,7 @@ resolve_asset_unpack_dir :: proc(
 //   Resolve the cache generation committed beside one executable directory.
 resolve_current_asset_unpack_dir :: proc(
     exe_dir: string,
-    allocator := context.temp_allocator) -> (string, bool) {
+    allocator: mem.Allocator) -> (string, bool) {
     sidecar, sidecar_ok := read_asset_package_sidecar(
         exe_dir, context.temp_allocator)
     if !sidecar_ok {
@@ -964,7 +1017,7 @@ resolve_current_asset_unpack_dir :: proc(
 
 //   Return whether all fixed baseline files exist in one extracted tree.
 baseline_asset_entries_exist :: proc(unpack_dir: string) -> bool {
-    required_entries := []string{
+    required_entries: []string = {
         "julia/script.jl",
         "compass_icon.png",
         "JuliaMono-Regular.ttf",
@@ -1087,17 +1140,25 @@ prepare_unpack_directory :: proc(unpack_dir: string) -> bool {
 
 //   Decode archive gzip payload and extract tar entries into unpack directory.
 decode_and_extract_archive_payload :: proc(archive_path, unpack_dir: string) -> bool {
-    decompressed := bytes.Buffer{}
-    defer bytes.buffer_destroy(&decompressed)
-
-    gzip_err := gzip.load_from_file(archive_path, &decompressed)
-    if gzip_err != nil {
-        fmt.eprintln("asset unpack failed: gzip decode failed for ", archive_path)
+    compressed, read_err := os.read_entire_file(archive_path, context.allocator)
+    defer delete(compressed, context.allocator)
+    if read_err != nil {
+        fmt.eprintln(
+            "asset unpack failed: archive read failed for ", archive_path, ": ", read_err)
         return false
     }
 
-    payload := bytes.buffer_to_bytes(&decompressed)
-    if !extract_packaged_assets_blob(unpack_dir, payload) {
+    decompressed: [dynamic]u8
+    defer delete(decompressed)
+    gzip_err := deflate.inflate_gzip(
+        &decompressed, compressed, allocator = context.allocator)
+    if gzip_err != nil {
+        fmt.eprintln(
+            "asset unpack failed: gzip decode failed for ", archive_path, ": ", gzip_err)
+        return false
+    }
+
+    if !extract_packaged_assets_blob(unpack_dir, decompressed[:]) {
         fmt.eprintln("asset unpack failed: tar payload parse/write failed")
         return false
     }

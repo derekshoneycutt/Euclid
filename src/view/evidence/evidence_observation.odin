@@ -3,33 +3,71 @@ package viewevidence
 import observe "../../evidence/observe"
 import viewgraphics "../terminal/graphics"
 import core "../../core"
+import uilibrary "../ui/library"
+import native "../native"
 
 // Copy display-owned composition into the evidence model at an owner boundary.
-observe_display_state :: proc(state: ^core.Euclid_General_State) -> observe.Display {
+// Presentation effects are copied by their session-owned runtime beforehand.
+observe_display_state :: proc(
+    state: ^core.Euclid_General_State,
+    presentation_effects: observe.Presentation_Effects = {}) -> observe.Display {
     if state == nil {
         return {}
     }
-    source := observe.Display_Source{
+    source: observe.Display_Source = {
         fixed_step = state.fixed_step,
         simulation_time = state.simulation_time,
-        ui_runtime = &state.ui_runtime,
+        ui_layout = &state.ui_runtime.layout,
+        ui_library = &state.ui_runtime.library,
+        ui_presentation = &state.ui_runtime.presentation,
+        ui_preferences = &state.ui_runtime.preferences,
+        ui_playback = &state.ui_runtime.playback,
+        ui_tooltip = &state.ui_runtime.tooltip,
+        ui_platform_reduce_motion = state.ui_runtime.platform_reduce_motion,
+        presentation_effects = presentation_effects,
         preferences_runtime = &state.preferences_runtime,
         telemetry = &state.telemetry,
         gif_capture = &state.gif_capture,
         gif_capture_status = &state.gif_capture_status,
+        png_capture_status = &state.png_capture_status,
         terminal = &state.terminal,
         dynview = &state.dynview,
-        shape_world = state.shape_world,
-        particle_system = state.particle_system,
+        shape_world = &state.shape_world,
+        particle_system = &state.particle_system,
         julia_service = state.julia_runtime_service,
         required_evidence_complete =
             state.evidence_session.required_evidence_complete,
         evidence_ring = &state.evidence_ring,
     }
     result := observe.display(&source)
+    observe_exercise_header_state(state, &result)
+    observe_collection_delete_state(state, &result)
     viewgraphics.service_observe(
         cast(^viewgraphics.Service)state.terminal_graphics_user_data, &result)
     return result
+}
+
+// Copy exercise-header visibility and retained-scroll assertions into evidence.
+observe_exercise_header_state :: proc(
+    state: ^core.Euclid_General_State, result: ^observe.Display) {
+    header := &state^.exercise_header
+    result^.exercise_header_visible = header^.visible
+    result^.exercise_header_expanded = header^.expanded
+    result^.exercise_header_scroll_clamped =
+        !header^.visible || !header^.expanded || header^.scroll_y <= header^.scroll_max
+    result^.exercise_header_scroll_at_limit =
+        header^.visible && header^.expanded && header^.scroll_max > 0 &&
+        header^.scroll_y == header^.scroll_max
+}
+
+// Copy the display-owned destructive-intent guard using the same SDL clock as input.
+observe_collection_delete_state :: proc(
+    state: ^core.Euclid_General_State, result: ^observe.Display) {
+    confirmation := state.ui_runtime.library.actions.delete_confirmation
+    result.collection_delete_armed = confirmation.armed
+    result.collection_delete_ready = confirmation.armed &&
+        uilibrary.tree_collection_delete_quiet(
+            confirmation.last_activation_seconds, native.sdl_time_seconds())
 }
 
 // Copy joined simulation producer rings into the evidence model.
@@ -38,7 +76,7 @@ observe_simulation_executor :: proc(
     if executor == nil {
         return {}
     }
-    source := observe.Simulation_Source{
+    source: observe.Simulation_Source = {
         particle = &executor.particle_task.evidence_ring,
         constraint = &executor.constraint_task.evidence_ring,
         shape_cache = &executor.shape_cache_task.evidence_ring,

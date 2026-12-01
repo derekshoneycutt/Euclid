@@ -10,6 +10,13 @@ DRAW_CIRCLE_SEGMENTS :: 32
 DRAW_POLYLINE_FAN_SEGMENTS :: 12
 DRAW_POLYLINE_POINT_EPSILON :: 0.001
 DRAW_POLYLINE_MITER_EPSILON :: 0.0001
+// Logical spacing between ink samples on solid geometry, near glyph cell pitch.
+DRAW_INK_GEOMETRY_SPACING :: f32(3)
+// Upper bound on ink samples recorded for one solid triangle.
+DRAW_INK_TRIANGLE_SAMPLE_MAX :: 48
+// R2 sequence increments (inverse plastic number powers) for even triangle coverage.
+DRAW_INK_R2_ALPHA_X :: f32(0.7548776662)
+DRAW_INK_R2_ALPHA_Y :: f32(0.5698402910)
 
 // Draw_Pipeline selects one immutable native 2D graphics pipeline.
 Draw_Pipeline :: enum u8 {
@@ -157,6 +164,7 @@ Dust_Draw :: struct {
     texture: rawptr,
     scissor: Draw_Scissor,
     viewport_extent: [2]f32,
+    light: bool,
 }
 
 // Draw_State groups native batch compatibility without exposing SDL handles.
@@ -263,6 +271,24 @@ Draw_Custom_Storage :: struct {
     dust_expanded_draws: []Dust_Draw,
 }
 
+// Draw_Ink_Sample_Handler receives one independent visible-ink point.
+Draw_Ink_Sample_Handler :: #type proc(
+    user_data: rawptr, position: geometry.Vector2,
+    tint: color.Color_RGBA8, coverage: u8, authored: bool)
+
+// Draw_Ink_Sink routes draw-adjacent ink samples to a display-owned collector.
+Draw_Ink_Sink :: struct {
+    user_data: rawptr,
+    record: Draw_Ink_Sample_Handler,
+    // Sample provenance only; native rendering never transforms vertex colors.
+    source_color: color.Color_RGBA8,
+    authored: bool,
+    glyphs_only: bool,
+    excluded: []geometry.Rectangle,
+    visibility_data: rawptr,
+    alpha: proc(user_data: rawptr, position: geometry.Vector2) -> f32,
+}
+
 // Draw_Storage borrows fixed-capacity frame buffers from the display owner.
 Draw_Storage :: struct {
     vertices: []Draw_Vertex,
@@ -288,6 +314,8 @@ Draw_Encoder :: struct {
     index_count: int,
     batch_count: int,
     command_count: int,
+    world_command_count: int,
+    batch_boundary: int,
     stroke_vertex_count: int,
     stroke_draw_count: int,
     dust_instance_count: int,
@@ -298,9 +326,109 @@ Draw_Encoder :: struct {
     dust_instancing_enabled: bool,
     logical_extent: geometry.Vector2,
     physical_extent: [2]u32,
+    ink_sink: Draw_Ink_Sink,
+    // Borrowed caller-defined colors; native encoding never interprets or remaps them.
+    semantic_colors: []color.Color_RGBA8,
+    ui_text_size_percent: int,
     scissors: [DRAW_SCISSOR_STACK_CAPACITY]geometry.Rectangle,
     scissor_count: int,
     statistics: Draw_Encoder_Statistics,
+}
+
+// Seal the prepared world prefix and prevent subsequent UI geometry extending its batches.
+draw_encoder_seal_world :: proc(encoder: ^Draw_Encoder) {
+    encoder.world_command_count = encoder.command_count
+    encoder.batch_boundary = encoder.command_count
+}
+
+// Install or remove the optional sink used by a single structured draw pass.
+draw_encoder_set_ink_sink :: proc(
+    encoder: ^Draw_Encoder, sink: Draw_Ink_Sink) {
+    if encoder != nil {
+        encoder^.ink_sink = sink
+    }
+}
+
+// Record one physically clipped, pixel-snapped sample for visible ink capture.
+draw_encoder_record_ink_sample :: #force_inline proc(
+    encoder: ^Draw_Encoder, position: geometry.Vector2,
+    tint: color.Color_RGBA8, coverage: u8) {
+    if encoder == nil || encoder^.ink_sink.record == nil || coverage == 0 {
+        return
+    }
+    for rect in encoder^.ink_sink.excluded {
+        if geometry.rectangle_contains(rect, position) {
+            return
+        }
+    }
+    scissor := draw_encoder_physical_scissor(encoder)
+    scale_x := f64(encoder^.physical_extent[0])/f64(encoder^.logical_extent.x)
+    scale_y := f64(encoder^.physical_extent[1])/f64(encoder^.logical_extent.y)
+    pixel_x := f64(position.x)*scale_x
+    pixel_y := f64(position.y)*scale_y
+    if math.is_nan(pixel_x) || math.is_inf(pixel_x) ||
+        math.is_nan(pixel_y) || math.is_inf(pixel_y) ||
+        pixel_x < f64(scissor.x) ||
+        pixel_x >= f64(scissor.x)+f64(scissor.width) ||
+        pixel_y < f64(scissor.y) ||
+        pixel_y >= f64(scissor.y)+f64(scissor.height) {
+        return
+    }
+    snapped: geometry.Vector2 = {
+        f32((math.floor(pixel_x)+0.5)/scale_x),
+        f32((math.floor(pixel_y)+0.5)/scale_y),
+    }
+    source := tint
+    if encoder^.ink_sink.authored {
+        source = encoder^.ink_sink.source_color
+    }
+    encoder^.ink_sink.record(
+        encoder^.ink_sink.user_data, snapped, source, coverage,
+        encoder^.ink_sink.authored)
+}
+
+// draw_encoder_glyph_color applies ink-only arrival visibility without changing sampling tint.
+draw_encoder_glyph_color :: proc(
+    encoder: ^Draw_Encoder, rect: geometry.Rectangle,
+    tint: color.Color_RGBA8) -> color.Color_RGBA8 {
+    result := tint
+    if encoder != nil && encoder^.ink_sink.alpha != nil {
+        opacity := encoder^.ink_sink.alpha(encoder^.ink_sink.visibility_data,
+            {rect.x + rect.width/2, rect.y + rect.height/2})
+        result.a = u8(f32(result.a) * clamp(opacity, 0, 1))
+    }
+    return result
+}
+
+// draw_encoder_triangle_ink_count sizes one solid triangle's ink samples so thin
+// strokes match glyph sample pitch along their length and fills match it by area.
+draw_encoder_triangle_ink_count :: proc(a, b, c: geometry.Vector2) -> int {
+    longest := f32(math.sqrt(f64(max(draw_polyline_distance_squared(a, b),
+        draw_polyline_distance_squared(b, c), draw_polyline_distance_squared(c, a)))))
+    area := abs((b.x - a.x)*(c.y - a.y) - (c.x - a.x)*(b.y - a.y)) / 2
+    wanted := max(longest / DRAW_INK_GEOMETRY_SPACING,
+        area / (DRAW_INK_GEOMETRY_SPACING*DRAW_INK_GEOMETRY_SPACING))
+    if math.is_nan(wanted) || math.is_inf(wanted) {
+        return 1
+    }
+    return clamp(int(math.ceil(wanted)), 1, DRAW_INK_TRIANGLE_SAMPLE_MAX)
+}
+
+// draw_encoder_record_triangle_ink records deterministic, evenly spread ink
+// samples covering one solid triangle. Points follow an R2 low-discrepancy
+// sequence folded into the triangle, so no random state is consumed.
+draw_encoder_record_triangle_ink :: proc(
+    encoder: ^Draw_Encoder, a, b, c: geometry.Vector2, tint: color.Color_RGBA8) {
+    count := draw_encoder_triangle_ink_count(a, b, c)
+    for index in 0..<count {
+        u := math.mod(0.5 + DRAW_INK_R2_ALPHA_X*f32(index), 1)
+        v := math.mod(0.5 + DRAW_INK_R2_ALPHA_Y*f32(index), 1)
+        if u + v > 1 {
+            u, v = 1 - u, 1 - v
+        }
+        draw_encoder_record_ink_sample(encoder,
+            a + (b - a)*u + (c - a)*v, tint, 255)
+    }
 }
 
 // draw_encoder_record_curve_reduction accumulates bounded projected point counts.
@@ -425,7 +553,8 @@ draw_encoder_prepare :: proc(
         encoder^.commands[encoder^.command_count - 1].kind == .Batch &&
         encoder^.commands[encoder^.command_count - 1].index ==
             u32(encoder^.batch_count - 1)
-    compatible := encoder^.batch_count > 0 && last_is_latest_batch &&
+    compatible := encoder^.command_count > encoder^.batch_boundary &&
+        encoder^.batch_count > 0 && last_is_latest_batch &&
         draw_encoder_batch_compatible(
             encoder^.batches[encoder^.batch_count - 1], state, scissor)
     needs_batch := !compatible
@@ -438,11 +567,17 @@ draw_encoder_prepare :: proc(
     }
     if needs_batch {
         batch := &encoder^.batches[encoder^.batch_count]
-        batch^ = {pipeline = state.pipeline, texture = state.texture,
+        batch^ = {
+            pipeline = state.pipeline,
+            texture = state.texture,
             sampler = state.sampler,
-            scissor = scissor, first_index = u32(encoder^.index_count)}
+            scissor = scissor,
+            first_index = u32(encoder^.index_count),
+        }
         encoder^.commands[encoder^.command_count] = {
-            kind = .Batch, index = u32(encoder^.batch_count)}
+            kind = .Batch,
+            index = u32(encoder^.batch_count),
+        }
         encoder^.batch_count += 1
         encoder^.command_count += 1
         encoder^.statistics.batches = u32(encoder^.batch_count)
@@ -461,7 +596,10 @@ draw_encoder_append_custom_command :: proc(
         }
         return false
     }
-    encoder^.commands[encoder^.command_count] = {kind = kind, index = index}
+    encoder^.commands[encoder^.command_count] = {
+        kind = kind,
+        index = index,
+    }
     encoder^.command_count += 1
     encoder^.statistics.commands = u32(encoder^.command_count)
     return true
@@ -491,7 +629,9 @@ draw_encoder_append_stroke :: proc(
         fragment_uniforms = fragment_uniforms,
     }
     encoder^.commands[encoder^.command_count] = {
-        kind = .Tool, index = u32(draw_index)}
+        kind = .Tool,
+        index = u32(draw_index),
+    }
     encoder^.stroke_vertex_count += len(vertices)
     encoder^.stroke_draw_count += 1
     encoder^.command_count += 1
@@ -539,7 +679,7 @@ draw_encoder_finish_dust :: proc(
     encoder: ^Draw_Encoder, count: int) -> bool {
     encoder^.command_count += 1
     encoder^.statistics.commands = u32(encoder^.command_count)
-    encoder^.statistics.dust_instances = u32(count)
+    encoder^.statistics.dust_instances += u32(count)
     encoder^.statistics.dust_draws += 1
     encoder^.statistics.dust_expanded_vertices =
         u32(encoder^.dust_expanded_vertex_count)
@@ -553,13 +693,21 @@ draw_encoder_commit_instanced_dust :: proc(
         return false
     }
     draw_index := encoder^.dust_draw_count
-    encoder^.dust_draws[draw_index] = {first = 0, count = u32(count),
-        texture = texture, scissor = draw_encoder_physical_scissor(encoder),
-        viewport_extent = {encoder^.logical_extent.x,
-            encoder^.logical_extent.y}}
+    encoder^.dust_draws[draw_index] = {
+        first = u32(encoder^.dust_instance_count),
+        count = u32(count),
+        texture = texture,
+        scissor = draw_encoder_physical_scissor(encoder),
+        viewport_extent = {
+            encoder^.logical_extent.x,
+            encoder^.logical_extent.y,
+        },
+    }
     encoder^.commands[encoder^.command_count] = {
-        kind = .Dust_Instanced, index = u32(draw_index)}
-    encoder^.dust_instance_count = count
+        kind = .Dust_Instanced,
+        index = u32(draw_index),
+    }
+    encoder^.dust_instance_count += count
     encoder^.dust_draw_count += 1
     return true
 }
@@ -567,33 +715,79 @@ draw_encoder_commit_instanced_dust :: proc(
 // draw_encoder_commit_expanded_dust admits one CPU-expanded dust command.
 draw_encoder_commit_expanded_dust :: proc(
     encoder: ^Draw_Encoder, count: int, texture: rawptr) -> bool {
+    first_vertex := encoder^.dust_expanded_vertex_count
     vertex_count := count * DUST_EXPANDED_VERTICES_PER_INSTANCE
-    if vertex_count > len(encoder^.dust_expanded_vertices) ||
+    if vertex_count > len(encoder^.dust_expanded_vertices) - first_vertex ||
         encoder^.dust_expanded_draw_count >= len(encoder^.dust_expanded_draws) {
         encoder^.statistics.dust_overflows += 1
         return false
     }
+    staging := draw_encoder_dust_staging(encoder)
     for index in 0..<count {
-        first := index * DUST_EXPANDED_VERTICES_PER_INSTANCE
+        first := first_vertex + index * DUST_EXPANDED_VERTICES_PER_INSTANCE
         draw_encoder_expand_dust(encoder^.dust_expanded_vertices[
-            first:first + DUST_EXPANDED_VERTICES_PER_INSTANCE],
-            encoder^.dust_instances[index])
+            first:first + DUST_EXPANDED_VERTICES_PER_INSTANCE], staging[index])
     }
     draw_index := encoder^.dust_expanded_draw_count
-    encoder^.dust_expanded_draws[draw_index] = {first = 0,
-        count = u32(vertex_count), texture = texture,
-        scissor = draw_encoder_physical_scissor(encoder)}
+    encoder^.dust_expanded_draws[draw_index] = {
+        first = u32(first_vertex),
+        count = u32(vertex_count),
+        texture = texture,
+        scissor = draw_encoder_physical_scissor(encoder),
+    }
     encoder^.commands[encoder^.command_count] = {
-        kind = .Dust_Expanded, index = u32(draw_index)}
-    encoder^.dust_expanded_vertex_count = vertex_count
+        kind = .Dust_Expanded,
+        index = u32(draw_index),
+    }
+    encoder^.dust_expanded_vertex_count += vertex_count
     encoder^.dust_expanded_draw_count += 1
     return true
 }
 
-// draw_encoder_commit_dust atomically appends one full prepared dust prefix.
+// draw_encoder_dust_staging returns the unused instance tail for the next batch.
+// Callers fill a prefix of the returned slice and then commit that prefix.
+// Expanded commits convert staging to vertices at once and leave it reusable.
+draw_encoder_dust_staging :: proc(encoder: ^Draw_Encoder) -> []Dust_Instance {
+    if encoder == nil {
+        return nil
+    }
+    return encoder^.dust_instances[encoder^.dust_instance_count:]
+}
+
+// draw_encoder_commit_light appends one staged prefix as leaper light instances.
+// Light needs the instanced pipeline, so it is dropped when instancing is disabled.
+draw_encoder_commit_light :: proc(encoder: ^Draw_Encoder, count: int) -> bool {
+    if encoder == nil || !encoder^.dust_instancing_enabled || count <= 0 ||
+        count > len(encoder^.dust_instances) - encoder^.dust_instance_count ||
+        encoder^.command_count >= len(encoder^.commands) ||
+        encoder^.dust_draw_count >= len(encoder^.dust_draws) {
+        return false
+    }
+    draw_index := encoder^.dust_draw_count
+    encoder^.dust_draws[draw_index] = {
+        first = u32(encoder^.dust_instance_count),
+        count = u32(count),
+        scissor = draw_encoder_physical_scissor(encoder),
+        viewport_extent = {
+            encoder^.logical_extent.x,
+            encoder^.logical_extent.y,
+        },
+        light = true,
+    }
+    encoder^.commands[encoder^.command_count] = {
+        kind = .Dust_Instanced,
+        index = u32(draw_index),
+    }
+    encoder^.dust_instance_count += count
+    encoder^.dust_draw_count += 1
+    return draw_encoder_finish_dust(encoder, count)
+}
+
+// draw_encoder_commit_dust atomically appends one prepared staging prefix.
 draw_encoder_commit_dust :: proc(
     encoder: ^Draw_Encoder, count: int, texture: rawptr) -> bool {
-    if encoder == nil || count < 0 || count > len(encoder^.dust_instances) ||
+    if encoder == nil || count < 0 ||
+        count > len(encoder^.dust_instances) - encoder^.dust_instance_count ||
         texture == nil || encoder^.command_count >= len(encoder^.commands) {
         if encoder != nil {
             encoder^.statistics.dust_overflows += 1
@@ -628,7 +822,9 @@ draw_encoder_commit :: proc(
     base_vertex := u32(encoder^.vertex_count)
     for position, offset in positions {
         encoder^.vertices[encoder^.vertex_count + offset] = {
-            position = position, color = draw_color}
+            position = position,
+            color = draw_color,
+        }
     }
     for relative_index, offset in relative_indices {
         encoder^.indices[encoder^.index_count + offset] = base_vertex + relative_index
@@ -638,6 +834,14 @@ draw_encoder_commit :: proc(
     batch^.index_count += u32(len(relative_indices))
     encoder^.statistics.vertices = u32(encoder^.vertex_count)
     encoder^.statistics.indices = u32(encoder^.index_count)
+    if encoder^.ink_sink.record != nil && !encoder^.ink_sink.glyphs_only {
+        for triangle in 0..<len(relative_indices)/3 {
+            draw_encoder_record_triangle_ink(encoder,
+                positions[relative_indices[triangle*3]],
+                positions[relative_indices[triangle*3+1]],
+                positions[relative_indices[triangle*3+2]], draw_color)
+        }
+    }
     return true
 }
 
@@ -657,8 +861,10 @@ draw_encoder_commit_textured :: proc(
     base_vertex := u32(encoder^.vertex_count)
     for position, offset in vertices.positions {
         encoder^.vertices[encoder^.vertex_count + offset] = {
-            position = position, texcoord = vertices.texcoords[offset],
-            color = draw_color}
+            position = position,
+            texcoord = vertices.texcoords[offset],
+            color = draw_color,
+        }
     }
     for relative_index, offset in relative_indices {
         encoder^.indices[encoder^.index_count + offset] = base_vertex + relative_index
@@ -676,10 +882,11 @@ draw_encoder_triangle :: proc(
     encoder: ^Draw_Encoder,
     first, second, third: geometry.Vector2,
     draw_color: color.Color_RGBA8) -> bool {
-    positions := [3]geometry.Vector2{first, second, third}
-    relative_indices := [3]u32{0, 1, 2}
-    return draw_encoder_commit(encoder, positions[:], relative_indices[:],
-        draw_color, {pipeline = .Colored})
+    positions: [3]geometry.Vector2 = {first, second, third}
+    relative_indices: [3]u32 = {0, 1, 2}
+    return draw_encoder_commit(encoder, positions[:], relative_indices[:], draw_color, {
+        pipeline = .Colored,
+    })
 }
 
 // draw_encoder_rectangle appends one atomic colored rectangle.
@@ -690,15 +897,16 @@ draw_encoder_rectangle :: proc(
     if rectangle.width <= 0 || rectangle.height <= 0 {
        return false
     }
-    positions := [4]geometry.Vector2{
+    positions: [4]geometry.Vector2 = {
         {rectangle.x, rectangle.y},
         {rectangle.x + rectangle.width, rectangle.y},
         {rectangle.x + rectangle.width, rectangle.y + rectangle.height},
         {rectangle.x, rectangle.y + rectangle.height},
     }
-    relative_indices := [6]u32{0, 1, 2, 0, 2, 3}
-    return draw_encoder_commit(encoder, positions[:], relative_indices[:],
-        draw_color, {pipeline = .Colored})
+    relative_indices: [6]u32 = {0, 1, 2, 0, 2, 3}
+    return draw_encoder_commit(encoder, positions[:], relative_indices[:], draw_color, {
+        pipeline = .Colored,
+    })
 }
 
 // draw_encoder_rectangle_outline appends one atomic inset rectangle border.
@@ -711,13 +919,14 @@ draw_encoder_rectangle_outline :: proc(
     inset := min(thickness, min(rectangle.width, rectangle.height) * 0.5)
     left, top := rectangle.x, rectangle.y
     right, bottom := left + rectangle.width, top + rectangle.height
-    positions := [8]geometry.Vector2{{left, top}, {right, top}, {right, bottom},
+    positions: [8]geometry.Vector2 = {{left, top}, {right, top}, {right, bottom},
         {left, bottom}, {left + inset, top + inset}, {right - inset, top + inset},
         {right - inset, bottom - inset}, {left + inset, bottom - inset}}
-    indices := [24]u32{0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
+    indices: [24]u32 = {0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
         2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7}
-    return draw_encoder_commit(encoder, positions[:], indices[:],
-        draw_color, {pipeline = .Colored})
+    return draw_encoder_commit(encoder, positions[:], indices[:], draw_color, {
+        pipeline = .Colored,
+    })
 }
 
 // draw_encoder_line appends one atomic thick line with square ends.
@@ -731,14 +940,15 @@ draw_encoder_line :: proc(
     }
     half_width := width * 0.5
     along := delta / length * half_width
-    normal := geometry.Vector2{-along.y, along.x}
-    positions := [4]geometry.Vector2{
+    normal: geometry.Vector2 = {-along.y, along.x}
+    positions: [4]geometry.Vector2 = {
         first - along - normal, second + along - normal,
         second + along + normal, first - along + normal,
     }
-    relative_indices := [6]u32{0, 1, 2, 0, 2, 3}
-    return draw_encoder_commit(encoder, positions[:], relative_indices[:],
-        draw_color, {pipeline = .Colored})
+    relative_indices: [6]u32 = {0, 1, 2, 0, 2, 3}
+    return draw_encoder_commit(encoder, positions[:], relative_indices[:], draw_color, {
+        pipeline = .Colored,
+    })
 }
 
 // draw_polyline_finite_point reports whether one projected point is usable.
@@ -778,8 +988,11 @@ draw_polyline_next_group :: proc(
     if raw_start >= raw_end {
         return {}, false
     }
-    group := Draw_Polyline_Group{point = points[raw_start],
-        kind = draw_polyline_kind_at(kinds, raw_start), next = raw_start + 1}
+    group: Draw_Polyline_Group = {
+        point = points[raw_start],
+        kind = draw_polyline_kind_at(kinds, raw_start),
+        next = raw_start + 1,
+    }
     epsilon_squared := f32(DRAW_POLYLINE_POINT_EPSILON * DRAW_POLYLINE_POINT_EPSILON)
     for group.next < raw_end && draw_polyline_distance_squared(
         group.point, points[group.next]) <= epsilon_squared {
@@ -800,13 +1013,15 @@ draw_polyline_join :: proc(
     }
     incoming := draw_polyline_unit(previous, current)
     outgoing := draw_polyline_unit(current, next)
-    normal_sum := geometry.Vector2{-incoming.y - outgoing.y,
+    normal_sum: geometry.Vector2 = {-incoming.y - outgoing.y,
         incoming.x + outgoing.x}
     length_squared := draw_polyline_distance_squared({}, normal_sum)
     if length_squared <= DRAW_POLYLINE_MITER_EPSILON *
-        DRAW_POLYLINE_MITER_EPSILON {return .Bevel}
+        DRAW_POLYLINE_MITER_EPSILON {
+        return .Bevel
+    }
     bisector := normal_sum / f32(math.sqrt(f64(length_squared)))
-    outgoing_normal := geometry.Vector2{-outgoing.y, outgoing.x}
+    outgoing_normal: geometry.Vector2 = {-outgoing.y, outgoing.x}
     denominator := math.abs(bisector.x * outgoing_normal.x +
         bisector.y * outgoing_normal.y)
     if denominator <= DRAW_POLYLINE_MITER_EPSILON || 1 / denominator > miter_limit {
@@ -838,22 +1053,34 @@ draw_polyline_endpoint_cost :: #force_inline proc(
     return 2, 0
 }
 
+// Validate compacting input cardinality and reject nonfinite points before grouping.
+draw_polyline_valid_points :: proc(
+    points: []geometry.Vector2, kinds: []Draw_Polyline_Point_Kind) -> bool {
+    if len(points) < 2 || (len(kinds) != 0 && len(kinds) != len(points)) {
+        return false
+    }
+    for point in points {
+        if !draw_polyline_finite_point(point) {
+            return false
+        }
+    }
+    return true
+}
+
 // draw_polyline_compact_summary validates and counts retained points.
 draw_polyline_compact_summary :: proc(
     points: []geometry.Vector2,
     kinds: []Draw_Polyline_Point_Kind,
     topology: Draw_Polyline_Topology) -> (Draw_Polyline_Summary, bool) {
 
-    if len(points) < 2 || (len(kinds) != 0 && len(kinds) != len(points)) {
+    if !draw_polyline_valid_points(points, kinds) {
         return {}, false
     }
-    for point in points {
-        if !draw_polyline_finite_point(point) {
-            return {}, false
-        }
-    }
     first, _ := draw_polyline_next_group(points, kinds, 0, len(points))
-    summary := Draw_Polyline_Summary{raw_end = len(points), first_kind = first.kind}
+    summary: Draw_Polyline_Summary = {
+        raw_end = len(points),
+        first_kind = first.kind,
+    }
     cursor, last_start := 0, 0
     last := first
     for cursor < len(points) {
@@ -947,7 +1174,10 @@ draw_polyline_emit_vertex :: #force_inline proc(
     builder: ^Draw_Polyline_Builder, point: geometry.Vector2) -> u32 {
     relative := u32(builder^.vertex_count)
     destination := int(builder^.base_vertex) + builder^.vertex_count
-    builder^.encoder^.vertices[destination] = {position = point, color = builder^.color}
+    builder^.encoder^.vertices[destination] = {
+        position = point,
+        color = builder^.color,
+    }
     builder^.vertex_count += 1
     return relative
 }
@@ -1010,33 +1240,39 @@ draw_polyline_emit_endpoint :: proc(
         }
         draw_polyline_emit_fan(builder, point, outward, radius)
     }
-    return {incoming = pair, outgoing = pair}
+    return {
+        incoming = pair,
+        outgoing = pair,
+    }
 }
 
 // draw_polyline_emit_miter appends one shared offset-line intersection pair.
 draw_polyline_emit_miter :: proc(
     builder: ^Draw_Polyline_Builder, point, incoming, outgoing: geometry.Vector2,
     radius: f32) -> Draw_Polyline_Node {
-    normal_sum := geometry.Vector2{-incoming.y - outgoing.y,
+    normal_sum: geometry.Vector2 = {-incoming.y - outgoing.y,
         incoming.x + outgoing.x}
     bisector := normal_sum /
         f32(math.sqrt(f64(draw_polyline_distance_squared({}, normal_sum))))
-    outgoing_normal := geometry.Vector2{-outgoing.y, outgoing.x}
+    outgoing_normal: geometry.Vector2 = {-outgoing.y, outgoing.x}
     denominator := bisector.x * outgoing_normal.x + bisector.y * outgoing_normal.y
     offset := bisector * (radius / denominator)
-    pair := Draw_Polyline_Pair{
+    pair: Draw_Polyline_Pair = {
         draw_polyline_emit_vertex(builder, point + offset),
         draw_polyline_emit_vertex(builder, point - offset),
     }
-    return {incoming = pair, outgoing = pair}
+    return {
+        incoming = pair,
+        outgoing = pair,
+    }
 }
 
 // draw_polyline_emit_bevel appends separate outside corners and one filled wedge.
 draw_polyline_emit_bevel :: proc(
     builder: ^Draw_Polyline_Builder, point, incoming, outgoing: geometry.Vector2,
     radius: f32) -> Draw_Polyline_Node {
-    incoming_normal := geometry.Vector2{-incoming.y, incoming.x}
-    outgoing_normal := geometry.Vector2{-outgoing.y, outgoing.x}
+    incoming_normal: geometry.Vector2 = {-incoming.y, incoming.x}
+    outgoing_normal: geometry.Vector2 = {-outgoing.y, outgoing.x}
     normal_sum := incoming_normal + outgoing_normal
     inside := point
     length_squared := draw_polyline_distance_squared({}, normal_sum)
@@ -1175,13 +1411,18 @@ draw_encoder_polyline :: proc(
     if !valid {
        return false
     }
-    batch, ready := draw_encoder_prepare(encoder, summary.vertices,
-        summary.indices, {pipeline = .Colored})
+    batch, ready := draw_encoder_prepare(encoder, summary.vertices, summary.indices, {
+        pipeline = .Colored,
+    })
     if !ready {
        return false
     }
-    builder := Draw_Polyline_Builder{encoder = encoder, batch = batch,
-        base_vertex = u32(encoder^.vertex_count), color = style.color}
+    builder: Draw_Polyline_Builder = {
+        encoder = encoder,
+        batch = batch,
+        base_vertex = u32(encoder^.vertex_count),
+        color = style.color,
+    }
     if style.topology == .Open {
         draw_polyline_emit_open(&builder, points, kinds, summary, style)
     } else {
@@ -1211,8 +1452,9 @@ draw_encoder_circle :: proc(
         indices[index * 3 + 1] = u32(index + 1)
         indices[index * 3 + 2] = u32(next + 1)
     }
-    return draw_encoder_commit(encoder, positions[:], indices[:],
-        draw_color, {pipeline = .Colored})
+    return draw_encoder_commit(encoder, positions[:], indices[:], draw_color, {
+        pipeline = .Colored,
+    })
 }
 
 // draw_encoder_ring appends one atomic ring between positive ordered radii.
@@ -1226,7 +1468,7 @@ draw_encoder_ring :: proc(
     indices: [DRAW_CIRCLE_SEGMENTS * 6]u32
     for index in 0..<DRAW_CIRCLE_SEGMENTS {
         angle := f64(index) * 2 * math.PI / DRAW_CIRCLE_SEGMENTS
-        direction := geometry.Vector2{f32(math.cos(angle)), f32(math.sin(angle))}
+        direction: geometry.Vector2 = {f32(math.cos(angle)), f32(math.sin(angle))}
         positions[index * 2] = center + direction * inner_radius
         positions[index * 2 + 1] = center + direction * outer_radius
         next := (index + 1) % DRAW_CIRCLE_SEGMENTS
@@ -1238,8 +1480,9 @@ draw_encoder_ring :: proc(
         indices[base + 4] = u32(next * 2 + 1)
         indices[base + 5] = u32(next * 2)
     }
-    return draw_encoder_commit(encoder, positions[:], indices[:],
-        draw_color, {pipeline = .Colored})
+    return draw_encoder_commit(encoder, positions[:], indices[:], draw_color, {
+        pipeline = .Colored,
+    })
 }
 
 // draw_encoder_texture_quad appends one atomic tinted textured rectangle.
@@ -1250,15 +1493,15 @@ draw_encoder_texture_quad :: proc(
     if rectangle.width <= 0 || rectangle.height <= 0 {
         return false
     }
-    positions := [4]geometry.Vector2{{rectangle.x, rectangle.y},
+    positions: [4]geometry.Vector2 = {{rectangle.x, rectangle.y},
         {rectangle.x + rectangle.width, rectangle.y},
         {rectangle.x + rectangle.width, rectangle.y + rectangle.height},
         {rectangle.x, rectangle.y + rectangle.height}}
-    texcoords := [4]geometry.Vector2{{uv_rectangle.x, uv_rectangle.y},
+    texcoords: [4]geometry.Vector2 = {{uv_rectangle.x, uv_rectangle.y},
         {uv_rectangle.x + uv_rectangle.width, uv_rectangle.y},
         {uv_rectangle.x + uv_rectangle.width, uv_rectangle.y + uv_rectangle.height},
         {uv_rectangle.x, uv_rectangle.y + uv_rectangle.height}}
-    indices := [6]u32{0, 1, 2, 0, 2, 3}
+    indices: [6]u32 = {0, 1, 2, 0, 2, 3}
     return draw_encoder_commit_textured(encoder, {positions[:], texcoords[:]},
         indices[:], tint, binding)
 }

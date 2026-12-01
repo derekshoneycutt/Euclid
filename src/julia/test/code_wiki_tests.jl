@@ -8,7 +8,7 @@ using Test
 const ODIN_DOC_FIXTURE = """package sample
     Package sample owns documented fixture behavior.
 $(Char(9))file: sample.odin
-$(Char(9))$(Char(9))documented :: proc(value: int) -> bool {...} /* 1!20 */
+$(Char(9))$(Char(9))documented :: proc(value: int) -> bool {...} /* sample:sample.odin!20 */
 $(Char(9))$(Char(9))$(Char(9))  Return whether the value is accepted.
 $(Char(9))$(Char(9))$(Char(9))
 $(Char(9))$(Char(9))$(Char(9))Parameters:
@@ -30,9 +30,12 @@ $(Char(9))$(Char(9))sample.odin
     mktempdir() do directory
         mkpath(joinpath(directory, "src", "first"))
         mkpath(joinpath(directory, "src", "excluded", "nested"))
+        mkpath(joinpath(directory, "src", "testsupport"))
         write(joinpath(directory, "src", "root.odin"), "package root\n")
         write(joinpath(directory, "src", "first", "first.odin"), "package first\n")
         write(joinpath(directory, "src", "excluded", "nested", "skip.odin"), "package skip\n")
+        write(joinpath(directory, "src", "testsupport", "fixture_test.odin"),
+            "#+test\npackage fixture\n")
         config = OdinWikiConfig(
             repository_root=directory,
             excluded_roots=["src/excluded"])
@@ -58,13 +61,22 @@ end
         "Return whether the value is accepted.\n\nParameters:\n- value: Candidate value."
     @test documented.visibility == :documented
     @test package.symbols[2].visibility == :all
+    @test package.symbols[2].signature == "UNDOCUMENTED :: 4"
     @test package.symbols[3].name == "INFERRED"
     @test package.symbols[3].declaration_kind == :constant
     @test package.symbols[4].signature ==
         "QUERY :: `SELECT count(*) FROM records\nWHERE value MATCH ?1`"
 
+    empty_package = parse_odin_doc(
+        "package composition\n\n\tfullpath:\n\t\t/tmp/composition\n" *
+        "\tfiles:\n\t\tlink.odin\n", "src/composition")
+    @test isempty(empty_package.symbols)
+    @test isempty(empty_package.doc_markdown)
+
     @test_throws ErrorException parse_odin_doc(
         "package broken\n\t\torphan :: proc()", "src/broken")
+    @test CodeWiki.strip_odin_location_suffix("value :: 1 /* not a location */") ==
+        "value :: 1 /* not a location */"
 end
 
 @testset "Odin source enrichment and rendering" begin

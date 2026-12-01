@@ -9,11 +9,13 @@ import "core:sync/chan"
 import "core:thread"
 
 CONTENT_WORKER_CHANNEL_CAPACITY :: 8
+CONTENT_EXERCISE_RESULT_CHANNEL_CAPACITY :: 2
 CONTENT_SERVICE_EXTRA_ALLOCATOR_CAPACITY :: 64 * 1024
 CONTENT_SERVICE_ALLOCATOR_CAPACITY :: size_of(Content_Generation) * 2 +
     CONTENT_WORKER_CHANNEL_CAPACITY *
         (size_of(Content_Worker_Request) + size_of(Search_Query_Result) +
             size_of(Content_Control_Result)) +
+    CONTENT_EXERCISE_RESULT_CHANNEL_CAPACITY * size_of(Exercise_Query_Result) +
     CONTENT_SERVICE_EXTRA_ALLOCATOR_CAPACITY
 
 // Release dedicated service storage after every channel and generation borrower stops.
@@ -70,12 +72,22 @@ content_service_init_channels :: proc(
         return false
     }
     service.results = results
+    exercise_results, exercise_error := chan.create(
+        chan.Chan(Exercise_Query_Result),
+        CONTENT_EXERCISE_RESULT_CHANNEL_CAPACITY, allocator)
+    if exercise_error != .None {
+        _ = chan.destroy(service.results)
+        _ = chan.destroy(service.requests)
+        return false
+    }
+    service.exercise_results = exercise_results
     controls, control_error := chan.create(
         chan.Chan(Content_Control_Result), CONTENT_WORKER_CHANNEL_CAPACITY, allocator)
     if control_error == .None {
         service.control_results = controls
         return true
     }
+    _ = chan.destroy(service.exercise_results)
     _ = chan.destroy(service.results)
     _ = chan.destroy(service.requests)
     return false
@@ -103,7 +115,7 @@ content_service_init_storage :: proc(service: ^Content_Service) -> bool {
     return true
 }
 
-// Start the owner thread with the service allocator inherited in its context.
+// Allocate the thread handle from service storage; the worker gets a default context.
 content_service_start_worker :: proc(service: ^Content_Service) -> bool {
     saved_context := context
     context.allocator = mem.mutex_allocator(&service.synchronized_allocator)
@@ -119,6 +131,7 @@ content_service_rollback_start :: proc(service: ^Content_Service) {
         thread.destroy(service.worker)
     }
     _ = chan.destroy(service.control_results)
+    _ = chan.destroy(service.exercise_results)
     _ = chan.destroy(service.results)
     _ = chan.destroy(service.requests)
     content_service_release_allocator(service)
@@ -178,7 +191,10 @@ content_service_create :: proc(
 content_service_try_submit :: proc(
     service: ^Content_Service, request: Search_Query_Request) -> bool {
     return service != nil && service.running && chan.try_send(
-        service.requests, Content_Worker_Request{kind = .Query, query = request})
+        service.requests, Content_Worker_Request{
+            kind = .Query,
+            query = request,
+        })
 }
 
 // Try to receive one worker result without blocking the display owner.
@@ -190,6 +206,38 @@ content_service_try_receive :: proc(
     return chan.try_recv(service.results)
 }
 
+// Submit one built-in exercise operation without blocking the display owner.
+content_service_try_submit_exercise :: proc(
+    service: ^Content_Service, request: Exercise_Query_Request) -> bool {
+    if service == nil || !service.running {
+        return false
+    }
+    kind := Content_Worker_Request_Kind.Exercise_List
+    switch request.kind {
+    case .List, .Children:
+        kind = .Exercise_List
+    case .Resolve_Alias:
+        kind = .Exercise_Resolve_Alias
+    case .Resolve_Uuid:
+        kind = .Exercise_Resolve_Uuid
+    case .Read_Uuid:
+        kind = .Exercise_Read
+    }
+    return chan.try_send(service.requests, Content_Worker_Request{
+        kind = kind,
+        exercise_query = request,
+    })
+}
+
+// Receive one bounded exercise result without blocking the display owner.
+content_service_try_receive_exercise :: proc(
+    service: ^Content_Service) -> (Exercise_Query_Result, bool) {
+    if service == nil || !service.running {
+        return {}, false
+    }
+    return chan.try_recv(service.exercise_results)
+}
+
 // Build one bounded worker request for a candidate immutable database.
 content_stage_request_make :: proc(
     database_path, expected_fingerprint: string) -> (Content_Worker_Request, bool) {
@@ -197,7 +245,7 @@ content_stage_request_make :: proc(
        len(expected_fingerprint) != SEARCH_FINGERPRINT_BYTE_COUNT {
         return {}, false
     }
-    request := Content_Worker_Request{
+    request: Content_Worker_Request = {
         kind = .Stage,
         database_path_length = u16(len(database_path)),
     }
@@ -244,7 +292,10 @@ content_service_commit :: proc(service: ^Content_Service) -> bool {
     if service == nil || !service.running || service.candidate_state != .Staged ||
        service.staged_generation == nil || service.staged_generation^.generation == 0 ||
        !service.staged_generation^.sealed || !service.staged_generation^.data.complete ||
-       !chan.send(service.requests, Content_Worker_Request{kind = .Commit}) {
+       !chan.send(service.requests,
+            Content_Worker_Request{
+                kind = .Commit,
+            }) {
         return false
     }
     result, received := chan.recv(service.control_results)
@@ -262,7 +313,10 @@ content_service_commit :: proc(service: ^Content_Service) -> bool {
 // Discard or reverse one candidate while preserving the prior active generation.
 content_service_discard :: proc(service: ^Content_Service) -> bool {
     if service == nil || !service.running ||
-       !chan.send(service.requests, Content_Worker_Request{kind = .Discard}) {
+       !chan.send(service.requests,
+            Content_Worker_Request{
+                kind = .Discard,
+            }) {
         return false
     }
     result, received := chan.recv(service.control_results)
@@ -286,7 +340,10 @@ content_service_discard :: proc(service: ^Content_Service) -> bool {
 content_service_finalize :: proc(service: ^Content_Service) -> bool {
     if service == nil || !service.running ||
        service.candidate_state != .Committed ||
-       !chan.send(service.requests, Content_Worker_Request{kind = .Finalize}) {
+       !chan.send(service.requests,
+            Content_Worker_Request{
+                kind = .Finalize,
+            }) {
         return false
     }
     result, received := chan.recv(service.control_results)
@@ -324,7 +381,9 @@ content_service_destroy :: proc(service: ^Content_Service) {
         return
     }
     if service.running {
-        _ = chan.send(service.requests, Content_Worker_Request{kind = .Shutdown})
+        _ = chan.send(service.requests, Content_Worker_Request{
+            kind = .Shutdown,
+        })
         for {
             result, received := chan.recv(service.results)
             if !received || result.status == .Stopped {
@@ -338,6 +397,7 @@ content_service_destroy :: proc(service: ^Content_Service) {
     }
     if service.backing != nil {
         _ = chan.destroy(service.control_results)
+        _ = chan.destroy(service.exercise_results)
         _ = chan.destroy(service.results)
         _ = chan.destroy(service.requests)
         content_service_release_allocator(service)
@@ -360,8 +420,11 @@ search_query_request_make :: proc(
     if len(source) > SEARCH_QUERY_BYTE_CAPACITY {
         return {}, false
     }
-    request := Search_Query_Request{generation = generation, result_offset = offset,
-        query_length = u16(len(source))}
+    request: Search_Query_Request = {
+        generation = generation,
+        result_offset = offset,
+        query_length = u16(len(source)),
+    }
     copy(request.query_bytes[:], transmute([]u8)source)
     return request, true
 }

@@ -29,6 +29,8 @@ Sdl_Input_Accumulation :: struct {
     mouse_left_clicks: u8,
     mouse_released: input.Input_Mouse_Buttons,
     mouse_wheel_delta: f32,
+    mouse_position: input.Input_Position,
+    mouse_down: input.Input_Mouse_Buttons,
     focused: bool,
     diagnostics: native.Sdl_Input_Diagnostics,
 }
@@ -85,31 +87,57 @@ sdl_input_append_keyboard :: proc(
     })
 }
 
-// sdl_input_append_text publishes every valid rune in one committed UTF-8 event.
+// sdl_input_append_text retains one complete bounded UTF-8 commit event.
 sdl_input_append_text :: proc(
     runtime: ^input.Input_Runtime, text: cstring,
     accumulation: ^Sdl_Input_Accumulation) {
-    if text == nil {
+    if runtime == nil || text == nil {
         return
     }
     source := string(text)
-    if !utf8.valid_string(source) {
+    invalid_count := runtime^.invalid_text_payload_count
+    oversized_count := runtime^.oversized_text_payload_count
+    unowned_count := runtime^.unowned_text_event_count
+    if input.input_runtime_append_text_event(
+        runtime, .Text_Commit, source, metadata = {
+            preedit_start = -1,
+            preedit_length = -1,
+            modifiers = accumulation^.modifiers,
+        }) {
+        accumulation^.diagnostics.text_runes += u64(utf8.rune_count(source))
+        accumulation^.diagnostics.text_commits += 1
+    } else if runtime^.invalid_text_payload_count > invalid_count {
         accumulation^.diagnostics.invalid_text_events += 1
+    } else if runtime^.oversized_text_payload_count > oversized_count {
+        accumulation^.diagnostics.oversized_text_events += 1
+    } else if runtime^.unowned_text_event_count > unowned_count {
+        accumulation^.diagnostics.unowned_text_events += 1
+    }
+}
+
+// sdl_input_append_preedit copies one SDL composition snapshot into portable input.
+sdl_input_append_preedit :: proc(
+    runtime: ^input.Input_Runtime, event: sdl.TextEditingEvent,
+    accumulation: ^Sdl_Input_Accumulation) {
+    if runtime == nil || event.text == nil {
         return
     }
-    for offset := 0; offset < len(source); {
-        codepoint, width := utf8.decode_rune(source[offset:])
-        if width == 0 {
-            return
-        }
-        input.input_runtime_append_event(runtime, {
-            kind = .Text,
+    invalid_count := runtime^.invalid_text_payload_count
+    oversized_count := runtime^.oversized_text_payload_count
+    unowned_count := runtime^.unowned_text_event_count
+    if input.input_runtime_append_text_event(runtime, .Text_Preedit, string(event.text),
+        {
+            preedit_start = event.start,
+            preedit_length = event.length,
             modifiers = accumulation^.modifiers,
-            codepoint = codepoint,
-            origin = .Device,
-        })
-        accumulation^.diagnostics.text_runes += 1
-        offset += width
+        }) {
+        accumulation^.diagnostics.text_preedit_events += 1
+    } else if runtime^.invalid_text_payload_count > invalid_count {
+        accumulation^.diagnostics.invalid_text_events += 1
+    } else if runtime^.oversized_text_payload_count > oversized_count {
+        accumulation^.diagnostics.oversized_text_events += 1
+    } else if runtime^.unowned_text_event_count > unowned_count {
+        accumulation^.diagnostics.unowned_text_events += 1
     }
 }
 
@@ -135,29 +163,70 @@ sdl_input_consume_event :: proc(
     case .KEY_DOWN, .KEY_UP:
         sdl_input_append_keyboard(runtime, event^.key, accumulation)
     case .TEXT_INPUT:
-        sdl_input_append_text(runtime, event^.text.text, accumulation)
-    case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
-        if button, mapped := sdl_input_mouse_button(event^.button.button); mapped {
-            accumulation^.diagnostics.button_events += 1
-            if event^.button.down {
-                accumulation^.mouse_pressed += {button}
-                if button == .Left {
-                    accumulation^.mouse_left_clicks = event^.button.clicks
-                }
-            } else {
-                accumulation^.mouse_released += {button}
-            }
+        if accumulation^.focused {
+            sdl_input_append_text(runtime, event^.text.text, accumulation)
         }
-    case .MOUSE_WHEEL:
+    case .TEXT_EDITING:
+        if accumulation^.focused {
+            sdl_input_append_preedit(runtime, event^.edit, accumulation)
+        }
+    case .MOUSE_MOTION, .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP, .MOUSE_WHEEL:
+        sdl_input_consume_pointer_event(event, accumulation)
+    case .WINDOW_FOCUS_GAINED, .WINDOW_FOCUS_LOST:
+        sdl_input_consume_focus_event(runtime, event, accumulation)
+    }
+}
+
+// sdl_input_consume_pointer_event applies pointer position/levels and retains edges.
+sdl_input_consume_pointer_event :: proc(
+    event: ^sdl.Event, accumulation: ^Sdl_Input_Accumulation) {
+    if event^.type == .MOUSE_MOTION {
+        accumulation^.mouse_position = {event^.motion.x, event^.motion.y}
+        accumulation^.mouse_down = sdl_input_mouse_buttons(event^.motion.state)
+        return
+    }
+    if event^.type == .MOUSE_WHEEL {
+        accumulation^.mouse_position = {event^.wheel.mouse_x, event^.wheel.mouse_y}
         accumulation^.diagnostics.wheel_events += 1
         accumulation^.mouse_wheel_delta += event^.wheel.y
-    case .WINDOW_FOCUS_GAINED:
-        accumulation^.diagnostics.focus_events += 1
-        accumulation^.focused = true
-    case .WINDOW_FOCUS_LOST:
-        accumulation^.diagnostics.focus_events += 1
-        accumulation^.focused = false
+        return
     }
+    accumulation^.mouse_position = {event^.button.x, event^.button.y}
+    if button, mapped := sdl_input_mouse_button(event^.button.button); mapped {
+        accumulation^.diagnostics.button_events += 1
+        if event^.button.down {
+            accumulation^.mouse_down += {button}
+            accumulation^.mouse_pressed += {button}
+            if button == .Left {
+                accumulation^.mouse_left_clicks = event^.button.clicks
+            }
+        } else {
+            accumulation^.mouse_down -= {button}
+            accumulation^.mouse_released += {button}
+        }
+    }
+}
+
+// sdl_input_consume_focus_event updates focus and cancels any active composition.
+sdl_input_consume_focus_event :: proc(
+    runtime: ^input.Input_Runtime, event: ^sdl.Event,
+    accumulation: ^Sdl_Input_Accumulation) {
+    accumulation^.diagnostics.focus_events += 1
+    accumulation^.focused = event^.type == .WINDOW_FOCUS_GAINED
+    if !accumulation^.focused {
+        accumulation^.mouse_released += accumulation^.mouse_down
+        accumulation^.mouse_down = {}
+        accumulation^.modifiers = {}
+    }
+    if accumulation^.focused || runtime == nil || runtime^.text_target.kind == .None {
+        return
+    }
+    _ = input.input_runtime_append_event(runtime, {
+        kind = .Text_Cancel,
+        text_target = runtime^.text_target,
+        origin = .Device,
+    })
+    _ = input.input_runtime_set_text_target(runtime, .None, 0)
 }
 
 // sdl_input_mouse_buttons converts current SDL button levels.
@@ -184,14 +253,18 @@ sdl_input_commit_diagnostics :: proc(
     platform^.input_diagnostics.unmapped_key_events +=
         diagnostics.unmapped_key_events
     platform^.input_diagnostics.text_runes += diagnostics.text_runes
+    platform^.input_diagnostics.text_commits += diagnostics.text_commits
+    platform^.input_diagnostics.text_preedit_events += diagnostics.text_preedit_events
     platform^.input_diagnostics.invalid_text_events += diagnostics.invalid_text_events
+    platform^.input_diagnostics.oversized_text_events += diagnostics.oversized_text_events
+    platform^.input_diagnostics.unowned_text_events += diagnostics.unowned_text_events
     platform^.input_diagnostics.button_events += diagnostics.button_events
     platform^.input_diagnostics.wheel_events += diagnostics.wheel_events
     platform^.input_diagnostics.focus_events += diagnostics.focus_events
     platform^.input_diagnostics.event_overflows = event_overflows
 }
 
-// sdl_input_finish_frame samples final pointer levels and publishes one frame.
+// sdl_input_finish_frame publishes owner-applied state without sampling ahead of events.
 sdl_input_finish_frame :: proc(
     platform: ^native.Sdl_Platform, runtime: ^input.Input_Runtime,
     accumulation: Sdl_Input_Accumulation) -> input.Input_Frame {
@@ -201,12 +274,11 @@ sdl_input_finish_frame :: proc(
     frame.window_focused, frame.window_focus_changed =
         input.input_runtime_update_window_focus(runtime, accumulation.focused)
     frame.mouse_modifiers = accumulation.modifiers
-    mouse_x, mouse_y: f32
-    levels := sdl_input_mouse_buttons(sdl.GetMouseState(&mouse_x, &mouse_y))
-    mouse_x = native.sdl_application_coordinate(
-        mouse_x, platform^.metrics.content_scale)
-    mouse_y = native.sdl_application_coordinate(
-        mouse_y, platform^.metrics.content_scale)
+    levels := accumulation.mouse_down
+    mouse_x := native.sdl_application_coordinate(
+        accumulation.mouse_position.x, platform^.metrics.content_scale)
+    mouse_y := native.sdl_application_coordinate(
+        accumulation.mouse_position.y, platform^.metrics.content_scale)
     released := accumulation.mouse_released
     if !accumulation.focused {
         released += runtime^.device_mouse_down
@@ -224,7 +296,6 @@ sdl_input_finish_frame :: proc(
     frame.sample_time_seconds = native.sdl_time_seconds()
     sdl_input_commit_diagnostics(
         platform, accumulation.diagnostics, runtime^.event_overflow_count)
-    native.sdl_platform_sync_text_input(platform, accumulation.focused)
     return frame
 }
 
@@ -237,7 +308,7 @@ sdl_platform_handle_event :: proc(
         platform^.close_requested = true
         return
     }
-    if event^.window.windowID != window_id {
+    if !sdl_event_inbox_relevant(event, window_id) {
         return
     }
     if event^.type == .WINDOW_CLOSE_REQUESTED {
@@ -247,47 +318,5 @@ sdl_platform_handle_event :: proc(
        event^.type == .WINDOW_DISPLAY_SCALE_CHANGED {
         platform^.resize_pending = true
     }
-    if runtime != nil {
-        sdl_input_consume_event(runtime, event, accumulation)
-    } else if event^.type == .WINDOW_FOCUS_GAINED {
-        accumulation^.focused = true
-    } else if event^.type == .WINDOW_FOCUS_LOST {
-        accumulation^.focused = false
-    }
-}
-
-// sdl_platform_refresh_observed_metrics updates last-good window observations.
-sdl_platform_refresh_observed_metrics :: proc(platform: ^native.Sdl_Platform) {
-    if !platform^.resize_pending {
-        return
-    }
-    if metrics, ok := native.sdl_platform_metrics(platform^.window); ok {
-        platform^.metrics = metrics
-    }
-}
-
-// sdl_platform_poll_events drains lifecycle and optional application input once.
-sdl_platform_poll_events :: proc(
-    platform: ^native.Sdl_Platform,
-    runtime: ^input.Input_Runtime = nil) -> input.Input_Frame {
-    accumulation := Sdl_Input_Accumulation{
-        modifiers = sdl_input_modifiers(sdl.GetModState()),
-        focused = .INPUT_FOCUS in sdl.GetWindowFlags(platform^.window),
-    }
-    if runtime != nil && !input.input_runtime_begin_frame(runtime) {
-        return {}
-    }
-    window_id := sdl.GetWindowID(platform^.window)
-    event: sdl.Event
-    for sdl.PollEvent(&event) {
-        sdl_platform_handle_event(
-            platform, runtime, &event, window_id, &accumulation)
-    }
-    sdl_platform_refresh_observed_metrics(platform)
-    native.sdl_platform_service_accessibility(platform, accumulation.focused)
-    native.sdl_platform_sync_text_input(platform, accumulation.focused)
-    if runtime == nil {
-        return {}
-    }
-    return sdl_input_finish_frame(platform, runtime, accumulation)
+    sdl_input_consume_event(runtime, event, accumulation)
 }

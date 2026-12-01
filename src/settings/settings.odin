@@ -25,10 +25,22 @@ Setting_Id :: enum u8 {
     Drawing_Sound_Enabled,
     Interface_Display_Fps,
     Interface_Reduce_Motion,
+    Interface_Increased_Contrast,
+    Interface_Text_Size,
+    Persist_Terminal_History,
+    Animation_Scale_Percent,
+    Animation_Monochrome,
+    Interface_Hover_Focus,
+    Interface_Control_Size,
+    Interface_Show_Magnifier,
+    Interface_Magnifier_Input_Lock,
+    Interface_Enable_Particle_Effects,
+    Animation_Open_Completed,
+    Interface_Exercise_Link_Destination,
 }
 
-SETTING_COUNT :: 13
-Setting_Set :: bit_set[Setting_Id; u16]
+SETTING_COUNT :: 25
+Setting_Set :: bit_set[Setting_Id; u32]
 ALL_SETTING_IDS :: [SETTING_COUNT]Setting_Id{
     .Window_Width,
     .Window_Height,
@@ -43,6 +55,18 @@ ALL_SETTING_IDS :: [SETTING_COUNT]Setting_Id{
     .Drawing_Sound_Enabled,
     .Interface_Display_Fps,
     .Interface_Reduce_Motion,
+    .Interface_Increased_Contrast,
+    .Interface_Text_Size,
+    .Persist_Terminal_History,
+    .Animation_Scale_Percent,
+    .Animation_Monochrome,
+    .Interface_Hover_Focus,
+    .Interface_Control_Size,
+    .Interface_Show_Magnifier,
+    .Interface_Magnifier_Input_Lock,
+    .Interface_Enable_Particle_Effects,
+    .Animation_Open_Completed,
+    .Interface_Exercise_Link_Destination,
 }
 
 Window_Mode :: enum u8 {
@@ -54,6 +78,13 @@ Layout_Preference :: enum u8 {
     Auto,
     Landscape,
     Portrait,
+}
+
+// Exercise_Link_Destination controls the default action for Dynview exercise links.
+Exercise_Link_Destination :: enum u8 {
+    Ask,
+    Builder,
+    Terminal,
 }
 
 Window_Startup_Policy :: struct {
@@ -97,6 +128,18 @@ SETTING_DEFINITIONS :: [SETTING_COUNT]Setting_Definition{
     {.Drawing_Sound_Enabled, "drawing", "sound_enabled", .Boolean},
     {.Interface_Display_Fps, "interface", "display_fps", .Boolean},
     {.Interface_Reduce_Motion, "interface", "reduce_motion", .Boolean},
+    {.Interface_Increased_Contrast, "interface", "increased_contrast", .Boolean},
+    {.Interface_Text_Size, "interface", "text_size_percent", .Integer},
+    {.Persist_Terminal_History, "terminal", "persist_history", .Boolean},
+    {.Animation_Scale_Percent, "animation", "scale_percent", .Integer},
+    {.Animation_Monochrome, "animation", "monochrome", .Boolean},
+    {.Interface_Hover_Focus, "interface", "hover_focus", .Boolean},
+    {.Interface_Control_Size, "interface", "control_size_percent", .Integer},
+    {.Interface_Show_Magnifier, "interface", "show_magnifier", .Boolean},
+    {.Interface_Magnifier_Input_Lock, "interface", "magnifier_input_lock", .Boolean},
+    {.Interface_Enable_Particle_Effects, "interface", "enable_particle_effects", .Boolean},
+    {.Animation_Open_Completed, "animation", "open_completed", .Boolean},
+    {.Interface_Exercise_Link_Destination, "interface", "exercise_link_destination", .Integer},
 }
 
 Setting_Value :: struct {
@@ -126,8 +169,26 @@ Drawing_Preferences :: struct {
 }
 
 Interface_Preferences :: struct {
+    enable_particle_effects: bool,
     display_fps: bool,
     reduce_motion: bool,
+    increased_contrast: bool,
+    text_size_percent: int,
+    hover_focus: bool,
+    control_size_percent: int,
+    show_magnifier: bool,
+    magnifier_input_lock: bool,
+    exercise_link_destination: Exercise_Link_Destination,
+}
+
+Terminal_Preferences :: struct {
+    persist_history: bool,
+}
+
+Animation_Preferences :: struct {
+    open_completed: bool,
+    scale_percent: int,
+    monochrome: bool,
 }
 
 Preferences :: struct {
@@ -135,6 +196,8 @@ Preferences :: struct {
     rendering: Rendering_Preferences,
     drawing: Drawing_Preferences,
     interface: Interface_Preferences,
+    terminal: Terminal_Preferences,
+    animation: Animation_Preferences,
     present: Setting_Set,
     overrides: Setting_Set,
 }
@@ -175,7 +238,21 @@ default_preferences :: proc() -> Preferences {
             dust_limit = particlemodel.MAX_LOW_PARTICLES,
             sound_enabled = false,
         },
-        interface = {display_fps = false},
+        interface = {
+            enable_particle_effects = true,
+            display_fps = false,
+            reduce_motion = false,
+            increased_contrast = false,
+            text_size_percent = 100,
+            hover_focus = false,
+            control_size_percent = 100,
+            show_magnifier = false,
+            magnifier_input_lock = false,
+        },
+        animation = {
+            scale_percent = 100,
+            monochrome = false,
+        },
     }
 }
 
@@ -209,14 +286,41 @@ valid_dust_limit :: proc(limit: i64) -> bool {
     return limit >= 0 && limit <= i64(DUST_LIMIT_MAX)
 }
 
-// Check that an identifier names one of the bounded initial preferences.
+// Check that a text-size preference is one of the supported discrete percentages.
+valid_text_size_percent :: proc(percent: i64) -> bool {
+    return percent == 100 || percent == 125 || percent == 150 || percent == 175
+}
+
+// Check the supported discrete control-size percentages.
+valid_control_size_percent :: proc(percent: i64) -> bool {
+    return percent >= 100 && percent <= 200 && (percent - 100) % 25 == 0
+}
+
+// Check the supported animation ink scale range and discrete step.
+valid_animation_scale_percent :: proc(percent: i64) -> bool {
+    return percent >= 50 && percent <= 200 && (percent - 50) % 5 == 0
+}
+
+// Check the stored destination before narrowing it to the preference enum.
+valid_exercise_link_destination :: proc(destination: int) -> bool {
+    return destination >= int(Exercise_Link_Destination.Ask) &&
+        destination <= int(Exercise_Link_Destination.Terminal)
+}
+
+// Check that an identifier names one of the bounded preferences.
 valid_setting_id :: proc(id: Setting_Id) -> bool {
     switch id {
     case .Window_Width, .Window_Height, .Window_Mode, .Window_Layout,
          .Rendering_Vsync, .Rendering_Antialiasing, .Rendering_Limit_Fps,
          .Rendering_Simd, .Rendering_Gpu_Dust_Instancing,
          .Drawing_Dust_Limit, .Drawing_Sound_Enabled, .Interface_Display_Fps,
-         .Interface_Reduce_Motion:
+         .Interface_Reduce_Motion, .Interface_Increased_Contrast,
+         .Interface_Text_Size, .Persist_Terminal_History,
+         .Animation_Scale_Percent, .Animation_Monochrome,
+         .Interface_Hover_Focus, .Interface_Control_Size,
+         .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+         .Interface_Enable_Particle_Effects, .Animation_Open_Completed,
+         .Interface_Exercise_Link_Destination:
         return true
     }
     return false
@@ -233,22 +337,59 @@ setting_definition :: proc(id: Setting_Id) -> (Setting_Definition, bool) {
 
 // Return whether a typed scalar is valid for its known setting.
 valid_setting_value :: proc(id: Setting_Id, value: Setting_Value) -> bool {
+    if !setting_value_kind_matches(id, value.kind) {
+        return false
+    }
+    return valid_setting_value_range(id, value)
+}
+
+// Check the in-memory kind against the setting's durable schema.
+setting_value_kind_matches :: proc(id: Setting_Id, kind: Setting_Value_Kind) -> bool {
+    definition, known := setting_definition(id)
+    if !known {
+        return false
+    }
+    switch definition.storage_kind {
+    case .Boolean:
+        return kind == .Boolean
+    case .Integer:
+        return kind == .Integer
+    case .Text:
+        return (id == .Window_Mode && kind == .Window_Mode) ||
+            (id == .Window_Layout && kind == .Layout_Preference)
+    }
+    return false
+}
+
+// Check scalar constraints after the setting identifier and value kind are validated.
+valid_setting_value_range :: proc(id: Setting_Id, value: Setting_Value) -> bool {
     switch id {
     case .Window_Width:
-        return value.kind == .Integer && valid_window_width(i64(value.integer))
+        return valid_window_width(i64(value.integer))
     case .Window_Height:
-        return value.kind == .Integer && valid_window_height(i64(value.integer))
+        return valid_window_height(i64(value.integer))
     case .Window_Mode:
-        return value.kind == .Window_Mode && valid_window_mode(value.window_mode)
+        return valid_window_mode(value.window_mode)
     case .Window_Layout:
-        return value.kind == .Layout_Preference &&
-            valid_layout_preference(value.layout)
+        return valid_layout_preference(value.layout)
     case .Rendering_Vsync, .Rendering_Antialiasing, .Rendering_Limit_Fps,
          .Rendering_Simd, .Rendering_Gpu_Dust_Instancing,
-         .Drawing_Sound_Enabled, .Interface_Display_Fps, .Interface_Reduce_Motion:
-        return value.kind == .Boolean
+         .Drawing_Sound_Enabled, .Interface_Display_Fps, .Interface_Reduce_Motion,
+         .Interface_Increased_Contrast, .Persist_Terminal_History,
+         .Animation_Monochrome, .Interface_Hover_Focus,
+         .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+         .Interface_Enable_Particle_Effects, .Animation_Open_Completed:
+        return true
     case .Drawing_Dust_Limit:
-        return value.kind == .Integer && valid_dust_limit(i64(value.integer))
+        return valid_dust_limit(i64(value.integer))
+    case .Interface_Text_Size:
+        return valid_text_size_percent(i64(value.integer))
+    case .Interface_Control_Size:
+        return valid_control_size_percent(i64(value.integer))
+    case .Animation_Scale_Percent:
+        return valid_animation_scale_percent(i64(value.integer))
+    case .Interface_Exercise_Link_Destination:
+        return valid_exercise_link_destination(value.integer)
     }
     return false
 }
@@ -273,6 +414,22 @@ apply_boolean_preference :: proc(
         preferences^.interface.display_fps = value
     case .Interface_Reduce_Motion:
         preferences^.interface.reduce_motion = value
+    case .Interface_Enable_Particle_Effects:
+        preferences^.interface.enable_particle_effects = value
+    case .Animation_Open_Completed:
+        preferences^.animation.open_completed = value
+    case .Interface_Increased_Contrast:
+        preferences^.interface.increased_contrast = value
+    case .Interface_Hover_Focus:
+        preferences^.interface.hover_focus = value
+    case .Interface_Show_Magnifier:
+        preferences^.interface.show_magnifier = value
+    case .Interface_Magnifier_Input_Lock:
+        preferences^.interface.magnifier_input_lock = value
+    case .Animation_Monochrome:
+        preferences^.animation.monochrome = value
+    case .Persist_Terminal_History:
+        preferences^.terminal.persist_history = value
     }
 }
 
@@ -286,6 +443,15 @@ apply_integer_preference :: proc(
         preferences^.window.height = value
     case .Drawing_Dust_Limit:
         preferences^.drawing.dust_limit = value
+    case .Interface_Text_Size:
+        preferences^.interface.text_size_percent = value
+    case .Interface_Control_Size:
+        preferences^.interface.control_size_percent = value
+    case .Animation_Scale_Percent:
+        preferences^.animation.scale_percent = value
+    case .Interface_Exercise_Link_Destination:
+        preferences^.interface.exercise_link_destination =
+            Exercise_Link_Destination(value)
     }
 }
 
@@ -319,22 +485,34 @@ apply_setting_value :: proc(
 
 // Build a typed scalar value for a boolean preference.
 boolean_value :: proc(value: bool) -> Setting_Value {
-    return {kind = .Boolean, boolean = value}
+    return {
+        kind = .Boolean,
+        boolean = value,
+    }
 }
 
 // Build a typed scalar value for an integer preference.
 integer_value :: proc(value: int) -> Setting_Value {
-    return {kind = .Integer, integer = value}
+    return {
+        kind = .Integer,
+        integer = value,
+    }
 }
 
 // Build a typed scalar value for the window mode preference.
 window_mode_value :: proc(value: Window_Mode) -> Setting_Value {
-    return {kind = .Window_Mode, window_mode = value}
+    return {
+        kind = .Window_Mode,
+        window_mode = value,
+    }
 }
 
 // Build a typed scalar value for the layout preference.
 layout_preference_value :: proc(value: Layout_Preference) -> Setting_Value {
-    return {kind = .Layout_Preference, layout = value}
+    return {
+        kind = .Layout_Preference,
+        layout = value,
+    }
 }
 
 // Read one typed scalar from the fixed preference record.
@@ -347,6 +525,14 @@ read_integer_preference :: proc(
         return integer_value(preferences.window.height)
     case .Drawing_Dust_Limit:
         return integer_value(preferences.drawing.dust_limit)
+    case .Interface_Text_Size:
+        return integer_value(preferences.interface.text_size_percent)
+    case .Interface_Control_Size:
+        return integer_value(preferences.interface.control_size_percent)
+    case .Animation_Scale_Percent:
+        return integer_value(preferences.animation.scale_percent)
+    case .Interface_Exercise_Link_Destination:
+        return integer_value(int(preferences.interface.exercise_link_destination))
     }
     return {}
 }
@@ -371,6 +557,22 @@ read_boolean_preference :: proc(
         return boolean_value(preferences.interface.display_fps)
     case .Interface_Reduce_Motion:
         return boolean_value(preferences.interface.reduce_motion)
+    case .Interface_Enable_Particle_Effects:
+        return boolean_value(preferences.interface.enable_particle_effects)
+    case .Animation_Open_Completed:
+        return boolean_value(preferences.animation.open_completed)
+    case .Interface_Increased_Contrast:
+        return boolean_value(preferences.interface.increased_contrast)
+    case .Interface_Hover_Focus:
+        return boolean_value(preferences.interface.hover_focus)
+    case .Interface_Show_Magnifier:
+        return boolean_value(preferences.interface.show_magnifier)
+    case .Interface_Magnifier_Input_Lock:
+        return boolean_value(preferences.interface.magnifier_input_lock)
+    case .Persist_Terminal_History:
+        return boolean_value(preferences.terminal.persist_history)
+    case .Animation_Monochrome:
+        return boolean_value(preferences.animation.monochrome)
     }
     return {}
 }
@@ -378,11 +580,17 @@ read_boolean_preference :: proc(
 // Read one typed scalar from the fixed preference record.
 setting_value :: proc(preferences: Preferences, id: Setting_Id) -> Setting_Value {
     switch id {
-    case .Window_Width, .Window_Height, .Drawing_Dust_Limit:
+    case .Window_Width, .Window_Height, .Drawing_Dust_Limit,
+         .Interface_Text_Size, .Interface_Control_Size, .Animation_Scale_Percent,
+         .Interface_Exercise_Link_Destination:
         return read_integer_preference(preferences, id)
     case .Rendering_Vsync, .Rendering_Antialiasing, .Rendering_Limit_Fps,
          .Rendering_Simd, .Rendering_Gpu_Dust_Instancing,
-         .Drawing_Sound_Enabled, .Interface_Display_Fps, .Interface_Reduce_Motion:
+         .Drawing_Sound_Enabled, .Interface_Display_Fps, .Interface_Reduce_Motion,
+         .Interface_Increased_Contrast, .Persist_Terminal_History,
+         .Animation_Monochrome, .Interface_Hover_Focus,
+         .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+         .Interface_Enable_Particle_Effects, .Animation_Open_Completed:
         return read_boolean_preference(preferences, id)
     case .Window_Mode:
         return window_mode_value(preferences.window.mode)
@@ -417,7 +625,11 @@ change_set_set :: proc(
         index = changes^.count
         changes^.count += 1
     }
-    changes^.changes[index] = {id = id, kind = .Set, value = value}
+    changes^.changes[index] = {
+        id = id,
+        kind = .Set,
+        value = value,
+    }
     return true
 }
 
@@ -434,7 +646,10 @@ change_set_reset :: proc(changes: ^Change_Set, id: Setting_Id) -> bool {
         index = changes^.count
         changes^.count += 1
     }
-    changes^.changes[index] = {id = id, kind = .Reset}
+    changes^.changes[index] = {
+        id = id,
+        kind = .Reset,
+    }
     return true
 }
 

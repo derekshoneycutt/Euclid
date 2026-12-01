@@ -41,6 +41,16 @@ end
         "notify :: proc(^core.Euclid_General_State, u64) {...}")
     @test parts.parameter_types == ["^core.Euclid_General_State", "u64"]
     @test parts.return_type == "void"
+    parts = CodeWiki.parse_odin_abi_signature(
+        "select :: proc(branches: shapemodel.Hyperbola_Branches = .Both) -> i32 {...}")
+    @test parts.parameter_types == ["shapemodel.Hyperbola_Branches"]
+    @test parts.return_type == "i32"
+    anonymous = CodeWiki.parse_odin_abi_signature(
+        "select :: proc(shapemodel.Hyperbola_Branches = .Both) -> i32 {...}")
+    @test anonymous.parameter_types == parts.parameter_types
+    selection_export = bridge_test_export(parameter_type="shapemodel.Hyperbola_Branches")
+    @test length(CodeWiki.pair_bridge_records(
+        [selection_export], [bridge_test_call()])) == 1
 end
 
 @testset "harness-only exports are not the public animation bridge" begin
@@ -80,6 +90,16 @@ end
     vector_call = bridge_test_call(parameter_type="NTuple{3,Cfloat}")
     @test length(CodeWiki.pair_bridge_records(
         [vector_export], [vector_call])) == 1
+    @test length(CodeWiki.pair_bridge_records(
+        [bridge_test_export(parameter_type="scene.Vector3")], [vector_call])) == 1
+    @test length(CodeWiki.pair_bridge_records(
+        [bridge_test_export(parameter_type="host.Animation_Value_Abi_Identity")],
+        [identity_call])) == 1
+    @test length(CodeWiki.pair_bridge_records(
+        [bridge_test_export(parameter_type="^exercise.Exercise_Query_Input")],
+        [bridge_test_call(parameter_type="Ref{ExerciseQueryInputABI}")])) == 1
+    @test_throws ErrorException CodeWiki.pair_bridge_records(
+        [bridge_test_export(parameter_type="other.Vector3")], [vector_call])
     @test isempty(CodeWiki.pair_bridge_records([exported], BridgeJuliaCall[], ["ping"]))
     @test_throws ErrorException CodeWiki.pair_bridge_records(
         [exported], BridgeJuliaCall[], ["unknown"])
@@ -97,8 +117,18 @@ end
     packages = CodeWiki.extract_default_wiki_packages(repository_root)
     pairs = extract_bridge_pairs(packages, repository_root)
 
-    @test length(pairs) == 80
-    @test sum(length(pair.julia_calls) for pair in pairs) == 89
+    @test length(pairs) == 117
+    @test sum(length(pair.julia_calls) for pair in pairs) == 128
+    @test all(name -> any(pair -> pair.abi_name == name, pairs),
+        ("shape_create_parabola", "shape_create_hyperbola",
+            "set_parabola_tool_geometry", "set_hyperbola_tool_geometry",
+            "shape_get_orientation", "shape_set_orientation",
+            "publish_exercise_header", "hide_exercise_header",
+            "begin_exercise_query", "poll_exercise_query", "cancel_exercise_query",
+            "begin_user_exercise_operation", "poll_user_exercise_operation",
+            "cancel_user_exercise_operation",
+            "acknowledge_active_operation_outcome",
+            "submit_active_polygon_trace"))
     @test first(pairs).abi_name < last(pairs).abi_name
     @test all(pair -> !isempty(pair.odin_export.doc_markdown), pairs)
     @test all(pair -> all(call -> !isempty(call.doc_markdown), pair.julia_calls), pairs)

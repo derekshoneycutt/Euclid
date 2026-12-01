@@ -77,7 +77,9 @@ function discover_odin_packages(config::OdinWikiConfig)
             relative = normalize_repo_path(relpath(directory, config.repository_root))
             filter!(name -> !path_is_excluded(
                 normalize_repo_path(joinpath(relative, name)), excluded), subdirectories)
-            if !path_is_excluded(relative, excluded) && any(endswith(".odin"), files)
+            has_source = any(name -> endswith(name, ".odin") &&
+                !endswith(name, "_test.odin"), files)
+            if !path_is_excluded(relative, excluded) && has_source
                 push!(packages, relative)
             end
         end
@@ -88,7 +90,8 @@ end
 """Remove the compiler's opaque location suffix from a declaration."""
 function strip_odin_location_suffix(declaration::AbstractString)
     stripped = strip(replace(
-        String(declaration), r"\s*/\*\s*\d+!\d+\s*\*/\s*$" => ""))
+        String(declaration),
+        r"\s*/\*\s*(?:\d+|[^*\r\n]*\.odin)!\d+\s*\*/\s*$" => ""))
     return String(stripped)
 end
 
@@ -123,7 +126,8 @@ function parsed_odin_symbol(
     comment_lines::Vector{String})
 
     signature = strip_odin_location_suffix(String(declaration))
-    separator = something(findfirst("::", signature), findfirst(":=", signature), nothing)
+    # Leftmost declaration colon; also covers typed constants (`NAME : Type : value`).
+    separator = findfirst(r"::|:=|:", signature)
     separator === nothing && error("Malformed Odin declaration: $declaration")
     name = strip(signature[firstindex(signature):first(separator) - 1])
     kind = odin_declaration_kind(signature)
@@ -210,6 +214,10 @@ function parse_odin_doc_body!(package::DocumentationPackage, lines::Vector{Strin
             current_file = strip(line[8:end])
             push!(package.source_files, current_file)
             index += 1
+        elseif line == "\tfullpath:"
+            index += 2
+        elseif line == "\tfiles:"
+            break
         elseif consume_odin_package_doc_line!(package, line, current_file)
             index += 1
         elseif startswith(line, "\t\t") && !startswith(line, "\t\t\t")
@@ -220,10 +228,6 @@ function parse_odin_doc_body!(package::DocumentationPackage, lines::Vector{Strin
                 package.stable_id, package.display_name, package.source_root,
                 current_file, declaration, comments))
             index = next_index
-        elseif line == "\tfullpath:"
-            index += 2
-        elseif line == "\tfiles:"
-            break
         elseif isempty(line)
             index += 1
         else
@@ -237,7 +241,7 @@ end
 function find_odin_declaration_line(lines::Vector{String}, name::String)
     for (index, line) in pairs(lines)
         startswith(line, name) || continue
-        separator = something(findfirst("::", line), findfirst(":=", line), nothing)
+        separator = findfirst(r"::|:=|:", line)
         separator === nothing && continue
         strip(line[firstindex(line):first(separator) - 1]) == name && return index
     end

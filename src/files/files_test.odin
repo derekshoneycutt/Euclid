@@ -1,9 +1,61 @@
 package files
 
+import "core:compress/deflate"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:testing"
+
+// Verify PNG transactions share reservation, collision protection and cleanup with GIF.
+@(test)
+png_output_transaction_preserves_complete_publication :: proc(t: ^testing.T) {
+    sandbox, ready := prepare_sandbox_dir("euclid-png-transaction-test")
+    testing.expect(t, ready)
+    defer delete(sandbox, context.allocator)
+    defer os.remove_all(sandbox)
+    directory, resolved := resolve_writable_gif_output_dir(
+        sandbox, context.allocator, .Png)
+    testing.expect(t, resolved)
+    defer delete(directory, context.allocator)
+    testing.expect_value(t, filepath.base(directory), PNG_OUTPUT_DIR_NAME)
+    transaction, reserved := reserve_image_output_transaction_in_directory(
+        directory, "capture.png", .Png, context.allocator)
+    testing.expect(t, reserved)
+    defer destroy_image_output_transaction(&transaction, context.allocator)
+    _, duplicate := reserve_image_output_transaction_in_directory(
+        directory, "capture.png", .Png, context.allocator)
+    testing.expect(t, !duplicate)
+    _, wrong_format := reserve_image_output_transaction_in_directory(
+        directory, "capture.gif", .Png, context.allocator)
+    testing.expect(t, !wrong_format)
+    _, traversal := reserve_image_output_transaction_in_directory(
+        directory, "../capture.png", .Png, context.allocator)
+    testing.expect(t, !traversal)
+    testing.expect(t, !os.exists(transaction.final_path))
+    testing.expect(t, os.write_entire_file(
+        transaction.temporary_path, []u8{137, 80, 78, 71}) == nil)
+    testing.expect(t, publish_image_output_transaction(&transaction))
+    testing.expect(t, !publish_image_output_transaction(&transaction))
+    testing.expect(t, os.exists(transaction.final_path))
+}
+
+// Verify abort removes the temporary PNG and never creates a success-shaped final file.
+@(test)
+png_output_transaction_abort_retires_partial :: proc(t: ^testing.T) {
+    sandbox, ready := prepare_sandbox_dir("euclid-png-abort-test")
+    testing.expect(t, ready)
+    defer delete(sandbox, context.allocator)
+    defer os.remove_all(sandbox)
+    transaction, reserved := reserve_image_output_transaction_in_directory(
+        sandbox, "capture.png", .Png, context.allocator)
+    testing.expect(t, reserved)
+    temporary := fmt.aprintf(
+        "%s", transaction.temporary_path, allocator = context.allocator)
+    defer delete(temporary, context.allocator)
+    destroy_image_output_transaction(&transaction, context.allocator)
+    testing.expect(t, !os.exists(temporary))
+    testing.expect_value(t, transaction, Image_Output_Transaction{})
+}
 
 //   Verify package identity sidecars require complete canonical digest fields.
 @(test)
@@ -35,7 +87,7 @@ packaged_manifest_rejects_legacy_catalog_contract :: proc(t: ^testing.T) {
         "sysimage_input_fingerprint=%s\nsysimage_artifact_sha256=%s\n" +
         "sysimage_platform=%s\ncontent_database=content/content.sqlite3\n" +
         "content_database_sha256=%s\ncontent_fingerprint=%s\n" +
-        "content_schema_version=3\n",
+        "content_schema_version=4\n",
         fingerprint, image_path, fingerprint, fingerprint,
         PACKAGED_SYSIMAGE_PLATFORM, database_digest, fingerprint)
     metadata, valid := parse_packaged_sysimage_manifest(
@@ -107,7 +159,7 @@ gif_output_transaction_publishes_only_complete_file :: proc(t: ^testing.T) {
     testing.expect(t, os.exists(transaction.temporary_path))
     testing.expect(t, !os.exists(transaction.final_path))
 
-    payload := []u8{'G', 'I', 'F', '8', '9', 'a'}
+    payload: []u8 = {'G', 'I', 'F', '8', '9', 'a'}
     testing.expect(t, os.write_entire_file(transaction.temporary_path, payload) == nil)
     testing.expect(t, publish_gif_output_transaction(&transaction))
     testing.expect(t, !os.exists(transaction.temporary_path))
@@ -125,9 +177,9 @@ gif_output_transaction_abort_removes_partial_file :: proc(t: ^testing.T) {
         sandbox, "capture.gif", context.allocator)
     testing.expect(t, reserved)
     temporary_path := fmt.aprintf(
-        "%s", transaction.temporary_path, allocator=context.allocator)
+        "%s", transaction.temporary_path, allocator = context.allocator)
     final_path := fmt.aprintf(
-        "%s", transaction.final_path, allocator=context.allocator)
+        "%s", transaction.final_path, allocator = context.allocator)
     defer delete(temporary_path)
     defer delete(final_path)
 
@@ -206,7 +258,7 @@ write_test_sysimage_manifest :: proc(unpack_dir: string) -> bool {
         "sysimage_input_fingerprint=%s\nsysimage_artifact_sha256=%s\n" +
         "sysimage_platform=%s\ncontent_database=content/content.sqlite3\n" +
         "content_database_sha256=%s\ncontent_fingerprint=%s\n" +
-        "content_schema_version=3\n",
+        "content_schema_version=4\n",
         fingerprint, image_path, fingerprint, fingerprint,
         PACKAGED_SYSIMAGE_PLATFORM, content_digest, fingerprint)
     return os.write_entire_file(manifest_path, manifest) == nil
@@ -214,7 +266,7 @@ write_test_sysimage_manifest :: proc(unpack_dir: string) -> bool {
 
 //   Build the full required unpack tree (scripts, icon, fonts, manifest).
 build_ready_unpack_tree :: proc(unpack_dir: string) -> bool {
-    required := []string{
+    required: []string = {
         "julia/script.jl",
         "compass_icon.png",
         "JuliaMono-Regular.ttf",
@@ -367,7 +419,63 @@ publish_candidate_unpack_directory_is_transactional :: proc(t: ^testing.T) {
     testing.expect(t, os.exists(fmt.tprintf("%s/new.txt", active)))
 }
 
-//   Verify a rejected candidate archive leaves the active asset tree untouched.
+// Build a small valid gzip-compressed tar containing one regular file.
+test_gzip_asset_archive :: proc() -> (archive: [dynamic]u8, ok: bool) {
+    tar: [2048]u8
+    copy(tar[0:100], "sample.txt")
+    copy(tar[100:108], "0000644")
+    copy(tar[108:116], "0000000")
+    copy(tar[116:124], "0000000")
+    copy(tar[124:136], "00000000005")
+    copy(tar[136:148], "00000000000")
+    copy(tar[148:156], "        ")
+    tar[156] = '0'
+    copy(tar[257:263], "ustar")
+    copy(tar[263:265], "00")
+    checksum := 0
+    for byte in tar[:512] {
+        checksum += int(byte)
+    }
+    copy(tar[148:154], fmt.tprintf("%06o", checksum))
+    tar[154] = 0
+    tar[155] = ' '
+    copy(tar[512:517], "hello")
+    err := deflate.deflate_gzip(&archive, tar[:], allocator = context.allocator)
+    return archive, err == nil
+}
+
+// Verify extraction and read, truncation, and checksum failures.
+@(test)
+decode_and_extract_archive_payload_handles_gzip :: proc(t: ^testing.T) {
+    sandbox, ok := prepare_sandbox_dir("euclid_gzip_unpack")
+    defer delete(sandbox, context.allocator)
+    defer _ = os.remove_all(sandbox)
+    testing.expect(t, ok)
+    archive_path := fmt.tprintf("%s/assets.pkg", sandbox)
+    unpack_dir := fmt.tprintf("%s/unpack", sandbox)
+    testing.expect(t, os.make_directory_all(unpack_dir) == nil)
+    testing.expect(t, !decode_and_extract_archive_payload(archive_path, unpack_dir))
+    archive, encoded := test_gzip_asset_archive()
+    defer delete(archive)
+    testing.expect(t, encoded)
+    if !encoded || len(archive) < 8 {
+        return
+    }
+    testing.expect(t, os.write_entire_file(archive_path, archive[:]) == nil)
+    testing.expect(t, decode_and_extract_archive_payload(archive_path, unpack_dir))
+    contents, read_err := os.read_entire_file(
+        fmt.tprintf("%s/sample.txt", unpack_dir), context.allocator)
+    defer delete(contents, context.allocator)
+    testing.expect(t, read_err == nil)
+    testing.expect_value(t, string(contents), "hello")
+    testing.expect(t, os.write_entire_file(archive_path, archive[:len(archive)-1]) == nil)
+    testing.expect(t, !decode_and_extract_archive_payload(archive_path, unpack_dir))
+    archive[len(archive)-8] ~= 1
+    testing.expect(t, os.write_entire_file(archive_path, archive[:]) == nil)
+    testing.expect(t, !decode_and_extract_archive_payload(archive_path, unpack_dir))
+}
+
+//   Verify a digest-matching corrupt archive leaves the active asset tree untouched.
 @(test)
 replace_packaged_asset_tree_preserves_active_on_rejection :: proc(t: ^testing.T) {
     sandbox, ok := prepare_sandbox_dir("euclid_incompatible_unpack")
@@ -380,9 +488,12 @@ replace_packaged_asset_tree_preserves_active_on_rejection :: proc(t: ^testing.T)
     testing.expect(t, write_required_entry(active, "active.txt"))
     testing.expect(t, os.write_entire_file(archive, "invalid archive") == nil)
     fingerprint := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    archive_digest := "cb5ab9731945e9a1ea1c09019e382c1ac2688f7ee4706040f387b7bb9ad73fc4"
     testing.expect(t, !replace_packaged_asset_tree(
-        archive, active, fingerprint, fingerprint, fingerprint))
+        archive, active, fingerprint, archive_digest, fingerprint))
     testing.expect(t, os.exists(fmt.tprintf("%s/active.txt", active)))
+    testing.expect(t, !os.exists(fmt.tprintf(
+        "%s.candidate.%d", active, os.get_current_thread_id())))
 }
 
 //   Verify digest-addressed image materialization reuses and repairs its cache.
@@ -397,7 +508,7 @@ materialize_packaged_sysimage_repairs_corrupt_cache :: proc(t: ^testing.T) {
     testing.expect(t, os.make_directory_all(unpack_dir) == nil)
     testing.expect(t, write_required_entry(unpack_dir, image_relative))
     digest := "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
-    metadata := Packaged_Sysimage_Metadata{
+    metadata: Packaged_Sysimage_Metadata = {
         relative_path = image_relative,
         input_fingerprint = "input",
         artifact_sha256 = digest,

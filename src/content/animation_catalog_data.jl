@@ -3,9 +3,12 @@ const AnimationDescriptors = AnimationDescriptor[
         UUID("c4cf618f-86ca-55ba-ac0e-14f31f09940d"), nothing,
         "Terminal", 0, TerminalNode, nothing),
     AnimationDescriptor(
+        UUID("c4cf618f-86ca-55ba-ac0e-14f31f099410"), nothing,
+        "Builder", 1, BuilderNode, nothing),
+    AnimationDescriptor(
         UUID("4a3a9e1f-6448-554a-8e37-52f579b7476b"),
         nothing,
-        "Euclid's Elements", 1, AnimationNode,
+        "Euclid's Elements", 2, AnimationNode,
         "elements/elements_overview.jl"),
     AnimationDescriptor(
         UUID("72ebfc14-4165-584b-a571-9e9a0c86d9aa"),
@@ -225,7 +228,7 @@ const AnimationDescriptors = AnimationDescriptor[
     AnimationDescriptor(
         UUID("1c6b94cb-0ecb-5f34-8ea5-30833bcc77fb"),
         nothing,
-        "Proclus's Commentary", 2, AnimationNode,
+        "Proclus's Commentary", 3, AnimationNode,
         "proclus/proclus_overview.jl"),
     AnimationDescriptor(
         UUID("be7c1717-34d5-5dc9-906d-80c679269484"),
@@ -240,7 +243,7 @@ const AnimationDescriptors = AnimationDescriptor[
     AnimationDescriptor(
         UUID("65a8489e-e0bd-535f-bf47-3c5e9c9d70e6"),
         nothing,
-        "Hilbert's Foundations of Geometry", 3, AnimationNode,
+        "Hilbert's Foundations of Geometry", 4, AnimationNode,
         "hilbert/hilbert_overview.jl"),
     AnimationDescriptor(
         UUID("df6fe312-a86c-5489-96b5-39729053df0d"),
@@ -545,7 +548,7 @@ const AnimationDescriptors = AnimationDescriptor[
     AnimationDescriptor(
         UUID("a8bd259b-0c7b-5b60-b21f-84095e2eb903"),
         nothing,
-        "Algebra", 4, AnimationNode,
+        "Algebra", 5, AnimationNode,
         "algebra/algebra_overview.jl"),
     AnimationDescriptor(
         UUID("1c54c525-f85a-55a9-931b-8cfaafabec03"),
@@ -590,7 +593,7 @@ const AnimationDescriptors = AnimationDescriptor[
     AnimationDescriptor(
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
         nothing,
-        "Curves", 5, AnimationNode,
+        "Curves", 6, AnimationNode,
         "curves/curves_overview.jl"),
     AnimationDescriptor(
         UUID("5eae70a6-d48e-4b85-9fe3-db3b2e82cb3b"),
@@ -603,79 +606,89 @@ const AnimationDescriptors = AnimationDescriptor[
         "Ellipse", 1, AnimationNode,
         "curves/ellipse.jl"),
     AnimationDescriptor(
+        UUID("7a30689b-72db-480b-965a-92e681786c01"),
+        UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
+        "Parabola", 2, AnimationNode,
+        "curves/parabola.jl"),
+    AnimationDescriptor(
+        UUID("6913c945-308b-47bd-8145-9d97a8500c02"),
+        UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
+        "Hyperbola", 3, AnimationNode,
+        "curves/hyperbola.jl"),
+    AnimationDescriptor(
         UUID("31458f6d-bc86-4a98-8629-b3bba8d16f53"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Cycloid", 2, AnimationNode,
+        "Cycloid", 4, AnimationNode,
         "curves/cycloid.jl"),
     AnimationDescriptor(
         UUID("0a8ada74-d72a-403d-a065-2269c72dfd4b"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Curtate Cycloid", 3, AnimationNode,
+        "Curtate Cycloid", 5, AnimationNode,
         "curves/curtate_cycloid.jl"),
     AnimationDescriptor(
         UUID("83f8bc57-b9ad-4956-b6d0-d8483c584e2e"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Prolate Cycloid", 4, AnimationNode,
+        "Prolate Cycloid", 6, AnimationNode,
         "curves/prolate_cycloid.jl"),
     AnimationDescriptor(
         UUID("bad550b7-54c6-40df-adf1-c19e2e88fe25"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Cardioid", 5, AnimationNode,
+        "Cardioid", 7, AnimationNode,
         "curves/cardioid.jl"),
     AnimationDescriptor(
         UUID("c70ab98c-08e5-42bc-b198-78b0f54ecf55"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Limaçon", 6, AnimationNode,
+        "Limaçon", 8, AnimationNode,
         "curves/limacon.jl"),
     AnimationDescriptor(
         UUID("93660ad7-cf39-42d6-bf3f-6cb6613617d3"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Dimpled Limaçon", 7, AnimationNode,
+        "Dimpled Limaçon", 9, AnimationNode,
         "curves/dimpled_limacon.jl"),
     AnimationDescriptor(
         UUID("d0a14cf5-f5be-4ba6-aeb3-8f673093b7f0"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Convex Limaçon", 8, AnimationNode,
+        "Convex Limaçon", 10, AnimationNode,
         "curves/convex_limacon.jl"),
     AnimationDescriptor(
         UUID("ff3a997a-c536-43fa-ba37-9c380c3426fa"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Deltoid", 9, AnimationNode,
+        "Deltoid", 11, AnimationNode,
         "curves/deltoid.jl"),
     AnimationDescriptor(
         UUID("80aab994-2fc1-4c62-9adf-6e32cd54aca5"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Astroid", 10, AnimationNode,
+        "Astroid", 12, AnimationNode,
         "curves/astroid.jl"),
     AnimationDescriptor(
         UUID("7d7dbc7a-c360-486d-b727-a9909d4c569e"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "5-Hypocycloid", 11, AnimationNode,
+        "5-Cusped Hypocycloid", 13, AnimationNode,
         "curves/five_hypocycloid.jl"),
     AnimationDescriptor(
         UUID("d6fcda98-5195-457d-8154-939930ec00c5"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "11⁄2-Hypocycloid", 12, AnimationNode,
+        "11⁄2 Hypocycloid", 14, AnimationNode,
         "curves/eleven_half_hypocycloid.jl"),
     AnimationDescriptor(
         UUID("5cea3464-3e41-444d-a326-2fbd9b20de7e"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "Nephroid", 13, AnimationNode,
+        "Nephroid", 15, AnimationNode,
         "curves/nephroid.jl"),
     AnimationDescriptor(
         UUID("bf196800-9bc6-4612-bf22-00051d3152e6"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "3-Dimple Epitrochoid", 14, AnimationNode,
+        "3-Dimple Epitrochoid", 16, AnimationNode,
         "curves/three_dimple_epitrochoid.jl"),
     AnimationDescriptor(
         UUID("b0c35f2e-6108-4510-ab0e-cfa3a7269869"),
         UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6"),
-        "5-Point Hypotrochoid", 15, AnimationNode,
+        "5-Round-Point Hypotrochoid", 17, AnimationNode,
         "curves/five_point_hypotrochoid.jl"),
     AnimationDescriptor(
         UUID("2905c158-007b-4412-be60-20a27decc0b2"),
         nothing,
-        "Logic", 6, AnimationNode,
+        "Logic", 7, AnimationNode,
         "logic/logic_overview.jl"),
     AnimationDescriptor(
         UUID("8785c9e6-53e9-4433-b1ae-7e18cef22c88"),

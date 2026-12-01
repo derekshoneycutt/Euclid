@@ -5,6 +5,10 @@ for this repository. This guide defines the reviewable human standard;
 `tools/analysis_settings.jl` is the living configuration for its automated
 enforcement.
 
+[Memory Architecture](MemoryArchitecture.md) owns the normative memory allocation,
+ownership, reuse, and retirement standard. This document delegates those rules
+there rather than maintaining a separate memory policy.
+
 ## Table Of Contents
 
 1. [Purpose](#purpose)
@@ -18,6 +22,8 @@ enforcement.
 1. [Odin-Julia Boundary Rules](#odin-julia-boundary-rules)
 1. [Odin Rules (Required)](#odin-rules-required)
 1. [Julia Rules (Required)](#julia-rules-required)
+1. [SQLite Rules (Required)](#sqlite-rules-required)
+1. [HLSL Rules (Required)](#hlsl-rules-required)
 1. [Documentation Rules](#documentation-rules)
 1. [Error Handling, Performance, Safety](#error-handling-performance-safety)
 1. [Standard Updates](#standard-updates)
@@ -56,7 +62,8 @@ When guidance conflicts, use this precedence:
 
 1. Safety, correctness, ownership, and ABI requirements.
 1. Active automated policy in `tools/analysis_settings.jl`.
-1. Repository-specific rules in this document.
+1. Repository-specific rules in this document and its delegated
+   [memory standard](MemoryArchitecture.md#allocation-and-lifetime-standard).
 1. Established local module conventions.
 1. Upstream Odin or Julia style guidance.
 
@@ -81,7 +88,7 @@ This standard incorporates and specializes:
 | Odin indentation | Tabs for indentation; spaces for alignment. | **Four spaces; tabs forbidden.** |
 | Odin vet flags | Includes `-vet-tabs`. | Uses strict flags but omits `-vet-tabs`. |
 | Odin naming | Ada types; snake values; screaming constants. | Adopted; bridge names remain symmetric. |
-| Odin initialization | Prefer inference and complete initializers. | Adopted with boundary exceptions. |
+| Odin initialization | Prefer inference and complete initializers. | Preserve inference; put direct compound-literal types on declarations. |
 | Julia indentation | Four spaces. | Adopted. |
 | Julia naming | Lowercase; `!` for argument mutation. | Adopted; use `snake_case` when needed. |
 | Julia typing | Generic unless dispatch requires constraints. | Adopted; ABI wrappers use exact types. |
@@ -92,6 +99,98 @@ Odin build uses `-vet -strict-style`, `-disallow-do`, and
 `-warnings-as-errors`. Explicit types remain appropriate where ABI layout or
 numeric width is part of the contract.
 
+### Odin Control Bodies
+
+Odin `if`/`else` branches and all `for` forms MUST use braced bodies whose
+opening and closing braces occupy different source lines. This includes empty
+bodies; a wrapped condition does not excuse same-line body braces. Ordinary
+`else if` chaining is allowed, with each actual branch body checked separately.
+
+`do` bodies are forbidden regardless of line breaks. The analyzer rules
+`ODIN-SINGLE-LINE-CONTROL-BODY` and `ODIN-DO-CONTROL-BODY` are both configured
+as `Fail` in Euclid, independently of the compiler's existing `-disallow-do`
+safeguard. Both apply to test and production source. They do not independently
+restrict `when`, `switch`, `defer`, standalone blocks, or procedure literals;
+covered conditionals and loops nested inside those constructs are still checked.
+
+Existing-source cleanup is deferred when introducing these rules. Existing
+violations remain blocking findings, not grandfathered exceptions.
+
+Switch case body code MUST start after the physical line of the terminating
+colon, including default cases and ordinary, type, and `#partial` switches.
+Wrapped labels are checked against the colon's line, not the `case` keyword's
+line. An explicit opening `{` MAY share the colon's line if actual code starts
+on a later line; empty cases and empty blocks are allowed. Nested explicit
+blocks do not hide inline code: `case X: { return }` is forbidden. Comments
+are allowed, and this rule adds no indentation requirement.
+
+`ODIN-CASE-BODY-PLACEMENT` is configured as `Fail` in Euclid and applies to test
+and production source. Each offending case points to its first inline actual
+statement. Existing-source cleanup is deferred; findings remain blocking.
+
+### Odin Compound-Literal Declarations
+
+A single mutable binding initialized directly by a typed compound literal MUST
+put the type on the declaration: use `value: Type = {...}`, not
+`value := Type{...}`. This includes empty, positional, and named literals, in
+production and test source and at package scope. Transparent initializer
+parentheses do not exempt the declaration.
+
+The rule covers structs, aliases and distinct types, imported and anonymous types,
+polymorphic instantiations, explicit-length arrays, slices, matrices, bit sets,
+maps, and dynamic arrays where those literals are legal. Dynamic literals still
+require the compiler's feature opt-in and do not bypass allocation policy.
+
+Preserve ordinary inference for calls, conversions, references, scalar values,
+and computed expressions. Constants and multiple-binding declarations are outside
+this rule, as are assignments, arguments, returns, field defaults, and literals
+nested within other expressions. Address-taking, indexing, and selecting a field
+from a literal are expressions, not direct literal initializers.
+
+Inferred-length array types such as `[?]int` MUST remain attached to their literals.
+Do not replace inferred lengths with manually counted sizes to satisfy style.
+Nested inferred array types are exempt from this style finding without making
+invalid types legal. Inferred arrays inside a self-contained type computation
+or a struct's field value do not exempt the outer declaration.
+
+```odin
+point: Vector2 = {1, 2}
+buffer: [4]u8 = {0, 1, 2, 3}
+options: Options = {}
+values := [?]int{1, 2, 3}
+result := calculate()
+```
+
+`ODIN-COMPOUND-LITERAL-DECLARATION` is configured as `Fail` in Euclid; the engine
+default is enabled `Report`. It is independent of named-field layout and
+function-line aggregation. Existing-source cleanup is deferred: existing
+violations remain blocking findings, not grandfathered exceptions.
+
+### Odin Named Initializers
+
+Nonempty named-field initializers MUST use multiline layout: initializer code
+starts after the opening `{` line, each field starts on its own line one four-space
+block deeper, every field ends with a comma, and the closing `}` returns to the
+opening line's indentation. Values may wrap with deeper continuation indentation.
+Comments, blank lines, and surrounding expressions are allowed. Empty `{}` and
+positional literals are exempt.
+
+`ODIN-NAMED-INITIALIZER-LAYOUT` is configured as `Fail`, including in tests.
+Euclid also selects `odin_line_count_mode=:aggregate_initializers` for function-length
+enforcement. Correctly formatted named initializers of simple values count as one line;
+substantive surrounding code on both sides makes the shell two lines. Calls and
+operations retain their code-bearing RHS lines, starting after `=`; a wrapped
+field label alone adds none. Nested initializers reduce recursively without hiding
+computation. Positional struct, array, and slice initializers use the same reduction,
+without requiring named-field layout or one element per line; inline matrix rows
+remain declarative data. Computed positional elements retain their code-bearing
+expression lines. Ordinary source statistics and complexity density do not change.
+
+The analyzer engine defaults remain `Report` layout enforcement and `:physical`
+code-bearing-line counting. Euclid deliberately enables both stricter layout and
+reduced counting together. Existing-source cleanup is deferred; findings remain
+blocking rather than grandfathered.
+
 ## Fast Compliance Checklist
 
 Before marking work complete, verify all items below:
@@ -100,6 +199,9 @@ Before marking work complete, verify all items below:
 - No hidden per-frame allocation growth in host-side hot paths.
 - Odin and Julia bridge changes are symmetric and documented.
 - Ownership is explicit: who allocates, mutates, and frees.
+- Worker scratch is reclaimed at its operation boundary; task results do not
+  escape through scratch, and owner helping preserves caller allocations
+  ([scratch contract](MemoryArchitecture.md#temporary-storage-and-joined-work)).
 - Functions stay within size/complexity limits or include justification.
 - Return shapes use one value or, when genuinely clearer, a two-item tuple.
 - No Odin or Julia closing parenthesis begins its own continuation line.
@@ -132,129 +234,19 @@ removed backend target.
 
 SDL imports are admitted only at exact native owners. The extension currently admits
 only the exact display-owned native color, icon, platform, platform-service, and timing
-files, the clipboard adapter, and the display input coordinator. Tests and the
+files, the clipboard adapter, the display input coordinator and bounded callback
+event inbox, and the process SDL callback entry. The entry owns only SDL callback
+scheduling; native display resources remain display-owned. Tests and the
 checked-in capability probe are fixtures, not production owners. Add or move an SDL
 import only with a corresponding ownership and architecture update.
 
 ## Allocation And Lifetime
 
-Euclid uses initialization-first allocation in production: storage is established
-at the boundary that knows its owner and lifetime, reused while that lifetime is
-active, and released or reset by that owner. Steady-state frame and worker paths
-should use bounded or preallocated storage rather than silently growing the
-default heap.
-
-### Choose Storage By Lifetime
-
-Before adding an allocation, identify who owns it, who may mutate it, how long
-it must remain valid, who reclaims it, and what happens if allocation fails.
-The allocator should make those answers natural:
-
-| Lifetime or use | Preferred storage | Required reasoning |
-| --- | --- | --- |
-| One operation | Caller-owned scratch or temporary storage | Do not retain it past its reset boundary. |
-| Frame or task | Frame/task scratch or operation result storage | Reclaim only after consumers have joined. |
-| Subsystem | Owned allocator, pool, or arena | State owner and teardown; keep allocator with storage. |
-| Generation | Generation-owned storage, often arena | Detach borrowers before reset or replacement. |
-| Process | Explicit process-owned storage | Initialize once; document intentional permanence. |
-| Julia heap | GC-managed values and rooted handles | Root handles during native calls; distinct from Odin storage. |
-
-### Reusable Allocators
-
-Prefer an existing allocator when its lifetime matches the data instead of
-creating another pool or arena for each feature:
-
-| Allocator | Intended use | Lifetime boundary |
-| --- | --- | --- |
-| `context.temp_allocator` | Operation/frame scratch | Invalidated at the temporary-storage reset |
-| Shared animation arena | Native data needed for one active animation | Retire borrowers before generation reset |
-
-The animation allocator is deliberately reusable across feature-level stores.
-The animation-value store and Dynview document store are two existing larger
-management schemes that borrow it; they do not make it exclusive to those
-systems. New native data whose useful lifetime is exactly one animation
-generation SHOULD use this allocator rather than introducing a parallel
-generation arena. Keep its owner and generation contract explicit, and ensure
-all borrowers and derived aliases are detached before the shared reset.
-The allocator API is [`animation_memory_allocator`](../../../src/core/animation/memory.odin);
-its shared borrowers are coordinated in
-[`animation_storage.odin`](../../../src/bridge/animation_storage.odin).
-
-Use `context.temp_allocator` only when the data is truly temporary and cannot
-escape the operation/frame reset. Do not use it for generation-lived state.
-Conversely, do not place frame scratch in the animation arena merely because
-that allocator is available. Data that must outlive an animation generation,
-or has an independent subsystem lifecycle, needs storage owned for that longer
-or separate lifetime.
-
-Production Odin code MUST pass an allocator explicitly. It SHOULD use a
-dedicated allocator whose owner and lifetime match the allocation. Use
-`context.allocator` only when no more appropriate lifetime-bound allocator
-exists; make the allocation owner, retention period, and teardown explicit.
-Explicit context allocation may still produce an analyzer warning; do not hide
-the warning by omitting the allocator or changing it to an unowned default.
-
-In tests, `context.allocator` is the normal choice for fixture allocations and
-is preferred over artificial allocators. The analyzer intentionally ignores
-context allocations in `*_test.odin`; use a reviewed
-`ReviewedAllocationPolicy` only for a justified exception not covered by that
-test-file rule.
-
-### Initialize, Reuse, And Retire
-
-- Known steady-state capacity SHOULD be reserved during initialization. Reuse
-  the buffer or slot rather than rebuilding it on every frame or tick.
-- Hot paths MUST NOT introduce hidden default-heap growth. Dynamic collections
-  still need an intentional capacity and growth policy even where the analyzer
-  does not classify each `append`, `reserve`, or `resize` call.
-- Storage SHOULD be bounded when inputs, traffic, or operation duration can
-  grow. Capacity exhaustion must have an explicit status, backpressure, retry,
-  coalescing, or rejection policy; do not silently truncate or grow without bound.
-- An arena reset invalidates every allocation from that arena. Owners MUST
-  detach or retire all borrowed slices, pointers, and derived aliases before
-  reset or destruction.
-- Keep allocation and release visible as a lifecycle pair. Partial
-  initialization and failure paths MUST clean up only resources they acquired,
-  and MUST leave the object in a documented usable or failed state.
-- Event-driven allocations MAY be appropriate when the event is bounded and
-  their owner and release point are explicit. They MUST NOT become accidental
-  recurring frame/tick allocations.
-
-The following are intentional patterns, not blanket exemptions:
-
-- Frame-scoped scratch is valid until the frame reset; joined task results are
-  valid until the operation owner consumes and reclaims them.
-- Julia GC-managed allocations are appropriate inside Julia's ownership model.
-  Native code MUST keep Julia handles rooted across the call that uses them and
-  copy Julia-owned bytes before their preservation window ends.
-- Dedicated arenas MAY grow within their explicit owner lifetime. Reset only
-  after borrowers are detached, and destroy only after consumers have joined
-  or stopped. Prefer the shared animation allocator for animation-generation
-  data; use another subsystem arena only when its lifetime differs.
-- Narrow event-driven output, such as completed GIF bytes, asset staging, or
-  candidate font metadata, MAY allocate outside a continuous frame/tick path
-  when bounded and reclaimed by a clear owner.
-
-For example, the shared animation arena is borrowed by the animation-value
-store and Dynview document store; both borrowers are cleared before one
-generation reset. Julia host roots and per-call GC frames have separate lifetimes.
-See [Julia Thread Architecture](JuliaThreadArchitecture.md) for these concrete
-boundary patterns.
-
-### Analyzer Policy And Exceptions
-
-The analyzer classifies Odin allocation sites by allocator source. An
-unclassified allocation is a blocking analysis failure; use an explicit,
-traceable allocator expression rather than relying on implicit defaults.
-Dynamic-array mutators are treated separately because the collection carries
-its allocator from creation; that classification does not waive the reuse and
-bounded-growth rules above.
-
-An exception that the analyzer must permit belongs in
-`ReviewedAllocationPolicy` in `tools/analysis_settings.jl`, with an exact site,
-reason, and expected match count. The policy is drift-checked. Do not add a
-broad suppression, weaken classification, or turn a warning off without
-reviewing the allocation's actual owner and lifetime.
+Follow the normative
+[Allocation And Lifetime Standard](MemoryArchitecture.md#allocation-and-lifetime-standard)
+in Memory Architecture. That guide owns storage selection, explicit allocators,
+reuse and growth, borrower retirement, Julia rooting, and allocation-policy
+exceptions, with the application-wide context behind those rules.
 
 ## Verification Gate
 
@@ -295,6 +287,123 @@ report deferred timing claims explicitly.
 Run the narrowest relevant test while developing, then run the complete gate
 before delivery. A new warning is work to understand, even when the current
 report classifies it as nonblocking.
+
+The standalone SQLite validation tool has its own integration target:
+
+```sh
+julia tools/make.jl sqlite-runner-test
+```
+
+This builds the cached Odin runner against Euclid's SQLite artifact and exercises
+the versioned analyzer protocol, native prepare tails, typed bindings, execution,
+cleanup and disposable-database guards. `sqlite-runner` builds the tool without
+running its tests. The analyzer invokes only explicitly configured runner commands;
+production analysis enables the cases in `tools/sqlite_cases.jl` and requires
+successful coverage of every discovered first-party SQL file. Euclid's analysis
+adapter builds/publishes the runner before requesting that validation.
+See the [runner contract](../../../tools/sqlite_validator/README.md).
+
+## SQLite Rules (Required)
+
+Euclid SQL targets the SQLite provider built by `tools/build_config.jl`, including
+only the compiled-in extensions explicitly required by a validation case. It MUST
+NOT pretend to be portable SQL by avoiding useful SQLite semantics. Substantive
+authored queries and schemas SHOULD live in dedicated `.sql` files. SQL files are
+first-class analyzed source; embedded-SQL extraction is not implemented.
+
+### Automated SQL Conventions
+
+The following six rules are enabled with `Fail` responses in
+`tools/analysis_settings.jl`:
+
+| Rule | Required convention |
+| --- | --- |
+| `SQL-KEYWORD-CASING` | Uppercase grammar-selected keywords, not contextual identifiers |
+| `SQL-SEMICOLON` | Terminate each authored statement with a semicolon |
+| `SQL-NUMBERED-BINDS` | Use explicit positive numbered runtime slots (`?1`, `?5`) |
+| `SQL-EXPLICIT-AS` | Write `AS` wherever SQLite permits an alias in that position |
+| `SQL-PROJECTION-WILDCARD` | Name exposed result columns explicitly |
+| `SQL-COMMA-JOIN` | Write explicit joins instead of comma-separated FROM sources |
+
+Repeated and sparse slots are valid; `?5` does not use slots 1 through 4. Never
+renumber slots as formatting. Bind runtime values rather than interpolating SQL.
+`COUNT(*)`, multiplication and wildcard-only `EXISTS` projections are permitted.
+CTE names, declarations and `CAST(... AS ...)` are not omitted aliases. Expression,
+VALUES and virtual-module argument commas are not comma joins.
+
+Use four spaces, snake_case authored identifiers, left-aligned major clauses and
+readable continuation indentation. Layout and identifier spelling are **Review**;
+keyword casing, statement termination and the four other rules above are
+**Automated**. Do not silently change existing names or literal content to satisfy
+layout. SQL comments and literals obey token-aware line accounting.
+
+### SQL Interfaces, State And Ownership
+
+Runtime database-specific SQL and its native adaptation belong under
+`src/persistence/content/` or `src/persistence/userdata/`, including the latter's
+history specialization. Keep binding, decoding, and statement cleanup beside the
+queries. `src/sqlite/` remains schema-agnostic; feature owners retain scheduling
+and publication. Tool-only content writing remains under `tools/content_builder/`.
+
+Projection order, bind positions, nullability and SQLite storage classes are native
+interfaces. Changes MUST preserve the owning decoder/binder contract or update and
+test both sides together. Specify units (for example Unix milliseconds), integer
+ranges, blob/text representation and NULL meaning deliberately. Byte length
+(`length(CAST(value AS BLOB))`) is not character length.
+
+Choose TEMP versus durable state and schema qualification deliberately. Prefer
+STRICT where appropriate for a new table; choose rowid versus WITHOUT ROWID from
+the storage contract, not as incidental standards cleanup. Existing adoption MUST
+NOT redesign schemas, add indexes or change PRAGMA behavior merely for conformance.
+Connection PRAGMAs, foreign-key settings, modules and functions are explicit
+connection requirements, not ambient assumptions.
+
+Keep connection, prepared-statement, transaction and borrowed-column lifetimes
+explicit. Copy borrowed values before reset/finalize when their owner must retain
+them. Mutations need explicit conflict and transaction semantics; failures MUST
+remain visible. Row identity/selection that depends on order needs deterministic
+ordering. There is no blanket ban on TEMP, PRAGMA, CTE, DELETE without WHERE or
+LIMIT without ORDER BY: review the actual operation's contract.
+
+Review collation, Unicode, byte/character distinctions and nullability with the
+owning tests. Reuse prepared operations and bound interactive reads where required;
+justify indexes and other performance choices from the real workload, not style.
+
+### Native Validation And Evidence
+
+`tools/sqlite_cases.jl` declares typed contexts, ordered real-file steps, fixture
+rows, explicit bind types and required modules. Every discovered first-party SQL
+file MUST have successful native coverage at its declared mode. The production
+policy requires coverage; simply naming a file is not coverage. New files need
+case membership and an appropriate setup context.
+
+Each case uses a fresh in-memory connection in an isolated native child process.
+Setup DDL executes before dependent operations; TEMP state survives between steps.
+Validation processes complete sources through SQLite prepare tails, binds every
+used slot, drains execute-mode statements to DONE, checks transaction completion,
+finalizes statements and closes explicitly. External databases/files and arbitrary
+extension loading are prohibited. The default case budget is 30 seconds.
+
+Execute operations where feasible. A prepare-only step MUST explain the limitation
+in its case definition; acceptance is not execution. Empty/comment-only sources
+may be completely processed with zero statements and prove no executed operation.
+Unavailable providers, timeouts, missing or contradictory protocol results are
+incomplete analysis, never successful opt-outs. A later statement failure invalidates
+full-file coverage; skipped dependents receive none. Independent cases continue.
+
+The standalone analyzer owns the protocol, snapshots, digests and evidence
+reconciliation. Euclid owns runner build/provider selection and application cases.
+Normal `check`, `vet`, `test` and CMake gates prepare the runner before analysis;
+direct use of the standalone analyzer with Euclid settings requires the caller to
+run `julia tools/make.jl sqlite-runner` first. Custom consumer settings do not
+silently inherit Euclid's runner prerequisite.
+
+Structural conformance, native acceptance/execution and intended-result tests are
+different claims. A runtime pass cannot repair an unsupported structural rule,
+and preparation/execution cannot prove intended results, all inputs or performance.
+Fixtures improve exercised paths but have no expected-result assertions; owning
+behavior tests remain authoritative. SQL contributes shared source totals, never
+procedural functions, structs, CC denominators or COCOMO/LOCOMO inputs.
 
 ## Global Rules
 
@@ -365,6 +474,40 @@ Odin complexity at or above 15 is blocking, and 11-14 produces a warning. Execut
 line and parameter count remain review signals in both languages. Exceptions are
 reviewed entries in `tools/analysis_settings.jl` with drift detection rather than
 inline markers.
+
+#### Odin Flat-Switch Exception
+
+Euclid enables the analyzer's opt-in flat-switch policy. An eligible Odin procedure
+is exempt from executable-line and cyclomatic-complexity threshold findings when:
+
+- Its body contains exactly one top-level switch, ordinary or type-based, including
+  `#partial` forms.
+- Each case, including the default, contains zero or one actual simple statement:
+  a return, assignment, declaration, or call. Explicit blocks are transparent and
+  MUST NOT conceal additional statements. Empty statements and blocks do not count.
+- At most six executable source lines occur outside the switch. Procedure headers,
+  comments, blank lines, and structural-only lines do not count. Multiline setup
+  counts by source lines, not initializer-reduced enforcement lines.
+- No nested control flow, additional switch, fallthrough, conditional expression,
+  or short-circuit boolean operation occurs in the switch header, labels, cases,
+  or surrounding code. Called procedures and nested procedure-literal bodies are
+  separate scopes, not inspected as part of this procedure's eligibility.
+
+Case statements are counted structurally: a multiline aggregate return is one
+statement, while two statements on one line are still two statements. Existing
+formatting rules remain independent, including case-body placement.
+
+The exemption is automatic and is lost as soon as the procedure no longer meets
+the shape or outside-line limit. Raw NLOC, cyclomatic complexity, and repository
+statistics remain unchanged; reports identify active exemptions. Parameter,
+allocation, documentation, naming, and all other rules still apply. This exception
+does not justify unrelated responsibility or dispatch refactoring merely to qualify.
+
+The policy is configured through `FunctionMetricSettings` using
+`odin_flat_switch_enabled=true` and `odin_flat_switch_max_outside_lines=6`.
+It is independent of Odin's aggregate-initializer line-count mode. A named metric
+waiver made redundant by the policy MUST be removed rather than bypassing drift
+detection.
 
 The analyzer also classifies every allocation call site by allocator source. An
 allocation it cannot classify is a **blocking** analysis failure; an implicit or
@@ -490,11 +633,25 @@ Names SHOULD communicate domain role and units where ambiguity is possible:
 | --- | --- |
 | Indentation | Four spaces per level; tabs are forbidden, including alignment. |
 | Braces | Opening brace remains on the declaration or control-flow line. |
-| Binding spacing | `value: int` and `value := 5`; never `value : int` or `value:=5`. |
+| Binding spacing | `value: int`, `value := 5`, `NAME :: 5`; use policy-defined spaces around separators and keep composite punctuation adjacent. |
 | Wrapping | Indent continuation lines by four spaces; align further only when it aids scanning. |
 | Delimiter close | Keep `)` with the final parameter or argument in declarations and calls. |
 | Return/brace | Do not isolate `->` or `{` from the header it completes. |
 | Blank lines | Separate conceptual blocks, not every statement. |
+
+Odin separator spacing is enforced by four independently configurable rules.
+Declaration colons use zero spaces before and one after; equals signs,
+inferred declarations (`:=`), and constant declarations (`::`) use one space
+on both sides. The `:=` and `::` punctuation remains adjacent. A typed constant
+uses the declaration-colon policy for its type separator and the constant
+policy for its value separator.
+
+Each side may be configured as an exact nonnegative number of ASCII spaces or
+unrestricted horizontal whitespace. A side is exempt when its adjacent token
+is separated by a line wrap or comment. The baseline analyzer reports these
+findings; Euclid configures all four rules as `Fail`. Existing-source cleanup
+is deferred, so existing findings remain blocking rather than receiving
+automatic exceptions.
 
 ```odin
 build_scene_batch :: proc(
@@ -815,6 +972,62 @@ independently from related APIs.
   when that improves readability of animation state flow.
 - This exception is narrow and does not waive general clarity requirements.
 
+## HLSL Rules (Required)
+
+First-party `.hlsl` and `.hlsli` are production source. The standalone analyzer
+owns generic lexical accounting and common formatting checks; Euclid owns shader
+compilation, reflection, pipeline contracts, and host ABI validation through
+[`tools/shaders.jl`](../../../tools/shaders.jl). This dependency is one-way:
+the analyzer MUST NOT depend on Euclid, SDL, SDL_shadercross, or shader build tools.
+
+### Formatting And Source Accounting
+
+- **Automated:** HLSL participates in discovered-file counts and physical,
+  source/nonblank, code, comment-only, and blank line totals. Both extensions
+  share one language. Common no-tabs and line-width policies use the existing
+  responses and thresholds in `tools/analysis_settings.jl`.
+- **Automated:** Comment-only lines are exempt from line-width checks; tabs are
+  checked everywhere. Other HLSL lines use physical character widths, including
+  quoted text and inline comments.
+- **Review:** Use four-space indentation, same-line opening braces, and
+  multiline braced control bodies. Use descriptive `PascalCase` structure names
+  and `snake_case` fields, variables, and helpers; preserve required shader
+  semantics, intrinsics, and the `main` entry-point name.
+- **Review:** New or materially changed entry points and named helpers MUST have
+  useful contract comments. Explain non-obvious spaces, units, channel meanings,
+  and valid input ranges rather than narrating assignments.
+
+The analyzer does not parse HLSL or measure functions, structs, complexity,
+documentation coverage, or shader performance. Structural metrics are unavailable,
+not zero; `stats` supports whole files only. Lexical completion is not syntax
+validation. Preprocessor directives and inactive branches are counted as authored
+source, without macro expansion or include resolution. HLSL does not contribute
+to Odin/Julia complexity denominators or COCOMO/LOCOMO inputs.
+
+### Shader Contracts And Review
+
+- **Review:** Input/output semantics, resource bindings and spaces, uniform
+  layout/padding, and host vertex records MUST agree. Changes MUST update the
+  corresponding Euclid host declarations and build validation contracts together.
+- **Review:** Keep coordinate spaces, projection conventions, matrix layout and
+  multiplication order explicit at their boundaries. Do not rely on an incidental
+  transpose or backend convention.
+- **Review:** Preserve each pipeline's straight/premultiplied alpha, additive
+  output, texture/channel, and interpolation contracts. Document unusual uses
+  such as a channel carrying instance policy rather than color.
+- **Review:** Establish numerical preconditions for division, normalization, and
+  other potentially degenerate operations. Guard inputs where the owning contract
+  does not already exclude invalid or non-finite results.
+- **Review:** Justify costly per-fragment operations, repeated sampling, and
+  data-dependent loops with workload evidence. Branches and literals are not
+  categorically forbidden; prefer clear formulas over speculative micro-optimization.
+- **Automated, Euclid build:** Use the existing shader compilation, reflection,
+  resource/stage-interface, and uniform ABI checks. These remain outside the
+  standalone analyzer.
+- **Review:** Rendering behavior changes require appropriate visual/scenario
+  evidence as well as the normal complete verification gate. Source statistics
+  cannot establish rendering correctness.
+
 ## Documentation Rules
 
 ### Markdown Structure
@@ -908,8 +1121,8 @@ declaration's review contract.
 - Prefer algorithm, data-layout, and work-elimination improvements over
   incidental syntax tricks.
 - Measure representative workloads before and after a non-obvious optimization.
-- Follow [Allocation And Lifetime](#allocation-and-lifetime) for storage and
-  allocation policy.
+- Follow the [memory standard](MemoryArchitecture.md#allocation-and-lifetime-standard)
+  for storage and allocation policy.
 - Keep Julia performance-critical code inside functions and avoid untyped mutable globals.
 - Do not make a Julia API artificially concrete for performance; Julia
   specializes generic methods.
@@ -923,13 +1136,11 @@ declaration's review contract.
 - Validate external/input data at boundaries.
 - Keep interop assumptions explicit and documented.
 - Keep pointer validity, count/span relationships, ABI widths, and nullability explicit.
-- Never let a borrowed slice, pointer, arena allocation, or generation-bound
-  handle outlive its owner.
+- Follow [memory lifetime and retirement rules](MemoryArchitecture.md#initialize-reuse-and-retire)
+  for borrowed storage and generation-bound handles.
 - Thread-affine Julia, rendering, window, and audio operations must remain on
   their owning threads.
 - Prefer bounded failure over unchecked truncation, overflow, or queue growth.
-- Process-scoped allocator instrumentation must restore `context.allocator` before
-  reporting or destroying tracking metadata; runtime state may only borrow that domain.
 
 ## Standard Updates
 

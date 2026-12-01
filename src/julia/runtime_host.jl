@@ -57,6 +57,15 @@ struct NativeAnimationTickPayload
     slot_index::Int32
     reservation_generation::UInt64
     dt::Float32
+    operation::Int32
+end
+
+"""Construct the ordinary-tick payload used by existing host clients."""
+function NativeAnimationTickPayload(request_id, runtime_generation,
+    animation_generation, sequence, slot_index, reservation_generation, dt)
+    return NativeAnimationTickPayload(request_id, runtime_generation,
+        animation_generation, sequence, slot_index, reservation_generation, dt,
+        OdinJuliaBridge.ANIMATION_OPERATION_TICK)
 end
 
 """Primitive-only lifecycle request transferred directly from native storage."""
@@ -90,6 +99,12 @@ function create_euclid_runtime_host(
         state_ptr, generation, nothing, reactor,
         terminal_animation_callback,
         UInt64(1), UInt64(0), nothing)
+end
+
+"""Keep native Builder lifecycle requests distinct from the Terminal callback."""
+function builder_animation_callback(
+    callback_state_ptr::Ptr{Cvoid}, operation, dt)
+    return true
 end
 
 """Root one uncommitted content generation until native publication resolves."""
@@ -161,15 +176,17 @@ function close_euclid_terminal_session!(
 end
 
 """Pump bounded application actor work and install a requested Terminal successor."""
-function pump_euclid_reactor!(host::EuclidRuntimeHost)::Bool
+function pump_euclid_reactor_status!(host::EuclidRuntimeHost)
     status = EuclidHost.pump_for_host(
         host.reactor, Int32(8), UInt64(500_000))
     session = host.reactor.session
     desired = host.desired_terminal_generation
+    admitted = false
     if desired > session.generation &&
         session.phase === EuclidHost.HostSessionQuiescent
         EuclidHost.start_session_for_host(host.reactor, desired)
         host.announced_terminal_generation = desired
+        admitted = true
     end
     pending = host.pending_terminal_evaluation
     session = host.reactor.session
@@ -179,8 +196,30 @@ function pump_euclid_reactor!(host::EuclidRuntimeHost)::Bool
         EuclidHost.ingest_evaluation_for_host(
             host.reactor, pending.request_id, pending.source,
             pending.mode, pending.generation)
+        admitted = true
     end
-    return status.immediately_runnable || status.outgoing_available
+    if session.phase === EuclidHost.HostSessionActive
+        EuclidRepl.discard_stale_active_operation_outcomes!(
+            session.euclid_repl_runtime, session.generation, host.state_ptr)
+    end
+    return status, admitted
+end
+
+"""Pump host policy while preserving the existing runnable-work result contract."""
+function pump_euclid_reactor!(host::EuclidRuntimeHost)::Bool
+    status, admitted = pump_euclid_reactor_status!(host)
+    return status.immediately_runnable || status.outgoing_available || admitted
+end
+
+"""Compute a bounded native idle wait in Julia's clock domain; external I/O still polls."""
+function euclid_host_wait_budget_ns(
+    status::EuclidHost.HostPumpStatus, now_ns::UInt64, admitted::Bool)::Int64
+    if admitted || status.immediately_runnable || status.outgoing_available
+        return Int64(0)
+    end
+    deadline = status.next_timer_deadline_ns
+    remaining = deadline > now_ns ? deadline - now_ns : UInt64(0)
+    return Int64(min(remaining, UInt64(1_000_000)))
 end
 
 """Take only the actor result matching one native animation request."""
@@ -235,7 +274,7 @@ function await_animation_supervisor!(host::EuclidRuntimeHost)::Bool
     return false
 end
 
-"""Resolve null, Terminal, or path-backed implementations from native catalogue data."""
+"""Resolve null, native destination, or path-backed implementations."""
 function load_generation_animation_implementation(
     generation::EuclidRuntimeGeneration, state_ptr::Ptr{Cvoid},
     terminal_animation_callback::Function, animation_id::UUID)
@@ -253,21 +292,24 @@ function load_generation_animation_implementation(
         throw(ArgumentError("native catalogue rejected animation UUID"))
     path = _animation_implementation_path_from_metadata(metadata, path_bytes)
     if path === nothing
+        callback = metadata.node_kind == Int32(AnimationCatalog.BuilderNode) ?
+            builder_animation_callback : terminal_animation_callback
         return AnimationCatalog.AnimationImplementation(
-            animation_id, terminal_animation_callback)
+            animation_id, callback)
     end
     return load_generation_animation(generation, animation_id, path)
 end
 
-"""Validate copied catalogue metadata and return its path, or `nothing` for Terminal."""
+"""Validate copied catalogue metadata and return `nothing` for a native destination."""
 function _animation_implementation_path_from_metadata(
     metadata::OdinJuliaBridge.AnimationImplementationPathMetadata,
     path_bytes::Vector{UInt8})::Union{Nothing,String}
 
     terminal_kind = Int32(AnimationCatalog.TerminalNode)
-    if metadata.node_kind == terminal_kind
+    builder_kind = Int32(AnimationCatalog.BuilderNode)
+    if metadata.node_kind == terminal_kind || metadata.node_kind == builder_kind
         metadata.byte_count == 0 ||
-            throw(ArgumentError("Terminal catalogue node has an implementation path"))
+            throw(ArgumentError("native catalogue node has an implementation path"))
         return nothing
     end
     metadata.node_kind == Int32(AnimationCatalog.AnimationNode) ||
@@ -336,11 +378,16 @@ end
 function animation_host_tick_with_actor!(
     host::EuclidRuntimeHost, payload::NativeAnimationTickPayload,
     animation_id::UUID, actor::EuclidActorRuntime.ActorId)::Bool
+    EuclidRepl.set_active_operation_context!(
+        host.reactor.session.euclid_repl_runtime,
+        host.reactor.session.generation,
+        payload.runtime_generation, payload.animation_generation)
     command = EuclidPolicy.TickAnimation(
         payload.request_id, payload.runtime_generation,
         payload.animation_generation, animation_id, actor, payload.sequence,
         EuclidPolicy.AnimationTickSlotHandle(
-            payload.slot_index, payload.reservation_generation), payload.dt)
+            payload.slot_index, payload.reservation_generation), payload.dt,
+        payload.operation)
     outcome = EuclidHost.send_animation_supervisor_for_host(host.reactor, command)
     outcome === EuclidActorRuntime.SendAccepted ||
         error("animation supervisor mailbox invariant violated")

@@ -42,8 +42,6 @@ const PointAPrimeColor = :khaki3
 const DividerLineColor = PlaneColor
 const SegmentABColor = :khaki3
 const SegmentAAPrimeColor = :palevioletred1
-const FlickerColor = :white
-const FlickerSamplesPerFrame = 6
 const LineMaxBrush = 5f0
 const PointMaxBrush = 5f0
 
@@ -56,6 +54,8 @@ const DrawPointDuration = 1.8f0
 const DrawSegmentDuration = 2.3f0
 const EndLiftDuration = 1.8f0
 const FinalHoldDuration = 0.9f0
+const LabelRevealDuration = 1.4f0
+const RegionRevealDuration = 3.5f0
 
 """Complete immutable state for one Theorem 7 animation generation."""
 struct AnimationState
@@ -138,32 +138,6 @@ function set_plane_alpha(state_ptr::Ptr{Cvoid}, host_id, alpha01)
     OdinJuliaBridge.set_point_color(state_ptr, host_id, color)
 end
 
-"""Pick a random interior point of the triangle with vertices a, b, and c."""
-function random_triangle_point(
-    a::Vector{Float32}, b::Vector{Float32}, c::Vector{Float32})
-    u = rand(Float32)
-    v = rand(Float32)
-
-    if u + v > 1f0
-        u = 1f0 - u
-        v = 1f0 - v
-    end
-
-    [
-        a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]),
-        a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]),
-        a[3] + u * (b[3] - a[3]) + v * (c[3] - a[3]),
-    ]
-end
-
-"""Pick a random interior point of the plane built from the current vertices."""
-function random_plane_point()
-    if rand(Float32) < 0.5f0
-        return random_triangle_point(PlaneEdgeLeft, PlaneTopLeft, PlaneTopRight)
-    end
-
-    random_triangle_point(PlaneEdgeLeft, PlaneTopRight, PlaneEdgeRight)
-end
 
 """Show the plane host point."""
 function show_plane(state_ptr::Ptr{Cvoid}, plane_host_id)
@@ -195,7 +169,7 @@ function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
          segment_a_b_host_id, segment_a_a_prime_host_id,
          alpha_label_id, label_a_id, label_b_id, label_a_prime_id])
 
-    set_plane_alpha(state_ptr, plane_host_id, 0f0)
+    set_plane_alpha(state_ptr, plane_host_id, 1f0)
 
     OdinJuliaBridge.set_point_position(state_ptr, divider_joint1_id, LineStart)
     OdinJuliaBridge.set_point_position(state_ptr, divider_joint2_id, LineStart)
@@ -308,19 +282,18 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
         if timer >= StartDelayDuration
             phase = PhaseFadeInPlane
             timer = 0f0
+            set_plane_alpha(state_ptr, plane_host_id, 1f0)
+            OdinJuliaBridge.show_point(state_ptr, plane_host_id)
+            EuclidAnimations.reveal_region(
+                state_ptr, plane_host_id; duration=RegionRevealDuration)
         end
     elseif phase == PhaseFadeInPlane
-        set_plane_alpha(state_ptr, plane_host_id,
-            (timer / FadeInDuration) * PlaneMaxAlpha01)
-        OdinJuliaBridge.show_point(state_ptr, plane_host_id)
-
-        for _ in 1:FlickerSamplesPerFrame
-            sample_pos = random_plane_point()
-            OdinJuliaBridge.emit_flicker_particle(state_ptr, sample_pos, FlickerColor)
-        end
-
         if timer >= FadeInDuration * 0.35f0
             OdinJuliaBridge.show_point(state_ptr, alpha_label_id)
+            if timer - dt < FadeInDuration * 0.35f0
+                EuclidAnimations.reveal_label(state_ptr, alpha_label_id;
+                    duration=LabelRevealDuration)
+            end
         end
 
         timer += dt
@@ -374,6 +347,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointA
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_a_id)
+            EuclidAnimations.reveal_label(state_ptr, label_a_id;
+                duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointA
         OdinJuliaBridge.show_point(state_ptr, divider_host_id)
@@ -402,6 +377,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointB
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_b_id)
+            EuclidAnimations.reveal_label(state_ptr, label_b_id;
+                duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointB
         OdinJuliaBridge.show_point(state_ptr, divider_host_id)
@@ -451,6 +428,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointAPrime
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_a_prime_id)
+            EuclidAnimations.reveal_label(state_ptr, label_a_prime_id;
+                duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointAPrime
         OdinJuliaBridge.show_point(state_ptr, divider_host_id)
@@ -522,6 +501,71 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
 end
 
 
+"""Retire current ink before changing the completed composition."""
+function complete_ink(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    OdinJuliaBridge.hide_point(state_ptr, state.divider_host_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_aid)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_bid)
+    OdinJuliaBridge.hide_point(state_ptr, state.segment_abhost_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_aprime_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.segment_aaprime_host_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.plane_host_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.alpha_label_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.alabel_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.blabel_id)
+    OdinJuliaBridge.hide_point(state_ptr, state.aprime_label_id)
+end
+
+"""Establish the completed construction's point locations and ink."""
+function complete_points(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    EuclidAnimations.complete_point(state_ptr, PointA, PointMaxBrush, PointAColor,
+        state.point_aid)
+    EuclidAnimations.complete_point(state_ptr, PointB, PointMaxBrush, PointBColor,
+        state.point_bid)
+    EuclidAnimations.complete_point(state_ptr, PointAPrime, PointMaxBrush,
+        PointAPrimeColor, state.point_aprime_id)
+end
+
+"""Establish the completed construction's straight edges directly."""
+function complete_lines(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    EuclidAnimations.complete_line(state_ptr, LineStart, LineEnd; penbrush=LineMaxBrush,
+        pencolor=DividerLineColor, line_host_id=state.divider_host_id,
+        line_joint1_id=state.divider_joint1_id, line_joint2_id=state.divider_joint2_id)
+    EuclidAnimations.complete_line(state_ptr, PointB, PointA; penbrush=LineMaxBrush,
+        pencolor=SegmentABColor, line_host_id=state.segment_abhost_id,
+        line_joint1_id=state.segment_abjoint1_id,
+        line_joint2_id=state.segment_abjoint2_id)
+    EuclidAnimations.complete_line(state_ptr, PointA, PointAPrime; penbrush=LineMaxBrush,
+        pencolor=SegmentAAPrimeColor, line_host_id=state.segment_aaprime_host_id,
+        line_joint1_id=state.segment_aaprime_joint1_id,
+        line_joint2_id=state.segment_aaprime_joint2_id)
+end
+
+"""Expose final annotations and fills while hiding construction instruments."""
+function complete_labels(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    OdinJuliaBridge.show_point(state_ptr, state.plane_host_id)
+    OdinJuliaBridge.show_point(state_ptr, state.alpha_label_id)
+    OdinJuliaBridge.show_point(state_ptr, state.alabel_id)
+    OdinJuliaBridge.show_point(state_ptr, state.blabel_id)
+    OdinJuliaBridge.show_point(state_ptr, state.aprime_label_id)
+    OdinJuliaBridge.hide_pen(state_ptr)
+    OdinJuliaBridge.hide_compass(state_ptr)
+end
+
+
+
+"""Establish the authored final composition without replaying construction history."""
+function show_completed(state_ptr::Ptr{Cvoid})::Bool
+    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
+    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
+    complete_ink(state_ptr, state)
+    complete_points(state_ptr, state)
+    complete_lines(state_ptr, state)
+    complete_labels(state_ptr, state)
+    return true
+end
+
+
 """Dispatch one bridge-stable lifecycle operation for this animation."""
 function animation_entry(
     state_ptr::Ptr{Cvoid}, operation::Int32, dt::Float32)::Bool
@@ -531,6 +575,8 @@ function animation_entry(
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_ENTER
         OdinJuliaBridge.animation_content_specification(state_ptr)
         initialize(state_ptr)
+    elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_SHOW_COMPLETED
+        return show_completed(state_ptr)
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_TICK
         loop(state_ptr, dt)
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_EXIT

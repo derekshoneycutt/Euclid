@@ -150,6 +150,9 @@ const EnUsCatalogNames = LocalizedContent.CatalogNameDeclaration[
         "builtin", UUID("65a8489e-e0bd-535f-bf47-3c5e9c9d70e6"), "en-US",
         "Hilbert's Foundations of Geometry"),
     LocalizedContent.CatalogNameDeclaration(
+        "builtin", UUID("6913c945-308b-47bd-8145-9d97a8500c02"), "en-US",
+        "Hyperbola"),
+    LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("697be89f-daea-5bae-b872-8286faf44b34"), "en-US",
         "Theorem 14"),
     LocalizedContent.CatalogNameDeclaration(
@@ -168,8 +171,11 @@ const EnUsCatalogNames = LocalizedContent.CatalogNameDeclaration[
         "builtin", UUID("76fdebfe-2600-551e-be64-03f1942f4f49"), "en-US",
         "Proposition I"),
     LocalizedContent.CatalogNameDeclaration(
+        "builtin", UUID("7a30689b-72db-480b-965a-92e681786c01"), "en-US",
+        "Parabola"),
+    LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("7d7dbc7a-c360-486d-b727-a9909d4c569e"), "en-US",
-        "5-Hypocycloid"),
+        "5-Cusped Hypocycloid"),
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("7f6f36f4-a711-59c8-b22d-76f7157b29df"), "en-US",
         "Equal Right Angles"),
@@ -259,7 +265,7 @@ const EnUsCatalogNames = LocalizedContent.CatalogNameDeclaration[
         "Straight Line"),
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("b0c35f2e-6108-4510-ab0e-cfa3a7269869"), "en-US",
-        "5-Point Hypotrochoid"),
+        "5-Round-Point Hypotrochoid"),
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("b2472007-9bab-592b-a891-8b9c97d86539"), "en-US",
         "Diameter"),
@@ -302,6 +308,9 @@ const EnUsCatalogNames = LocalizedContent.CatalogNameDeclaration[
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("c4cf618f-86ca-55ba-ac0e-14f31f09940d"), "en-US",
         "Terminal"),
+    LocalizedContent.CatalogNameDeclaration(
+        "builtin", UUID("c4cf618f-86ca-55ba-ac0e-14f31f099410"), "en-US",
+        "Builder"),
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("c70ab98c-08e5-42bc-b198-78b0f54ecf55"), "en-US",
         "Limaçon"),
@@ -349,7 +358,7 @@ const EnUsCatalogNames = LocalizedContent.CatalogNameDeclaration[
         "Definition: Segments"),
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("d6fcda98-5195-457d-8154-939930ec00c5"), "en-US",
-        "11⁄2-Hypocycloid"),
+        "11⁄2 Hypocycloid"),
     LocalizedContent.CatalogNameDeclaration(
         "builtin", UUID("db80657d-3c76-554e-9bec-b193cc6dcdbf"), "en-US",
         "Theorem 18"),

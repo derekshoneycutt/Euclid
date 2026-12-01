@@ -6,7 +6,7 @@ import presentation_model "../../bridge/presentation"
 import particlemodel "../../particles/model"
 import particles "../../particles"
 import storage "../../core/storage"
-import julia "../../bridge"
+import julia "../../bridge/host"
 import evidence_allocation "../../evidence/allocation"
 import artifact "../../evidence/artifact"
 import capture "../../evidence/capture"
@@ -23,16 +23,31 @@ import strings "core:strings"
 import time "core:time"
 import viewcapture "../capture"
 import viewmodel "../ui/model"
+import builderui "../ui/builder"
+import uisemantics "../ui/semantics"
+import buildermodel "../../animation/builder"
 import core "../../core"
 import viewevidence "../evidence"
 import libraryservice "../ui/library/service"
 import uiterminal "../ui/terminal"
 import uipresentation "../ui/presentation"
+import viewpresentation "../presentation"
 import uisplitter "../ui/layout/splitter"
 import uilibrary "../ui/library"
 import uisettings "../ui/settings"
+import terminalview "../terminal"
+import terminalservice "../terminal/service"
+import termhyperlink "../../terminal/hyperlink"
+import termmodel "../../terminal/model"
 import capturemodel "../capture/model"
 import geometry "../../core/geometry"
+import uianimation "../ui/animation"
+import viewsharing "../sharing"
+import exerciseheader "../../core/exercise_header"
+import math "core:math"
+
+// Allow only subpixel-scale float error from board-coordinate projection.
+SCENARIO_BUILDER_POSITION_TOLERANCE :: f32(0.00001)
 
 // Deferred display mutation applied before the next frame's UI geometry is prepared.
 Scenario_Ui_Mutation_Kind :: enum u8 {
@@ -53,6 +68,8 @@ Scenario_Runtime :: struct {
     capture: capture.Coordinator,
     state: ^core.Euclid_General_State,
     input_runtime: ^input.Input_Runtime,
+    // Session-owned presentation runtime borrowed for the current update only.
+    presentation: ^viewpresentation.Presentation_Runtime,
     framebuffer_operations: capturemodel.Framebuffer_Capture_Operations,
     next_action_id: u64,
     presented_frame: u64,
@@ -65,7 +82,18 @@ Scenario_Runtime :: struct {
     pointer_down: bool,
     pointer_pressed: bool,
     pointer_released: bool,
+    pointer_wheel_delta: f32,
     favorites_memory: Scenario_Favorites_Memory,
+    reorder_sample_active: bool,
+    reorder_sample_time: f64,
+    reorder_sample_floor: f64,
+    reorder_frame_time: f64,
+    pending_reorder_command: viewmodel.Ui_Focus_Command,
+    native_memory: storage.Tlsf_Owner_Diagnostics,
+    native_control_count: int,
+    native_text_bytes: int,
+    native_toolkit_updates: u64,
+    native_toolkit_nodes: u64,
 }
 
 // Resolved owner-domain identity and its synchronized arena diagnostics.
@@ -79,6 +107,7 @@ Scenario_Key_Name :: struct {name: string, key: input.Input_Key}
 
 // Supported deterministic portable keys.
 SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
+    {"a", .A}, {"c", .C}, {"r", .R}, {"s", .S}, {"z", .Z},
     {"escape", .Escape}, {"enter", .Enter}, {"space", .Space}, {"tab", .Tab},
     {"backspace", .Backspace}, {"delete", .Delete},
     {"left", .Left}, {"right", .Right}, {"up", .Up}, {"down", .Down},
@@ -113,7 +142,10 @@ scenario_runtime_load_file :: proc(
 scenario_runtime_init :: proc(
     runtime: ^Scenario_Runtime, state: ^core.Euclid_General_State,
     program: scenario.Program) {
-    runtime^ = {state = state, next_action_id = 1}
+    runtime^ = {
+        state = state,
+        next_action_id = 1,
+    }
     scenario.runner_init(&runtime.runner, program)
     log.infof("scenario_started command_count=%d", program.count)
     _ = evidence_session.session_record(
@@ -185,23 +217,30 @@ scenario_runtime_record_terminal :: proc(
 // Advance the display scenario using its owner's current monotonic clock.
 scenario_runtime_update_current :: proc(
     runtime: ^Scenario_Runtime,
-    input_runtime: ^input.Input_Runtime) -> scenario.Run_Status {
-    return scenario_runtime_update(runtime, u64(i64(time.tick_since({}))), input_runtime)
+    input_runtime: ^input.Input_Runtime,
+    presentation: ^viewpresentation.Presentation_Runtime = nil) -> scenario.Run_Status {
+    return scenario_runtime_update(
+        runtime, u64(i64(time.tick_since({}))), input_runtime, presentation)
 }
 
 // Advance a scenario using an explicit monotonic timestamp for deterministic tests.
+// The optional presentation runtime is display-owned and borrowed only for this call.
 scenario_runtime_update :: proc(
     runtime: ^Scenario_Runtime, now_ns: u64,
-    input_runtime: ^input.Input_Runtime = nil) -> scenario.Run_Status {
+    input_runtime: ^input.Input_Runtime = nil,
+    presentation: ^viewpresentation.Presentation_Runtime = nil) -> scenario.Run_Status {
     if runtime == nil || runtime.state == nil {
         return .Failed
     }
     state := runtime.state
     runtime.input_runtime = input_runtime
+    runtime.presentation = presentation
+    defer runtime.presentation = nil
     status := scenario.runner_update(&runtime.runner, {
         now_ns = now_ns,
         events = state.evidence_session.events[:state.evidence_session.event_count],
-        display = viewevidence.observe_display_state(state),
+        display = viewevidence.observe_display_state(
+            state, viewpresentation.presentation_effects_observe(presentation)),
         actions = {
             user_data = rawptr(runtime),
             issue = scenario_runtime_issue,
@@ -226,7 +265,8 @@ scenario_terminal_input_available :: proc(state: ^core.Euclid_General_State) -> 
         !state^.terminal.julia_session_ready {
         return false
     }
-    return !state^.terminal.awaiting_eval || state^.shell.phase == .Running
+    return !state^.terminal.awaiting_eval || state^.shell.phase == .Running ||
+        state^.terminal.interactive_input_request_id != 0
 }
 
 // Inject one complete UTF-8 text action into ordinary next-frame input.
@@ -236,15 +276,61 @@ scenario_issue_terminal_text :: proc(
         !scenario_terminal_input_available(runtime.state) {
         return false
     }
+    return scenario_inject_text_events(runtime, text)
+}
+
+// Inject text only while the visible Favorites name editor owns input focus.
+scenario_issue_library_name_text :: proc(
+    runtime: ^Scenario_Runtime, text: string) -> bool {
+    if runtime == nil || runtime.state == nil || runtime.input_runtime == nil {
+        return false
+    }
+    ui := &runtime.state^.ui_runtime
+    draft := &ui^.library.entry_name
+    if !scenario_favorites_name_editor_focused(&runtime.state^.ui_runtime) {
+        log.errorf(
+            "scenario_library_name_text_rejected_focus active=%v selected=%v drawer_open=%v",
+            draft^.active,
+            ui^.library.tree.selected_item_id == draft^.entry_id,
+            ui^.library.actions.drawer.open)
+        return false
+    }
+    return scenario_inject_text_events(runtime, text)
+}
+
+// Inject note text only while its placement-qualified editor owns keyboard focus.
+scenario_issue_collection_note_text :: proc(
+    runtime: ^Scenario_Runtime, text: string) -> bool {
+    if runtime == nil || runtime.state == nil || runtime.input_runtime == nil {
+        return false
+    }
+    ui := &runtime.state^.ui_runtime
+    note := &ui^.library.collection_note
+    focus := ui^.input.interaction_frame.effective_focus
+    if note^.status != .Ready || !note^.editing ||
+        focus.kind != .Input_Box ||
+        focus.id != viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID {
+        log.error("scenario_collection_note_text_rejected_focus")
+        return false
+    }
+    return scenario_inject_text_events(runtime, text)
+}
+
+// Convert one bounded UTF-8 payload to ordinary next-frame text events.
+scenario_inject_text_events :: proc(
+    runtime: ^Scenario_Runtime, text: string) -> bool {
     events: [scenario.SCENARIO_TEXT_CAPACITY]input.Input_Event
     count := 0
     offset := 0
     for offset < len(text) {
         codepoint, width := utf8.decode_rune(text[offset:])
-        if width == 0 {
+        if width == 0 || count >= len(events) {
             return false
         }
-        events[count] = {kind = .Text, codepoint = codepoint}
+        events[count] = {
+            kind = .Text,
+            codepoint = codepoint,
+        }
         count += 1
         offset += width
     }
@@ -268,8 +354,11 @@ scenario_issue_key :: proc(
     }
     for entry in SCENARIO_KEY_NAMES {
         if entry.name == name {
-            event := input.Input_Event{
-                kind = .Press, key = entry.key, modifiers = modifiers}
+            event: input.Input_Event = {
+                kind = .Press,
+                key = entry.key,
+                modifiers = modifiers,
+            }
             return input.input_runtime_inject_events(
                 runtime.input_runtime, []input.Input_Event{event})
         }
@@ -439,7 +528,7 @@ scenario_issue_viewport_action :: proc(
         runtime.pending_ui_mutation = {.View_Scroll, command.value, 0}
         return true, true
     }
-    if !uisplitter.splitter_positions_are_mutable(&runtime.state.ui_runtime,
+    if !uisplitter.splitter_positions_are_mutable(
         capturemodel.gif_capture_view(&runtime.state.gif_capture_status)) {
         return true, false
     }
@@ -452,11 +541,47 @@ scenario_issue_viewport_action :: proc(
 scenario_issue_simulation_policy_action :: proc(
     state: ^core.Euclid_General_State, command: ^scenario.Command) -> (bool, bool) {
     #partial switch command.kind {
-    case .Pause_Simulation: state.ui_runtime.simulation_paused = true
-    case .Resume_Simulation: state.ui_runtime.simulation_paused = false
-    case .Pause_Animation: state.ui_runtime.animation_policy_paused = true
-    case .Resume_Animation: state.ui_runtime.animation_policy_paused = false
-    case: return false, false
+    case .Pause_Simulation:
+        state.ui_runtime.playback.simulation_paused = true
+    case .Resume_Simulation:
+        state.ui_runtime.playback.simulation_paused = false
+    case .Pause_Animation:
+        state.ui_runtime.playback.animation_policy_paused = true
+    case .Resume_Animation:
+        state.ui_runtime.playback.animation_policy_paused = false
+    case:
+        return false, false
+    }
+    return true, true
+}
+
+// Route transport actions through the same admission path as pointer and keyboard input.
+scenario_issue_transport_action :: proc(
+    state: ^core.Euclid_General_State, command: ^scenario.Command,
+    identity: ^evidence_trace.Identity) -> (bool, bool) {
+    playback := &state^.ui_runtime.playback
+    #partial switch command.kind {
+    case .Pause_Construction, .Resume_Construction:
+        paused := command.kind == .Pause_Construction
+        if playback^.construction_paused != paused {
+            uianimation.apply_animation_control_hit(state, {
+                toggle_pause_requested = true,
+            })
+        }
+    case .Show_Completed:
+        if !playback^.construction_paused || playback^.completed ||
+            playback^.completion_requested {
+            return true, false
+        }
+        uianimation.apply_animation_control_hit(state, {
+            cycle_speed_requested = true,
+        })
+        identity^ = {.Animation_Tick,
+            state^.julia_runtime_service^.animation_tick_sequence + 1,
+            state^.julia_runtime_service^.animation_generation}
+        return true, playback^.completion_requested
+    case:
+        return false, false
     }
     return true, true
 }
@@ -465,7 +590,7 @@ scenario_issue_simulation_policy_action :: proc(
 scenario_issue_library_search_action :: proc(
     runtime: ^Scenario_Runtime, command: ^scenario.Command,
     identity: ^evidence_trace.Identity) -> (bool, bool) {
-    search := &runtime.state^.ui_runtime.library_search
+    search := &runtime.state^.ui_runtime.library.search
     #partial switch command.kind {
     case .Set_Library_Search:
         query := scenario.text_string(&command.text)
@@ -511,7 +636,8 @@ scenario_issue_capture_action :: proc(
     case .Start_Gif, .Stop_Gif:
         runtime.state.gif_capture_status.save_gif_requested = true
         identity.kind = .Capture
-    case: return false, false
+    case:
+        return false, false
     }
     return true, true
 }
@@ -521,6 +647,10 @@ scenario_issue_display_action :: proc(
     runtime: ^Scenario_Runtime, command: ^scenario.Command,
     identity: ^evidence_trace.Identity) -> (bool, bool) {
     state := runtime.state
+    if handled, accepted := scenario_issue_transport_action(state, command, identity);
+       handled {
+        return handled, accepted
+    }
     if handled, accepted := scenario_issue_favorites_action(runtime, command); handled {
         return handled, accepted
     }
@@ -543,15 +673,113 @@ scenario_issue_display_action :: proc(
         runtime, command, identity); handled {
         return handled, accepted
     }
+    return scenario_issue_owner_action(runtime, command, identity)
+}
+
+// Route display-owned header actions, presentation overrides, checkpoints, and shutdown.
+scenario_issue_owner_action :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command,
+    identity: ^evidence_trace.Identity) -> (bool, bool) {
+    if handled, accepted := scenario_issue_exercise_header_action(
+        runtime, command); handled {
+        return handled, accepted
+    }
     #partial switch command.kind {
+    case .Set_Arrival_Style:
+        return true, scenario_issue_arrival_style_action(runtime, command)
     case .Checkpoint:
-        return true, scenario_issue_checkpoint_action(state, identity)
+        return true, scenario_issue_checkpoint_action(runtime.state, identity)
     case .Shutdown:
         runtime.shutdown_requested = true
         return true, true
     case:
         return false, false
     }
+}
+
+// Route bounded exercise-header scenario operations through display-owned state.
+scenario_issue_exercise_header_action :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command) -> (bool, bool) {
+    #partial switch command.kind {
+    case .Set_Exercise_Header:
+        return true, scenario_set_exercise_header(runtime, command)
+    case .Hide_Exercise_Header:
+        return true, scenario_hide_exercise_header(runtime.state)
+    case .Expand_Exercise_Header:
+        return true, scenario_expand_exercise_header(runtime.state)
+    case .Set_Exercise_Header_Scroll:
+        return true, scenario_set_exercise_header_scroll(runtime.state, command.value)
+    case .Assert_Exercise_Header:
+        return true, scenario_assert_exercise_header(runtime.state, command)
+    case:
+        return false, false
+    }
+}
+
+// Replace the visible header after invalidating earlier queued producer updates.
+scenario_set_exercise_header :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command) -> bool {
+    state := runtime.state
+    if service := state^.julia_runtime_service; service != nil {
+        bridgemodel.exercise_header_invalidate_requests(
+            &service^.exercise_header_request_sequence,
+            &state^.exercise_header.last_request_id)
+    }
+    return exerciseheader.show(
+        &state^.exercise_header,
+        transmute([]u8)scenario.text_string(&command.text))
+}
+
+// Hide the header and invalidate all producer requests issued before the hide.
+scenario_hide_exercise_header :: proc(state: ^core.Euclid_General_State) -> bool {
+    if service := state^.julia_runtime_service; service != nil {
+        bridgemodel.exercise_header_invalidate_requests(
+            &service^.exercise_header_request_sequence,
+            &state^.exercise_header.last_request_id)
+    }
+    exerciseheader.hide(&state^.exercise_header)
+    return true
+}
+
+// Expand the visible exercise header for bounded lifecycle scenarios.
+scenario_expand_exercise_header :: proc(state: ^core.Euclid_General_State) -> bool {
+    header := &state^.exercise_header
+    if !header^.visible {
+        return false
+    }
+    header^.expanded = true
+    return true
+}
+
+// Inject a bounded retained offset that the next prepared viewport must clamp.
+scenario_set_exercise_header_scroll :: proc(
+    state: ^core.Euclid_General_State, scroll_y: f32) -> bool {
+    header := &state^.exercise_header
+    if !header^.visible || !header^.expanded {
+        return false
+    }
+    header^.scroll_y = scroll_y
+    return true
+}
+
+// Compare the visible header's exact bounded source with one scenario assertion.
+scenario_assert_exercise_header :: proc(
+    state: ^core.Euclid_General_State, command: ^scenario.Command) -> bool {
+    header := &state^.exercise_header
+    text := scenario.text_string(&command.text)
+    return header^.visible && string(header^.text[:header^.count]) == text
+}
+
+// Apply a debug arrival-style override through the borrowed presentation owner.
+// The action is rejected when no presentation runtime is bound to this update.
+scenario_issue_arrival_style_action :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command) -> bool {
+    if runtime.presentation == nil {
+        return false
+    }
+    viewpresentation.presentation_set_arrival_style(
+        runtime.presentation, command.arrival_style)
+    return true
 }
 
 // Route typed setting edits through control policy and assertions through preference intent.
@@ -563,10 +791,42 @@ scenario_issue_settings_action :: proc(
     }
     if command.kind == .Assert_Setting {
         actual := setting_model.setting_value(
-            state^.ui_runtime.settings_preferences, command.setting_id)
+            state^.ui_runtime.preferences.values, command.setting_id)
         return true, actual == command.setting_value
     }
     return false, false
+}
+
+// Exercise the real two-activation Settings policy and wait for its joined outcome.
+scenario_confirm_terminal_history_delete :: proc(
+    runtime: ^Scenario_Runtime, outcome: string) -> bool {
+    if runtime == nil || runtime.state == nil {
+        return false
+    }
+    panel := &runtime.state^.ui_runtime.settings_panel
+    if panel^.history_delete_status == .Idle ||
+       panel^.history_delete_status == .Armed {
+        uisettings.settings_history_delete_activate(runtime.state, 1)
+        uisettings.settings_history_delete_activate(runtime.state, 1.1)
+    }
+    expected: viewmodel.Ui_History_Delete_Status
+    if outcome == "cleared" {
+        expected = .Cleared
+    } else {
+        expected = .Failed
+    }
+    return panel^.history_delete_status == expected
+}
+
+// Wait until launch-owned history writes and reads have joined their worker task.
+scenario_terminal_history_idle :: proc(runtime: ^Scenario_Runtime) -> bool {
+    if runtime == nil || runtime.state == nil {
+        return false
+    }
+    history := &runtime.state^.terminal_history_runtime
+    return history^.status == .Ready && !history^.task_active &&
+        history^.mutation_count == 0 && history^.interactive_read_count == 0 &&
+        history^.speculative_read_count == 0 && !history^.read_result_ready
 }
 
 //   Consume one accepted viewport mutation before authoritative UI geometry is built.
@@ -584,7 +844,9 @@ scenario_runtime_apply_pending_ui :: proc(runtime: ^Scenario_Runtime) -> bool {
         applied = uipresentation.set_presentation_scroll_position(
             runtime.state, mutation.value)
     case .Splitters:
-        applied = uisplitter.set_splitter_positions(&runtime.state.ui_runtime,
+        applied = uisplitter.set_splitter_positions(
+            &runtime.state.ui_runtime.layout,
+            &runtime.state.ui_runtime.input.press_owner,
             mutation.value, mutation.secondary_value,
             capturemodel.gif_capture_view(&runtime.state.gif_capture_status))
     }
@@ -614,6 +876,15 @@ scenario_arena_snapshot :: proc(
     case .Display_Cache:
         scenario_add_arena_diagnostics(&snapshot,
             storage.arena_owner_diagnostics(&state^.dynview.cache_arena))
+    case .Sharing_Exchange:
+        arena := viewsharing.exchange_runtime_arena(state)
+        if arena == nil {
+            log.error("sharing_exchange_allocation_state_unavailable")
+        } else {
+            scenario_add_arena_diagnostics(
+                &snapshot, storage.arena_owner_diagnostics(arena))
+            snapshot.initialized_count = max(snapshot.initialized_count, 1)
+        }
     }
     return snapshot
 }
@@ -644,7 +915,10 @@ scenario_arena_domain_sample :: proc(
     if !valid || state == nil || state^.julia_runtime_service == nil {
         return {}, false
     }
-    return {kind = kind, snapshot = scenario_arena_snapshot(state, kind)}, true
+    return {
+        kind = kind,
+        snapshot = scenario_arena_snapshot(state, kind),
+    }, true
 }
 
 //   Evaluate one allocation-domain scenario command.
@@ -697,7 +971,11 @@ scenario_record_allocation_evidence :: proc(
             correlation = runtime.next_action_id - 1,
             generation = 1,
             flags = flags,
-            payload = {counts = {first = u32(domain_kind)}},
+            payload = {
+                counts = {
+                    first = u32(domain_kind),
+                },
+            },
         })
 }
 
@@ -706,8 +984,8 @@ scenario_queue_dust_emission :: proc(
     runtime: ^Scenario_Runtime, command: ^scenario.Command,
     identity: ^evidence_trace.Identity) -> bool {
     executor := runtime.state^.simulation_executor
-    particle_system := runtime.state^.particle_system
-    if executor == nil || particle_system == nil ||
+    particle_system := &runtime.state^.particle_system
+    if executor == nil ||
         command.dust_count > u32(particle_system^.use_max_dust_particles) {
         return false
     }
@@ -718,9 +996,12 @@ scenario_queue_dust_emission :: proc(
     queue^.items[queue^.count] = {
         distribution = particlemodel.Dust_Emission_Distribution(
             command.dust_distribution),
-        count = command.dust_count, x = command.value,
-        y = command.secondary_value, radius = command.tertiary_value,
-        seed = command.dust_seed, correlation = identity.id,
+        count = command.dust_count,
+        x = command.value,
+        y = command.secondary_value,
+        radius = command.tertiary_value,
+        seed = command.dust_seed,
+        correlation = identity.id,
         generation = identity.generation,
     }
     queue^.count += 1
@@ -732,19 +1013,17 @@ scenario_issue_particle_action :: proc(
     runtime: ^Scenario_Runtime, command: ^scenario.Command,
     identity: ^evidence_trace.Identity) -> (bool, bool) {
     executor := runtime.state^.simulation_executor
-    particle_system := runtime.state^.particle_system
+    particle_system := &runtime.state^.particle_system
     #partial switch command.kind {
     case .Contact_Dust:
-        if particle_system == nil {
-            return true, false
-        }
         accepted := particles.queue_dust_tool_contact(
             particle_system, {
                 endpoint = {command.value, command.secondary_value, 0},
-                source = .Scenario})
+                source = .Scenario,
+            })
         return true, accepted
     case .Kick_Dust:
-        if executor == nil || particle_system == nil ||
+        if executor == nil ||
             executor^.particle_task.scenario_dust_kick_requested {
             return true, false
         }
@@ -757,21 +1036,73 @@ scenario_issue_particle_action :: proc(
     }
 }
 
+// Route one Terminal text, Library name text, or key injection command.
+scenario_issue_input_action :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command,
+    text: string) -> (bool, bool) {
+    #partial switch command.kind {
+    case .Type_Text:
+        return true, scenario_issue_terminal_text(runtime, text)
+    case .Type_Library_Name:
+        return true, scenario_issue_library_name_text(runtime, text)
+    case .Type_Collection_Note:
+        return true, scenario_issue_collection_note_text(runtime, text)
+    case .Key:
+        return true, scenario_issue_key(runtime, command)
+    case:
+        return false, false
+    }
+}
+
+// Report the actual focused identity when a stable scenario focus assertion fails.
+scenario_focus_matches :: proc(runtime: ^Scenario_Runtime, name: string) -> bool {
+    focus := runtime^.state^.ui_runtime.semantic_focus
+    if focus == nil {
+        log.debugf("scenario_focus_mismatch expected=%s semantic_focus_unavailable", name)
+        return false
+    }
+    accepted := ui.semantic_focus_matches_name(focus, name)
+    if !accepted {
+        log.debugf("scenario_focus_mismatch expected=%s logical=%v effective=%v",
+            name, focus^.logical_focus,
+            runtime^.state^.ui_runtime.input.interaction_frame.effective_focus)
+    }
+    return accepted
+}
+
 // Route one generic scenario command through ordinary Euclid request state and APIs.
 scenario_issue_generic_action :: proc(
     runtime: ^Scenario_Runtime, command: ^scenario.Command,
     identity: ^evidence_trace.Identity) -> (bool, bool) {
+    if handled, accepted := scenario_issue_builder_action(runtime, command); handled {
+        return handled, accepted
+    }
     text := scenario.text_string(&command.text)
+    if handled, accepted := scenario_issue_input_action(
+        runtime, command, text); handled {
+        return handled, accepted
+    }
+    if handled, accepted := scenario_issue_terminal_action(
+        runtime, command.kind, text); handled {
+        return handled, accepted
+    }
     #partial switch command.kind {
-    case .Type_Text: return true, scenario_issue_terminal_text(runtime, text)
-    case .Key: return true, scenario_issue_key(runtime, command)
     case .Assert_Focus:
-        return true, ui.semantic_focus_matches_name(
-            runtime.state^.ui_runtime.semantic_focus, text)
-    case .Wait_Terminal_Contains, .Assert_Terminal_Contains:
-        return true, scenario_terminal_contains(runtime.state, text)
+        return true, scenario_focus_matches(runtime, text)
+    case .Assert_Library_Search:
+        search := &runtime.state^.ui_runtime.library.search
+        return true, string(search^.query[:search^.query_length]) == text
+    case .Assert_Terminal_Editor:
+        return true, scenario_terminal_editor_matches(runtime, command)
     case:
     }
+    return scenario_issue_remaining_action(runtime, command, identity)
+}
+
+// Route remaining worker, Julia-host, display, or allocation scenario actions.
+scenario_issue_remaining_action :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command,
+    identity: ^evidence_trace.Identity) -> (bool, bool) {
     if handled, accepted := scenario_issue_particle_action(
         runtime, command, identity); handled {
         return handled, accepted
@@ -787,6 +1118,620 @@ scenario_issue_generic_action :: proc(
     return scenario_issue_allocation_action(runtime, command)
 }
 
+// Route Builder controls and observations through the ordinary display input owner.
+scenario_issue_builder_action :: proc(
+    runtime: ^Scenario_Runtime, command: ^scenario.Command) -> (bool, bool) {
+    #partial switch command.kind {
+    case .Builder_Pointer:
+        return true, scenario_issue_builder_pointer(
+            runtime, command.builder_pointer)
+    case .Builder_Control:
+        return true, scenario_issue_builder_control(runtime, command.builder_control)
+    case .Wait_Builder, .Assert_Builder:
+        return true, scenario_builder_observation_matches(
+            runtime.state, command.builder_observation)
+    case:
+        return false, false
+    }
+}
+
+// Apply one Builder pointer sample through the display's ordinary input frame.
+scenario_issue_builder_pointer :: proc(
+    runtime: ^Scenario_Runtime,
+    request: scenario.Builder_Pointer_Request) -> bool {
+    runtime.pointer_override = true
+    runtime.pointer_position = {request.position[0], request.position[1]}
+    runtime.pointer_wheel_delta = 0
+    runtime.pointer_pressed = false
+    runtime.pointer_released = false
+    switch request.action {
+    case .Hover:
+        runtime.pointer_down = false
+    case .Press:
+        runtime.pointer_down = true
+        runtime.pointer_pressed = true
+    case .Hold:
+        runtime.pointer_down = true
+    case .Release:
+        runtime.pointer_down = false
+        runtime.pointer_released = true
+    case .Wheel_Up:
+        runtime.pointer_wheel_delta = 1
+    case .Wheel_Down:
+        runtime.pointer_wheel_delta = -1
+    }
+    return true
+}
+
+// Enqueue one accessible Builder action against the stable semantic control identity.
+scenario_issue_builder_control :: proc(
+    runtime: ^Scenario_Runtime, request: scenario.Builder_Control_Request) -> bool {
+    if runtime == nil || runtime.state == nil ||
+        !builderui.is_builder_selected(runtime.state) {
+        return false
+    }
+    control_id := scenario_builder_control_id(request.control)
+    action, numeric_value := scenario_builder_focus_action(request.action)
+    accepted := uisemantics.semantic_apply_external_action(
+        runtime.state.ui_runtime.semantic_focus,
+        uisemantics.semantic_control_id(.Builder, control_id),
+        action, numeric_value)
+    if !accepted {
+        log.warnf("scenario_builder_control_rejected control=%d focused=%v",
+            int(request.control),
+            runtime.state.ui_runtime.semantic_focus.window_focused)
+    }
+    return accepted
+}
+
+// Resolve a Builder toolbar action to its stable focus contract ID.
+scenario_builder_control_id :: proc(
+    control: scenario.Builder_Control) -> int {
+    control_id := int(builderui.BUILDER_SURFACE_SEMANTIC_ID)
+    switch control {
+    case .Tool:
+        control_id = builderui.BUILDER_TOOL_BUTTON_ID
+    case .Line_Tool:
+        control_id = builderui.BUILDER_LINE_TOOL_BUTTON_ID
+    case .Circle_Tool:
+        control_id = builderui.BUILDER_CIRCLE_TOOL_BUTTON_ID
+    case .Select:
+        control_id = builderui.BUILDER_SELECT_BUTTON_ID
+    case .Palette0, .Palette1, .Palette2, .Palette3:
+        control_id = builderui.BUILDER_PALETTE_BUTTON_BASE_ID +
+            int(control) - int(scenario.Builder_Control.Palette0)
+    case .Brush:
+        control_id = builderui.BUILDER_BRUSH_SLIDER_ID
+    case .Hide:
+        control_id = builderui.BUILDER_HIDE_BUTTON_ID
+    case .Show:
+        control_id = builderui.BUILDER_SHOW_BUTTON_ID
+    case .Surface:
+        control_id = builderui.BUILDER_SURFACE_SEMANTIC_ID
+    }
+    return control_id
+}
+
+// Resolve a Builder action to its focus operation and numeric adjustment.
+scenario_builder_focus_action :: proc(
+    requested: scenario.Builder_Control_Action) ->
+    (viewmodel.Ui_Focus_Command_Kind, f64) {
+    action := viewmodel.Ui_Focus_Command_Kind.Focus
+    numeric_value: f64
+    switch requested {
+    case .Focus:
+        action = .Focus
+    case .Activate:
+        action = .Activate
+    case .Increment:
+        action = .Increment
+    case .Decrement:
+        action = .Decrement
+    case .Scroll_Up:
+        action = .Scroll_Page
+        numeric_value = 1
+    case .Scroll_Down:
+        action = .Scroll_Page
+        numeric_value = -1
+    }
+    return action, numeric_value
+}
+
+// Compare requested generation-qualified Builder state at the display owner boundary.
+scenario_builder_observation_matches :: proc(
+    state: ^core.Euclid_General_State,
+    expected: scenario.Builder_Observation) -> bool {
+    if state == nil ||
+        !scenario_builder_required_observation_matches(&state^.builder, expected) {
+        return false
+    }
+    return scenario_builder_optional_observations_match(&state^.builder, expected)
+}
+
+// Compare the required generation, counts, selection, and failure state.
+scenario_builder_required_observation_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    return builder^.generation == expected.generation &&
+        builder^.point_count == expected.point_count &&
+        builder^.job_count == expected.queue_count &&
+        builder^.selected_point.id == expected.selected_point_id &&
+        builder^.failed == expected.failed
+}
+
+// Compare every optional Builder observation requested by a scenario command.
+scenario_builder_optional_observations_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    return scenario_builder_optional_counts_match(builder, expected) &&
+        scenario_builder_optional_placement_match(builder, expected) &&
+        scenario_builder_optional_details_match(builder, expected)
+}
+
+// Compare optional line count and selection identities.
+scenario_builder_optional_counts_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    if expected.line_count_present &&
+        builder^.line_count != expected.line_count {
+        return false
+    }
+    if expected.selected_line_present &&
+        builder^.selected_line.id != expected.selected_line_id {
+        return false
+    }
+    if expected.circle_count_present &&
+        builder^.circle_count != expected.circle_count {
+        return false
+    }
+    if expected.selected_circle_present &&
+        builder^.selected_circle.id != expected.selected_circle_id {
+        return false
+    }
+    return true
+}
+
+// Compare optional placement phase, status, and active tool.
+scenario_builder_optional_placement_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    if expected.phase_present &&
+        scenario_builder_phase(builder^.placement_phase) != expected.phase {
+        return false
+    }
+    if expected.status_present &&
+        scenario_builder_status(builder^.placement_status) != expected.status {
+        return false
+    }
+    if expected.tool_present &&
+        scenario_builder_tool(builder^.tool) != expected.tool {
+        return false
+    }
+    return true
+}
+
+// Compare optional point, line, and FIFO-head details.
+scenario_builder_optional_details_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    if expected.point_present &&
+        !scenario_builder_point_matches(builder, expected.point) {
+        return false
+    }
+    if expected.line_present &&
+        !scenario_builder_line_matches(builder, expected.line) {
+        return false
+    }
+    if expected.circle_present &&
+        !scenario_builder_circle_matches(builder, expected.circle) {
+        return false
+    }
+    if expected.circle_preview_present &&
+        !scenario_builder_circle_preview_matches(builder, expected.circle_preview) {
+        return false
+    }
+    if expected.queue_head_present &&
+        !scenario_builder_queue_head_matches(builder, expected.queue_head) {
+        return false
+    }
+    return true
+}
+
+// Compare the committed Circle record, never substituting transient preview geometry.
+scenario_builder_circle_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Circle_Observation) -> bool {
+    circle := scenario_builder_find_circle(builder, expected.geometry.id)
+    if circle == nil ||
+        scenario_builder_circle_state(circle^.state) != expected.state ||
+        !scenario_builder_circle_geometry_matches(
+            circle^.circle_geometry, expected.geometry) ||
+        circle^.brush_size != expected.brush_size || circle^.visible != expected.visible {
+        return false
+    }
+    for index in 0..<4 {
+        if circle^.color[index] != expected.color[index] {
+            return false
+        }
+    }
+    return true
+}
+
+// Match the active gesture first, otherwise the latest admitted FIFO preview.
+scenario_builder_circle_preview_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Circle_Geometry_Observation) -> bool {
+    circle := scenario_builder_find_circle(builder, expected.id)
+    if circle == nil {
+        return false
+    }
+    if builder^.circle_drag_active && builder^.circle_drag_circle == circle^.identity {
+        return scenario_builder_circle_geometry_matches(
+            builder^.circle_drag_preview, expected)
+    }
+    return circle^.preview_active &&
+        scenario_builder_circle_geometry_matches(circle^.preview_geometry, expected)
+}
+
+// Resolve a Circle only within the observed Builder generation.
+scenario_builder_find_circle :: proc(
+    builder: ^buildermodel.Runtime, id: u64) -> ^buildermodel.Circle_Record {
+    for index in 0..<builder^.circle_count {
+        circle := &builder^.circles[index]
+        if circle^.identity.generation == builder^.generation &&
+            circle^.identity.id == id {
+            return circle
+        }
+    }
+    return nil
+}
+
+// Compare projected board coordinates and radius with the existing scenario tolerance.
+scenario_builder_circle_geometry_matches :: proc(
+    actual: buildermodel.Circle_Geometry,
+    expected: scenario.Builder_Circle_Geometry_Observation) -> bool {
+    return math.abs(actual.center.x - expected.center[0]) <=
+            SCENARIO_BUILDER_POSITION_TOLERANCE &&
+        math.abs(actual.center.y - expected.center[1]) <=
+            SCENARIO_BUILDER_POSITION_TOLERANCE &&
+        math.abs(actual.center.z - expected.center[2]) <=
+            SCENARIO_BUILDER_POSITION_TOLERANCE &&
+        math.abs(actual.radius - expected.radius) <= SCENARIO_BUILDER_POSITION_TOLERANCE
+}
+
+// Translate Circle lifecycle states into the shared bounded vocabulary.
+scenario_builder_circle_state :: proc(
+    value: buildermodel.Circle_State) -> scenario.Builder_Point_State {
+    switch value {
+    case .Pending:
+        return .Pending
+    case .Constructing:
+        return .Constructing
+    case .Ready:
+        return .Ready
+    case .Failed:
+        return .Failed
+    }
+    return .Failed
+}
+
+// Compare one exact generation-qualified line and its committed native geometry.
+scenario_builder_line_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Line_Observation) -> bool {
+    for index in 0..<builder^.line_count {
+        line := &builder^.lines[index]
+        if line^.identity.generation != builder^.generation ||
+            line^.identity.id != expected.id {
+            continue
+        }
+        if scenario_builder_line_state(line^.state) != expected.state ||
+            math.abs(line^.first_position.x - expected.first_position[0]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.first_position.y - expected.first_position[1]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.first_position.z - expected.first_position[2]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.second_position.x - expected.second_position[0]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.second_position.y - expected.second_position[1]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(line^.second_position.z - expected.second_position[2]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            line^.brush_size != expected.brush_size ||
+            line^.visible != expected.visible {
+            return false
+        }
+        for color_index in 0..<4 {
+            if line^.color[color_index] != expected.color[color_index] {
+                return false
+            }
+        }
+        return true
+    }
+    return false
+}
+
+// Translate native line lifecycle into the shared bounded scenario vocabulary.
+scenario_builder_line_state :: proc(
+    value: buildermodel.Line_State) -> scenario.Builder_Point_State {
+    switch value {
+    case .Pending:
+        return .Pending
+    case .Constructing:
+        return .Constructing
+    case .Ready:
+        return .Ready
+    case .Failed:
+        return .Failed
+    }
+    return .Failed
+}
+
+// Translate native placement phases into the bounded scenario vocabulary.
+scenario_builder_phase :: proc(
+    value: buildermodel.Placement_Phase) -> scenario.Builder_Placement_Phase {
+    switch value {
+    case .Idle:
+        return .Idle
+    case .Hover:
+        return .Hover
+    case .Held:
+        return .Held
+    case .Waiting:
+        return .Waiting
+    }
+    return .Idle
+}
+
+// Translate native placement outcomes into the bounded scenario vocabulary.
+scenario_builder_status :: proc(
+    value: buildermodel.Placement_Status) -> scenario.Builder_Placement_Status {
+    switch value {
+    case .Ready:
+        return .Ready
+    case .Point_Queued:
+        return .Point_Queued
+    case .Line_Queued:
+        return .Line_Queued
+    case .Queue_Full:
+        return .Queue_Full
+    case .Point_Capacity_Full:
+        return .Point_Capacity_Full
+    case .Line_Capacity_Full:
+        return .Line_Capacity_Full
+    case .Circle_Queued:
+        return .Circle_Queued
+    case .Circle_Capacity_Full:
+        return .Circle_Capacity_Full
+    case .Circle_Infeasible:
+        return .Circle_Infeasible
+    case .Failed:
+        return .Failed
+    }
+    return .Failed
+}
+
+// Translate the native tool selection into the bounded scenario vocabulary.
+scenario_builder_tool :: proc(
+    value: buildermodel.Tool_Mode) -> scenario.Builder_Tool_Mode {
+    switch value {
+    case .None:
+        return .None
+    case .Point:
+        return .Point
+    case .Line:
+        return .Line
+    case .Circle:
+        return .Circle
+    }
+    return .None
+}
+
+// Compare one exact point record without exposing its slot as public identity.
+scenario_builder_point_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Point_Observation) -> bool {
+    for index in 0..<builder^.point_count {
+        point := &builder^.points[index]
+        if point^.identity.id != expected.id ||
+            point^.identity.generation != builder^.generation {
+            continue
+        }
+        if scenario_builder_point_state(point^.state) != expected.state ||
+            math.abs(point^.position.x - expected.position[0]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(point^.position.y - expected.position[1]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            math.abs(point^.position.z - expected.position[2]) >
+                SCENARIO_BUILDER_POSITION_TOLERANCE ||
+            point^.brush_size != expected.brush_size ||
+            point^.visible != expected.visible {
+            return false
+        }
+        for color_index in 0..<4 {
+            if point^.color[color_index] != expected.color[color_index] {
+                return false
+            }
+        }
+        return true
+    }
+    return false
+}
+
+// Compare the FIFO head by its generation-qualified command and point identity.
+scenario_builder_queue_head_matches :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Queue_Observation) -> bool {
+    if builder^.job_count == 0 {
+        return false
+    }
+    job := builder^.jobs[builder^.job_head]
+    queue_kind, queue_kind_supported := scenario_builder_queue_kind(job.kind)
+    matches := job.identity.generation == builder^.generation &&
+        job.identity.id == expected.command_id &&
+        queue_kind_supported && queue_kind == expected.kind
+    if expected.kind == .Construct || expected.kind == .Edit_Style ||
+        expected.kind == .Hide || expected.kind == .Show ||
+        expected.kind == .Move {
+        return matches && job.point.generation == builder^.generation &&
+            job.point.id == expected.point_id
+    }
+    if scenario.scenario_builder_circle_queue_kind(expected.kind) {
+        return matches && job.circle.generation == builder^.generation &&
+            job.circle.id == expected.circle_id
+    }
+    if !matches || job.line.generation != builder^.generation ||
+        job.line.id != expected.line_id {
+        return false
+    }
+    if expected.endpoint_present {
+        return scenario_builder_line_endpoint(job.endpoint) == expected.endpoint
+    }
+    return true
+}
+
+// Translate a native endpoint selector into the scenario's stable spelling.
+scenario_builder_line_endpoint :: proc(
+    value: buildermodel.Line_Endpoint_Kind) -> scenario.Builder_Line_Endpoint {
+    if value == .First {
+        return .First
+    }
+    return .Second
+}
+
+// Convert a native Builder point state to the bounded scenario vocabulary.
+scenario_builder_point_state :: proc(
+    value: buildermodel.Point_State) -> scenario.Builder_Point_State {
+    switch value {
+    case .Pending:
+        return .Pending
+    case .Constructing:
+        return .Constructing
+    case .Ready:
+        return .Ready
+    case .Failed:
+        return .Failed
+    }
+    return .Failed
+}
+
+// Convert one native FIFO kind to its bounded scenario spelling.
+scenario_builder_queue_kind :: proc(
+    value: buildermodel.Job_Kind) -> (scenario.Builder_Queue_Kind, bool) {
+    #partial switch value {
+    case .Construct_Point:
+        return .Construct, true
+    case .Construct_Line:
+        return .Construct_Line, true
+    case .Edit_Point_Style:
+        return .Edit_Style, true
+    case .Edit_Line_Style:
+        return .Edit_Line_Style, true
+    case .Hide_Point:
+        return .Hide, true
+    case .Hide_Line:
+        return .Hide_Line, true
+    case .Show_Point:
+        return .Show, true
+    case .Show_Line:
+        return .Show_Line, true
+    case .Move_Point:
+        return .Move, true
+    case .Move_Line_Endpoint:
+        return .Move_Line_Endpoint, true
+    case .Move_Line:
+        return .Move_Line, true
+    case .Construct_Circle:
+        return .Construct_Circle, true
+    case .Edit_Circle_Style:
+        return .Edit_Circle_Style, true
+    case .Hide_Circle:
+        return .Hide_Circle, true
+    case .Show_Circle:
+        return .Show_Circle, true
+    case .Move_Circle:
+        return .Move_Circle, true
+    case .Resize_Circle:
+        return .Resize_Circle, true
+    }
+    return {}, false
+}
+
+// Route Terminal assertions and confirmed history deletion through their owners.
+scenario_issue_terminal_action :: proc(
+    runtime: ^Scenario_Runtime, kind: scenario.Command_Kind,
+    text: string) -> (bool, bool) {
+    #partial switch kind {
+    case .Activate_Terminal_Link:
+        return true, scenario_activate_terminal_link(runtime, text)
+    case .Wait_Terminal_Contains, .Assert_Terminal_Contains:
+        return true, scenario_terminal_contains(runtime.state, text)
+    case .Wait_Terminal_History_Idle:
+        return true, scenario_terminal_history_idle(runtime)
+    case .Wait_Terminal_Explorer:
+        return true, scenario_terminal_explorer_matches(runtime, text)
+    case .Assert_Terminal_Preview:
+        return true, scenario_terminal_preview_matches(runtime, text)
+    case .Confirm_Terminal_History_Delete:
+        return true, scenario_confirm_terminal_history_delete(runtime, text)
+    case:
+    }
+    return false, false
+}
+
+// Activate only an OSC 8 URI already present in Terminal output.
+scenario_activate_terminal_link :: proc(
+    runtime: ^Scenario_Runtime, uri: string) -> bool {
+    if runtime == nil || runtime.state == nil ||
+        !runtime.state^.terminal.initialized {
+        log.error("scenario_terminal_link_activation_failed reason=terminal_unavailable")
+        return false
+    }
+    term := &runtime.state^.terminal
+    for line in 0 ..< uiterminal.terminal_line_count(term) {
+        cells, row_valid := terminalview.terminal_output_row(term, line)
+        if !row_valid {
+            continue
+        }
+        for column in 0..<len(cells) {
+            handle := terminalview.terminal_output_hyperlink_at(term, line, column)
+            target, target_valid := termhyperlink.hyperlink_registry_uri(
+                term^.hyperlink_registry, handle)
+            if target_valid && target == uri {
+                return scenario_activate_terminal_link_handle(runtime, handle)
+            }
+        }
+    }
+    registry := term^.hyperlink_registry
+    if registry == nil {
+        log.error("scenario_terminal_link_activation_failed reason=registry_unavailable")
+    } else {
+        log.errorf(
+            "scenario_terminal_link_activation_failed reason=target_not_visible entries=%d accepted=%d rejected=%d",
+            registry.count, registry.acceptance_count, registry.rejection_count)
+    }
+    return false
+}
+
+// Invoke one found OSC 8 handle through the production Terminal activation path.
+scenario_activate_terminal_link_handle :: proc(
+    runtime: ^Scenario_Runtime, handle: termmodel.Hyperlink_Handle) -> bool {
+    accepted := terminalview.terminal_activate_hyperlink(
+        &runtime.state^.terminal, {
+            kind = .Osc8,
+            handle = handle,
+            requested = true,
+        }, {
+            user_data = rawptr(runtime.state),
+            activate = terminalservice.terminal_service_activate_uri,
+        })
+    if !accepted {
+        log.error("scenario_terminal_link_activation_failed reason=activation_rejected")
+    }
+    return accepted
+}
+
 //   Record one accepted scenario action under its final correlation identity.
 scenario_record_issued_action :: proc(
     runtime: ^Scenario_Runtime, command: ^scenario.Command,
@@ -799,7 +1744,11 @@ scenario_record_issued_action :: proc(
             correlation = identity.id,
             generation = identity.generation,
             flags = {.Required},
-            payload = {counts = {first = u32(command.kind)}},
+            payload = {
+                counts = {
+                    first = u32(command.kind),
+                },
+            },
         })
 }
 
@@ -810,7 +1759,7 @@ scenario_runtime_issue :: proc(
     if runtime == nil || runtime.state == nil || command == nil {
         return {}
     }
-    identity := evidence_trace.Identity{
+    identity: evidence_trace.Identity = {
         kind = .Scenario_Action,
         id = runtime.next_action_id,
         generation = 1,
@@ -821,7 +1770,10 @@ scenario_runtime_issue :: proc(
         return {}
     }
     scenario_record_issued_action(runtime, command, identity)
-    return {accepted = true, correlation = identity}
+    return {
+        accepted = true,
+        correlation = identity,
+    }
 }
 
 //   Materialize one requested screenshot after a complete frame presentation.

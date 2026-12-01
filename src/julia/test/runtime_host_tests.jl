@@ -57,6 +57,30 @@ end
     @test Float64(1) / Float64(Main.EuclidPolicy.TICK_FIXED_RATE_HZ) == 1 / 60
 end
 
+@testset "native mailbox idle wait honors scheduling and external I/O" begin
+    status = EuclidHost.HostPumpStatus(false, typemax(UInt64), false, true,
+        false, Int32(0), Int32(0), UInt64(0), UInt64(0), false, false,
+        Int32(0), Int32(0), UInt64(0))
+    now = UInt64(2_000_000)
+    @test euclid_host_wait_budget_ns(status, now, false) == 1_000_000
+    @test euclid_host_wait_budget_ns(status, now, true) == 0
+    fields = [getfield(status, index) for index in 1:fieldcount(typeof(status))]
+    fields[1] = true
+    @test euclid_host_wait_budget_ns(
+        EuclidHost.HostPumpStatus(fields...), now, false) == 0
+    fields[1] = false
+    fields[3] = true
+    @test euclid_host_wait_budget_ns(
+        EuclidHost.HostPumpStatus(fields...), now, false) == 0
+    fields[3] = false
+    fields[2] = now + UInt64(250_000)
+    @test euclid_host_wait_budget_ns(
+        EuclidHost.HostPumpStatus(fields...), now, false) == 250_000
+    fields[2] = now
+    @test euclid_host_wait_budget_ns(
+        EuclidHost.HostPumpStatus(fields...), now, false) == 0
+end
+
 @testset "Terminal drawings advance only through native animation ticks" begin
     host = create_euclid_runtime_host(Ptr{Cvoid}(1))
     runtime = host.reactor.session.euclid_repl_runtime
@@ -70,6 +94,9 @@ end
     @test !callback(host.state_ptr, OdinJuliaBridge.ANIMATION_OPERATION_TICK, -0.2f0)
     @test isempty(payload.frames)
     @test callback(host.state_ptr, OdinJuliaBridge.ANIMATION_OPERATION_TICK, 0.2f0)
+    @test isempty(payload.frames)
+    @test job.elapsed == 0f0 && !job.activated
+    @test callback(host.state_ptr, OdinJuliaBridge.ANIMATION_OPERATION_TICK, 0.2f0)
     @test payload.frames == Float32[0.2]
     @test EuclidRepl.status(runtime, host.state_ptr).active
     @test callback(host.state_ptr, OdinJuliaBridge.ANIMATION_OPERATION_TICK, 0.8f0)
@@ -78,6 +105,13 @@ end
     @test !EuclidRepl.status(runtime, host.state_ptr).active
     @test callback(host.state_ptr, OdinJuliaBridge.ANIMATION_OPERATION_TICK, 0.2f0)
     @test payload.frames == Float32[0.2, 1]
+    @test shutdown_euclid_reactor!(host)
+end
+
+@testset "Builder lifecycle callback is distinct from Terminal" begin
+    host = create_euclid_runtime_host(Ptr{Cvoid}(1))
+    @test builder_animation_callback !== host.terminal_animation_callback
+    @test builder_animation_callback(host.state_ptr, Int32(1), 0.1f0)
     @test shutdown_euclid_reactor!(host)
 end
 
@@ -386,6 +420,17 @@ end
     @test preview.replacement_end == cursor_byte
     @test preview.insertion == "println"
     @test !preview.show_candidates
+
+    EuclidHost.ingest_completion_preview_for_host(
+        host.reactor, UInt64(43), "func", Int32(4), UInt64(4))
+    prefix = drain_runtime_host_completion(host, UInt64(43))
+    @test prefix.found && prefix.insertion == "function"
+    @test !prefix.show_candidates
+    EuclidHost.ingest_completion_candidates_for_host(
+        host.reactor, UInt64(44), "function", Int32(8), UInt64(4))
+    alternatives = drain_runtime_host_completion(host, UInt64(44))
+    @test !alternatives.found && alternatives.show_candidates
+    @test occursin("functionloc", alternatives.insertion)
 
     EuclidHost.ingest_completion_candidates_for_host(
         host.reactor, UInt64(42), "Base.", Int32(5), UInt64(4))

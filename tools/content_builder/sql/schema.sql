@@ -41,7 +41,7 @@ CREATE TABLE catalog_node (
     source_namespace TEXT NOT NULL,
     animation_id TEXT NOT NULL,
     parent_animation_id TEXT,
-    node_kind INTEGER NOT NULL CHECK (node_kind IN (1, 2)),
+    node_kind INTEGER NOT NULL CHECK (node_kind IN (1, 2, 3)),
     sibling_order INTEGER NOT NULL CHECK (sibling_order >= 0),
     catalog_order INTEGER NOT NULL CHECK (catalog_order >= 0),
     implementation_path TEXT,
@@ -53,7 +53,7 @@ CREATE TABLE catalog_node (
         DEFERRABLE INITIALLY DEFERRED,
     UNIQUE (source_namespace, catalog_order),
     CHECK (
-        (node_kind = 2 AND implementation_path IS NULL) OR
+        (node_kind IN (2, 3) AND implementation_path IS NULL) OR
         (node_kind = 1 AND implementation_path IS NOT NULL AND
             length(implementation_path) > 0)
     )
@@ -106,6 +106,24 @@ CREATE TABLE search_projection (
         REFERENCES availability(
             source_namespace, animation_id, locale_tag, edition_id)
 );
+CREATE TABLE builtin_exercise (
+    exercise_id TEXT PRIMARY KEY,
+    source_namespace TEXT NOT NULL CHECK (source_namespace = 'builtin'),
+    animation_id TEXT NOT NULL,
+    reference TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    display_order INTEGER NOT NULL CHECK (display_order >= 0),
+    instructions TEXT NOT NULL CHECK (
+        length(CAST(instructions AS BLOB)) BETWEEN 1 AND 32768),
+    UNIQUE (animation_id, display_order),
+    FOREIGN KEY (source_namespace, animation_id)
+        REFERENCES catalog_node(source_namespace, animation_id)
+) WITHOUT ROWID;
+CREATE TABLE retired_exercise_reference (
+    exercise_id TEXT NOT NULL,
+    reference TEXT PRIMARY KEY,
+    identity_retired INTEGER NOT NULL CHECK (identity_retired IN (0, 1))
+) WITHOUT ROWID;
 CREATE VIRTUAL TABLE animation_search USING fts5(
     display_name,
     hierarchy_path,

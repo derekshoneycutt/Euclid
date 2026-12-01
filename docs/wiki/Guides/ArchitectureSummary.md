@@ -46,7 +46,7 @@ Choose a path based on what you need to understand:
 | --- | --- |
 | Understand one ordinary display frame | [`src/view/frame.odin`](../../../src/view/frame.odin), then [`src/view/view.odin`](../../../src/view/view.odin) |
 | Trace process startup or shutdown | [`src/main.odin`](../../../src/main.odin), [`src/app/`](../../../src/app/), [`src/view/window_session.odin`](../../../src/view/window_session.odin) |
-| Follow a Julia request across the language boundary | [`JuliaThreadArchitecture.md`](JuliaThreadArchitecture.md), [`src/bridge/runtime_service.odin`](../../../src/bridge/runtime_service.odin) |
+| Follow a Julia request across the language boundary | [`JuliaThreadArchitecture.md`](JuliaThreadArchitecture.md), [`src/bridge/host/runtime_service.odin`](../../../src/bridge/host/runtime_service.odin) |
 | Find a UI control or panel | [`UiSystem.md`](UiSystem.md), [`src/view/ui/`](../../../src/view/ui/) |
 | Change geometry, particles, text, or persistent data | Use the [guide map](#architecture-guide-map) to find that subsystem's entry point |
 | Change style, animation content, localization, or tests | [`CodingStandards.md`](CodingStandards.md), [`AnimationsStyle.md`](AnimationsStyle.md), [`Localization.md`](Localization.md), [`TestingStrategy.md`](TestingStrategy.md) |
@@ -66,48 +66,99 @@ tables group code by the architectural question a contributor is likely to ask.
 | Area | Responsibility | Start in |
 | --- | --- | --- |
 | Process and app setup | Arguments, startup composition, resolved settings, user-store lifetime | [`src/main.odin`](../../../src/main.odin), [`src/app/`](../../../src/app/) |
-| Application composition | Whole-app state and run settings; does not own every reachable model | [`src/core/core.odin`](../../../src/core/core.odin) |
+| Application composition | Whole-app state and run settings; its stable heap root contains same-lifetime fixed children but does not own every reachable model | [`src/core/core.odin`](../../../src/core/core.odin), [`src/view/runtime_session.odin`](../../../src/view/runtime_session.odin) |
 | Display coordinator | Frame order, UI preparation, simulation, presentation, drawing | [`src/view/`](../../../src/view/) |
-| Julia host and bridge | Julia lifetime, typed transport, ABI exports, request/result routing | [`src/bridge/`](../../../src/bridge/), [`src/julia/host/`](../../../src/julia/host/) |
+| Julia host and bridge | Julia lifetime, typed transport, ABI exports, request/result routing | [`src/bridge/host/`](../../../src/bridge/host/), [`src/julia/host/`](../../../src/julia/host/) |
 | Native backend | SDL3 window, input, GPU, audio, and platform-affine work | [`src/view/native/`](../../../src/view/native/) |
 
 ### Reusable models and runtime systems
 
 | Area | Responsibility | Start in |
 | --- | --- | --- |
-| Core substrate | Bounded storage, animation-generation memory, protocols, portable values | [`src/core/storage/`](../../../src/core/storage/), [`src/core/animation/`](../../../src/core/animation/), [`src/core/protocol/`](../../../src/core/protocol/) |
+| Core substrate | Bounded storage, animation-generation memory, protocols, portable values, shared grapheme text mechanics | [`src/core/storage/`](../../../src/core/storage/), [`src/core/animation/`](../../../src/core/animation/), [`src/core/protocol/`](../../../src/core/protocol/), [`src/core/text/`](../../../src/core/text/) |
 | Geometry and constraints | Shape world, curves, tools, constraints, render preparation | [`src/shapes/`](../../../src/shapes/) |
-| Particles | Dust and particle state, field physics, worker updates | [`src/particles/`](../../../src/particles/) |
+| Particles | Loose dust/field physics plus bounded authored formation on accepted Julia/native scene commits; a display-owned monotonic endpoint reconciles overlapping producer intervals, while region targets attach to prepared triangles and label targets to crisp label ink in a dedicated pass above tools | [`src/particles/`](../../../src/particles/) |
 | UI and interaction | Regions, widgets, panels, focus, accessibility semantics | [`src/view/ui/`](../../../src/view/ui/) |
 | Terminal | Display-owned terminal surface and services, connected to Julia session policy | [`src/view/terminal/`](../../../src/view/terminal/) |
 | Dynview | Native semantic text model, compilation, math measurement, and layout | [`src/dynview/`](../../../src/dynview/) |
 | Fonts | Face loading, shaping support, worker preparation, display publication | [`src/view/font/`](../../../src/view/font/) |
 | Simulation and capture | Fixed-step execution, task joins, screenshots and GIF policy | [`src/view/simulation/`](../../../src/view/simulation/), [`src/view/capture/`](../../../src/view/capture/) |
 
+Analytic shape hosts carry an optional current/previous unit `quaternion128`
+plane orientation; defining transforms remain the sole position authority.
+Julia queues world-space rigid motion, and the bridge validates final positions
+and orientations together before native publication. Intrinsic analytic angles
+and domains remain unchanged. Rendering poses native samples before surface
+splitting, projection, and run reduction; both depth halves are retained.
+See [Shape System](ShapeSystem.md) and
+[Terminal Architecture](TerminalArchitecture.md).
+
 ### Content, persistence, and evidence
 
 | Area | Responsibility | Start in |
 | --- | --- | --- |
-| Content catalogue and search | Packaged catalogue admission, generations, search service | [`src/core/content/`](../../../src/core/content/), [`src/view/content/`](../../../src/view/content/) |
-| User preferences | Typed settings plus separate durable user-data storage | [`src/settings/`](../../../src/settings/), [`src/userdata/`](../../../src/userdata/) |
-| User collections | Bounded placement model, serialized Favorites mutations, a boxed animation-control toggle, and a display-owned Library projection that resolves canonical targets | [`src/collections/`](../../../src/collections/), [`src/userdata/`](../../../src/userdata/), [`src/view/ui/animation/`](../../../src/view/ui/animation/), [`src/view/ui/library/`](../../../src/view/ui/library/) |
-| SQLite boundary | Native bindings and owned database/query policy | [`src/sqlite/`](../../../src/sqlite/) |
+| Content catalogue and search | Native models, persistence admission/search, and worker service | [`src/core/content/`](../../../src/core/content/), [`src/persistence/content/`](../../../src/persistence/content/), [`src/view/content/`](../../../src/view/content/) |
+| User preferences | Typed settings plus separate durable user-data storage | [`src/settings/`](../../../src/settings/), [`src/persistence/userdata/`](../../../src/persistence/userdata/) |
+| User collections | TLSF-owned records, collection-qualified membership and notes, serialized mutations and exchange tasks, guarded deletion, stable UUID-indexed projection, and placement-scoped note authoring/reading; SQLite replay uses a separate owned `Set`, while only active note text occupies animation memory | [`src/collections/`](../../../src/collections/), [`src/sharing/`](../../../src/sharing/), [`src/persistence/userdata/`](../../../src/persistence/userdata/), [`src/view/sharing/`](../../../src/view/sharing/), [`src/view/ui/animation/`](../../../src/view/ui/animation/), [`src/view/ui/library/`](../../../src/view/ui/library/), [`src/view/ui/presentation/`](../../../src/view/ui/presentation/), [`src/view/ui/overlay/`](../../../src/view/ui/overlay/) |
+| SQLite boundary | Schema-agnostic mechanics; concrete runtime SQL and native adaptation | [`src/sqlite/`](../../../src/sqlite/), [`src/persistence/`](../../../src/persistence/) |
 | Julia runtime policy | Sysimage host, actor runtime, animation and Terminal policy | [`src/julia/`](../../../src/julia/) |
 | Authored content | Animation modules and their content-facing helpers | [`src/content/`](../../../src/content/) |
 | Evidence and diagnostics | Typed behavioral evidence, scenarios, profiles, and operational logs | [`src/evidence/`](../../../src/evidence/), [`src/diagnostics/`](../../../src/diagnostics/) |
 | Build and analysis | Build orchestration, tests, static analysis, assets, and wiki | [`tools/`](../../../tools/) |
 
+`EuclidAnimations` remains one base-sysimage module. Its
+[`entry point`](../../../src/julia/animations.jl) includes logical motion,
+drawing, transformation, completion, and existing REPL-adapter files under
+[`animations/`](../../../src/julia/animations/). The build fingerprints that
+directory recursively, so changing an included helper invalidates the sysimage
+cache. Reloadable content generations borrow this same module; they do not
+reinclude or redefine the helpers.
+
+Each authored curve, like other construction content, owns its complete
+lifecycle and explicit phase loop in its own leaf file. Shared helpers execute
+parameter-driven apparatus motion and drawing, not content lifecycles or phase
+transitions. See [Animations Style](AnimationsStyle.md#motion-conventions).
+
 The [Architecture Guide Map](#architecture-guide-map) provides the next step for each
 subsystem. For dependency ownership and normative code rules, see
 [Coding Standards](CodingStandards.md).
 
-The user-data database schema is version 2. It migrates writable settings from earlier
-versioned stores transactionally, preserving existing settings, then creates general
-collection and placement tables with 16-byte UUID identities and foreign-key enforcement.
-Settings and collection mutations share one worker-only transaction queue and one
-durability status in Settings.
+Settings, collections, notes, and user exercises share a worker-owned SQLite
+transaction queue and one durability status in Settings. Julia requests pass through
+the display owner; Julia never accesses SQLite directly. Loaded exercise text is a
+display-owned snapshot, independent of later record edits.
+
+Collection notes belong to individual placements. Save barriers preserve their
+animation-generation storage until pending writes finish. The native presentation
+owner combines notes with retained animation content, so note edits do not require
+Julia to republish. Dynview exercise links can open Builder or Terminal through the
+shared exercise-link lifecycle. See [SQLite Storage](Sqlite3.md) for schema and
+persistence details.
+
+Runtime queries, bindings, and row decoding have two discoverable homes:
+content reading in `src/persistence/content/` and user data in
+`src/persistence/userdata/`, with specialized history storage beneath it.
+Feature coordinators retain scheduling, connection admission, and publication;
+the content-writing tool remains independent. There is no root persistence facade.
 
 ## Execution And Ownership Model
+
+### SDL callback scheduling and live resizing
+
+The desktop entry in [`src/app/desktop.odin`](../../../src/app/desktop.odin)
+uses SDL callbacks for events, frame scheduling, live resizing, and shutdown.
+Event callbacks queue input; only the display owner changes visible state or
+native resources.
+
+Startup advances through asset, Julia, and display initialization without blocking
+the event loop. Resizing uses the normal frame pipeline and preserves animation,
+simulation, pause, and FPS policies. Render targets are replaced transactionally;
+temporary presentation loss does not stop owner updates.
+
+The callback session remains alive through shutdown, joining outstanding work before
+releasing its resources.
+See [native resize acceptance](TestingStrategy.md#native-live-resize-acceptance)
+for the platform-specific verification boundary.
 
 Euclid's main runtime roles are distinct owners, not interchangeable worker threads:
 
@@ -154,7 +205,7 @@ the authority for current behavior.
 | Change particles or dust-field behavior | [Particle System](ParticleSystem.md) | [`src/particles/`](../../../src/particles/) |
 | Trace glyph preparation and rendering | [Font Rasterization](FontRasterization.md) | [`src/view/font/`](../../../src/view/font/) |
 | Work on semantic access and platform adapters | [Accessibility](Accessibility.md) | [`src/accessibility/`](../../../src/accessibility/), [`src/view/native/accessibility/`](../../../src/view/native/accessibility/) |
-| Work on packaged content, user settings, or SQLite | [SQLite Architecture](Sqlite3.md) | [`src/sqlite/`](../../../src/sqlite/), [`src/view/content/`](../../../src/view/content/), [`src/userdata/`](../../../src/userdata/) |
+| Work on packaged content, user settings, or SQLite | [SQLite Architecture](Sqlite3.md) | [`src/sqlite/`](../../../src/sqlite/), [`src/view/content/`](../../../src/view/content/), [`src/persistence/userdata/`](../../../src/persistence/userdata/) |
 | Work on native tool visuals | [Tool Rendering](ToolRendering.md) | [`src/view/world/`](../../../src/view/world/) |
 | Author animation behavior | [Animations Style](AnimationsStyle.md) | [`src/content/`](../../../src/content/) |
 | Author or modify mathematical presentation | [LaTeX Support](LaTeXSupport.md) | [`src/dynview/`](../../../src/dynview/) |
@@ -212,17 +263,27 @@ ownership, messaging, evaluation, rendering, and lifecycle.
 
 ## Odin-Julia Bridge: How the Boundary Works
 
-The bridge is a closed typed contract, not a generic callback queue. Small requests and
-results use producer-owned bounded messages; animation work and other long-lived
-payloads use checked slots or immutable snapshots. Odin validates and publishes
-results to the owner of visible state. Keep Odin exports, Julia wrappers, message
-identity, and failure handling symmetric.
+The bridge is a closed typed contract, not a generic callback queue. Odin owns ABI
+adapters, bounded transport, native storage, and result publication; Julia owns
+runtime policy and typed wrappers. Start with
+[`src/bridge/model/`](../../../src/bridge/model/),
+[`src/bridge/host/runtime_service.odin`](../../../src/bridge/host/runtime_service.odin),
+and [`src/julia/odin-julia-bridge.jl`](../../../src/julia/odin-julia-bridge.jl).
 
-Start at [`src/bridge/model/`](../../../src/bridge/model/),
-[`src/bridge/runtime_service.odin`](../../../src/bridge/runtime_service.odin), and
-[`src/julia/odin-julia-bridge.jl`](../../../src/julia/odin-julia-bridge.jl). Follow
-[Julia Thread Architecture](JuliaThreadArchitecture.md) for the transport and
-publication patterns.
+Use [`abi/`](../../../src/bridge/abi/) for C adapters,
+[`host/`](../../../src/bridge/host/) for the Julia owner,
+[`transport/`](../../../src/bridge/transport/) for mailboxes,
+[`animation/`](../../../src/bridge/animation/) for animation registry and generations,
+[`exercise/`](../../../src/bridge/exercise/) for exercise operations, and
+[`scene/`](../../../src/bridge/scene/) for scene transactions. Consumers import
+their owning package directly.
+
+Requests and outcomes use bounded mailboxes or immutable checked-slot payloads.
+Keep exports, wrappers, identities, ownership, and failure handling symmetric.
+Native modifiers carry explicit-time recipes and resolved native identities; Julia
+selects authored timing and transitions, while Odin validates and commits the
+resulting scene. Follow [Julia Thread Architecture](JuliaThreadArchitecture.md)
+for transport and publication patterns.
 
 ## Testing Strategy
 
@@ -240,11 +301,14 @@ questions.
 
 ## Allocation Strategy: Init-First with Explicit Exceptions
 
-Allocation policy is normative in [Coding Standards](CodingStandards.md#allocation-and-lifetime).
-In brief, choose storage by owner and lifetime, reuse bounded storage in steady-state
-paths, and detach borrowers before resetting arenas. The shared animation allocator is
-available for native data that should live for one animation generation; temporary
-scratch and Julia GC roots follow separate lifetimes.
+Allocation policy is normative in
+[Memory Architecture](MemoryArchitecture.md#allocation-and-lifetime-standard).
+In brief, same-lifetime fixed application state belongs in the primary application
+root, independently lived work belongs in a matching owner domain, and scratch must
+not escape its operation or frame reset. Use explicit allocation sites, match release
+to the owning domain, and detach borrowers before resetting arenas. The shared
+animation allocator is available for native data that should live for one animation
+generation; Julia GC roots follow their separate lifetime.
 
 ## Build And Packaging
 
@@ -254,6 +318,18 @@ assets include Julia content and the deterministic content catalogue. Keep build
 verification procedures in the [Coding Standards](CodingStandards.md) and
 [Testing Strategy](TestingStrategy.md) guides, rather than duplicating command matrices
 here.
+
+SQLite validation preserves the dependency direction: the standalone analyzer owns
+the versioned process protocol, snapshots and evidence reconciliation; Euclid owns
+the [native runner](../../../tools/sqlite_validator/) and its exact-provider build
+through [build configuration](../../../tools/build_config.jl). The analyzer neither
+builds the runner nor selects a SQLite provider. Each configured case runs in a
+fresh in-memory child process, separate from application database ownership.
+Euclid's [analysis adapter](../../../tools/analyze.jl) prepares and publishes that
+runner before checks using production settings. Those settings require successful
+coverage of every discovered first-party SQL file through the
+[typed case manifest](../../../tools/sqlite_cases.jl). Standalone analyzer consumers,
+custom settings, help and statistics commands do not inherit this provider policy.
 
 ## Practical Contributor Guide
 
@@ -269,7 +345,7 @@ Choose the owner first, then follow its focused guide and tests:
 | Julia bridge or animation policy | [`src/bridge/`](../../../src/bridge/), [`src/julia/`](../../../src/julia/) | [Julia Thread Architecture](JuliaThreadArchitecture.md) |
 | Authored animation | [`src/content/`](../../../src/content/) | [Animations Style](AnimationsStyle.md) |
 | Presentation parsing or rendering | [`src/dynview/`](../../../src/dynview/) | [LaTeX Support](LaTeXSupport.md), [Font Rasterization](FontRasterization.md) |
-| Content database or saved preferences | [`src/view/content/`](../../../src/view/content/), [`src/userdata/`](../../../src/userdata/) | [SQLite Architecture](Sqlite3.md) |
+| Content database or saved preferences | [`src/view/content/`](../../../src/view/content/), [`src/persistence/userdata/`](../../../src/persistence/userdata/) | [SQLite Architecture](Sqlite3.md) |
 
 For a new animation, add its Julia implementation under `src/content/`, follow the
 `animation_entry` and view-content contracts in [Animations Style](AnimationsStyle.md),
@@ -324,6 +400,17 @@ native task pool for finite parallel work. The owner thread established a single
 for Julia C API access and enabled more asynchronous workflows while keeping display
 state under Odin ownership.
 
+Initially, the separate Julia thread communicated with the display thread, and vice versa,
+via standard Odin `chan` messages with sender-owned TLSF ran buffers for message content.
+A slot mechanism was created for large world-update and lifecycle data updates
+inappropriate for the buffered channels. This required such tasks as notifying the sender
+when it was safe to destroy content packets in these buffers. To overcome this and achieve
+a more comfortable architecture overall, this was migrated instead to a new consumer-owned
+mailboxes backed by growing arena storage. This fits tighter with the actor model used
+within the Julia code, although it does not try to implement a full actor model on the
+Odin side. World-update and lifecycle slots remain separate data pipelines for their
+larger data.
+
 ### Content, tools, and native preparation expanded
 
 Proclus and then Hilbert broadened the authored animation catalogue; later content
@@ -336,6 +423,10 @@ The particle system moved to a structure-of-arrays layout and SIMD-capable opera
 then to a PIC-style grounded dust model: particles deposit into a vector field, field
 physics run there, and results return to particles. These changes reflect a shift from
 individual per-particle behavior toward explicit data-oriented simulation stages.
+
+A native Odin animation system was constructed once the core was completed. This moved
+some prior Julia helpers into a dedicated Odin system of modifiers, native timed
+operations, and primitive initial scheduling capabilities.
 
 ### Julia host and interactive session matured
 

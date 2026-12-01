@@ -6,12 +6,180 @@ import font "../../font"
 
 import "core:testing"
 
+import core "../../../core"
 import dynmath "../../../dynview/math"
+import dyncore "../../../dynview/core"
+import theme "../theme"
+
+// Verify explicit text/math ink maps while default document text retains its policy.
+@(test)
+layout_draw_test_monochrome_maps_explicit_text_and_math_ink :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.ui_runtime.preferences.values.animation.monochrome = true
+    ctx: Layout_Draw_Context = {
+        state = state,
+    }
+
+    testing.expect_value(t,
+        layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT).color,
+        dyncore.STYLE_DEFAULT.color)
+    ctx.has_authored_ink = true
+    ctx.authored_ink = {70, 130, 180, 77}
+    testing.expect_value(t,
+        layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT).color,
+        dynviewmodel.Color{185, 185, 185, 77})
+    testing.expect_value(t,
+        document_selected_draw_color(ctx, {true, {255, 130, 171, 33}}),
+        dynviewmodel.Color{230, 230, 230, 33})
+    item: dynviewmodel.Dynview_Layout_Item = {
+        has_brush_color = true,
+        brush_color = {70, 130, 180, 77},
+    }
+    params := text_run_draw_params(ctx,
+        layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT), item, {}, 0)
+    testing.expect_value(t, params.text_color, dynviewmodel.Color{185, 185, 185, 77})
+}
+
+// Verify all explicit fill, outline, and edge colors resolve without touching absent sentinels.
+@(test)
+layout_draw_test_monochrome_maps_independent_shape_inks :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.ui_runtime.preferences.values.animation.monochrome = true
+    ctx: Layout_Draw_Context = {
+        state = state,
+    }
+    shape: dynviewmodel.Dynview_Document_Shape = {
+        present = true,
+        kind = .Pentagon,
+        color = {true, {70, 130, 180, 255}},
+        width = 4,
+        height = 4,
+        thickness = 1,
+        fill_color = {true, {255, 130, 171, 200}},
+        arc_color = {true, {205, 198, 115, 180}},
+        edge_colors = {
+            {true, {153, 153, 153, 170}},
+            {true, {255, 187, 255, 160}},
+            {true, {144, 238, 144, 150}},
+            {true, {178, 34, 34, 140}},
+            {},
+        },
+    }
+    item, ok := document_shape_draw_item({}, shape, 8)
+    testing.expect(t, ok)
+    resolved := document_shape_resolve_ink(ctx, item, shape, {})
+    testing.expect_value(t, resolved.brush_color,
+        dynviewmodel.Color{230, 230, 230, 200})
+    testing.expect_value(t, resolved.outline_color,
+        dynviewmodel.Color{210, 210, 210, 180})
+    testing.expect_value(t, resolved.shape_edge_color_1,
+        dynviewmodel.Color{165, 165, 165, 170})
+    testing.expect_value(t, resolved.shape_edge_color_2,
+        dynviewmodel.Color{245, 245, 245, 160})
+    testing.expect_value(t, resolved.shape_edge_color_3,
+        dynviewmodel.Color{220, 220, 220, 150})
+    testing.expect_value(t, resolved.shape_edge_color_4,
+        dynviewmodel.Color{190, 190, 190, 140})
+    testing.expect_value(t, resolved.shape_edge_color_5, dynviewmodel.Color{})
+}
+
+// Verify enhanced appearance changes only defaults, with selected and authored provenance intact.
+@(test)
+layout_draw_test_increased_defaults_preserve_authored_color :: proc(t: ^testing.T) {
+    encoder: native.Draw_Encoder
+    theme.prepare_draw_colors(&encoder, true)
+    ctx: Layout_Draw_Context = {
+        encoder = &encoder,
+    }
+    testing.expect_value(t, document_selected_draw_color(ctx, {}),
+        theme.appearance_color(true, .Text))
+    authored: dynviewmodel.Dynview_Document_Color = {true, dyncore.UI_TEXT_COLOR}
+    testing.expect_value(t, document_selected_draw_color(ctx, authored), authored.value)
+    for entry in dyncore.STYLE_TABLE {
+        style := layout_draw_style(ctx, entry.id)
+        style.color = entry.style.color
+        testing.expect_value(t, style, entry.style)
+    }
+    ctx.selected_text = true
+    testing.expect_value(t, document_selected_draw_color(ctx, {}),
+        theme.appearance_color(true, .Text_Selection_Foreground))
+    testing.expect_value(t, document_selected_draw_color(ctx, authored), authored.value)
+}
+
+// Verify selection changes only the foreground of stock styles, not typography or authored colors.
+@(test)
+layout_draw_test_selection_preserves_style_and_authored_colors :: proc(t: ^testing.T) {
+    ctx: Layout_Draw_Context = {
+        selected_text = true,
+    }
+    for entry in dyncore.STYLE_TABLE {
+        selected := layout_draw_style(ctx, entry.id)
+        testing.expect_value(t, selected.color, theme.UI_TEXT_SELECTION_FOREGROUND_COLOR)
+        selected.color = entry.style.color
+        testing.expect_value(t, selected, entry.style)
+    }
+    testing.expect_value(t, document_selected_draw_color(ctx, {}),
+        theme.UI_TEXT_SELECTION_FOREGROUND_COLOR)
+    colors := [?]dynviewmodel.Color{dyncore.UI_TEXT_COLOR, {120, 200, 90, 255}}
+    for authored in colors {
+        testing.expect_value(t,
+            document_selected_draw_color(ctx, {true, authored}), authored)
+    }
+    testing.expect_value(t, document_selected_draw_color({}, {}), dyncore.UI_TEXT_COLOR)
+    item: dynviewmodel.Dynview_Layout_Item = {
+        has_brush_color = true,
+        brush_color = dyncore.UI_TEXT_COLOR,
+    }
+    selected_style := layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT)
+    params := text_run_draw_params(ctx, selected_style, item, {}, 0)
+    testing.expect_value(t, params.text_color, item.brush_color)
+    item.has_brush_color = false
+    params = text_run_draw_params(ctx, selected_style, item, {}, 0)
+    testing.expect_value(t, params.text_color, theme.UI_TEXT_SELECTION_FOREGROUND_COLOR)
+}
+
+// Verify selected fraction rules brighten without changing geometry, including accent style overrides.
+@(test)
+layout_draw_test_selected_fraction_rule_keeps_geometry :: proc(t: ^testing.T) {
+    vertices: [8]native.Draw_Vertex
+    indices: [12]u32
+    batches: [1]native.Draw_Batch
+    commands: [1]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder,
+        {vertices[:], indices[:], batches[:], commands[:], nil},
+        {100, 100}, {100, 100}))
+    item: dynviewmodel.Dynview_Layout_Item = {
+        fraction_rule_left = 0,
+        fraction_rule_right = 30,
+        fraction_rule_center = 0,
+        fraction_rule_thickness = 2,
+        accent_style_id = dyncore.DYNVIEW_STYLE_DEFAULT,
+    }
+    states: [2]bool = {false, true}
+    for selected in states {
+        ctx: Layout_Draw_Context = {
+            encoder = &encoder,
+            selected_text = selected,
+        }
+        style := layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT)
+        draw_fraction_divider(ctx, style, item, 10, 20)
+    }
+    testing.expect_value(t, encoder.vertex_count, 8)
+    for index in 0..<4 {
+        testing.expect_value(t, vertices[index].position, vertices[index+4].position)
+        testing.expect_value(t, vertices[index].color, dyncore.STYLE_DEFAULT.color)
+        testing.expect_value(t,
+            vertices[index+4].color, theme.UI_TEXT_SELECTION_FOREGROUND_COLOR)
+    }
+}
 
 //   Verify stacked limits remain inside the large operator's measured box.
 @(test)
 layout_draw_test_large_op_limit_tops_match_measured_stack :: proc(t: ^testing.T) {
-    metrics := Large_Op_Metrics{
+    metrics: Large_Op_Metrics = {
         glyph_ascent = 20,
         glyph_descent = 8,
         sup_height = 6,
@@ -29,7 +197,7 @@ layout_draw_test_large_op_limit_tops_match_measured_stack :: proc(t: ^testing.T)
 //   Verify delimiter children retain scoped text style during recursive drawing.
 @(test)
 layout_draw_test_stretch_delimiter_preserves_child_style :: proc(t: ^testing.T) {
-    item := dynviewmodel.Dynview_Layout_Item{
+    item: dynviewmodel.Dynview_Layout_Item = {
         math_style_level = u8(dynmath.Math_Style_Level.Text),
         math_style_cramped = true,
     }
@@ -42,18 +210,18 @@ layout_draw_test_stretch_delimiter_preserves_child_style :: proc(t: ^testing.T) 
 layout_draw_test_stretch_glyphs_require_same_raster_identity :: proc(
     t: ^testing.T) {
 
-    first := font.Resolved_Glyph{
+    first: font.Resolved_Glyph = {
         raster_slot_index = 3,
         raster_slot_incarnation = 12,
         raster_pixel_height = 18,
     }
     same_instance := first
-    different_slot := font.Resolved_Glyph{
+    different_slot: font.Resolved_Glyph = {
         raster_slot_index = 4,
         raster_slot_incarnation = 12,
         raster_pixel_height = 18,
     }
-    recycled_slot := font.Resolved_Glyph{
+    recycled_slot: font.Resolved_Glyph = {
         raster_slot_index = 3,
         raster_slot_incarnation = 13,
         raster_pixel_height = 18,
@@ -67,9 +235,14 @@ layout_draw_test_stretch_glyphs_require_same_raster_identity :: proc(
 // Verify authoritative document shapes append to the active native encoder.
 @(test)
 layout_draw_test_document_shape_uses_native_encoder :: proc(t: ^testing.T) {
-    inlines := [1]dynviewmodel.Dynview_Document_Inline{{
+    inlines: [1]dynviewmodel.Dynview_Document_Inline = {{
         kind = .Shape,
-        shape = {present = true, kind = .Line, width = 4, thickness = 2},
+        shape = {
+            present = true,
+            kind = .Line,
+            width = 4,
+            thickness = 2,
+        },
     }}
     runtime := new(dynviewmodel.Dynview_System, context.allocator)
     defer free(runtime, context.allocator)
@@ -84,8 +257,12 @@ layout_draw_test_document_shape_uses_native_encoder :: proc(t: ^testing.T) {
         {vertices[:], indices[:], batches[:], commands[:], nil},
         {100, 100}, {100, 100}))
 
-    draw_document_item({encoder = &encoder, runtime = runtime}, {
-        box_kind = .Shape, inline_index = 0,
+    draw_document_item({
+        encoder = &encoder,
+        runtime = runtime,
+    }, {
+        box_kind = .Shape,
+        inline_index = 0,
     }, {10, 20})
 
     testing.expect_value(t, encoder.vertex_count, 4)
@@ -95,13 +272,17 @@ layout_draw_test_document_shape_uses_native_encoder :: proc(t: ^testing.T) {
 // Verify document box edges retain explicit colors and inherit only when absent.
 @(test)
 layout_draw_test_document_box_encodes_independent_edge_colors :: proc(t: ^testing.T) {
-    fallback := dynviewmodel.Color{10, 20, 30, 255}
-    edge_1 := dynviewmodel.Color{200, 10, 20, 255}
-    edge_2 := dynviewmodel.Color{20, 200, 30, 255}
-    edge_3 := dynviewmodel.Color{30, 40, 200, 255}
-    shape := dynviewmodel.Dynview_Document_Shape{
-        present = true, kind = .Box, color = {true, fallback},
-        width = 4, height = 3, thickness = 2,
+    fallback: dynviewmodel.Color = {10, 20, 30, 255}
+    edge_1: dynviewmodel.Color = {200, 10, 20, 255}
+    edge_2: dynviewmodel.Color = {20, 200, 30, 255}
+    edge_3: dynviewmodel.Color = {30, 40, 200, 255}
+    shape: dynviewmodel.Dynview_Document_Shape = {
+        present = true,
+        kind = .Box,
+        color = {true, fallback},
+        width = 4,
+        height = 3,
+        thickness = 2,
         edge_colors = {{true, edge_1}, {true, edge_2}, {true, edge_3}, {}, {}},
     }
     item, ok := document_shape_draw_item({}, shape, 8)
@@ -128,9 +309,9 @@ layout_draw_test_document_box_encodes_independent_edge_colors :: proc(t: ^testin
 // Verify triangle edge colors follow the documented left, base, right order.
 @(test)
 layout_draw_test_triangle_encodes_independent_edge_colors :: proc(t: ^testing.T) {
-    edge_1 := dynviewmodel.Color{200, 10, 20, 255}
-    edge_2 := dynviewmodel.Color{20, 200, 30, 255}
-    edge_3 := dynviewmodel.Color{30, 40, 200, 255}
+    edge_1: dynviewmodel.Color = {200, 10, 20, 255}
+    edge_2: dynviewmodel.Color = {20, 200, 30, 255}
+    edge_3: dynviewmodel.Color = {30, 40, 200, 255}
     vertices: [12]native.Draw_Vertex
     indices: [18]u32
     batches: [1]native.Draw_Batch
@@ -139,10 +320,14 @@ layout_draw_test_triangle_encodes_independent_edge_colors :: proc(t: ^testing.T)
     testing.expect(t, native.draw_encoder_begin(&encoder,
         {vertices[:], indices[:], batches[:], commands[:], nil},
         {100, 100}, {100, 100}))
-    item := dynviewmodel.Dynview_Layout_Item{
-        kind = .Inline_Triangle, draw_width = 20, draw_height = 20,
-        inline_atom_stroke = 2, shape_edge_color_1 = edge_1,
-        shape_edge_color_2 = edge_2, shape_edge_color_3 = edge_3,
+    item: dynviewmodel.Dynview_Layout_Item = {
+        kind = .Inline_Triangle,
+        draw_width = 20,
+        draw_height = 20,
+        inline_atom_stroke = 2,
+        shape_edge_color_1 = edge_1,
+        shape_edge_color_2 = edge_2,
+        shape_edge_color_3 = edge_3,
     }
 
     encode_inline_item(&encoder, item, 10, 20)
@@ -157,11 +342,15 @@ layout_draw_test_triangle_encodes_independent_edge_colors :: proc(t: ^testing.T)
 @(test)
 layout_draw_test_document_perpendicular_encodes_centered_colored_stem :: proc(
     t: ^testing.T) {
-    base_color := dynviewmodel.Color{220, 40, 30, 255}
-    stem_color := dynviewmodel.Color{30, 90, 220, 255}
-    shape := dynviewmodel.Dynview_Document_Shape{
-        present = true, kind = .Perpendicular, fill_color = {true, base_color},
-        width = 2, height = 2, thickness = 2,
+    base_color: dynviewmodel.Color = {220, 40, 30, 255}
+    stem_color: dynviewmodel.Color = {30, 90, 220, 255}
+    shape: dynviewmodel.Dynview_Document_Shape = {
+        present = true,
+        kind = .Perpendicular,
+        fill_color = {true, base_color},
+        width = 2,
+        height = 2,
+        thickness = 2,
         edge_colors = {{true, stem_color}, {}, {}, {}, {}},
     }
     item, ok := document_shape_draw_item({}, shape, 10)
@@ -187,8 +376,8 @@ layout_draw_test_document_perpendicular_encodes_centered_colored_stem :: proc(
 // Verify outlined and filled document arcs append native geometry with their colors.
 @(test)
 layout_draw_test_document_arcs_encode_outline_and_fill :: proc(t: ^testing.T) {
-    fill := dynviewmodel.Color{15, 120, 220, 255}
-    outline := dynviewmodel.Color{230, 80, 25, 255}
+    fill: dynviewmodel.Color = {15, 120, 220, 255}
+    outline: dynviewmodel.Color = {230, 80, 25, 255}
     vertices: [128]native.Draw_Vertex
     indices: [256]u32
     batches: [1]native.Draw_Batch
@@ -197,13 +386,20 @@ layout_draw_test_document_arcs_encode_outline_and_fill :: proc(t: ^testing.T) {
     testing.expect(t, native.draw_encoder_begin(&encoder,
         {vertices[:], indices[:], batches[:], commands[:], nil},
         {100, 100}, {100, 100}))
-    item := dynviewmodel.Dynview_Layout_Item{
-        kind = .Inline_Pie_Section, draw_width = 24, draw_height = 24,
-        inline_atom_stroke = 2, inline_outline_stroke = 2,
-        pie_start_angle_degrees = 0, pie_end_angle_degrees = 90,
-        pie_center_offset_x = 2, pie_center_offset_y = 22,
-        has_brush_color = true, brush_color = fill,
-        has_outline_color = true, outline_color = outline,
+    item: dynviewmodel.Dynview_Layout_Item = {
+        kind = .Inline_Pie_Section,
+        draw_width = 24,
+        draw_height = 24,
+        inline_atom_stroke = 2,
+        inline_outline_stroke = 2,
+        pie_start_angle_degrees = 0,
+        pie_end_angle_degrees = 90,
+        pie_center_offset_x = 2,
+        pie_center_offset_y = 22,
+        has_brush_color = true,
+        brush_color = fill,
+        has_outline_color = true,
+        outline_color = outline,
     }
 
     encode_inline_item(&encoder, item, 10, 20)

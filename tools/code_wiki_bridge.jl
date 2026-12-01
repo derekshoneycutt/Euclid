@@ -43,7 +43,8 @@ end
 function split_odin_abi_parameters(parameters::AbstractString)
     isempty(strip(parameters)) && return String[]
     if !occursin(':', parameters)
-        return strip.(split(parameters, ','))
+        return [String(strip(first(split(part, '='; limit=2))))
+            for part in split(parameters, ',')]
     end
     types = String[]
     pending_names = 0
@@ -53,7 +54,7 @@ function split_odin_abi_parameters(parameters::AbstractString)
             pending_names += 1
             continue
         end
-        parameter_type = strip(part[last(separator) + 1:end])
+        parameter_type = strip(first(split(part[last(separator) + 1:end], '='; limit=2)))
         append!(types, fill(parameter_type, pending_names + 1))
         pending_names = 0
     end
@@ -266,14 +267,30 @@ const ODIN_ABI_TYPE_ALIASES = Dict(
     "Bridge_Shape_Trochoid_Query_Result" => "bridge-shape-trochoid-query-result",
     "Bridge_Shape_Cycloid_Result" => "bridge-shape-cycloid-result",
     "Bridge_Shape_Cycloid_Query_Result" => "bridge-shape-cycloid-query-result",
+    "Bridge_Shape_Parabola_Result" => "bridge-shape-conic-result",
+    "Bridge_Shape_Hyperbola_Result" => "bridge-shape-conic-result",
+    "Bridge_Shape_Parabola_Query_Result" => "bridge-shape-parabola-query-result",
+    "Bridge_Shape_Hyperbola_Query_Result" => "bridge-shape-hyperbola-query-result",
+    "shapemodel.Bridge_Parabola_Geometry" => "bridge-parabola-geometry",
+    "shapemodel.Bridge_Hyperbola_Geometry" => "bridge-hyperbola-geometry",
+    "shapemodel.Hyperbola_Branches" => "i32",
+    "shapemodel.Bridge_Parabola_Tool_Geometry" => "bridge-parabola-tool-geometry",
+    "shapemodel.Bridge_Hyperbola_Tool_Geometry" => "bridge-hyperbola-tool-geometry",
     "Bridge_Shape_Triangle_Result" => "bridge-shape-triangle-result",
     "Bridge_Shape_Square_Result" => "bridge-shape-square-result",
     "Bridge_Shape_Pentagon_Result" => "bridge-shape-pentagon-result",
     "Bridge_Shape_View" => "bridge-shape-view",
+    "Bridge_Shape_Orientation_Result" => "bridge-shape-orientation-result",
+    "[4]f32" => "quaternion-xyzw-f32",
     "Bridge_Label_Copy_Result" => "bridge-label-copy-result",
     "[3]Vector3" => "vector3-f32-x3",
     "[3]core.Vector3" => "vector3-f32-x3",
     "[3]rl.Vector3" => "vector3-f32-x3",
+    "Bridge_Native_Modifier_Request" => "bridge-native-modifier-request",
+    "Bridge_Active_Polygon_Trace_Request" => "bridge-active-polygon-trace-request",
+    "^Bridge_Active_Polygon_Trace_Request" => "pointer-bridge-active-polygon-trace-request",
+    "Bridge_Active_Group_Transform_Request" => "bridge-active-group-transform-request",
+    "^Bridge_Active_Group_Transform_Request" => "pointer-bridge-active-group-transform-request",
     "Animation_Value_Abi_Identity" => "animation-value-identity",
     "Animation_Implementation_Path_Metadata" => "animation-path-metadata",
     "^Animation_Implementation_Path_Metadata" => "pointer-animation-path-metadata",
@@ -282,7 +299,52 @@ const ODIN_ABI_TYPE_ALIASES = Dict(
     "^u8" => "pointer-u8",
     "int" => "i64", "i32" => "i32", "u8" => "u8", "u16" => "u16",
     "u32" => "u32",
-    "u64" => "u64", "f32" => "f32", "bool" => "bool")
+    "u64" => "u64", "f32" => "f32", "bool" => "bool",
+    "^u64" => "pointer-u64",
+    "^Exercise_Query_Metadata" => "pointer-exercise-query-metadata",
+    "^Exercise_Query_Row" => "pointer-exercise-query-row",
+    "^Exercise_Query_Input" => "pointer-exercise-query-input",
+    "^Exercise_Query_Buffers" => "pointer-exercise-query-buffers",
+    "^User_Exercise_Input" => "pointer-user-exercise-input",
+    "host.Animation_Content_Invocation" => "animation-content-invocation",
+    "host.Animation_Value_Abi_Identity" => "animation-value-identity",
+    "^host.Animation_Implementation_Path_Metadata" => "pointer-animation-path-metadata",
+    "host.Bridge_Native_Modifier_Request" => "bridge-native-modifier-request",
+    "host.Bridge_Active_Polygon_Trace_Request" => "bridge-active-polygon-trace-request",
+    "^host.Bridge_Active_Polygon_Trace_Request" => "pointer-bridge-active-polygon-trace-request",
+    "host.Bridge_Active_Group_Transform_Request" => "bridge-active-group-transform-request",
+    "^host.Bridge_Active_Group_Transform_Request" => "pointer-bridge-active-group-transform-request",
+    "operations.Active_Operation_Outcome_Identity" => "active-operation-outcome-identity",
+    "^exercise.Exercise_Query_Metadata" => "pointer-exercise-query-metadata",
+    "^exercise.Exercise_Query_Input" => "pointer-exercise-query-input",
+    "^exercise.Exercise_Query_Buffers" => "pointer-exercise-query-buffers",
+    "^exercise.User_Exercise_Input" => "pointer-user-exercise-input",
+    "scene.Vector3" => "vector3-f32",
+    "[3]scene.Vector3" => "vector3-f32-x3",
+    "scene.Bridge_Color" => "bridge-color",
+    "scene.Bridge_Solve_Result" => "bridge-solve-result",
+    "scene.Bridge_Distance_Constraint_Input" => "bridge-distance-constraint-input",
+    "scene.Bridge_Angle_Constraint_Input" => "bridge-angle-constraint-input",
+    "scene.Bridge_Positioned_Shape_Input" => "bridge-positioned-shape-input",
+    "scene.Bridge_Shape_Style" => "bridge-shape-style",
+    "scene.Bridge_Shape_Entity_Result" => "bridge-shape-entity-result",
+    "scene.Bridge_Shape_Line_Result" => "bridge-shape-line-result",
+    "scene.Bridge_Shape_Arc_Result" => "bridge-shape-arc-result",
+    "scene.Bridge_Shape_Circle_Region_Result" => "bridge-shape-circle-region-result",
+    "scene.Bridge_Shape_Arc_Query_Result" => "bridge-shape-arc-query-result",
+    "scene.Bridge_Shape_Trochoid_Result" => "bridge-shape-trochoid-result",
+    "scene.Bridge_Shape_Trochoid_Query_Result" => "bridge-shape-trochoid-query-result",
+    "scene.Bridge_Shape_Cycloid_Result" => "bridge-shape-cycloid-result",
+    "scene.Bridge_Shape_Cycloid_Query_Result" => "bridge-shape-cycloid-query-result",
+    "scene.Bridge_Shape_Parabola_Result" => "bridge-shape-conic-result",
+    "scene.Bridge_Shape_Hyperbola_Result" => "bridge-shape-conic-result",
+    "scene.Bridge_Shape_Parabola_Query_Result" => "bridge-shape-parabola-query-result",
+    "scene.Bridge_Shape_Hyperbola_Query_Result" => "bridge-shape-hyperbola-query-result",
+    "scene.Bridge_Shape_Triangle_Result" => "bridge-shape-triangle-result",
+    "scene.Bridge_Shape_Square_Result" => "bridge-shape-square-result",
+    "scene.Bridge_Shape_Pentagon_Result" => "bridge-shape-pentagon-result",
+    "scene.Bridge_Shape_View" => "bridge-shape-view",
+    "scene.Bridge_Shape_Orientation_Result" => "bridge-shape-orientation-result")
 
 const JULIA_ABI_TYPE_ALIASES = Dict(
     "NTuple{16,UInt8}" => "uuid-bytes",
@@ -296,6 +358,8 @@ const JULIA_ABI_TYPE_ALIASES = Dict(
     "Ref{AnimationImplementationPathMetadata}" => "pointer-animation-path-metadata",
     "NTuple{3,Cfloat}" => "vector3-f32", "BridgeColor" => "bridge-color",
     "BridgePointView" => "bridge-shape-view",
+    "BridgeShapeOrientationResult" => "bridge-shape-orientation-result",
+    "NTuple{4,Cfloat}" => "quaternion-xyzw-f32",
     "BridgeSolveResult" => "bridge-solve-result",
     "BridgeDynviewStyle" => "bridge-dynview-style",
     "BridgePentagonColors" => "bridge-pentagon-colors",
@@ -327,6 +391,13 @@ const JULIA_ABI_TYPE_ALIASES = Dict(
     "BridgeShapeTrochoidQueryResult" => "bridge-shape-trochoid-query-result",
     "BridgeShapeCycloidResult" => "bridge-shape-cycloid-result",
     "BridgeShapeCycloidQueryResult" => "bridge-shape-cycloid-query-result",
+    "BridgeShapeConicResult" => "bridge-shape-conic-result",
+    "BridgeShapeParabolaQueryResult" => "bridge-shape-parabola-query-result",
+    "BridgeShapeHyperbolaQueryResult" => "bridge-shape-hyperbola-query-result",
+    "BridgeParabolaGeometry" => "bridge-parabola-geometry",
+    "BridgeHyperbolaGeometry" => "bridge-hyperbola-geometry",
+    "BridgeParabolaToolGeometry" => "bridge-parabola-tool-geometry",
+    "BridgeHyperbolaToolGeometry" => "bridge-hyperbola-tool-geometry",
     "BridgeShapeTriangle" => "bridge-shape-triangle-result",
     "BridgeShapeSquare" => "bridge-shape-square-result",
     "BridgeShapePentagon" => "bridge-shape-pentagon-result",
@@ -336,6 +407,12 @@ const JULIA_ABI_TYPE_ALIASES = Dict(
     "BridgeAngleConstraintInput" => "bridge-angle-constraint-input",
     "BridgeShapeEntityResult" => "bridge-shape-entity-result",
     "BridgeLabelCopyResult" => "bridge-label-copy-result",
+    "BridgeNativeModifierRequest" => "bridge-native-modifier-request",
+    "BridgeActivePolygonTraceRequest" => "bridge-active-polygon-trace-request",
+    "Ref{BridgeActivePolygonTraceRequest}" => "pointer-bridge-active-polygon-trace-request",
+    "BridgeActiveGroupTransformRequest" => "bridge-active-group-transform-request",
+    "Ref{BridgeActiveGroupTransformRequest}" => "pointer-bridge-active-group-transform-request",
+    "NativeActiveOperationOutcomeIdentity" => "active-operation-outcome-identity",
     "NTuple{3,NTuple{3,Cfloat}}" => "vector3-f32-x3",
     "Ptr{Cint}" => "pointer-i32", "Ptr{Int32}" => "pointer-i32",
     "Ref{Int32}" => "pointer-i32",
@@ -343,7 +420,13 @@ const JULIA_ABI_TYPE_ALIASES = Dict(
     "Ptr{UInt8}" => "pointer-u8",
     "Int64" => "i64", "Int32" => "i32", "Cint" => "i32",
     "UInt8" => "u8", "UInt16" => "u16", "UInt64" => "u64", "Cfloat" => "f32",
-    "Bool" => "bool")
+    "Bool" => "bool",
+    "Ref{UInt64}" => "pointer-u64",
+    "Ref{ExerciseQueryMetadataABI}" => "pointer-exercise-query-metadata",
+    "Ptr{ExerciseQueryRowABI}" => "pointer-exercise-query-row",
+    "Ref{ExerciseQueryInputABI}" => "pointer-exercise-query-input",
+    "Ref{ExerciseQueryBuffersABI}" => "pointer-exercise-query-buffers",
+    "Ref{UserExerciseInputABI}" => "pointer-user-exercise-input")
 
 """Return one canonical ABI type or fail on an unreviewed spelling."""
 function canonical_abi_type(

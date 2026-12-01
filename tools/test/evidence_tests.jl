@@ -59,6 +59,21 @@ end
         ["vertical", "horizontal"]
     @test "animation_cycle_boundary" in EuclidEvidence.scenario_schema().events
     @test "animation_tick_committed" in EuclidEvidence.scenario_schema().events
+    @test all(action -> action in EuclidEvidence.scenario_schema().actions,
+        ["pause_construction", "resume_construction", "show_completed"])
+    @test all(event -> event in EuclidEvidence.scenario_schema().events,
+        ["animation_completed", "animation_completion_failed"])
+    @test all(state -> state in EuclidEvidence.scenario_schema().states,
+        ["construction_paused", "construction_playing", "animation_completed",
+            "animation_completion_failed", "particle_effects_disabled"])
+    @test EuclidEvidence.EVENT_NAMES[UInt16(69)] == "animation_completed"
+    for (id, name) in ((191, "parabola_frontier_committed"),
+        (193, "hyperbola_frontier_committed"))
+        @test EuclidEvidence.EVENT_NAMES[UInt16(id)] == name
+        @test name in EuclidEvidence.scenario_schema().events
+    end
+    @test UInt16(68) in EuclidEvidence.REQUEST_EVENT_KINDS
+    @test UInt16(70) in EuclidEvidence.REQUEST_EVENT_KINDS
     @test "animation_loaded" in EuclidEvidence.scenario_schema().events
     @test "dynview_published" in EuclidEvidence.scenario_schema().events
     @test "presentation_cleared" in EuclidEvidence.scenario_schema().events
@@ -66,11 +81,33 @@ end
     @test EuclidEvidence.capabilities().trace_event_bytes == 64
     @test "set_setting" in EuclidEvidence.scenario_schema().actions
     @test "assert_setting" in EuclidEvidence.scenario_schema().actions
+    @test "confirm_terminal_history_delete" in EuclidEvidence.scenario_schema().actions
+    @test "wait_terminal_history_idle" in EuclidEvidence.scenario_schema().actions
+    @test "set_arrival_style" in EuclidEvidence.scenario_schema().actions
+    @test EuclidEvidence.scenario_schema().action_payloads.set_arrival_style.styles ==
+        ["immediate", "fade", "falling_ink", "draw_in"]
+    @test "presentation_effects_settled" in EuclidEvidence.scenario_schema().states
     @test EuclidEvidence.scenario_schema().action_payloads.set_setting.required ==
         ["key", "value"]
     @test "settings_save_committed" in EuclidEvidence.scenario_schema().events
     @test "settings_worker_only" in EuclidEvidence.scenario_schema().states
+    payloads = EuclidEvidence.scenario_schema().action_payloads
+    @test payloads.confirm_terminal_history_delete.outcomes == ["cleared", "failed"]
+    @test all(operation -> operation in payloads.library_placement.operations,
+        ["actions_focus", "actions_open", "move_up", "move_down"])
+    @test "scroll_top" in payloads.library_placement.special
+    @test payloads.library_placement.swap_sample == ["hold", "start", "middle", "resume"]
+    @test all(operation -> operation in payloads.assert_favorites.operations,
+        ["same_placement", "actions_open", "actions_closed"])
     @test EuclidEvidence.EVENT_NAMES[UInt16(562)] == "settings_save_failed"
+    @test EuclidEvidence.CORRELATION_KIND_NAMES[UInt8(12)] == "terminal_highlight"
+    for (id, name) in (
+        (378, "terminal_live_highlight_published"),
+        (379, "terminal_history_highlight_published"),
+        (380, "terminal_highlight_discarded"), (381, "terminal_highlight_failed"))
+        @test EuclidEvidence.EVENT_NAMES[UInt16(id)] == name
+        @test name in EuclidEvidence.scenario_schema().events
+    end
 end
 
 @testset "evidence bundle inspection" begin
@@ -103,6 +140,20 @@ end
         @test summary.result == "passed"
         @test summary.bad_frees == 0
         @test length(summary.failure_events) == 1
+    end
+end
+
+@testset "conic evidence preserves branch identities" begin
+    mktemp() do path, io
+        write(io, EuclidEvidence.TRACE_MAGIC)
+        write_little_endian(io, UInt16(1))
+        write_little_endian(io, UInt16(64))
+        write_event(io, UInt64(1); kind=UInt16(193), first=UInt32(11))
+        write_event(io, UInt64(2); kind=UInt16(193), first=UInt32(12))
+        close(io)
+        rows = EuclidEvidence.query_trace(path; kind="hyperbola_frontier_committed")
+        @test [row.payload.point_index for row in rows] == UInt32[11, 12]
+        @test all(row.payload.type == "point" for row in rows)
     end
 end
 

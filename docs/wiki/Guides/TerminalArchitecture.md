@@ -16,6 +16,7 @@
 1. [Session Generations](#session-generations)
 1. [Input And Evaluation](#input-and-evaluation)
 1. [Completion And Interactive Input](#completion-and-interactive-input)
+1. [Submitted History And Persistence](#submitted-history-and-persistence)
 1. [Output, Emulation, And Rendering](#output-emulation-and-rendering)
 1. [Shell And Native Processes](#shell-and-native-processes)
 1. [Graphics Protocol Realization](#graphics-protocol-realization)
@@ -154,8 +155,10 @@ input state resets at an evaluation or process stream boundary.
 The display input owner conservatively correlates an unambiguous physical key with its
 bounded committed-text events before xterm or Kitty encoding. Local editing and child
 encoding consume the same once-polled `Input_Frame`; neither path polls the device
-again. SDL committed-text events do not supply a reversible composition lifecycle, so
-preedit state is neither modeled nor encoded as Terminal bytes.
+again. SDL editing events retain bounded transient preedit separately from committed
+source; only committed text is encoded as Terminal bytes. While composing, native IME
+keys do not edit, complete, submit, or traverse application controls. Ctrl+Tab remains
+explicit application focus traversal and retires composition on owner loss.
 
 The display-owned UI runtime supplies effective Terminal focus separately from the raw
 window-focus sample. It combines logical Terminal focus, Terminal presentation, and OS
@@ -218,6 +221,26 @@ These operations commit only after a complete payload validates. System effects 
 behind display-owned callbacks: an OSC sequence can request a clipboard write or retain
 a link, but parser code does not call the operating system directly.
 
+Terminal OSC 8 and Dynview document `\href` links accept internal exercise references:
+`euclid:exercise/{builtin|user}/{alias}` or
+`euclid:exercise/{builtin|user}/uuid/{uuid}`. Aliases are 1-16 lowercase ASCII
+letters, digits, hyphens, or underscores; UUIDs are canonical, lowercase, nonzero
+36-byte UUIDs. Syntax validation does not consult either database, so a well-formed
+reference can become unavailable after authoring, rename, or deletion.
+
+Dynview supports `\href{target}{label}` only for these exercise targets. It retains
+the target reference and ordinary label text; it does not embed exercise instructions.
+Activation is available in reading views, uses measured and clipped link geometry,
+and does not turn a text-selection drag into a click. Keyboard and accessibility
+activation use the same path. The destination resolves through the target namespace's
+existing owner, selects or resets the Terminal through the ordinary animation
+lifecycle, waits for session readiness, and reads again by stable UUID before
+publishing instructions. Internal targets never reach the operating-system URL opener
+or become submitted Terminal commands. A missing, retired, malformed, or otherwise
+unresolvable target reports a failure without loading stale instructions. Pending
+resolution is cancelled when a newer header request or animation selection supersedes
+it.
+
 ## Source Map
 
 ### Shared Protocol And Host Boundary
@@ -236,6 +259,8 @@ a link, but parser code does not call the operating system directly.
 | Actor runtime and policy types | `src/julia/policy.jl`, `src/julia/policy/` |
 | Evaluation adapter and streaming output | `src/julia/eval.jl`, `src/julia/eval/` |
 | Completion | `src/julia/eval/completion.jl` |
+| Julia syntax and face resolution | [`eval/highlighting.jl`](../../../src/julia/eval/highlighting.jl) |
+| Session highlighting actor | [`policy/highlighting_service.jl`](../../../src/julia/policy/highlighting_service.jl) |
 | Shell interpolation | `src/julia/interpolation.jl` |
 | Public terminal capabilities and process API | `src/julia/terminal.jl` |
 | Euclid drawing helpers | `src/julia/euclidrepl.jl` |
@@ -248,6 +273,8 @@ a link, but parser code does not call the operating system directly.
 | --- | --- |
 | Display orchestration and Julia publication | `src/view/terminal/service/terminal_service.odin` |
 | Terminal state, editing, selection, and rendering | `src/view/terminal/` |
+| Source highlighting requests and history cache | [`highlighting.odin`](../../../src/view/terminal/highlighting.odin), [`highlighting_history.odin`](../../../src/view/terminal/highlighting_history.odin) |
+| Native source-style rendering | [`highlighting_render.odin`](../../../src/view/terminal/highlighting_render.odin) |
 | Input polling and physical-key encoding | `src/view/input/` |
 | VT interpreter and response generation | `src/terminal/emulator/` |
 | Primary, alternate, and scrollback grids | `src/terminal/grid/` |
@@ -404,6 +431,166 @@ request in the active session module and returns a replacement range plus insert
 The display applies it only when the generation and request identity are still current.
 Older completion results cannot overwrite newer typing.
 
+Julia's existing provider determines whether a context permits replacement or only
+listing. A unique replacement or useful Unicode-safe common prefix becomes a preview:
+`func` suggests `function`, leaving the typed `func` normally colored and only `tion`
+dimmed. Tab or Right accepts that preview as one undoable edit. Tab before a preview
+arrives requests explicit completion; its matching useful result is applied immediately.
+Once `function` is committed, the next Tab lists `function` and `functionloc` without
+changing the draft. Background requests never print alternatives or offer equal,
+no-op replacements. Non-prefix replacements such as `\alpha` to `α` retain the
+replacement-mask preview. Ghost drawing remains single-row; byte-correct completion
+acceptance still works in multiline source.
+
+Julia retains provider objects under its GC. Native requests and previews reuse the
+existing bounded, animation-generation-owned backing, and bridge responses copy into
+consumer-owned native mailbox bytes. Evaluation and completion submissions retain
+their existing source snapshots through temporary mailbox drain pressure;
+highlight requests return to their existing scheduled slots for retry.
+No candidate model, popup, or new native allocation
+owner is involved. Oversized source, replacement, or alternatives fail explicitly without
+truncating text or changing the draft. A permanent oversized bridge result sends one
+correlated failure rather than entering the transient-backpressure retry loop; the
+display retires a matching failed transaction and reports the failure in Terminal.
+Stale failures cannot clear a newer transaction.
+
+Native composition suppresses completion requests and acceptance. Starting preedit
+retires an existing completion transaction, so a delayed response cannot overlay or
+replace text being composed. This uses the existing completion mechanism; structured
+candidate lists are not part of the input/IME work.
+
+### Draft Editing And Composition
+
+The display-owned draft retains committed UTF-8, cursor, and selection independently
+of output/scrollback selection. Editing follows grapheme boundaries. Whole committed
+text replaces the current selection atomically; preedit remains transient and is never
+saved, evaluated, or copied into history. Window focus loss, hidden or replaced edit
+owners, and context-menu focus changes retire preedit without committing it. The SDL
+text-input area follows the eligible editor's prepared caret in logical coordinates.
+
+| Input | Editable prompt behavior |
+| --- | --- |
+| Shift plus movement | Extend the draft selection |
+| Ctrl+Left/Right | Move by word |
+| Home/End; Ctrl+Home/End | Move to line edge; buffer edge |
+| Alt+Enter | Insert a newline without submitting |
+| Enter; Ctrl+J | Submit input for evaluation, continuing if incomplete |
+| Up/Down | Move across displayed draft rows, then use history at the boundary |
+| Ctrl+C | Cancel draft/continuation; does not interrupt running Julia |
+| Ctrl+L | Clear output while preserving draft and history |
+| Ctrl+D | Delete forward in content; preserve existing empty-prompt exit behavior |
+| Ctrl+/; Ctrl+Shift+Minus (Ctrl+_); Ctrl+Z | Undo one draft edit |
+| Super+Shift+Minus; Ctrl+Shift+Z | Redo during an uninterrupted undo/redo sequence |
+| Ctrl+Tab / Ctrl+Shift+Tab | Traverse application focus out of Terminal |
+
+Super-based aliases avoid consuming Option/AltGr text entry. Native composition takes
+precedence over these editor commands, except explicit Ctrl+Tab focus traversal.
+
+### Submitted History And Persistence
+
+Implementation and tests define the behavior; this section is only a map.
+
+The display owns the draft and history explorer. A launch-owned history runtime uses
+the shared user-data SQLite connection exclusively through workers; Julia evaluates
+commands but does not manage submitted history. Session history is temporary.
+Persistence is opt-in, and disabling it retains saved rows without exposing them.
+
+Start here:
+
+- [History runtime](../../../src/view/terminal/history_runtime.odin):
+  scheduling, persistence visibility, recall, and shutdown.
+- [History store](../../../src/persistence/userdata/history/):
+  TEMP/durable SQLite records, native condition search adapters, keyset pages,
+  and store tests. SQL and native translation live together; the user-store root
+  remains responsible for creating and migrating the durable history schema.
+- [History explorer](../../../src/view/terminal/history_explorer.odin) and
+  [async transport](../../../src/view/terminal/history_explorer_runtime.odin):
+  isolated query editing, preview, cancellation, and recall without evaluation.
+- [Explorer UI](../../../src/view/ui/terminal/history_explorer.odin):
+  layout, rendering, pointer input, and accessibility.
+- [Draft editor](../../../src/terminal/history/termhist.odin) and
+  [undo](../../../src/terminal/history/undo.odin): unsent source and edit history.
+- [Interaction acceptance](../../../tools/scenarios/terminal/history/terminal-history-explorer-acceptance.jsonl)
+  and [layout coverage](../../../tools/scenarios/terminal/history/explorer-layouts.jsonl):
+  executable end-to-end examples.
+
+The native [PCRE2 owner](../../../src/pcre2/) and
+[8-bit binding](../../../libs/pcre2/) provide Julia-compatible history matching.
+The [history query compiler](../../../src/terminal/history/search/) keeps its bounded
+query bytes inline in the search plan, without borrowing an Odin allocator. Its
+workspace owns the PCRE2 resources; range collection borrows caller-provided
+destination storage only for the duration of the request.
+
+Search admission compiles once on the history worker for the explorer's runtime
+identity. Pages reuse that plan and workspace; a changed query needs a new identity.
+Pending edits coalesce before admission. Empty and invalid-regex-only queries use
+ordinary browse predicates without per-row regex matching.
+
+#### History query language
+
+The native compiler follows the selected Julia runtime's `REPL.History` grammar;
+the test oracle records that runtime's version and history-source digest.
+Semicolon-separated conditions combine with AND, except mode selectors, which
+form a union before combining with source conditions. Escape a separator with
+`\;`; other backslashes are preserved.
+
+| Condition | Meaning |
+| --- | --- |
+| `foo bar` | Require both words anywhere in source. Uppercase anywhere in the segment makes every word case-sensitive; otherwise use Unicode caseless matching. |
+| `=exact text` | Require the exact case-sensitive substring, including spaces. |
+| `!text` | Exclude the exact case-sensitive substring. |
+| `/pattern` | PCRE2 regex; no closing slash. Inline flags such as `/(?i)foo` control case. Malformed explicit patterns are skipped, not errors or literal fallbacks. |
+| `` `fb `` | Initialism matching at word, underscore, or camel-case boundaries. |
+| `~fb` | Fuzzy matching with gaps and segment-wide smart case. |
+| `julia>`, `help>`, `pkg>`, `shell>` | Restrict entry modes, independently of source text. |
+| `?`, `??` | Exact whitespace-trimmed in-place short/extended help, not source conditions. |
+
+No effective conditions means ordinary browsing. Negative and mode-only
+conditions produce no source emphasis. Positive ranges come from the same
+compiled conditions, not another matcher. Resource limits fail explicitly rather
+than silently skipping terms or returning a successful no-match.
+
+#### Search execution and cancellation
+
+- SQL applies matching before pagination, preserving history order and suppressing
+  linked saved duplicates. Page boundaries must not skip an unreturned match.
+- The SQLite matcher is registered `DIRECTONLY`, not `DETERMINISTIC`: it depends on
+  the admitted search identity and workspace. Source bytes are borrowed only during
+  the callback; finalize statements and unregister before destroying the store.
+- Retiring a query cancels SQLite progress and PCRE2 callouts. Join the worker before
+  releasing native resources, and restore any prior SQLite progress handler.
+- Cancellation, resource exhaustion, and SQL failures remain distinct outcomes.
+  Failed pages publish no partial rows.
+
+#### Match emphasis and help
+
+- Collect emphasis from complete source using the retained search plan, not clipped
+  summaries. Query identities and record revisions reject stale publication.
+- [Display mapping](../../../src/view/ui/terminal/history_explorer_text.odin) expands
+  match ranges to whole displayed fragments. Overlines supplement syntax styling.
+  Emphasis failure reports a nonblocking status without removing source or recall.
+- `?` and `??` open localized help while preserving the prior query and explorer
+  position. Help cannot recall or evaluate candidates; Escape restores the query
+  after identity revalidation. Editing away from help admits a new query.
+
+#### PCRE2 compatibility and ownership
+
+- Link `PCRE2_jll` from the selected Julia runtime, not an independent system provider.
+  Matching runs natively without entering Julia, using Julia's UTF, UCP, invalid-UTF,
+  and backslash defaults plus cancellation callouts.
+- Retain PCRE2's native memory management and pair each handle with its release API.
+  Serialize workspace use and join borrowers before replacement or destruction.
+- The [substrate test](../../../src/pcre2_substrate_test.odin) includes native owner
+  tests in the Odin suite, covering acquisition failure, cancellation, and joined
+  teardown. Exact capacities and test-hook mechanics remain in the implementation.
+
+The isolated [explorer acceptance](../../../tools/scenarios/terminal/history/terminal-history-explorer-acceptance.jsonl)
+preserves draft/mode/recall, duplicates, persistence, clear, and allocation checks.
+Its [search phase](../../../tools/scenarios/terminal/history/explorer-search.jsonl)
+exercises every query form, skipped patterns, help and stale-search revalidation;
+its [layout phase](../../../tools/scenarios/terminal/history/explorer-layouts.jsonl)
+captures wrapped match emphasis and compact help at multiple text sizes.
+
 Some Julia operations request terminal input while evaluation is active. The evaluator
 publishes an explicit lease:
 
@@ -423,6 +610,38 @@ keyboard input edits the display-owned prompt only while Terminal has effective 
 During the lease, focused encoded terminal bytes go to the evaluator's interactive
 input adapter. Session close sends an interrupt when necessary before draining the
 evaluator.
+
+### Julia Syntax Highlighting
+
+Julia classifies Normal-mode prompt and history source and resolves `faces.toml`.
+The display owns source, retained styles, and drawing; highlighting does not change
+evaluation or the underlying VT grid.
+
+- History source identities distinguish session entries from persistent entries even
+  when their numeric IDs match. Explorer classifications are valid only while the
+  corresponding opening/query admits the candidate; the exact selected preview is
+  reused, and other Normal-mode candidates use bounded keyed reads.
+- Explorer summaries and preview rows project full-source byte offsets through the
+  grapheme-safe display iterator. Tabs, sanitized controls, hard breaks, and synthetic
+  summary markers never alter the source used for classification, recall, or drawing
+  geometry.
+- Flattened summaries mark newlines with `↵` and collapse following whitespace,
+  including blank-line runs; preview line breaks and indentation
+  remain unchanged. List navigation uses circle markers. Normal Julia entries have
+  no mode badge; other modes use a colored `▦` icon or an expanded selected name.
+- Main-editor Backspace aligns leading spaces to four-column stops and adjusts
+  remaining indentation in one undoable edit. Query-editor deletion remains
+  single-grapheme; selected ranges and ordinary line joining retain precedence.
+- [Julia classification and faces](../../../src/julia/eval/highlighting.jl).
+- [Native scheduling and result validation](../../../src/view/terminal/highlighting.odin).
+- [Live-edit style retention](../../../src/view/terminal/highlighting_presentation.odin)
+  and [tests](../../../src/view/terminal/highlighting_presentation_test.odin).
+- [History source retrieval](../../../src/view/terminal/highlighting_history.odin).
+- [Rendering](../../../src/view/terminal/highlighting_render.odin) and
+  [tests](../../../src/view/terminal/highlighting_render_test.odin).
+- [Explorer syntax, contrast, persisted-source, and session-reset acceptance](../../../tools/scenarios/terminal/history/terminal-history-explorer-acceptance.jsonl),
+  [general highlighting/session-reset acceptance](../../../tools/scenarios/terminal/terminal-highlighting-acceptance.jsonl),
+  and [explorer layout coverage](../../../tools/scenarios/terminal/history/explorer-layouts.jsonl).
 
 ## Output, Emulation, And Rendering
 
@@ -545,48 +764,25 @@ flowchart LR
 | Publication | Display graphics service | Revalidate generation, create textures, commit mutations, and advance playback. |
 | Composition | Terminal view | Draw placements at their sealed z-order relative to text. |
 
-Static PNG, JPEG, and GIF pixels decode through a worker-local SDL_image surface.
-Kitty compressed RGB/RGBA uses conventional zlib through Odin's `vendor:zlib`
-binding. `uncompress2` writes into the exact reserved raw-pixel extent; success
-requires a valid checksum, exact decoded size, and complete input consumption.
-RGB expands backward into RGBA within the same attachment buffer. Zlib owns and
-releases its internal native workspace within each call; no second pixel buffer
-is allocated. Cancellation is checked before and after decompression and during
-RGB/RGBA normalization, not within the single decompression call.
-Animated GIF uses the SDL_image streaming decoder as its sole production pixel source.
-The allocation-free Euclid GIF walk remains authoritative for dimensions, frame count,
-encoded delays, normalized durations, loop metadata, admission limits, and exact output
-sizes; decoder-reported durations are ignored. Each composited surface is copied into
-its caller-owned RGBA8 frame and destroyed immediately, and every decoder closes within
-the worker call. Cancellation or failure leaves partial bytes unpublished because the
-display commits only a completely prepared result.
+### Decode And Validation
 
-The native animation decoder boundary is format-generic even though current bounded
-admission is GIF-specific. APNG, animated WebP, AVIF, or other formats can use that
-ownership model after gaining their own authoritative bounded preflight policy.
+- SDL_image supplies static image and animated GIF pixels; Kitty compressed RGB/RGBA
+  uses zlib with checksum, exact-size, and complete-input validation.
+- Euclid's GIF preflight owns admission, dimensions, frame timing, and loop metadata.
+  Additional animation formats need their own bounded preflight before admission.
+- Workers decode into attachment-owned CPU storage and release native decoder
+  resources before returning. Cancelled or failed results are never partially published.
 
-Sixel redraw replacement is also transactional at texture publication. A prepared
-candidate retains its replacement position while the GPU upload is pending; only the
-successful upload callback retires the older resident Sixel at that position. Queue
-delay or upload failure therefore preserves the previously visible texture instead of
-presenting a blank replacement frame.
+### Publication And Replacement
 
-A Terminal generation binds one parser and attachment store to the reusable display
-service. Replacement unbinds that generation and joins accepted preparation before
-unloading its display-owned textures, removing residency accounting, and clearing the
-borrowed parser and store pointers. CPU pixel buffers and animation timelines remain
-attachment-store owned; the display service only borrows an exact-generation payload
-while creating or updating its SDL_GPU texture. Synchronized output can hold both grid
-and attachment changes until one display commit.
-
-Kitty mutations retain stream order even when a frame requires worker preparation: a
-later mutation cannot pass an earlier unfinished one. Protocol identities map to current
-internal attachment generations, so replacement and deletion cannot accidentally target
-reused storage. Marking a retained mutation ready is therefore distinct from publishing
-a texture: mutation readiness preserves protocol order, while texture residency commits
-only after generation revalidation and successful upload. Failed playback upload leaves
-the prior frame and timeline state committed. Replies return to the producer that issued
-the Kitty command.
+- The display owns GPU textures and borrows only exact-generation attachment payloads.
+  Generation replacement joins preparation before releasing textures or borrowed state.
+- Sixel replacement and animation uploads commit only after successful upload.
+  Delay or failure preserves the previous visible texture and committed playback state.
+- Kitty mutations preserve stream order across asynchronous preparation. Revalidate
+  attachment generations before publication; readiness alone is not texture residency.
+  Replies return to the issuing producer.
+- Synchronized output can hold grid and attachment changes for one display commit.
 
 ## Geometry And Container Policy
 
@@ -622,28 +818,275 @@ remain display concerns.
 
 ## EuclidRepl And Tick Streams
 
-`EuclidRepl.install_session_helpers!` installs closures into the fresh session module.
-Those closures retain the generation-local `EuclidReplRuntime` and the lifetime-stable,
-borrowed Odin state pointer. There is no process-global registry of user-session state.
+For signatures and examples at the Julia prompt, see [Terminal Animation Commands](TerminalAnimationCommands.md).
 
-EuclidRepl animated jobs advance through Terminal's native animation callback, inside
-the ordinary bounded scene-command capture. The display commits those commands before
-constraint solving and frame preparation. Independent `Ticks` callbacks do not advance
-drawing jobs: they run outside capture and must not mutate display-owned tool state.
-Animation pause also pauses drawing-job progress.
+Session helpers retain the generation-local `EuclidReplRuntime` and a borrowed,
+lifetime-stable Odin state pointer, not a process-global session registry.
 
-`point!` returns a `BridgeShapeEntityResult` with the point's packed entity index.
-Like line and circle handles, this handle can be passed directly to `hide!` after
-drawing completes: `p = point!([0.5,0.5,0])`, then `hide!(p)`.
+### Exercise Header
 
-Starting a new EuclidRepl job finalizes and preempts the previous job. Closing a session
-resets managed geometry and stops tick admission before actors become quiescent. A new
-Terminal generation always receives a fresh runtime; drawing jobs never cross generations.
+- `show_exercise!(text)` and `hide_exercise!()` control plain-text board instructions
+  without resetting Terminal or the construction. Julia validates text; the display
+  owns the accepted copy.
+- Close dismisses the header. The animation-control eye only hides it temporarily,
+  preserving text and disclosure state.
+- Long text expands into a bounded, independently scrollable area. Header input
+  takes priority over underlying tools and Terminal scrollback.
 
-The default diagonal draw has a
-[line acceptance scenario](../../../tools/scenarios/terminal-line-acceptance.jsonl).
-It verifies animation pause freezes job progress and captures the completed line before
-checking allocation safety and orderly shutdown.
+```julia
+show_exercise!("On a given finite straight line to construct an equilateral triangle.")
+hide_exercise!()
+```
+
+### Drawing Jobs
+
+- Jobs advance inside Terminal's native animation callback and scene-command capture.
+  The display validates and commits results before constraint solving and rendering.
+- Julia owns queue order, activation, and finalization; shared native helpers perform
+  drawing and tool mechanics. Submitted point, line, and circle constructions advance
+  on fixed-step simulation, while other jobs advance in the Terminal animation callback.
+- Simulation pause stops submitted native construction progress. Animation-policy pause
+  stops callback-driven jobs but does not stop a native construction already submitted.
+- Independent `Ticks` callbacks run outside capture: they neither advance drawing jobs
+  nor have permission to mutate display-owned tools.
+
+### Interactive Exercise Browser
+
+Run `choose_exercise()` in Terminal to browse exercises by readable catalogue names
+and load instructions without copying identifiers.
+
+```julia
+choose_exercise()
+```
+
+The browser delegates menu behavior to Julia's `REPL.TerminalMenus`; Euclid adapts
+the viewport to the Terminal pane rather than adding another input system.
+
+- Loading updates only the instruction header, preserving the current construction
+  and REPL state. Cancelling loads nothing.
+- One evaluation-scoped input lease covers navigation and content queries. It unwinds
+  on completion, interruption, or session retirement; stale queued input must not leak
+  into a later prompt.
+
+The [menu acceptance](../../../tools/scenarios/exercises/exercise-menu-acceptance.jsonl)
+and [lifecycle acceptance](../../../tools/scenarios/exercises/exercise-menu-lifecycle-acceptance.jsonl)
+cover loading, resize, cancellation, and return to the REPL.
+
+### Programmatic Exercise Queries
+
+Stored built-in instructions use the existing content worker, not a second database
+connection or hierarchy. These session helpers retain typed bounded results while
+Julia's standard plain-text display shows readable titles, friendly references,
+page ranges, and empty states instead of constructor/UUID dumps:
+
+```julia
+exercises()                         # (:builtin, :user)
+exercises("builtin")                # root catalogue children
+exercises("builtin"; parent=animation_uuid, offset=0, limit=16)
+exercises("builtin", animation_uuid) # exercises associated with this exact UUID
+exercises("user"; all=true, offset=0, limit=16)
+exercises("user", animation_uuid; offset=0, limit=16)
+resolve_exercise("builtin:elements-i-1")
+resolve_exercise("user:triangle")
+load_exercise!("builtin:elements-i-1")
+load_exercise!("builtin:a9237c51-c9f6-4d54-8bf5-f8c651906e1c")
+```
+
+`ExercisePage.entries`, `.offset`, `.total`, and `.more` describe a page of at most
+16 rows. Catalogue children carry actual animation UUIDs, never title-matched
+identities. Exercise summaries expose `.id`, `.animation_id`, `.reference`, and
+`.title`; user summaries also report `.animation_available`. User records may be
+listed across all animations with `all=true`, or by an exact animation UUID.
+`resolve_exercise` reads a summary without changing the current attempt;
+`load_exercise!` loads its instructions into the exercise header without navigating,
+resetting the Terminal, changing variables, or altering drawing/output. Built-in
+references accept `builtin:alias` or `builtin:canonical-lowercase-UUID`; user references
+accept `user:alias` or `user:canonical-lowercase-UUID`. Unqualified or wrong-namespace
+references are rejected.
+
+Each list page has 1-16 rows and an offset in the nonnegative Int32 range. An admitted
+animation with no exercises returns a successful empty page. Invalid arguments raise
+`ArgumentError`. `ExerciseQueryError.reason` distinguishes `not_found`, `retired`,
+`missing_animation`, `database_failed`, `unavailable`, and `superseded`.
+One fixed reply slot in the Julia runtime carries pointer-free worker results.
+Julia waits cooperatively and copies into task-owned bounded buffers; interruption
+or the 30-second deadline releases its slot. A newer load supersedes an older
+operation; simultaneous non-load queries report `busy_or_inactive`.
+
+The query bridge borrows one typed input record during admission and one typed
+buffer record during polling. Admission copies source bytes before returning;
+polling copies completed rows and text into Julia-owned destinations. Julia roots
+each backing value for the native call and returns an internal `ExerciseQueryReply`
+containing metadata, rows, and owned text. Neither side retains borrowed pointers.
+The native boundary operations live in [`bridge/exercise/`](../../../src/bridge/exercise/);
+display admission and persistence remain with their respective owners.
+
+The display correlates replies with request, content-index, animation, and header
+intent identities. Hide, newer show/load, navigation/reset, and content replacement
+prevent stale instruction publication. Accepted loads call the existing header
+show operation. They do not navigate, reset the Terminal, clear output, discard
+variables, or alter the drawing. The
+[`exercise-repl-acceptance` scenario](../../../tools/scenarios/exercises/exercise-repl-acceptance.jsonl)
+loads through actual Terminal input and checks preserved attempt state.
+
+### User-Authored Exercises
+
+The Terminal session exposes `create_user_exercise!`, `update_user_exercise!`, and
+`delete_user_exercise!`. Creation takes an animation UUID, alias, title, and
+instructions; it returns an `ExerciseSummary` with a stable UUID and `user:` reference.
+Updates take that UUID plus the replacement animation UUID, alias, title, and
+instructions, preserving identity. Deletion takes the UUID and permanently retires it
+and its active alias. Built-in exercises are read-only.
+
+Aliases are 1-16 lowercase ASCII letters, digits, hyphens, or underscores. Titles are
+nonblank valid UTF-8 of at most 256 bytes; instructions are nonblank valid UTF-8 of at
+most 32 KiB. NUL and invalid UTF-8 are rejected. The associated animation UUID must
+identify an available animation when the write is committed. Invalid input raises
+`ArgumentError`; worker, database, busy, collision, missing-animation, retired, or
+timeout outcomes raise `UserExerciseError` with a reason symbol. Retired aliases and
+UUIDs cannot be reused. User references are local to the current user database and are
+not portable between machines.
+
+### Drawing Helpers
+
+#### Queue And Motion
+
+- Actions run FIFO, one active job at a time. Bounded admission rejects full or invalid
+  submissions without replacing earlier work.
+- Constructors reserve typed identities immediately but keep geometry hidden and
+  undrawn until its action runs. Later commands can reference those results.
+- Inputs are copied; targets are revalidated and motion starts sampled at activation,
+  after earlier actions. Queued translations therefore compose.
+- Execution failure blocks later work until reset. Jobs and managed geometry belong
+  to one Terminal generation and never carry into the next session.
+- Point, line, and circle constructors submit one native construction operation when
+  they reach the FIFO head. They wait for the matching generation-qualified committed
+  outcome; they do not resubmit on later ticks or finish at the requested duration.
+- Literal-rail Cycloid and rolling-circle jobs submit one native full-duration rolling
+  operation at the FIFO head. Native fixed-step samples preserve directed draw
+  frontiers, exact descent/draw/rise boundaries, and final apparatus state when a step
+  skips a phase boundary. Shared rolling guides and compass joints are claimed for the
+  operation's lifetime; the Terminal retires rolling tools after its matching outcome.
+- Parabola and Hyperbola jobs submit one native full-duration conic operation. Native
+  samples preserve the configured rotated apparatus, directed frontier, selected
+  Hyperbola branches and paired contacts, including exact phase endpoints when a fixed
+  step skips a boundary. The host becomes visible transactionally at the draw-phase
+  boundary and its frontier advances progressively. The shared conic apparatus and host
+  are claimed for the operation lifetime; Julia retires the tool after the matching
+  outcome.
+- Rigid transforms and pen/compass highlights also submit once at the FIFO head.
+  Transform activation captures up to 16 defining-point starts and optional analytic
+  orientation; every point and orientation write commits atomically. Highlight phase
+  transitions and exact apparatus retirement are evaluated by the native operation.
+- A rejected or cancelled native construction blocks queued successors. The native
+  final sample retires its pen or compass before publishing success.
+
+#### Visibility And Progress
+
+- Pass constructor results directly to `hide!` or `show!`:
+  `p = point!([0.5,0.5,0]); hide!(p)`.
+- `clear!` queues hiding the Terminal-managed hosts admitted before it, not later
+  admissions or unrelated application shapes. Cleared hosts can be shown again.
+- Pause the fixed-step simulation to inspect submitted native construction progress
+  without changing queue order.
+- Rolling operations use the same fixed-step pause, generation-qualified completion,
+  and FIFO blocking rules; later Terminal work cannot start before their outcome.
+- Submitted rigid transforms and highlights follow the same fixed-step pause and
+  generation-qualified completion rules as native construction operations.
+- Wait for `status().drained` or `status().failed`, then check failure. `active` alone
+  is insufficient because it can be false between actions.
+- For point, line, and circle jobs, `status().elapsed` is the latest accepted native
+  elapsed sample, and `completed_count` advances only after the committed outcome.
+- Rolling-job elapsed time likewise follows accepted native samples; completion waits
+  for the matching committed outcome before advancing the FIFO.
+- Conic-job elapsed time likewise follows accepted native samples; completion waits
+  for its committed outcome before advancing the FIFO.
+
+**Migration boundary:** point, line, circle, Cycloid, rolling-circle, Parabola, and
+Hyperbola completion means native commit. Unmigrated sampled motion, visibility, and
+bounded multi-batch clear retain capture-oriented completion until their own native
+handoff. Neither completion mode means particle settlement or a presented frame; use
+scenario evidence for those separate observations.
+
+## Terminal Shape Constructors And Motion
+
+Constructors return typed bridge results immediately and queue tool choreography.
+Later commands can use those results; execution revalidates them at activation.
+
+| Constructor family | Terminal helpers | Result and defining identities |
+| --- | --- | --- |
+| Point, line, circle or arc | `point!`, `line!`, `circle!` | Entity, line host plus endpoints, or circle host |
+| Text label | `label!` | Label entity result |
+| Filled polygons | `triangle!`, `square!`, `pentagon!` | Typed polygon result; ordered vertices from `polygon_vertex_ids` |
+| Circle regions | `lens!`, `lune!` | Circle-region result; defining centers from `circle_region_center_ids` |
+| Literal-rail Cycloid | `cycloid!`, `ordinary_cycloid!`, `curtate_cycloid!`, `prolate_cycloid!` | Cycloid result with typed `first_id` and `second_id` rail endpoints |
+| Rolling-circle families | `trochoid!`, `ellipse!`, `cardioid!`, `limacon!`, `convex_limacon!`, `dimpled_limacon!`, `epitrochoid!`, `hypotrochoid!`, `hypocycloid!`, `deltoid!`, `astroid!`, `five_hypocycloid!`, `eleven_half_hypocycloid!`, `nephroid!`, `three_dimple_epitrochoid!`, `five_point_hypotrochoid!` | Trochoid result with one analytic host |
+| Conics | `parabola!`, `hyperbola!` | Conic result with one host; hyperbola branch selection is immutable |
+
+### Constructor Choices
+
+- Polygons start as ordered, non-self-intersecting XY outlines at one z coordinate.
+  Lens/lune circles share a plane and intersect twice; a lune is the first circle
+  minus the second. These initial fill restrictions do not forbid later point motion.
+- Curves preserve directed parameter domains and finish at the requested frontier.
+  Cycloids need sufficient rail length; parabolas need positive focal distance.
+- `trochoid!` accepts `mode=:external` or `:internal`; named helpers select radius
+  ratios and closure intervals. Hyperbola `branches=:both`, `:positive`, or `:negative`
+  selects ink without splitting the paired apparatus.
+- Invalid geometry is rejected before native identities are reserved.
+
+### Whole-Shape Motion
+
+```julia
+translate!(shape, displacement; duration=2.5)
+rotate_x!(shape, angle; pivot, duration=2.5)
+rotate_y!(shape, angle; pivot, duration=2.5)
+rotate_z!(shape, angle; pivot, duration=2.5)
+rotate!(shape, axis_start, axis_end, angle; duration=2.5)
+reflect!(shape, line_start, line_end; duration=2.5)
+```
+
+- Helpers queue motion and return the original typed shape. Use world coordinates,
+  explicit pivots, and right-hand-rule angles in radians; motion is not board-clamped.
+  Queue operations in the desired order.
+- Starts are sampled after preceding actions. Whole-shape motion preserves defining
+  dependencies and analytic parameters while updating positions and plane orientation.
+  Odin evaluates explicit-time position/orientation requests and validates their
+  combined final plane before publication. Labels and standalone instruments are
+  not targets.
+- `reflect!` animates a planar reflection as a directed `+pi` half-turn about a line
+  in the target plane, not a general 3D mirror. Reversing the line reverses the
+  intermediate lift, not the endpoint; parts may pass below the board.
+
+### Defining-Point Edits
+
+Obtain IDs with `polygon_vertex_ids`, `line_endpoint_ids`, or
+`circle_region_center_ids`, then queue point-batch motion:
+
+```julia
+translate_points!(ids, displacement; duration)
+rotate_points!(ids, axis_start, axis_end, angle; duration)
+reflect2d_points!(ids, line_start, line_end; duration)
+```
+
+- Polygon IDs follow construction order. Moving one vertex deforms the shape;
+  coordinated motion moves it as a whole. Successive edits compose at activation.
+- Point-batch reflection uses the same rigid half-turn. Point edits do not rotate a
+  dependent analytic plane: keep rail endpoints and region centers compatible with it,
+  or use whole-shape motion to update positions and orientation together.
+
+### Acceptance Coverage
+
+Real-Terminal scenarios cover
+[base constructors](../../../tools/scenarios/geometry/terminal-shapes-basic-acceptance.jsonl),
+[roulette inventory](../../../tools/scenarios/geometry/terminal-shapes-roulette-acceptance.jsonl),
+[defining-point and analytic motion](../../../tools/scenarios/geometry/terminal-shapes-motion-acceptance.jsonl),
+and [conics and branch selection](../../../tools/scenarios/geometry/terminal-shapes-conics-acceptance.jsonl).
+The [line](../../../tools/scenarios/terminal/terminal-line-acceptance.jsonl),
+[queue](../../../tools/scenarios/terminal/terminal-queue-acceptance.jsonl), and
+[lifecycle](../../../tools/scenarios/terminal/terminal-queue-lifecycle-acceptance.jsonl)
+scenarios cover pause, ordered operations, capacity rejection, and teardown.
+Geometry checks require committed native evidence, not queue completion alone.
 
 ## Backpressure And Memory Ownership
 
@@ -665,6 +1108,14 @@ Dynamic strings belong to the producing communication link. Consumers borrow the
 while handling the envelope and must not retain aliases after return. Long-lived terminal
 state uses fixed-capacity storage or dedicated owner-managed arenas. Julia collections
 remain under Julia GC but are bounded by service policy.
+
+Terminal initialization receives the owner's allocator explicitly, and teardown
+receives the same allocator for directly allocated lifecycle resources; the outer
+`Terminal_State` does not cache it. The editor/history component retains a
+`borrowed_allocator` for buffer growth and release. Production supplies the
+animation-generation arena, whose owner must keep it valid through Terminal teardown.
+History issues release calls when replacing or destroying storage; actual memory
+reclamation follows allocator policy. Terminal teardown does not reset that arena.
 
 ## Failure And Shutdown
 
@@ -706,6 +1157,9 @@ Use the narrowest registered suite for the owner being changed:
 | --- | --- |
 | Julia actors, evaluation, completion, or lifecycle | Julia runtime tests |
 | Terminal editing, selection, rendering, and geometry | Terminal view and UI tests |
+| History persistence, clear, and cross-launch behavior | History store/runtime/UI tests; [isolated database acceptance](../../../tools/scenarios/terminal/history/terminal-history-persistence-acceptance.jsonl) |
+| Live and historical Julia highlighting | Adapter, cache, and renderer tests; [highlighting acceptance scenario](../../../tools/scenarios/terminal/terminal-highlighting-acceptance.jsonl) |
+| Evaluation error recovery and idle bridge reclamation | Full-return-queue bridge regression; [error acceptance scenario](../../../tools/scenarios/terminal/terminal-error-acceptance.jsonl) |
 | VT/DEC parsing, modes, OSC, DCS, APC, and queries | Emulator and input-encoding tests |
 | Grid, scrollback, and reflow | Termgrid tests |
 | PTY/ConPTY and shell behavior | Terminal session and shell tests |
@@ -717,6 +1171,12 @@ Scenarios are required when a claim depends on frame ordering, generation replac
 interactive evaluation, native process lifecycle, terminal graphics, container geometry,
 capture, or shutdown. The checked-in scenarios under `tools/scenarios/` exercise these
 flows through production ownership boundaries.
+
+Run `julia tools/make.jl scenario terminal-history-persistence-acceptance` to
+exercise the default-off, opt-in, visibility, re-enable, confirmed-clear, unsent-draft,
+and failed-write/clear paths across launches. The runner supplies an explicit isolated
+user database and fake data home; all generated databases and evidence remain under
+`.build/scenarios/`.
 
 Run the complete CMake `check` target before delivery for substantive cross-boundary
 changes. See [TestingStrategy.md](TestingStrategy.md) for the evidence model and scenario

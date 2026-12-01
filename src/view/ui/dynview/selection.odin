@@ -36,15 +36,18 @@ Dynview_Selection_Update :: struct {
     content: Dynview_Selection_Content,
     view: Dynview_Selection_View,
     frame: input.Input_Frame,
+    selection_id: int,
 }
 
-// Group one selection underlay request with its owner-controlled draw state.
+// Group selection geometry with either its fill color or a synchronous fragment renderer.
 Dynview_Selection_Draw :: struct {
     encoder: ^native.Draw_Encoder,
     runtime: ^dynviewmodel.Dynview_System,
     selection: dynviewmodel.Dynview_Selection_State,
     view: Dynview_Selection_View,
     color: color.Color_RGBA8,
+    user_data: rawptr,
+    draw_fragment: proc(user_data: rawptr, rect: geometry.Rectangle),
 }
 
 // Append authored separation between two selected semantic document targets.
@@ -115,7 +118,7 @@ dynview_selection_content :: proc(
     }
     revision := runtime^.content.revision
     if dynlayout.document_layout_is_authoritative(runtime) {
-        return {.Semantic_Document, revision,
+        return {.Semantic_Document, runtime^.compile_cache.document_layout_revision,
             len(runtime^.compile_cache.document_layout_copy_targets)}
     }
     if runtime^.content.presentation_mime == .Text_Plain {
@@ -199,7 +202,9 @@ dynview_document_hit_boundary :: proc(
     if point.x >= rect.x+rect.width*0.5 {
         boundary += 1
     }
-    return {unit_index = boundary}
+    return {
+        unit_index = boundary,
+    }
 }
 
 // Return the byte boundary after a requested number of UTF-8 codepoints.
@@ -240,12 +245,16 @@ dynview_wrapped_hit_boundary :: proc(
             for _ in 0..<math.clamp(column, 0, row_units) {
                 byte_offset += max(1, dyncore.text_utf8_sequence_len(text, byte_offset))
             }
-            return {unit_index = dyncore.text_codepoint_count_span(
-                text, 0, byte_offset)}
+            return {
+                unit_index = dyncore.text_codepoint_count_span(
+                    text, 0, byte_offset),
+            }
         }
         start, row = span.next_start, row+1
     }
-    return {unit_index = dyncore.text_codepoint_count_span(text, 0, len(text))}
+    return {
+        unit_index = dyncore.text_codepoint_count_span(text, 0, len(text)),
+    }
 }
 
 // Resolve one pointer to the current presentation mode's nearest logical boundary.
@@ -264,7 +273,9 @@ dynview_selection_hit_boundary :: proc(
         if !ok {
             return {}
         }
-        return {unit_index = point.x >= rect.x+rect.width*0.5 ? 1 : 0}
+        return {
+            unit_index = point.x >= rect.x+rect.width * 0.5 ? 1 : 0,
+        }
     case .Wrapped_Text:
         return dynview_wrapped_hit_boundary(view.fallback_text, view, point)
     case .None:
@@ -275,8 +286,8 @@ dynview_selection_hit_boundary :: proc(
 
 // Return whether the shared press owner belongs to Dynview selection.
 dynview_selection_owns_press :: #force_inline proc(
-    owner: ^viewmodel.Ui_Press_Owner_State) -> bool {
-    return owner^.active && owner^.kind == .Dynview_Selection
+    owner: ^viewmodel.Ui_Press_Owner_State, id: int) -> bool {
+    return owner^.active && owner^.kind == .Dynview_Selection && owner^.id == id
 }
 
 // Advance mouse selection while respecting shared panel press ownership.
@@ -286,22 +297,29 @@ dynview_selection_update_mouse :: proc(
     runtime, selection := update.runtime, update.selection
     owner, content := update.press_owner, update.content
     view, frame := update.view, update.frame
-    point := geometry.Vector2{frame.mouse_position.x, frame.mouse_position.y}
+    selection_id := 1001 if update.selection_id == 0 else update.selection_id
+    point: geometry.Vector2 = {frame.mouse_position.x, frame.mouse_position.y}
     if .Left in frame.mouse_pressed && !owner^.active && content.unit_count > 0 &&
         geometry.rectangle_contains(view.panel, point) {
         position := dynview_selection_hit_boundary(runtime, content, view, point)
         selection^.anchor, selection^.head = position, position
         selection^.active, selection^.dragging = false, true
-        owner^ = {active = true, kind = .Dynview_Selection, id = 1001}
+        owner^ = {
+            active = true,
+            kind = .Dynview_Selection,
+            id = selection_id,
+        }
     }
-    if !dynview_selection_owns_press(owner) {
+    if !dynview_selection_owns_press(owner, selection_id) {
         return
     }
     selection^.head = dynview_selection_hit_boundary(runtime, content, view, point)
     selection^.active = selection^.anchor != selection^.head
     if .Left in frame.mouse_released || .Left not_in frame.mouse_down {
         selection^.dragging = false
-        owner^ = {id = -1}
+        owner^ = {
+            id = -1,
+        }
     }
 }
 
@@ -385,8 +403,12 @@ dynview_selection_copy :: proc(
 dynview_selection_select_all :: proc(
     selection: ^dynviewmodel.Dynview_Selection_State, unit_count: int) {
     if unit_count > 0 {
-        selection^.anchor = {unit_index = 0}
-        selection^.head = {unit_index = unit_count}
+        selection^.anchor = {
+            unit_index = 0,
+        }
+        selection^.head = {
+            unit_index = unit_count,
+        }
         selection^.active = true
     }
 }
@@ -422,7 +444,11 @@ dynview_selection_text :: proc(
 dynview_draw_selection_rect :: proc(
     draw: Dynview_Selection_Draw, rect: geometry.Rectangle) {
     if rect.width > 0 && rect.height > 0 {
-        _ = native.draw_encoder_rectangle(draw.encoder, rect, draw.color)
+        if draw.draw_fragment != nil {
+            draw.draw_fragment(draw.user_data, rect)
+        } else {
+            _ = native.draw_encoder_rectangle(draw.encoder, rect, draw.color)
+        }
     }
 }
 
@@ -509,7 +535,7 @@ dynview_draw_wrapped_selection :: proc(draw: Dynview_Selection_Draw) {
     }
 }
 
-// Draw the active selection beneath presentation glyphs and semantic content.
+// Emit active selection fragments for a fill or clipped presentation repaint.
 dynview_draw_selection :: proc(draw: Dynview_Selection_Draw) {
     if draw.encoder == nil || !draw.selection.active {
         return

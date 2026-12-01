@@ -9,6 +9,8 @@ import dynviewmodel "../../dynview/model"
 import evidence_trace "../../evidence/trace"
 import presentationmodel "../presentation"
 import shapemodel "../../shapes/model"
+import modifier "../../animation"
+import operations "../../animation/operations"
 import julialib "../../../libs/julia/bindings"
 
 import "base:runtime"
@@ -16,8 +18,10 @@ import "core:encoding/uuid"
 import "core:mem"
 import vmem "core:mem/virtual"
 
-// SCENE_COMMAND_BATCH_CAPACITY bounds one transactional animation command batch.
-SCENE_COMMAND_BATCH_CAPACITY :: animationmodel.ANIMATION_VALUE_PENDING_WRITE_CAPACITY
+// Bound dense completed figures independently of immutable-state write capacity.
+SCENE_COMMAND_BATCH_CAPACITY :: 256
+ACTIVE_OPERATION_BATCH_SUBMISSION_CAPACITY ::
+    operations.ACTIVE_OPERATION_SUBMISSIONS_PER_BATCH
 
 // View snapshot storage is double-buffered and bounded independently of channel traffic.
 VIEW_SNAPSHOT_SLOT_COUNT :: 2
@@ -48,12 +52,41 @@ Scene_Command_Kind :: enum u8 {
     Set_Cycloid_Tool,
     Set_Cycloid_Tool_Parameter,
     Set_Shape_Visible,
+    Reveal_Label,
+    Reveal_Region,
+    Reveal_Sweep,
     Set_Shape_Active_Feature,
     Set_Tool_Position,
     Set_Tool_Lock,
     Emit_Trailing_Particle,
-    Emit_Flicker_Particle,
     Notify_Animation_Cycle_Boundary,
+    Set_Shape_Parabola,
+    Set_Shape_Parabola_Frontier,
+    Set_Shape_Hyperbola,
+    Set_Shape_Hyperbola_Frontier,
+    Set_Parabola_Tool_Geometry,
+    Set_Parabola_Tool_Parameter,
+    Set_Parabola_Tool_Active,
+    Set_Hyperbola_Tool_Geometry,
+    Set_Hyperbola_Tool_Parameter,
+    Set_Hyperbola_Tool_Active,
+    Set_Shape_Orientation,
+    Apply_Native_Modifier,
+    Submit_Active_Operation,
+}
+
+// Animation_Reveal_Kind names one authored target without guessing from geometry.
+Animation_Reveal_Kind :: enum u8 {
+    Label,
+    Region,
+    Sweep,
+}
+
+// Animation_Reveal_Descriptor owns one bounded reveal request in a tick batch.
+Animation_Reveal_Descriptor :: struct {
+    kind: Animation_Reveal_Kind,
+    owner_entity: u64,
+    duration: f32,
 }
 
 // Scene_Command carries one bounded semantic mutation across the host boundary.
@@ -61,25 +94,60 @@ Scene_Command :: struct {
     kind: Scene_Command_Kind,
     entity: u64,
     position: geometry.Vector3,
+    modifier: modifier.Modifier_Request,
+    orientation: quaternion128,
     second_position: geometry.Vector3,
     arc: shapemodel.Shape_Arc,
     trochoid: shapemodel.Shape_Trochoid,
     trochoid_tool: shapemodel.Shape_Trochoid_Tool,
     cycloid: shapemodel.Shape_Cycloid,
     cycloid_tool: shapemodel.Shape_Cycloid_Tool,
+    parabola: shapemodel.Shape_Parabola,
+    hyperbola: shapemodel.Shape_Hyperbola,
+    parabola_tool: shapemodel.Shape_Parabola_Tool,
+    hyperbola_tool: shapemodel.Shape_Hyperbola_Tool,
     color: Bridge_Color,
     scalar: f32,
     integer: int,
     flag: bool,
+    reveal: Animation_Reveal_Descriptor,
 }
 
 // Scene_Command_Batch owns one animation tick's transactional scene mutations.
+Scene_Producer_Kind :: enum u8 {
+    Julia,
+    Native,
+}
+
 Scene_Command_Batch :: struct {
+    producer: Scene_Producer_Kind,
     animation: ^Euclid_Julia_Animation_Interface,
+    runtime_generation: u64,
+    animation_generation: u64,
+    session_generation: u64,
+    tick_sequence: u64,
+    animation_progress: f64,
+    formation_progress: f64,
+    formation_progress_set: bool,
+    native_interval_step: u64,
+    native_interval_seconds: f64,
+    native_interval_set: bool,
+    native_interval_reconcile_julia: bool,
+    producer_identity: u64,
     command_count: int,
     overflowed: bool,
     animation_value_writes: animationmodel.Animation_Value_Pending_Writes,
     commands: [SCENE_COMMAND_BATCH_CAPACITY]Scene_Command,
+    active_operation_submission_count: int,
+    active_operation_submissions:
+        [ACTIVE_OPERATION_BATCH_SUBMISSION_CAPACITY]Active_Operation_Batch_Submission,
+}
+
+// Active_Operation_Batch_Submission ties a captured marker to display admission.
+Active_Operation_Batch_Submission :: struct {
+    request: operations.Active_Operation_Submission_Request,
+    reservation: operations.Active_Operation_Reservation,
+    reserved: bool,
 }
 
 // Animation_Query_Snapshot is the immutable native state visible to one animation tick.
@@ -153,6 +221,7 @@ View_Snapshot :: struct {
 Animation_Node_Kind :: enum i32 {
     Animation = 1,
     Terminal = 2,
+    Builder = 3,
 }
 
 // Animation_Operation identifies a lifecycle operation sent to animation policy.
@@ -161,6 +230,7 @@ Animation_Operation :: enum i32 {
     Tick = 2,
     Exit = 3,
     Presentation_Selection_Changed = 4,
+    Show_Completed = 5,
 }
 
 // Euclid_Julia_Animation_Interface retains one Julia animation entry and tree links.

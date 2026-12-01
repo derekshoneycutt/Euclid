@@ -3,9 +3,12 @@ package viewmodel
 import dynviewmodel "../../../dynview/model"
 import geometry "../../../core/geometry"
 import settings "../../../settings"
+import collections "../../../collections"
+import storage "../../../core/storage"
 import uuid "core:encoding/uuid"
 import preferencesmodel "../../preferences/model"
 import worldmodel "../../world/model"
+import animationmodel "../../../core/animation"
 
 WINDOW_HEIGHT :: 720
 WINDOW_WIDTH :: 1280
@@ -16,20 +19,19 @@ WINDOW_TITLE :: "Euclid's Elements"
 LIBRARY_SEARCH_QUERY_BYTE_CAPACITY :: 512
 
 LIBRARY_SEARCH_RESULT_CAPACITY :: 64
+UI_SHARING_SELECTION_CAPACITY :: 256
+UI_SHARING_ACCESSIBLE_VALUE_CAPACITY :: 536
+
+LIBRARY_COLLECTION_NOTE_INPUT_ID :: 6421
+LIBRARY_COLLECTION_NOTE_DONE_ID :: 6422
+LIBRARY_COLLECTION_NOTE_ORDER_ID :: 6423
+PRESENTATION_NOTE_SPLITTER_ID :: 6423
 
 UI_TREE_NODE_CAPACITY :: 512
 TREE_COLLECTIONS_ROOT_ID :: uuid.Identifier{
     0x45, 0x55, 0x43, 0x4c, 0x49, 0x44, 0x00, 0x00,
     0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
 }
-
-LIBRARY_SEARCH_VISIBLE_ID_CAPACITY :: UI_TREE_NODE_CAPACITY
-
-// Capacity covers 512 tree nodes, 1,024 Dynview copy targets, and 64
-// static, container, and responsive-layout nodes.
-UI_SEMANTIC_NODE_CAPACITY :: UI_TREE_NODE_CAPACITY + 1024 + 64
-
-UI_SEMANTIC_TEXT_CAPACITY :: 64 * 1024
 
 UI_FOCUS_COMMAND_CAPACITY :: 128
 
@@ -86,6 +88,7 @@ Ui_Press_Owner_Kind :: enum {
     Scrollbar,
     Splitter,
     Dynview_Selection,
+    Builder_Placement,
 }
 
 Ui_Press_Owner_State :: struct {
@@ -97,6 +100,7 @@ Ui_Press_Owner_State :: struct {
 Ui_Focus_Kind :: enum u8 {
     None,
     Terminal,
+    Builder,
     Presentation,
     Accordion,
     Input_Box,
@@ -131,6 +135,7 @@ Ui_Surface_Interaction :: struct {
 Ui_Interaction_State :: struct {
     logical_focus: Ui_Focus_Target,
     terminal_was_present: bool,
+    builder_was_present: bool,
     terminal_effectively_focused: bool,
 }
 
@@ -142,6 +147,7 @@ Ui_Interaction_Frame :: struct {
     pointer_target: Ui_Interaction_Target,
     wheel_target: Ui_Interaction_Target,
     terminal: Ui_Surface_Interaction,
+    builder: Ui_Surface_Interaction,
     presentation: Ui_Surface_Interaction,
     accordion: Ui_Surface_Interaction,
     terminal_focus_changed: bool,
@@ -160,7 +166,11 @@ Ui_Node_Domain :: enum u8 {
     Settings_Control,
     Presentation,
     Terminal,
+    Builder,
     Context_Menu,
+    Library_Action,
+    Collection_Membership,
+    Sharing_Control,
 }
 
 // Ui_Node_Id identifies one semantic node across stable and generated content.
@@ -268,7 +278,7 @@ Ui_Editable_Text_Descriptor :: struct {
     text_run_id: Ui_Node_Id,
     parent: Ui_Node_Id,
     region: Ui_Focus_Region,
-    traversal_order: u16,
+    traversal_order: u32,
     label: string,
     placeholder: string,
     text: string,
@@ -315,6 +325,7 @@ Ui_Focus_Command_Kind :: enum u8 {
     Replace_Text,
     Set_Text_Selection,
     Show_Context_Menu,
+    Dismiss,
 }
 
 // Ui_Focus_Command carries one bounded event-derived action to a semantic owner.
@@ -350,22 +361,23 @@ Ui_Semantic_Node :: struct {
     states: Ui_Node_State,
     actions: Ui_Node_Action_Set,
     region: Ui_Focus_Region,
-    traversal_order: u16,
+    traversal_order: u32,
     bounds: geometry.Rectangle,
     clip_bounds: geometry.Rectangle,
+    text_input_area: geometry.Rectangle,
     numeric_range: Ui_Numeric_Range,
     label_offset: u32,
-    label_length: u16,
+    label_length: u32,
     value_offset: u32,
-    value_length: u16,
+    value_length: u32,
     placeholder_offset: u32,
-    placeholder_length: u16,
-    text_cursor_byte: u16,
-    text_anchor_byte: u16,
+    placeholder_length: u32,
+    text_cursor_byte: u32,
+    text_anchor_byte: u32,
     text_present: bool,
-    level: u16,
-    position_in_set: u16,
-    set_size: u16,
+    level: u32,
+    position_in_set: u32,
+    set_size: u32,
 }
 
 // Ui_Semantic_Node_Registration borrows text only for one atomic registration.
@@ -378,11 +390,15 @@ Ui_Semantic_Node_Registration :: struct {
 
 // Ui_Semantic_Snapshot owns one complete immutable semantic tree publication.
 Ui_Semantic_Snapshot :: struct {
-    nodes: [UI_SEMANTIC_NODE_CAPACITY]Ui_Semantic_Node,
-    text: [UI_SEMANTIC_TEXT_CAPACITY]u8,
+    allocator: storage.Tlsf_Owner,
+    nodes: []Ui_Semantic_Node,
+    text: []u8,
+    identity_index: []int,
+    traversal_index: []int,
     node_count: int,
     text_count: int,
     generation: u64,
+    lookup_probes: u64,
 }
 
 Ui_Semantic_Status :: enum u8 {
@@ -396,6 +412,7 @@ Ui_Semantic_Status :: enum u8 {
     Invalid_Utf8,
     Traversal_Collision,
     Not_Staging,
+    Allocation_Failed,
 }
 
 Ui_Focus_Origin :: enum u8 {
@@ -427,7 +444,7 @@ Ui_Semantic_Focus_State :: struct {
     logical_focus: Ui_Node_Id,
     focus_origin: Ui_Focus_Origin,
     last_region: Ui_Focus_Region,
-    last_traversal_order: u16,
+    last_traversal_order: u32,
     active_tree_item: uuid.Identifier,
     commands: [UI_FOCUS_COMMAND_CAPACITY]Ui_Focus_Command,
     command_count: int,
@@ -445,7 +462,9 @@ Ui_Cursor_Kind :: enum u8 {
 UI_CONTEXT_MENU_CAPACITY :: 8
 
 // Ui_Context_Command identifies an operation executed by the originating surface.
-Ui_Context_Command :: enum u8 {None, Copy, Select_All, Paste}
+Ui_Context_Command :: enum u8 {
+    None, Copy, Select_All, Paste, Open_In_Builder, Open_In_Terminal,
+}
 
 // Ui_Context_Menu_Item owns a bounded localized command label and availability.
 Ui_Context_Menu_Item :: struct {
@@ -469,9 +488,14 @@ Ui_Context_Menu_State :: struct {
     bounds: geometry.Rectangle,
     viewport: geometry.Rectangle,
     window: Ui_Window_Metrics,
+    text_size_percent: int,
+    control_size_percent: int,
+    padding: f32,
+    row_height: f32,
     pressed_item: int,
     captured_buttons: u8,
     pending: Ui_Context_Command,
+    requested_link: Ui_Node_Id,
     focus_changed: bool,
     swallowed_activation_keys: u8,
     keyboard_anchor: geometry.Rectangle,
@@ -491,6 +515,7 @@ Ui_Tooltip_Content :: struct {
     owner: Ui_Node_Id,
     source: Ui_Tooltip_Source,
     anchor: geometry.Rectangle,
+    prefer_above: bool,
     text: [UI_TOOLTIP_TEXT_CAPACITY]u8,
     text_length: int,
 }
@@ -513,10 +538,22 @@ Ui_Tooltip_State :: struct {
 Ui_Input_Box_State :: struct {
     cursor_byte: int,
     anchor_byte: int,
+    preedit: [32]u8,
+    preedit_length: int,
+    preedit_selection_start: int,
+    preedit_selection_end: int,
+    preedit_replace_start: int,
+    preedit_replace_end: int,
+    preedit_content_revision: u64,
     scroll_x: f32,
+    scroll_y: f32,
+    preferred_column: int,
+    preferred_column_valid: bool,
     content_revision: u64,
     dragging: bool,
     fixed_selection: bool,
+    unicode_dismissed: bool,
+    preedit_active: bool,
 }
 
 // Library_Search_State owns bounded display-side query and accepted-result state.
@@ -534,8 +571,11 @@ Library_Search_State :: struct {
     worker_available: bool,
     invalid_query: bool,
     active: bool,
-    visible_ids: [LIBRARY_SEARCH_VISIBLE_ID_CAPACITY]uuid.Identifier,
+    visible_id_allocator: storage.Tlsf_Owner,
+    visible_ids: []uuid.Identifier,
     visible_id_count: int,
+    staged_visible_ids: []uuid.Identifier,
+    staged_visible_id_count: int,
     total_match_count: u32,
     more_available: bool,
     suggestion: [LIBRARY_SEARCH_QUERY_BYTE_CAPACITY]u8,
@@ -550,6 +590,7 @@ Ui_Accordion_Transition :: struct {
     running: bool,
     panel: geometry.Rectangle,
     section_count: int,
+    scale: f32,
     selected: Ui_Accordion_Section,
     start_seconds: f64,
     heights: [4]f32,
@@ -574,33 +615,59 @@ Ui_Tree_Item_Kind :: enum u8 {
     Collections,
     Collection,
     Placement,
+    Group,
 }
 
 // Ui_Tree_Item is a display-owned placement that resolves canonical targets by UUID.
 Ui_Tree_Item :: struct {
     key: uuid.Identifier,
     target_animation_id: uuid.Identifier,
+    canonical_name: []u8,
+    canonical_name_length: int,
     kind: Ui_Tree_Item_Kind,
+    terminal: bool,
     parent: int,
     first_child: int,
     last_child: int,
     next_sibling: int,
     expanded: bool,
     selectable: bool,
+    semantic_position: u32,
+    semantic_set_size: u32,
 }
 
-// Ui_Tree_Projection caches bounded topology without retaining content pointers.
+Ui_Tree_Index_Slot :: struct {
+    key: uuid.Identifier,
+    item_index: int,
+    occupied: bool,
+}
+
+// Ui_Tree_Projection owns stable node addresses and UUID-indexed logical topology.
 Ui_Tree_Projection :: struct {
+    allocator: storage.Tlsf_Owner,
+    items: []^Ui_Tree_Item,
+    index: []Ui_Tree_Index_Slot,
+    order_workspace: []int,
+    frame_rows: []Ui_Tree_Prepared_Row,
+    scratch_rows: []Ui_Tree_Prepared_Row,
+    motion_branches: []Ui_Tree_Branch_Motion,
+    reorder_rows: []Ui_Tree_Reorder_Row,
+    traversal_frames: []Ui_Tree_Traversal_Frame,
+    prepared_nodes: [3]^Ui_Tree_Item,
+    prepared_node_count: int,
+    prepared_mutation: collections.Mutation,
+    mutation_prepared: bool,
     valid: bool,
     content_generation: u64,
     collections_revision: u64,
     topology_revision: u64,
+    build_count: u64,
     count: int,
+    capacity: int,
     first_root: int,
     last_root: int,
     collections_expanded: bool,
     favorites_expanded: bool,
-    items: [UI_TREE_NODE_CAPACITY]Ui_Tree_Item,
 }
 
 // Ui_Tree_Motion retains only generation-scoped identities and reveal geometry.
@@ -612,12 +679,112 @@ Ui_Tree_Motion :: struct {
     search_generation: u64,
     search_active: bool,
     panel: geometry.Rectangle,
+    row_height: f32,
     count: int,
     visual_height: f32,
-    branches: [UI_TREE_NODE_CAPACITY]Ui_Tree_Branch_Motion,
+    branches: []Ui_Tree_Branch_Motion,
     anchor_id: uuid.Identifier,
     anchor_view_y: f32,
     anchored: bool,
+}
+
+// Ui_Tree_Reorder_Row retains sampled positions without borrowing projection storage.
+Ui_Tree_Reorder_Row :: struct {
+    id: uuid.Identifier,
+    from_y: f32,
+    target_y: f32,
+}
+
+// Ui_Tree_Actions_Layout stores geometry and eligibility for one placement's controls.
+Ui_Tree_Actions_Layout :: struct {
+    eligible: bool,
+    open: bool,
+    height: f32,
+    toggle_rect: geometry.Rectangle,
+    label_clip: geometry.Rectangle,
+    drawer_rect: geometry.Rectangle,
+    move_up_rect: geometry.Rectangle,
+    move_down_rect: geometry.Rectangle,
+    notes_rect: geometry.Rectangle,
+    delete_rect: geometry.Rectangle,
+    delete_enabled: bool,
+    move_up_enabled: bool,
+    move_down_enabled: bool,
+    notes_eligible: bool,
+    toggle_id: int,
+    move_up_id: int,
+    move_down_id: int,
+    notes_id: int,
+    delete_id: int,
+}
+
+// Ui_Tree_Prepared_Row is a compact frame borrow of one logical or closing row.
+Ui_Tree_Prepared_Row :: struct {
+    item: ^Ui_Tree_Item,
+    depth: int,
+    content_y: f32,
+    canonical_y: f32,
+    row_height: f32,
+    offset_x: f32,
+    reveal: geometry.Rectangle,
+    logical: bool,
+    expanded: bool,
+    actions: Ui_Tree_Actions_Layout,
+}
+
+// Ui_Tree_Traversal_Frame holds one iterative layout or motion walk position.
+Ui_Tree_Traversal_Frame :: struct {
+    item_index: int,
+    next_child: int,
+    sibling_steps: int,
+    depth: int,
+    content_y: f32,
+    child_y: f32,
+    children_height: f32,
+    reveal: geometry.Rectangle,
+    logical: bool,
+    expanded: bool,
+    entered: bool,
+    actions: Ui_Tree_Actions_Layout,
+}
+
+// Ui_Tree_Traversal_Step carries one bounded iterative traversal transition.
+Ui_Tree_Traversal_Step :: struct {
+    stack_count: int,
+    extent: f32,
+    complete: bool,
+    valid: bool,
+}
+
+// Ui_Tree_Prepared_Layout borrows owner-backed rows through the frame's final consumer.
+Ui_Tree_Prepared_Layout :: struct {
+    rows: []Ui_Tree_Prepared_Row,
+    count: int,
+    content_height: f32,
+}
+
+// Ui_Tree_Reorder_Motion owns bounded visual offsets for accepted Favorites moves.
+Ui_Tree_Reorder_Motion :: struct {
+    active: bool,
+    retarget_pending: bool,
+    owner: uuid.Identifier,
+    generation: u64,
+    topology_revision: u64,
+    panel: geometry.Rectangle,
+    drawer_height: f32,
+    start_seconds: f64,
+    count: int,
+    rows: []Ui_Tree_Reorder_Row,
+}
+
+// Ui_Tree_Actions_Motion retains one transient Favorites drawer by placement UUID.
+Ui_Tree_Actions_Motion :: struct {
+    entry_id: uuid.Identifier,
+    open: bool,
+    height: f32,
+    start_height: f32,
+    start_seconds: f64,
+    running: bool,
 }
 
 // Ui_Tree_Reveal_Reason distinguishes navigation from external topology replacement.
@@ -626,65 +793,328 @@ Ui_Tree_Reveal_Reason :: enum {
     Navigation,
 }
 
-// Euclid_Ui_Runtime_State owns persistent display interaction and panel state.
-Euclid_Ui_Runtime_State :: struct {
-    tree_scroll_y: f32,
-    settings_scroll_y: f32,
-    settings_scroll_dragging: bool,
-    settings_scroll_drag_off: f32,
-    tree_reveal_pending: bool,
-    tree_reveal_stable_id: uuid.Identifier,
-    tree_reveal_reason: Ui_Tree_Reveal_Reason,
-    selected_tree_item_id: uuid.Identifier,
-    tree_projection: Ui_Tree_Projection,
-    tree_motion: Ui_Tree_Motion,
-    view_text_scroll_y: f32,
-    view_text_scroll_max: f32,
-    tree_scroll_dragging: bool,
-    tree_scroll_drag_off: f32,
-    ui_press_owner: Ui_Press_Owner_State,
-    active_accordion_section: Ui_Accordion_Section,
-    accordion_transition: Ui_Accordion_Transition,
-    platform_reduce_motion: bool,
-    presentation_visible: bool,
-    settings_slider_dragging: bool,
-    settings_slider_drag_offset_x: f32,
-    text_scroll_dragging: bool,
-    text_scroll_drag_off: f32,
-    terminal_scroll_dragging: bool,
-    terminal_scroll_drag_off: f32,
-    terminal_semantic_focus_initialized: bool,
-    terminal_semantic_focus_generation: u64,
-    dynview_selection: dynviewmodel.Dynview_Selection_State,
-    vertical_split_x: f32,
-    horizontal_split_y: f32,
-    vertical_split_hover: f32,
-    horizontal_split_hover: f32,
-    splitter_drag_offset: f32,
-    cursor: Ui_Cursor_Kind,
-    limit_fps: bool,
-    display_fps: bool,
-    settings_preferences: settings.Preferences,
-    settings_save_status: preferencesmodel.Settings_Save_Status,
-    settings_store_available: bool,
-    simulation_paused: bool,
-    animation_policy_paused: bool,
-    use_simd_batch_projection: bool,
-    gpu_dust_instancing_available: bool,
-    use_gpu_dust_instancing: bool,
-    gif_path_input: Ui_Input_Box_State,
-    library_search: Library_Search_State,
+// Ui_Layout_State retains resolved geometry and independent layout intent.
+Ui_Layout_State :: struct {
     window: Ui_Window_Metrics,
     layout_preference: settings.Layout_Preference,
     landscape: Ui_Landscape_Layout_State,
     portrait: Ui_Portrait_Layout_State,
     current_layout_mode: Ui_Layout_Mode,
     ui_regions: Ui_Regions,
+    active_accordion_section: Ui_Accordion_Section,
+    accordion_transition: Ui_Accordion_Transition,
+    vertical_split_x: f32,
+    horizontal_split_y: f32,
+    vertical_split_hover: f32,
+    horizontal_split_hover: f32,
+    splitter_drag_offset: f32,
+}
+
+// Ui_Library_Tree_State retains the visible tree and its navigation state.
+Ui_Library_Tree_State :: struct {
+    scroll_y: f32,
+    reveal_pending: bool,
+    reveal_stable_id: uuid.Identifier,
+    reveal_reason: Ui_Tree_Reveal_Reason,
+    selected_item_id: uuid.Identifier,
+    projection: Ui_Tree_Projection,
+    scroll_dragging: bool,
+    scroll_drag_off: f32,
+}
+
+// Ui_Library_Actions_State retains transient drawer and reorder interactions.
+Ui_Library_Actions_State :: struct {
+    delete_confirmation: Ui_Collection_Delete_Confirmation,
+    delete_pointer_clicks: u8,
+    drawer: Ui_Tree_Actions_Motion,
+    reorder: Ui_Tree_Reorder_Motion,
+    press_entry: uuid.Identifier,
+    last_focus: Ui_Node_Id,
+    reveal_pending: bool,
+}
+
+// Session-only destructive intent is qualified by UUID and content generation.
+Ui_Collection_Delete_Confirmation :: struct {
+    collection_id: uuid.Identifier,
+    generation: u64,
+    last_activation_seconds: f64,
+    shake_started_seconds: f64,
+    armed: bool,
+}
+
+Ui_Library_Name_Target_Kind :: enum u8 {
+    Placement,
+    Collection,
+}
+
+// Ui_Library_Entry_Name_Draft owns the single typed head-or-placement editor.
+Ui_Library_Entry_Name_Draft :: struct {
+    target_kind: Ui_Library_Name_Target_Kind,
+    entry_id: uuid.Identifier,
+    placement: collections.Placement_Identity,
+    rect: geometry.Rectangle,
+    clip_rect: geometry.Rectangle,
+    value: [collections.ENTRY_NAME_MAX_BYTES]u8,
+    value_length: int,
+    accepted_name: [collections.ENTRY_NAME_MAX_BYTES]u8,
+    accepted_name_length: int,
+    input: Ui_Input_Box_State,
+    revision: u64,
+    debounce_remaining_seconds: f64,
+    last_admission_error: collections.Mutation_Error,
+    active: bool,
+    edit_intent: bool,
+    dirty: bool,
+    admission_failed: bool,
+}
+
+Ui_Collection_Note_Status :: enum u8 {
+    Idle,
+    Loading,
+    Ready,
+    Failed,
+}
+
+// Ui_Library_Collection_Note retains placement-qualified note interaction state.
+Ui_Library_Collection_Note :: struct {
+    identity: collections.Placement_Identity,
+    animation_id: uuid.Identifier,
+    generation: u64,
+    request_id: u64,
+    text_length: int,
+    input: Ui_Input_Box_State,
+    editor_rect: geometry.Rectangle,
+    editor_clip_rect: geometry.Rectangle,
+    splitter_rect: geometry.Rectangle,
+    done_rect: geometry.Rectangle,
+    order_rect: geometry.Rectangle,
+    split_ratio: f32,
+    splitter_hovered: bool,
+    revision: u64,
+    saved_revision: u64,
+    debounce_remaining_seconds: f64,
+    status: Ui_Collection_Note_Status,
+    notes_on_top: bool,
+    pending_selection_entry_id: uuid.Identifier,
+    pending_selection_revision: u64,
+    editing: bool,
+    edit_requested: bool,
+    dirty: bool,
+    save_failed: bool,
+    leave_editing_after_save: bool,
+}
+
+// Ui_Library_State composes bounded Library state under one owner.
+Ui_Library_State :: struct {
+    tree: Ui_Library_Tree_State,
+    motion: Ui_Tree_Motion,
+    actions: Ui_Library_Actions_State,
+    entry_name: Ui_Library_Entry_Name_Draft,
+    collection_note: Ui_Library_Collection_Note,
+    search: Library_Search_State,
+}
+
+// Ui_Presentation_Interaction_State retains Presentation scroll and selection.
+Ui_Presentation_Interaction_State :: struct {
+    text_scroll_y: f32,
+    text_scroll_max: f32,
+    visible: bool,
+    scroll_dragging: bool,
+    scroll_drag_off: f32,
+    selection: dynviewmodel.Dynview_Selection_State,
+    has_hovered_link: bool,
+    hovered_link_target_offset: int,
+    link_press_active: bool,
+    link_press_revision: u64,
+    link_press_target_offset: int,
+    link_press_target_count: int,
+    link_press_x, link_press_y: f32,
+}
+
+// Ui_Settings_Panel_State retains Settings panel interaction and scrolling.
+Ui_Settings_Panel_State :: struct {
+    scroll_y: f32,
+    scroll_dragging: bool,
+    scroll_drag_off: f32,
+    slider_dragging: bool,
+    slider_drag_offset_x: f32,
+    history_delete_status: Ui_History_Delete_Status,
+    history_delete_armed_at_seconds: f64,
+    history_delete_completion_serial: u64,
+}
+
+// Ui_History_Delete_Status reports only database-confirmed deletion outcomes.
+Ui_History_Delete_Status :: enum u8 {
+    Idle,
+    Armed,
+    Pending,
+    Cleared,
+    Failed,
+}
+
+// Ui_Terminal_Interaction_State retains only UI-owned Terminal interaction.
+Ui_Terminal_Interaction_State :: struct {
+    scroll_dragging: bool,
+    scroll_drag_off: f32,
+    semantic_focus_initialized: bool,
+    semantic_focus_generation: u64,
+}
+
+// Ui_Shared_Interaction_State retains cross-panel input routing state.
+Ui_Shared_Interaction_State :: struct {
+    press_owner: Ui_Press_Owner_State,
     interaction: Ui_Interaction_State,
     interaction_frame: Ui_Interaction_Frame,
+    cursor: Ui_Cursor_Kind,
+}
+
+// Ui_Preference_State retains current intent and durable save feedback.
+Ui_Preference_State :: struct {
+    values: settings.Preferences,
+    save_status: preferencesmodel.Settings_Save_Status,
+    store_available: bool,
+}
+
+// Ui_Rendering_Control_State retains effective display and GPU controls.
+Ui_Rendering_Control_State :: struct {
+    limit_fps: bool,
+    display_fps: bool,
+    use_simd_batch_projection: bool,
+    gpu_dust_instancing_available: bool,
+    use_gpu_dust_instancing: bool,
+}
+
+// Ui_Playback_Control_State retains display-owned pause controls.
+Ui_Playback_Control_State :: struct {
+    simulation_paused: bool,
+    construction_paused: bool,
+    completed: bool,
+    completion_requested: bool,
+    completion_failed: bool,
+    completion_initial: bool,
+    animation_policy_paused: bool,
+    controls_hidden: bool,
+    rate: animationmodel.Playback_Rate,
+}
+
+// Ui_Magnifier_State retains the display-owned lens position between frames.
+Ui_Magnifier_State :: struct {
+    initialized: bool,
+    lens_rect: geometry.Rectangle,
+}
+
+// Ui_Magnifier_Presentation contains the prepared source point and lens geometry.
+Ui_Magnifier_Presentation :: struct {
+    visible: bool,
+    source: geometry.Vector2,
+    lens_rect: geometry.Rectangle,
+}
+
+Ui_Builder_Pending_Action :: enum u8 {
+    None,
+    Select_Point,
+    Select_Line,
+    Select_Circle,
+    Arm_Point_Tool,
+    Arm_Line_Tool,
+    Arm_Circle_Tool,
+    Toggle_Tool,
+    Clear_Selection,
+    Hide_Point,
+    Show_Point,
+    Hide_Line,
+    Show_Line,
+    Hide_Circle,
+    Show_Circle,
+}
+
+Ui_Builder_Pending_Selection_Kind :: enum u8 {
+    None,
+    Point,
+    Line,
+    Circle,
+}
+
+// Ui_Builder_Interaction_State retains Builder scrolling and deferred intent.
+Ui_Builder_Interaction_State :: struct {
+    scroll_y: f32,
+    scroll_dragging: bool,
+    scroll_drag_off: f32,
+    layout_initialized: bool,
+    last_panel: geometry.Rectangle,
+    last_clip: geometry.Rectangle,
+    last_world: geometry.Rectangle,
+    pending_action: Ui_Builder_Pending_Action,
+    pending_selection_kind: Ui_Builder_Pending_Selection_Kind,
+    pending_point_generation: u64,
+    pending_point_id: u64,
+    pending_line_generation: u64,
+    pending_line_id: u64,
+    pending_circle_generation: u64,
+    pending_circle_id: u64,
+}
+
+// Euclid_Ui_Runtime_State composes persistent display-owned UI state.
+Euclid_Ui_Runtime_State :: struct {
+    layout: Ui_Layout_State,
+    library: Ui_Library_State,
+    presentation: Ui_Presentation_Interaction_State,
+    builder: Ui_Builder_Interaction_State,
+    settings_panel: Ui_Settings_Panel_State,
+    terminal: Ui_Terminal_Interaction_State,
+    input: Ui_Shared_Interaction_State,
+    preferences: Ui_Preference_State,
+    rendering: Ui_Rendering_Control_State,
+    playback: Ui_Playback_Control_State,
+    magnifier: Ui_Magnifier_State,
+    platform_reduce_motion: bool,
+    platform_increased_contrast: bool,
+    gif_path_input: Ui_Input_Box_State,
+    png_path_input: Ui_Input_Box_State,
+    sharing: Ui_Sharing_State,
     tooltip: Ui_Tooltip_State,
     context_menu: Ui_Context_Menu_State,
+    exercise_link_failure_generation: u64,
+    membership: Ui_Collection_Membership_State,
     semantic_focus: ^Ui_Semantic_Focus_State,
+}
+
+Ui_Sharing_Dialog_Kind :: enum u8 {
+    None,
+    Export,
+    Import,
+}
+
+Ui_Sharing_Error_Kind :: enum u8 {
+    None,
+    Read,
+    Unsupported,
+    Write,
+}
+
+// Ui_Sharing_State retains session interaction and bounded exchange selections.
+Ui_Sharing_State :: struct {
+    scroll_y: f32,
+    scroll_dragging: bool,
+    scroll_drag_off: f32,
+    png_path_available: bool,
+    import_left_out_entries: bool,
+    last_import_omitted_entry_count: int,
+    export_selected_ids: [UI_SHARING_SELECTION_CAPACITY]uuid.Identifier,
+    export_selected_count: int,
+    import_selected: [UI_SHARING_SELECTION_CAPACITY]bool,
+    import_selected_count: int,
+    import_selection_initialized: bool,
+    exchange_dialog_request: Ui_Sharing_Dialog_Kind,
+    exchange_dialog_intent: Ui_Sharing_Dialog_Kind,
+    exchange_error: Ui_Sharing_Error_Kind,
+    exchange_last_action: Ui_Sharing_Dialog_Kind,
+    accessible_value: [UI_SHARING_ACCESSIBLE_VALUE_CAPACITY]u8,
+    exchange_state_storage: storage.Arena_Owner,
+    exchange_runtime: rawptr,
+    exchange_task_active: bool,
+    edit_admission_blocked: bool,
+    collection_edit_locked: bool,
 }
 
 // library_search_clear_results removes accepted topology and suggestion state.
@@ -692,6 +1122,7 @@ library_search_clear_results :: proc(search: ^Library_Search_State) {
     search^.active = false
     search^.invalid_query = false
     search^.visible_id_count = 0
+    search^.staged_visible_id_count = 0
     search^.total_match_count = 0
     search^.more_available = false
     search^.suggestion_length = 0

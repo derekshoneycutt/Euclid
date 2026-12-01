@@ -123,6 +123,46 @@ struct BridgeCycloidToolGeometry
     orientation_phase::Cfloat
 end
 
+"""Finite directed parabola geometry matching the native ABI field-for-field."""
+struct BridgeParabolaGeometry
+    focal_distance::Cfloat
+    rotation::Cfloat
+    parameter_start::Cfloat
+    parameter_finish::Cfloat
+    draw_parameter::Cfloat
+end
+
+"""One finite hyperbola with common geometry and frontier for both branches."""
+struct BridgeHyperbolaGeometry
+    semimajor::Cfloat
+    semiminor::Cfloat
+    rotation::Cfloat
+    parameter_start::Cfloat
+    parameter_finish::Cfloat
+    draw_parameter::Cfloat
+end
+
+"""Inwards-inspired guide configuration matching the native ABI."""
+struct BridgeParabolaToolGeometry
+    focal_distance::Cfloat
+    link_length::Cfloat
+    rotation::Cfloat
+    parameter_start::Cfloat
+    parameter_finish::Cfloat
+    parameter::Cfloat
+end
+
+"""Three-rail paired-tracer configuration matching the native ABI."""
+struct BridgeHyperbolaToolGeometry
+    semimajor::Cfloat
+    semiminor::Cfloat
+    rotation::Cfloat
+    parameter_start::Cfloat
+    parameter_finish::Cfloat
+    parameter::Cfloat
+    rail_half_length::Cfloat
+end
+
 """
 Four vertices for one square shape.
 
@@ -232,6 +272,12 @@ struct BridgeShapeArcQueryResult
     arc::BridgeArcGeometry
 end
 
+"""Pointer-free plane orientation query; quaternion components are local-to-world XYZW."""
+struct BridgeShapeOrientationResult
+    status::Int32
+    orientation::NTuple{4,Cfloat}
+end
+
 """Result of constructing one animation-owned trochoid."""
 struct BridgeShapeTrochoidResult
     status::Int32
@@ -243,6 +289,27 @@ struct BridgeShapeTrochoidQueryResult
     status::Int32
     host_id::UInt64
     geometry::BridgeTrochoidGeometry
+end
+
+"""Result of constructing one animation-owned conic curve host."""
+struct BridgeShapeConicResult
+    status::Int32
+    host_id::UInt64
+end
+
+"""Pointer-free query of one parabola's complete analytic description."""
+struct BridgeShapeParabolaQueryResult
+    status::Int32
+    host_id::UInt64
+    geometry::BridgeParabolaGeometry
+end
+
+"""Pointer-free query of one complete hyperbola's analytic description."""
+struct BridgeShapeHyperbolaQueryResult
+    status::Int32
+    host_id::UInt64
+    geometry::BridgeHyperbolaGeometry
+    branches::Int32
 end
 
 """Result of constructing one literal-line Cycloid and both endpoints."""
@@ -300,7 +367,23 @@ const BRIDGE_STATUS_NON_CONVERGED = Int32(7)
 const BRIDGE_STATUS_NOT_FOUND = Int32(8)
 const BRIDGE_STATUS_SCHEMA_MISMATCH = Int32(9)
 
-const BRIDGE_VERSION = Int32(11)
+"""Canonical shape-view kinds; these are not renderer packet discriminants."""
+const SHAPE_KIND_POINT = Int32(0)
+const SHAPE_KIND_LINE = Int32(1)
+const SHAPE_KIND_ARC = Int32(2)
+const SHAPE_KIND_FILLED_ARC = Int32(3)
+const SHAPE_KIND_CIRCLE_REGION = Int32(4)
+const SHAPE_KIND_TROCHOID = Int32(5)
+const SHAPE_KIND_CYCLOID = Int32(7)
+const SHAPE_KIND_PARABOLA = Int32(9)
+const SHAPE_KIND_HYPERBOLA = Int32(10)
+const SHAPE_KIND_POLYGON = Int32(13)
+
+const BRIDGE_VERSION = Int32(21)
+
+const HYPERBOLA_POSITIVE = Int32(1)
+const HYPERBOLA_NEGATIVE = Int32(2)
+const HYPERBOLA_BOTH = Int32(0)
 const BRIDGE_FEATURE_TYPED_ANIMATION_STATE = Int32(1 << 4)
 const BRIDGE_FEATURE_ANIMATION_METADATA_CATALOG = Int32(1 << 5)
 const BRIDGE_FEATURE_MIME_PRESENTATION = Int32(1 << 6)
@@ -308,6 +391,81 @@ const BRIDGE_FEATURE_TROCHOIDS = Int32(1 << 7)
 const BRIDGE_FEATURE_CYCLOIDS = Int32(1 << 8)
 const BRIDGE_FEATURE_CIRCLE_REGIONS = Int32(1 << 9)
 const BRIDGE_FEATURE_ANIMATION_CONTENT_SPECIFICATION = Int32(1 << 10)
+const BRIDGE_FEATURE_SETTLING_FORMATION = Int32(1 << 11)
+const BRIDGE_FEATURE_CONICS = Int32(1 << 12)
+const BRIDGE_FEATURE_NATIVE_MODIFIERS = Int32(1 << 13)
+const BRIDGE_FEATURE_ACTIVE_OPERATIONS = Int32(1 << 14)
+const BRIDGE_FEATURE_ACTIVE_GROUP_TRANSFORMS = Int32(1 << 15)
+const BRIDGE_FEATURE_ACTIVE_POLYGON_TRACES = Int32(1 << 16)
+const BRIDGE_FEATURE_NATIVE_ROLLING_OPERATIONS = Int32(1 << 17)
+const BRIDGE_FEATURE_NATIVE_CONIC_OPERATIONS = Int32(1 << 18)
+const POLYGON_TRACE_VERTEX_CAPACITY = 5
+
+"""C-compatible native explicit-time modifier request."""
+struct BridgeNativeModifierRequest
+    kind::Int32
+    entity::UInt64
+    second_entity::UInt64
+    third_entity::UInt64
+    elapsed::Cfloat
+    duration::Cfloat
+    start::NTuple{3,Cfloat}
+    second::NTuple{3,Cfloat}
+    third::NTuple{3,Cfloat}
+    displacement::NTuple{3,Cfloat}
+    axis_a::NTuple{3,Cfloat}
+    axis_b::NTuple{3,Cfloat}
+    angle::Cfloat
+    radius::Cfloat
+    brush::Cfloat
+    color_packed::UInt32
+    scalar::Cfloat
+    integer::Int32
+    flag::Bool
+end
+
+"""One activation-time point in a native bounded group transform."""
+struct BridgeActiveGroupTransformTarget
+    entity::UInt64
+    start::NTuple{3,Cfloat}
+end
+
+"""C-compatible bounded activation snapshot for one rigid group transform."""
+struct BridgeActiveGroupTransformRequest
+    modifier::BridgeNativeModifierRequest
+    target_count::Int32
+    targets::NTuple{16,BridgeActiveGroupTransformTarget}
+    orientation_entity::UInt64
+    orientation::NTuple{4,Cfloat}
+    oriented::Bool
+end
+
+"""One activation-time vertex in a native bounded polygon trace."""
+struct BridgeActivePolygonTraceTarget
+    entity::UInt64
+    start::NTuple{3,Cfloat}
+end
+
+"""C-compatible ordered vertex snapshot for one native polygon trace."""
+struct BridgeActivePolygonTraceRequest
+    modifier::BridgeNativeModifierRequest
+    vertex_count::Int32
+    vertices::NTuple{5,BridgeActivePolygonTraceTarget}
+end
+
+"""Construct a native modifier request with zeroed optional payload fields."""
+function BridgeNativeModifierRequest(
+    kind::Integer, entity::Integer, elapsed::Real, duration::Real,
+    start, displacement)
+    zero3 = (Cfloat(0), Cfloat(0), Cfloat(0))
+    return BridgeNativeModifierRequest(
+        Int32(kind), UInt64(entity), UInt64(0), UInt64(0),
+        Cfloat(elapsed), Cfloat(duration),
+        (Cfloat(start[1]), Cfloat(start[2]), Cfloat(start[3])), zero3, zero3,
+        (Cfloat(displacement[1]), Cfloat(displacement[2]), Cfloat(displacement[3])),
+        zero3, zero3,
+        Cfloat(0), Cfloat(0), Cfloat(0), UInt32(0), Cfloat(0), Int32(0), false)
+end
 
 const TROCHOID_EXTERNAL = Int32(0)
 const TROCHOID_INTERNAL = Int32(1)
@@ -327,6 +485,9 @@ function bridge_color(c::Colorant)
         UInt8(round(Int, rgba.b * 255.0)),
         UInt8(round(Int, rgba.alpha * 255.0)))
 end
+
+"""Preserve an already-packed bridge color without conversion or rounding."""
+bridge_color(color::BridgeColor) = color
 
 """Return one named Julia logo color, or `nothing` for other color names."""
 function julia_palette_color(name::AbstractString)

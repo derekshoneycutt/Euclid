@@ -1,6 +1,7 @@
 package main
 
-import bridge "../bridge"
+import bridge "../bridge/host"
+import bridge_exports "../bridge"
 import core "../core"
 import evidence_session "../evidence/session"
 import files "../files"
@@ -10,8 +11,13 @@ import uuid "core:encoding/uuid"
 import fmt "core:fmt"
 import os "core:os"
 import strconv "core:strconv"
+import "core:thread"
+import "core:time"
 import viewsimulation "../view/simulation"
 import simulationmodel "../view/simulation/model"
+
+// Link the same exported ABI used by the desktop application.
+_ :: bridge_exports
 
 Harness_Options :: struct {
     asset_root: string,
@@ -104,7 +110,7 @@ apply_harness_arg :: proc(options: ^Harness_Options, arg: string) -> bool {
 
 //   Parse harness arguments into a validated options block.
 parse_args :: proc() -> (Harness_Options, bool) {
-    options := Harness_Options{}
+    options: Harness_Options = {}
     for index in 1..<len(os.args) {
         if !apply_harness_arg(&options, os.args[index]) {
             return {}, false
@@ -162,7 +168,7 @@ initialize_harness_assets :: proc(
 run_harness :: proc(options: Harness_Options) -> bool {
     asset_root_config := files.make_asset_root_config(
         options.asset_root, context.allocator)
-    defer files.destroy_asset_root_config(&asset_root_config)
+    defer files.destroy_asset_root_config(&asset_root_config, context.allocator)
     if !initialize_harness_assets(&asset_root_config) {
         return false
     }
@@ -222,12 +228,27 @@ invoke_configured_harness_scenario :: proc(
     return false
 }
 
-//   Run N deterministic fixed steps, returning false on the first failure.
+// Wait for the scheduled scene batch to commit before the next deterministic harness step.
+wait_harness_animation_tick :: proc(session: view.Euclid_Runtime_Session) -> bool {
+    started := time.tick_now()
+    for session.julia_service.animation_tick_pending {
+        _ = bridge.publish_available_animation_tick(session.state)
+        if time.duration_seconds(time.tick_since(started)) >= 10 {
+            fmt.eprintln("Harness animation tick commit timed out.")
+            return false
+        }
+        thread.yield()
+    }
+    return true
+}
+
+// Run N fixed steps with joined animation commits, returning false on the first failure.
 run_harness_fixed_steps :: proc(
     session: view.Euclid_Runtime_Session, steps: int) -> bool {
     for _ in 0..<steps {
         if !viewsimulation.run_deterministic_fixed_step(
-           session.state, simulationmodel.FIXED_DT) {
+           session.state, simulationmodel.FIXED_DT) ||
+           !wait_harness_animation_tick(session) {
             return false
         }
     }

@@ -1,6 +1,6 @@
 package uiwidgets
 
-import dyncore "../../../dynview/core"
+import coretext "../../../core/text"
 import geometry "../../../core/geometry"
 import input "../../input"
 import native "../../native"
@@ -13,6 +13,13 @@ import theme "../theme"
 import uisemantics "../semantics"
 
 INPUT_BOX_TEXT_INSET :: f32(4)
+INPUT_BOX_COMPACT_TEXT_INSET :: f32(2)
+
+// Input_Box_Padding selects the shared text inset for an input box.
+Input_Box_Padding :: enum {
+    Default,
+    Compact,
+}
 
 // Input_Box_Run_Kind defines the three homogeneous double-click selection classes.
 Input_Box_Run_Kind :: enum {
@@ -30,12 +37,20 @@ Input_Box_Params :: struct {
     controls: viewmodel.Ui_Node_Id,
     state: ^viewmodel.Ui_Input_Box_State,
     frame: input.Input_Frame,
+    // Zero uses the semantic local ID; remapped controls supply their portable input ID.
+    text_input_id: int,
     focused: bool,
     pointer_routed: bool,
+    defer_semantics: bool,
+    padding: Input_Box_Padding,
+    control_scale: f32,
     column_advance: f32,
+    font_size: f32,
     font: view_font.Font_Face,
     resolver: view_font.Font_Resolver,
     edit_target: Input_Box_Edit_Target,
+    edit_policy: Input_Box_Edit_Policy,
+    multiline: bool,
 }
 
 // Input_Box_Update reports the selected copy range produced by one update.
@@ -48,12 +63,55 @@ Input_Box_Update :: struct {
     tab_requested: bool,
     copied_length: int,
     copied_bytes: [viewmodel.LIBRARY_SEARCH_QUERY_BYTE_CAPACITY]u8,
+    suggestion_accepted: bool,
+    edit_rejected: bool,
 }
 
 // Input_Box_Edit_Target supplies caller-owned bounded text storage.
 Input_Box_Edit_Target :: struct {
     bytes: []u8,
     length: ^int,
+}
+
+// Input_Box_Edit_Range describes one half-open UTF-8 byte interval.
+Input_Box_Edit_Range :: struct {
+    first: int,
+    last: int,
+}
+
+// Input_Box_Text_Layout supplies the visual-row policy shared by caret navigation.
+Input_Box_Text_Layout :: struct {
+    multiline: bool,
+    line_columns: int,
+}
+
+// Input_Box_Edit_Options borrows clipboard text for one frame's edit dispatch.
+Input_Box_Edit_Options :: struct {
+    clipboard_text: string,
+    policy: Input_Box_Edit_Policy,
+    layout: Input_Box_Text_Layout,
+}
+
+// Input_Box_Replacement borrows replacement bytes for one atomic range admission.
+Input_Box_Replacement :: struct {
+    range: Input_Box_Edit_Range,
+    text: string,
+    multiline: bool,
+}
+
+// Input_Box_Visual_Line borrows one wrapped row and its intersected byte selection.
+Input_Box_Visual_Line :: struct {
+    text: string,
+    start: int,
+    selection: Input_Box_Edit_Range,
+}
+
+// Input_Box_Visual_Position maps a grapheme boundary to one wrapped display row.
+Input_Box_Visual_Position :: struct {
+    row: int,
+    column: int,
+    line_start: int,
+    line_end: int,
 }
 
 // Input_Box_Result carries prepared interaction and clipped draw geometry.
@@ -68,59 +126,70 @@ Input_Box_Result :: struct {
     selection: geometry.Rectangle,
     caret: geometry.Rectangle,
     changed: bool,
+    edit_rejected: bool,
     submit_requested: bool,
     tab_requested: bool,
+    suggestion_accepted: bool,
+    unicode_completion: Unicode_Completion,
+    unicode_hint: geometry.Rectangle,
 }
 
-// input_box_clamp_boundary clamps one byte offset to a UTF-8 codepoint boundary.
+// input_box_text_inset resolves the horizontal inset used by every input surface.
+input_box_text_inset :: #force_inline proc(params: Input_Box_Params) -> f32 {
+    scale := f32(1) if params.control_scale <= 0 else params.control_scale
+    if params.padding == .Compact {
+        return INPUT_BOX_COMPACT_TEXT_INSET * scale
+    }
+    return INPUT_BOX_TEXT_INSET * scale
+}
+
+// input_box_clamp_boundary clamps one byte offset to a complete grapheme boundary.
 input_box_clamp_boundary :: proc(text: string, offset: int) -> int {
-    result := clamp(offset, 0, len(text))
-    for result > 0 && result < len(text) &&
-        dyncore.text_is_utf8_trailing_byte(text[result]) {
-        result -= 1
-    }
-    return result
+    return coretext.text_grapheme_clamp_boundary(text, offset)
 }
 
-// input_box_previous_boundary returns the codepoint boundary before one offset.
+// input_box_previous_boundary returns the grapheme boundary before one offset.
 input_box_previous_boundary :: proc(text: string, offset: int) -> int {
-    result := input_box_clamp_boundary(text, offset)
-    if result <= 0 {
-        return 0
-    }
-    result -= 1
-    for result > 0 && dyncore.text_is_utf8_trailing_byte(text[result]) {
-        result -= 1
-    }
-    return result
+    return coretext.text_grapheme_previous_boundary(text, offset)
 }
 
-// input_box_next_boundary returns the codepoint boundary after one offset.
+// input_box_next_boundary returns the grapheme boundary after one offset.
 input_box_next_boundary :: proc(text: string, offset: int) -> int {
-    result := input_box_clamp_boundary(text, offset)
-    if result >= len(text) {
-        return len(text)
-    }
-    return min(len(text), result + max(1,
-        dyncore.text_utf8_sequence_len(text, result)))
+    return coretext.text_grapheme_next_boundary(text, offset)
 }
 
-// input_box_byte_column returns the codepoint column for one byte boundary.
+// input_box_byte_column returns the display-cell column at one byte boundary.
 input_box_byte_column :: #force_inline proc(text: string, offset: int) -> int {
-    boundary := input_box_clamp_boundary(text, offset)
-    return dyncore.text_codepoint_count_span(text, 0, boundary)
+    return coretext.text_grapheme_column(text, offset)
 }
 
-// input_box_column_boundary returns the byte boundary nearest one codepoint column.
+// input_box_column_boundary maps a display-cell column to the nearest cluster edge.
 input_box_column_boundary :: proc(text: string, column: int) -> int {
-    offset := 0
-    for _ in 0..<max(0, column) {
-        if offset >= len(text) {
-            break
-        }
-        offset = input_box_next_boundary(text, offset)
+    return coretext.text_grapheme_boundary_for_column(text, column)
+}
+
+// input_box_multiline_columns derives a bounded visual wrap width from prepared geometry.
+input_box_multiline_columns :: #force_inline proc(params: Input_Box_Params) -> int {
+    if params.column_advance <= 0 {
+        return 1
     }
-    return offset
+    inset := input_box_text_inset(params)
+    return max(1, int(max(0, params.rect.width - inset * 2) /
+        params.column_advance))
+}
+
+// input_box_visual_row_count counts wrapped rows without allocating a line index.
+input_box_visual_row_count :: proc(text: string, columns: int) -> int {
+    count, start := 0, 0
+    for {
+        end, next := input_box_visual_line_range(text, start, columns)
+        count += 1
+        if end == len(text) {
+            return count
+        }
+        start = next
+    }
+    return count
 }
 
 // input_box_reconcile_content resets interaction to newly published borrowed text.
@@ -136,6 +205,7 @@ input_box_reconcile_content :: proc(
         state^.content_revision = revision
         state^.dragging = false
         state^.fixed_selection = false
+        state^.unicode_dismissed = false
         return true
     }
     state^.cursor_byte = input_box_clamp_boundary(text, state^.cursor_byte)
@@ -146,10 +216,24 @@ input_box_reconcile_content :: proc(
 // input_box_move_cursor applies one read-only navigation key and selection policy.
 input_box_move_cursor :: proc(
     state: ^viewmodel.Ui_Input_Box_State, text: string,
-    key: input.Input_Key, extend: bool) {
+    key: input.Input_Key, extend: bool, layout: Input_Box_Text_Layout = {}) {
+    if key == .Up || key == .Down {
+        if !layout.multiline {
+            return
+        }
+        destination := input_box_vertical_destination(
+            state, text, state^.cursor_byte, key, layout.line_columns)
+        input_box_commit_cursor(state, destination, extend)
+        return
+    }
     destination := state^.cursor_byte
     selection_start := min(state^.anchor_byte, state^.cursor_byte)
     selection_end := max(state^.anchor_byte, state^.cursor_byte)
+    line_start, line_end := input_box_line_bounds(text, destination)
+    position := input_box_visual_position(text, destination, layout.line_columns)
+    if layout.multiline && layout.line_columns > 0 {
+        line_start, line_end = position.line_start, position.line_end
+    }
     #partial switch key {
     case .Left:
         destination = selection_start if !extend && selection_start != selection_end else
@@ -158,16 +242,147 @@ input_box_move_cursor :: proc(
         destination = selection_end if !extend && selection_start != selection_end else
             input_box_next_boundary(text, destination)
     case .Home:
-        destination = 0
+        destination = line_start if layout.multiline else 0
     case .End:
-        destination = len(text)
+        destination = line_end if layout.multiline else len(text)
     case:
         return
     }
+    state^.preferred_column_valid = false
+    input_box_commit_cursor(state, destination, extend)
+}
+
+// Commit a navigation destination while preserving an extended selection anchor.
+input_box_commit_cursor :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, destination: int, extend: bool) {
     if !extend {
         state^.anchor_byte = destination
     }
     state^.cursor_byte = destination
+}
+
+// Move between multiline rows while retaining the user's preferred cell column.
+input_box_vertical_destination :: proc(
+    state: ^viewmodel.Ui_Input_Box_State,
+    text: string,
+    destination: int,
+    key: input.Input_Key,
+    line_columns: int) -> int {
+    line_start, line_end := input_box_line_bounds(text, destination)
+    position := input_box_visual_position(text, destination, line_columns)
+    if !state^.preferred_column_valid {
+        state^.preferred_column = position.column if line_columns > 0 else
+            input_box_byte_column(text[line_start:destination],
+                destination - line_start)
+        state^.preferred_column_valid = true
+    }
+    if line_columns > 0 {
+        target_row := position.row - 1 if key == .Up else position.row + 1
+        return input_box_visual_boundary(
+            text, target_row, state^.preferred_column, line_columns)
+    }
+    return input_box_vertical_boundary(
+        text, line_start, line_end, state^.preferred_column,
+        key == .Up)
+}
+
+// input_box_visual_line_range wraps one hard line at the available cell count.
+input_box_visual_line_range :: proc(
+    text: string, start, columns: int) -> (int, int) {
+    cursor, count := start, 0
+    limit := max(columns, 1)
+    for cursor < len(text) && text[cursor] != '\n' && count < limit {
+        cursor = input_box_next_boundary(text, cursor)
+        count += 1
+    }
+    if cursor < len(text) && text[cursor] == '\n' {
+        return cursor, cursor + 1
+    }
+    return cursor, cursor
+}
+
+// input_box_visual_position resolves the wrapped row and cell of a text boundary.
+input_box_visual_position :: proc(
+    text: string, offset, columns: int) -> Input_Box_Visual_Position {
+    boundary := input_box_clamp_boundary(text, offset)
+    start, row := 0, 0
+    for {
+        end, next := input_box_visual_line_range(text, start, columns)
+        if boundary <= end || end == len(text) {
+            return {
+                row = row,
+                column = input_box_byte_column(text[start:boundary],
+                    boundary - start),
+                line_start = start,
+                line_end = end,
+            }
+        }
+        start = next
+        row += 1
+    }
+    return {}
+}
+
+// input_box_visual_boundary maps a wrapped display row and cell back to UTF-8 bytes.
+input_box_visual_boundary :: proc(
+    text: string, target_row, column, columns: int) -> int {
+    if target_row < 0 {
+        return 0
+    }
+    start, row := 0, 0
+    for {
+        end, next := input_box_visual_line_range(text, start, columns)
+        if row == target_row {
+            return start + input_box_column_boundary(text[start:end], column)
+        }
+        if end == len(text) {
+            return len(text)
+        }
+        start = next
+        row += 1
+    }
+    return len(text)
+}
+
+// input_box_line_bounds returns the hard-line range containing one grapheme boundary.
+input_box_line_bounds :: proc(text: string, offset: int) -> (int, int) {
+    boundary := input_box_clamp_boundary(text, offset)
+    first, last := boundary, boundary
+    for first > 0 && text[first - 1] != '\n' {
+        first -= 1
+    }
+    for last < len(text) && text[last] != '\n' {
+        last += 1
+    }
+    return first, last
+}
+
+// input_box_vertical_boundary retains a display column while moving between hard lines.
+input_box_vertical_boundary :: proc(
+    text: string, line_start, line_end, column: int, up: bool) -> int {
+    target_start, target_end := line_start, line_end
+    if up {
+        if line_start == 0 {
+            return line_start + input_box_column_boundary(
+                text[line_start:line_end], column)
+        }
+        target_end = line_start - 1
+        target_start = target_end
+        for target_start > 0 && text[target_start - 1] != '\n' {
+            target_start -= 1
+        }
+    } else {
+        if line_end == len(text) {
+            return line_end
+        }
+        target_start = line_end + 1
+        target_end = target_start
+        for target_end < len(text) && text[target_end] != '\n' {
+            target_end += 1
+        }
+    }
+    return target_start + input_box_column_boundary(
+        text[target_start:target_end], column)
 }
 
 // input_box_apply_keyboard updates read-only navigation and reports copy intent.
@@ -198,43 +413,128 @@ input_box_apply_keyboard :: proc(
     return result
 }
 
-// input_box_replace_selection replaces the selected bytes without splitting UTF-8.
-input_box_replace_selection :: proc(
+// input_box_replace_range admits a complete UTF-8 replacement under its line policy.
+input_box_replace_range :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
-    replacement: string) -> bool {
+    edit: Input_Box_Replacement, result: ^Input_Box_Update = nil) -> bool {
+    range := edit.range
+    replacement := edit.text
     if state == nil || target.length == nil {
         return false
     }
-    text_length := clamp(target.length^, 0, len(target.bytes))
-    text := string(target.bytes[:text_length])
-    first := min(input_box_clamp_boundary(text, state^.anchor_byte),
-        input_box_clamp_boundary(text, state^.cursor_byte))
-    last := max(input_box_clamp_boundary(text, state^.anchor_byte),
-        input_box_clamp_boundary(text, state^.cursor_byte))
-    available := len(target.bytes) - (text_length - (last - first))
-    inserted := min(len(replacement), max(0, available))
-    for inserted > 0 && inserted < len(replacement) &&
-        dyncore.text_is_utf8_trailing_byte(replacement[inserted]) {
-        inserted -= 1
-    }
-    if first == last && inserted == 0 {
+    if target.length^ < 0 || target.length^ > len(target.bytes) {
+        if result != nil {
+            result^.edit_rejected = true
+        }
         return false
     }
-    tail_length := text_length - last
-    copy(target.bytes[first + inserted:first + inserted + tail_length],
-        target.bytes[last:text_length])
-    copy(target.bytes[first:first + inserted], transmute([]u8)replacement[:inserted])
-    target.length^ = first + inserted + tail_length
-    state^.cursor_byte = first + inserted
-    state^.anchor_byte = state^.cursor_byte
-    return first != last || inserted > 0
+    text_length := target.length^
+    text := string(target.bytes[:text_length])
+    if !input_box_edit_is_admissible(text, range, replacement, edit.multiline) {
+        if result != nil {
+            result^.edit_rejected = true
+        }
+        return false
+    }
+    final_length := text_length - (range.last - range.first) + len(replacement)
+    if final_length > len(target.bytes) {
+        if result != nil {
+            result^.edit_rejected = true
+        }
+        return false
+    }
+    return input_box_commit_replacement(
+        state, target, range, replacement, final_length)
 }
 
-// input_box_delete_selection removes a selection or one adjacent codepoint.
+// input_box_edit_is_admissible validates source, range, UTF-8, and field policy.
+input_box_edit_is_admissible :: proc(
+    text: string, range: Input_Box_Edit_Range, replacement: string,
+    multiline := false) -> bool {
+    return utf8.valid_string(text) && utf8.valid_string(replacement) &&
+        range.first >= 0 && range.last >= range.first && range.last <= len(text) &&
+        input_box_clamp_boundary(text, range.first) == range.first &&
+        input_box_clamp_boundary(text, range.last) == range.last &&
+        (multiline && input_box_multiline_bytes_are_valid(replacement) ||
+         !multiline && !input_box_edit_contains_line_break(replacement))
+}
+
+// input_box_multiline_bytes_are_valid rejects non-normalized line breaks and NUL.
+input_box_multiline_bytes_are_valid :: proc(text: string) -> bool {
+    for codepoint in text {
+        if codepoint == '\r' || codepoint == 0 {
+            return false
+        }
+    }
+    return true
+}
+
+// input_box_commit_replacement applies one admitted bounded edit and updates selection.
+input_box_commit_replacement :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
+    range: Input_Box_Edit_Range, replacement: string, final_length: int) -> bool {
+    text := string(target.bytes[:target.length^])
+    tail_length := len(text) - range.last
+    changed := text[range.first:range.last] != replacement
+    copy(target.bytes[range.first + len(replacement):
+        range.first + len(replacement) + tail_length],
+        target.bytes[range.last:len(text)])
+    copy(target.bytes[range.first:range.first + len(replacement)],
+        transmute([]u8)replacement)
+    target.length^ = final_length
+    state^.cursor_byte = range.first + len(replacement)
+    state^.anchor_byte = state^.cursor_byte
+    if changed {
+        state^.unicode_dismissed = false
+    }
+    return changed
+}
+
+// input_box_edit_contains_line_break rejects single-line field replacements.
+input_box_edit_contains_line_break :: proc(text: string) -> bool {
+    for codepoint in text {
+        if codepoint == '\r' || codepoint == '\n' {
+            return true
+        }
+    }
+    return false
+}
+
+// input_box_replace_selection replaces the selected grapheme range atomically.
+input_box_replace_selection :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
+    replacement: string, result: ^Input_Box_Update = nil,
+    multiline := false) -> bool {
+    if target.length == nil || state == nil {
+        return false
+    }
+    if target.length^ < 0 || target.length^ > len(target.bytes) {
+        if result != nil {
+            result^.edit_rejected = true
+        }
+        return false
+    }
+    first := min(state^.anchor_byte, state^.cursor_byte)
+    last := max(state^.anchor_byte, state^.cursor_byte)
+    return input_box_replace_range(state, target, {
+        range = {first, last},
+        text = replacement,
+        multiline = multiline,
+    }, result)
+}
+
+// input_box_delete_selection removes a selection or one adjacent grapheme.
 input_box_delete_selection :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
-    backwards: bool) -> bool {
-    text := string(target.bytes[:clamp(target.length^, 0, len(target.bytes))])
+    backwards: bool, result: ^Input_Box_Update) -> bool {
+    if state == nil || target.length == nil {
+        return false
+    }
+    if target.length^ < 0 || target.length^ > len(target.bytes) {
+        result^.edit_rejected = true
+        return false
+    }
+    text := string(target.bytes[:target.length^])
     first := min(state^.anchor_byte, state^.cursor_byte)
     last := max(state^.anchor_byte, state^.cursor_byte)
     if first == last {
@@ -244,9 +544,9 @@ input_box_delete_selection :: proc(
             last = input_box_next_boundary(text, last)
         }
     }
-    state^.anchor_byte = first
-    state^.cursor_byte = last
-    return input_box_replace_selection(state, target, "")
+    return input_box_replace_range(state, target, {
+        range = {first, last},
+    }, result)
 }
 
 // input_box_capture_selection copies the current selected bytes into an update.
@@ -265,8 +565,8 @@ input_box_capture_selection :: proc(
 // input_box_apply_edit_control handles one supported control-key edit chord.
 input_box_apply_edit_control :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
-    event: input.Input_Event, clipboard_text: string,
-    result: ^Input_Box_Update) -> bool {
+    event: input.Input_Event, result: ^Input_Box_Update,
+    options: Input_Box_Edit_Options) -> bool {
     if event.key == .A {
         state^.anchor_byte = 0
         state^.cursor_byte = target.length^
@@ -274,11 +574,23 @@ input_box_apply_edit_control :: proc(
         input_box_capture_selection(state, target, result)
         if event.key == .X && result^.copy_requested {
             result^.changed = input_box_delete_selection(
-                state, target, false) || result^.changed
+                state, target, false, result) || result^.changed
         }
     } else if event.key == .V {
+        replacement := options.clipboard_text
+        normalized: [4096]u8
+        if options.layout.multiline {
+            normalized_replacement, valid := input_box_normalize_line_endings(
+                options.clipboard_text, normalized[:])
+            if !valid {
+                result^.edit_rejected = true
+                return true
+            }
+            replacement = normalized_replacement
+        }
         result^.changed = input_box_replace_selection(
-            state, target, clipboard_text) || result^.changed
+            state, target, replacement, result, options.layout.multiline) ||
+            result^.changed
     } else {
         return false
     }
@@ -288,20 +600,90 @@ input_box_apply_edit_control :: proc(
 // input_box_apply_edit_event applies one text or keyboard event to bounded storage.
 input_box_apply_edit_event :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
-    event: input.Input_Event, clipboard_text: string,
-    result: ^Input_Box_Update) {
+    event: input.Input_Event, result: ^Input_Box_Update,
+    options: Input_Box_Edit_Options) {
+    multiline := options.layout.multiline
     if event.kind == .Text {
-        encoded, count := utf8.encode_rune(event.codepoint)
+        if multiline && event.codepoint == 0 {
+            result^.edit_rejected = true
+            return
+        }
+        codepoint := '\n' if multiline && event.codepoint == '\r' else
+            event.codepoint
+        encoded, count := utf8.encode_rune(codepoint)
         result^.changed = input_box_replace_selection(
-            state, target, string(encoded[:count])) || result^.changed
+            state, target, string(encoded[:count]), result,
+            multiline) || result^.changed
+        return
+    }
+    if event.kind == .Text_Preedit {
+        input_box_update_preedit(state, target, event)
+        return
+    }
+    if event.kind == .Text_Cancel {
+        input_box_clear_preedit(state)
+        return
+    }
+    if event.kind == .Text_Commit {
+        input_box_apply_commit_event(state, target, event, result, multiline)
         return
     }
     if event.kind != .Press && event.kind != .Repeat {
         return
     }
+    input_box_apply_key_edit(state, target, event, result, options)
+}
+
+// input_box_apply_commit_event replaces the active selection atomically.
+input_box_apply_commit_event :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
+    event: input.Input_Event, result: ^Input_Box_Update,
+    multiline: bool) {
+    if int(event.text_length) > len(event.text) {
+        result^.edit_rejected = true
+        return
+    }
+    payload := event
+    replacement := input.input_event_text_payload(&payload)
+    normalized: [4096]u8
+    if multiline {
+        normalized_replacement, valid := input_box_normalize_line_endings(
+            replacement, normalized[:])
+        if !valid {
+            result^.edit_rejected = true
+            input_box_clear_preedit(state)
+            return
+        }
+        replacement = normalized_replacement
+    }
+    range: Input_Box_Edit_Range = {
+        first = min(state^.anchor_byte, state^.cursor_byte),
+        last = max(state^.anchor_byte, state^.cursor_byte),
+    }
+    if state^.preedit_active {
+        if state^.preedit_content_revision != state^.content_revision {
+            result^.edit_rejected = true
+            input_box_clear_preedit(state)
+            return
+        }
+        range = {state^.preedit_replace_start, state^.preedit_replace_end}
+    }
+    input_box_clear_preedit(state)
+    result^.changed = input_box_replace_range(state, target, {
+        range = range,
+        text = replacement,
+        multiline = multiline,
+    }, result) || result^.changed
+}
+
+// input_box_apply_key_edit applies one ordinary editable keyboard event.
+input_box_apply_key_edit :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
+    event: input.Input_Event, result: ^Input_Box_Update,
+    options: Input_Box_Edit_Options) {
     control := .Control in event.modifiers
     if control && input_box_apply_edit_control(
-        state, target, event, clipboard_text, result) {
+        state, target, event, result, options) {
         return
     }
     if control {
@@ -309,29 +691,126 @@ input_box_apply_edit_event :: proc(
     }
     if event.key == .Backspace || event.key == .Delete {
         result^.changed = input_box_delete_selection(
-            state, target, event.key == .Backspace) || result^.changed
+            state, target, event.key == .Backspace, result) || result^.changed
     } else if event.key == .Enter {
-        result^.submit_requested = true
+        if options.layout.multiline {
+            result^.changed = input_box_replace_selection(
+                state, target, "\n", result, true) || result^.changed
+        } else {
+            result^.submit_requested = true
+        }
     } else if event.key == .Tab {
         result^.tab_requested = true
     } else {
         text := string(target.bytes[:target.length^])
         input_box_move_cursor(
-            state, text, event.key, .Shift in event.modifiers)
+            state, text, event.key, .Shift in event.modifiers, options.layout)
     }
+}
+
+// input_box_normalize_line_endings converts CR and CRLF to LF in bounded storage.
+input_box_normalize_line_endings :: proc(
+    source: string, destination: []u8) -> (string, bool) {
+    written := 0
+    for index := 0; index < len(source); index += 1 {
+        value := source[index]
+        if value == '\r' {
+            if index + 1 < len(source) && source[index + 1] == '\n' {
+                index += 1
+            }
+            value = '\n'
+        }
+        if value == 0 {
+            return "", false
+        }
+        if written >= len(destination) {
+            return "", false
+        }
+        destination[written] = value
+        written += 1
+    }
+    return string(destination[:written]), true
+}
+
+// input_box_clear_preedit discards composition without changing committed text.
+input_box_clear_preedit :: proc(state: ^viewmodel.Ui_Input_Box_State) {
+    if state == nil {
+        return
+    }
+    state^.preedit_active = false
+    state^.preedit_length = 0
+}
+
+// input_box_preedit_byte_offset maps an SDL codepoint offset into UTF-8 storage.
+input_box_preedit_byte_offset :: proc(text: string, codepoints: int) -> int {
+    if codepoints <= 0 {
+        return 0
+    }
+    offset, remaining := 0, codepoints
+    for offset < len(text) && remaining > 0 {
+        _, width := utf8.decode_rune(text[offset:])
+        offset += width
+        remaining -= 1
+    }
+    return offset
+}
+
+// input_box_update_preedit retains one bounded composition snapshot separately.
+input_box_update_preedit :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
+    event: input.Input_Event) {
+    payload := event
+    if state == nil || target.length == nil ||
+        int(event.text_length) > len(state^.preedit) ||
+        !utf8.valid_string(input.input_event_text_payload(&payload)) {
+        return
+    }
+    if event.text_length == 0 {
+        input_box_clear_preedit(state)
+        return
+    }
+    if !state^.preedit_active {
+        state^.preedit_replace_start = min(state^.anchor_byte, state^.cursor_byte)
+        state^.preedit_replace_end = max(state^.anchor_byte, state^.cursor_byte)
+        state^.preedit_content_revision = state^.content_revision
+        state^.preedit_active = true
+    }
+    preedit_text := input.input_event_text_payload(&payload)
+    copy(state^.preedit[:len(preedit_text)], transmute([]u8)preedit_text)
+    state^.preedit_length = int(event.text_length)
+    preedit := string(state^.preedit[:state^.preedit_length])
+    rune_count := utf8.rune_count(preedit)
+    start_codepoint := clamp(int(event.preedit_start), 0, rune_count)
+    selection_count := clamp(
+        int(event.preedit_length), 0, rune_count - start_codepoint)
+    start := input_box_clamp_boundary(
+        preedit, input_box_preedit_byte_offset(preedit, start_codepoint))
+    end_offset := input_box_preedit_byte_offset(
+        preedit, start_codepoint + selection_count)
+    end := input_box_clamp_boundary(preedit, end_offset)
+    state^.preedit_selection_start = start
+    state^.preedit_selection_end = end
 }
 
 // input_box_apply_edit_keyboard mutates caller-owned text from one ordered frame.
 input_box_apply_edit_keyboard :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
-    frame: input.Input_Frame, clipboard_text: string = "") -> Input_Box_Update {
+    frame: input.Input_Frame,
+    options: Input_Box_Edit_Options = {}) -> Input_Box_Update {
     result: Input_Box_Update
     if state == nil || target.length == nil {
         return result
     }
     for event in frame.events {
-        input_box_apply_edit_event(
-            state, target, event, clipboard_text, &result)
+        composing := state^.preedit_active
+        if input.input_event_composition_owns_key(event, &composing) {
+            continue
+        }
+        if input_box_apply_completion_event(
+            state, target, event, options.policy, &result) {
+            continue
+        }
+        input_box_apply_edit_event(state, target, event, &result, options)
     }
     return result
 }
@@ -358,16 +837,79 @@ input_box_apply_focused_input :: proc(
     if input_box_frame_requests_paste(params.frame) {
         clipboard_text = input.input_get_clipboard_text()
     }
+    policy := params.edit_policy
+    policy.unicode_completion = input_box_unicode_enabled(params)
+    filtered_events: [input.INPUT_EVENT_CAPACITY]input.Input_Event
+    routed_frame := params.frame
+    routed_frame.events = input_box_routed_text_events(params, filtered_events[:])
     update := input_box_apply_edit_keyboard(
-        params.state, params.edit_target, params.frame, clipboard_text)
+        params.state, params.edit_target, routed_frame, {
+            clipboard_text = clipboard_text,
+            policy = policy,
+            layout = {params.multiline, input_box_multiline_columns(params)},
+        })
     resolved^.descriptor.text = string(
         params.edit_target.bytes[:params.edit_target.length^])
     return update
 }
 
+// Filter text deliveries to this input box using caller-owned frame scratch.
+input_box_routed_text_events :: proc(
+    params: Input_Box_Params,
+    filtered_events: []input.Input_Event) -> []input.Input_Event {
+    filtered_count := 0
+    target_id := params.text_input_id if params.text_input_id != 0 else
+        int(params.descriptor.id.local_id)
+    for event in params.frame.events {
+        if event.kind == .Text || event.kind == .Text_Commit ||
+            event.kind == .Text_Preedit || event.kind == .Text_Cancel {
+            target := event.text_target
+            if target.kind != .None &&
+                (target.kind != .Input_Box ||
+                 target.id != target_id) {
+                continue
+            }
+        }
+        filtered_events[filtered_count] = event
+        filtered_count += 1
+    }
+    return filtered_events[:filtered_count]
+}
+
+// input_box_copy_focused_selection publishes one bounded copy result.
+input_box_copy_focused_selection :: proc(
+    params: Input_Box_Params, update: ^Input_Box_Update) {
+    if !update^.copy_requested {
+        return
+    }
+    copied := params.descriptor.text[update^.copy_start:update^.copy_end]
+    if update^.copied_length > 0 {
+        copied = string(update^.copied_bytes[:update^.copied_length])
+    }
+    input.input_set_clipboard_text(copied)
+}
+
+// input_box_merge_focused_update combines ordered keyboard results with semantic edits.
+input_box_merge_focused_update :: proc(
+    update: ^Input_Box_Update, focused: Input_Box_Update) {
+    update^.changed = update^.changed || focused.changed
+    update^.edit_rejected = update^.edit_rejected || focused.edit_rejected
+    update^.submit_requested = focused.submit_requested
+    update^.tab_requested = focused.tab_requested
+    update^.suggestion_accepted = focused.suggestion_accepted
+    if focused.copy_requested {
+        update^.copy_start = focused.copy_start
+        update^.copy_end = focused.copy_end
+        update^.copy_requested = true
+        update^.copied_length = focused.copied_length
+        update^.copied_bytes = focused.copied_bytes
+    }
+}
+
 // input_box_apply_semantic_text consumes copied native edits through owner storage.
 input_box_apply_semantic_text :: proc(
-    params: Input_Box_Params, resolved: ^Input_Box_Params) -> bool {
+    params: Input_Box_Params, resolved: ^Input_Box_Params,
+    update: ^Input_Box_Update) -> bool {
     if params.semantic_focus == nil || params.edit_target.length == nil ||
        params.descriptor.mode != .Editable {
         return false
@@ -386,13 +928,18 @@ input_box_apply_semantic_text :: proc(
                 text, int(command.selection_focus))
         } else if command.kind == .Replace_Selected_Text ||
                   command.kind == .Replace_Text {
-            if command.kind == .Replace_Text {
-                params.state^.anchor_byte = 0
-                params.state^.cursor_byte = len(text)
-            }
             replacement := string(command.payload[:command.payload_length])
-            changed = input_box_replace_selection(
-                params.state, params.edit_target, replacement) || changed
+            if command.kind == .Replace_Text {
+                changed = input_box_replace_range(params.state, params.edit_target, {
+                    range = {0, len(text)},
+                    text = replacement,
+                    multiline = params.multiline,
+                }, update) || changed
+            } else {
+                changed = input_box_replace_selection(
+                        params.state, params.edit_target, replacement, update,
+                        params.multiline) || changed
+            }
         }
     }
     resolved^.descriptor.text = string(
@@ -402,12 +949,33 @@ input_box_apply_semantic_text :: proc(
 
 // input_box_hit_boundary maps one screen x coordinate to a borrowed-text boundary.
 input_box_hit_boundary :: proc(params: Input_Box_Params, x: f32) -> int {
+    if params.multiline {
+        return input_box_multiline_hit_boundary(
+            params, x, params.frame.mouse_position.y)
+    }
     if params.column_advance <= 0 {
         return 0
     }
-    local_x := x - params.rect.x - INPUT_BOX_TEXT_INSET + params.state^.scroll_x
+    local_x := x - params.rect.x - input_box_text_inset(params) +
+        params.state^.scroll_x
     column := int(max(f32(0), local_x) / params.column_advance + 0.5)
     return input_box_column_boundary(params.descriptor.text, column)
+}
+
+// input_box_multiline_hit_boundary maps one pointer sample to a wrapped text boundary.
+input_box_multiline_hit_boundary :: proc(
+    params: Input_Box_Params, x, y: f32) -> int {
+    inner_y := params.rect.y + input_box_text_inset(params)
+    line_height := max(params.font_size, f32(1))
+    row := max(0, int((y - inner_y) / line_height + params.state^.scroll_y))
+    inset := input_box_text_inset(params)
+    column := 0
+    if params.column_advance > 0 {
+        column = int(max(0, x - params.rect.x - inset) /
+            params.column_advance + 0.5)
+    }
+    return input_box_visual_boundary(
+        params.descriptor.text, row, column, input_box_multiline_columns(params))
 }
 
 // input_box_run_kind classifies a codepoint into a word, space, or punctuation run.
@@ -464,8 +1032,13 @@ input_box_begin_selection :: proc(params: Input_Box_Params) {
         state^.anchor_byte = 0
         state^.cursor_byte = len(params.descriptor.text)
     } else if clicks == 2 {
+        if params.multiline {
+            input_box_select_run(params.state, params.descriptor.text,
+                input_box_hit_boundary(params, params.frame.mouse_position.x))
+            return
+        }
         local_x := params.frame.mouse_position.x - params.rect.x -
-            INPUT_BOX_TEXT_INSET + state^.scroll_x
+            input_box_text_inset(params) + state^.scroll_x
         column := 0
         if params.column_advance > 0 {
             column = int(max(f32(0), local_x) / params.column_advance)
@@ -487,7 +1060,11 @@ input_box_update_pointer :: proc(
     owns := owner^.active && owner^.kind == .Input_Box && owner^.id == press_id
     if params.pointer_routed && hovered && input_frame_left_pressed(params.frame) &&
         !owner^.active {
-        owner^ = {active = true, kind = .Input_Box, id = press_id}
+        owner^ = {
+            active = true,
+            kind = .Input_Box,
+            id = press_id,
+        }
         input_box_begin_selection(params)
         owns = true
     }
@@ -509,8 +1086,17 @@ input_box_update_pointer :: proc(
 // input_box_reveal_cursor clamps horizontal scrolling around the active caret.
 input_box_reveal_cursor :: proc(
     params: Input_Box_Params, align_end: bool) {
-    visible_width := max(f32(0), params.rect.width - INPUT_BOX_TEXT_INSET * 2)
+    if params.multiline {
+        input_box_reveal_multiline_cursor(params)
+        return
+    }
+    inset := input_box_text_inset(params)
+    visible_width := max(f32(0), params.rect.width - inset * 2)
     text := params.descriptor.text
+    if input_box_unicode_enabled(params) &&
+        len(input_box_unicode_candidate(params.state, text).text) > 0 {
+        visible_width -= params.column_advance * 4
+    }
     total_width := f32(input_box_byte_column(text, len(text))) * params.column_advance
     maximum := max(f32(0), total_width - visible_width + 1)
     cursor_x := f32(input_box_byte_column(
@@ -525,35 +1111,112 @@ input_box_reveal_cursor :: proc(
     params.state^.scroll_x = clamp(params.state^.scroll_x, 0, maximum)
 }
 
-// input_box_prepare updates one read-only field and builds its draw geometry.
+// input_box_reveal_multiline_cursor keeps the active visual row inside the editor.
+input_box_reveal_multiline_cursor :: proc(params: Input_Box_Params) {
+    columns := input_box_multiline_columns(params)
+    position := input_box_visual_position(
+        params.descriptor.text, params.state^.cursor_byte, columns)
+    line_height := max(params.font_size, f32(1))
+    visible_rows := max(1, int((params.rect.height -
+        input_box_text_inset(params) * 2) / line_height))
+    maximum := input_box_multiline_scroll_max(params, visible_rows, columns)
+    if f32(position.row) < params.state^.scroll_y {
+        params.state^.scroll_y = f32(position.row)
+    } else if position.row >= int(params.state^.scroll_y) + visible_rows {
+        params.state^.scroll_y = f32(position.row - visible_rows + 1)
+    }
+    params.state^.scroll_y = clamp(params.state^.scroll_y, 0, f32(maximum))
+}
+
+// input_box_multiline_scroll_max bounds scrolling to the prepared text extent.
+input_box_multiline_scroll_max :: proc(
+    params: Input_Box_Params, visible_rows, columns: int) -> int {
+    return max(0, input_box_visual_row_count(
+        params.descriptor.text, columns) - visible_rows)
+}
+
+// input_box_frame_moves_caret identifies keyboard events that need caret reveal.
+input_box_frame_moves_caret :: proc(frame: input.Input_Frame) -> bool {
+    for event in frame.events {
+        if event.kind != .Press && event.kind != .Repeat {
+            continue
+        }
+        if event.key == .Left || event.key == .Right || event.key == .Up ||
+            event.key == .Down || event.key == .Home || event.key == .End {
+            return true
+        }
+    }
+    return false
+}
+
+// input_box_prepare applies routed edits and publishes current text and draw geometry.
 input_box_prepare :: proc(
     params: Input_Box_Params,
     owner: ^viewmodel.Ui_Press_Owner_State) -> Input_Box_Result {
     resolved := params
     changed := input_box_reconcile_content(
         params.state, params.descriptor.text, params.descriptor.content_revision)
-    semantic_changed := input_box_apply_semantic_text(params, &resolved)
+    if !params.focused {
+        input_box_clear_preedit(params.state)
+    }
+    update: Input_Box_Update
+    semantic_changed := input_box_apply_semantic_text(
+        params, &resolved, &update)
+    if semantic_changed {
+        resolved.edit_policy.end_suggestion = ""
+    }
     hovered := geometry.rectangle_contains(params.rect,
         {params.frame.mouse_position.x, params.frame.mouse_position.y})
     input_box_update_pointer(resolved, hovered, owner)
-    update: Input_Box_Update
     if params.focused {
-        update = input_box_apply_focused_input(resolved, &resolved)
-        if update.copy_requested {
-            copied := params.descriptor.text[update.copy_start:update.copy_end]
-            if update.copied_length > 0 {
-                copied = string(update.copied_bytes[:update.copied_length])
-            }
-            input.input_set_clipboard_text(copied)
-        }
+        focused_update := input_box_apply_focused_input(resolved, &resolved)
+        input_box_copy_focused_selection(resolved, &focused_update)
+        input_box_merge_focused_update(&update, focused_update)
     }
-    input_box_reveal_cursor(resolved, changed)
+    input_box_update_multiline_scroll(params, hovered)
+    if !params.multiline || update.changed || semantic_changed ||
+        input_box_frame_moves_caret(params.frame) {
+        input_box_reveal_cursor(resolved, changed)
+    }
+    return input_box_prepare_result(resolved, owner, hovered, update, semantic_changed)
+}
+
+// Publish geometry, edit feedback, and final semantics from the resolved text state.
+input_box_prepare_result :: proc(
+    resolved: Input_Box_Params, owner: ^viewmodel.Ui_Press_Owner_State,
+    hovered: bool, update: Input_Box_Update,
+    semantic_changed: bool) -> Input_Box_Result {
     result := input_box_draw_result(resolved, hovered)
     result.changed = update.changed || semantic_changed
+    result.edit_rejected = update.edit_rejected
     result.submit_requested = update.submit_requested
     result.tab_requested = update.tab_requested
-    input_box_publish_semantics(resolved, owner, &result)
+    result.suggestion_accepted = update.suggestion_accepted
+    if !resolved.defer_semantics {
+        input_box_publish_semantics(resolved, owner, &result)
+    }
     return result
+}
+
+// Clamp wheel scrolling to the bounded visual rows without changing the caret.
+input_box_update_multiline_scroll :: proc(params: Input_Box_Params, hovered: bool) {
+    if !params.multiline || !hovered || params.frame.mouse_wheel_delta == 0 {
+        return
+    }
+    visible_rows := max(1, int((params.rect.height -
+        input_box_text_inset(params) * 2) / max(params.font_size, f32(1))))
+    params.state^.scroll_y = max(0, params.state^.scroll_y -
+        params.frame.mouse_wheel_delta * 3)
+    params.state^.scroll_y = min(params.state^.scroll_y,
+        f32(input_box_multiline_scroll_max(params,
+            visible_rows, input_box_multiline_columns(params))))
+}
+
+// input_box_publish_prepared_semantics publishes a control after its parent nodes exist.
+input_box_publish_prepared_semantics :: proc(
+    params: Input_Box_Params, owner: ^viewmodel.Ui_Press_Owner_State,
+    result: ^Input_Box_Result) {
+    input_box_publish_semantics(params, owner, result)
 }
 
 // input_box_result_descriptor projects current bounded selection into the descriptor.
@@ -571,36 +1234,102 @@ input_box_result_descriptor :: proc(params: Input_Box_Params) ->
 input_box_draw_result :: proc(
     params: Input_Box_Params, hovered: bool) -> Input_Box_Result {
     inner := params.rect
-    inner.x += INPUT_BOX_TEXT_INSET
-    inner.width = max(f32(0), inner.width - INPUT_BOX_TEXT_INSET * 2)
-    start := min(params.state^.anchor_byte, params.state^.cursor_byte)
-    end := max(params.state^.anchor_byte, params.state^.cursor_byte)
-    text := params.descriptor.text
-    start_x := f32(input_box_byte_column(text, start)) * params.column_advance
-    end_x := f32(input_box_byte_column(text, end)) * params.column_advance
-    caret_x := f32(input_box_byte_column(
-        text, params.state^.cursor_byte)) * params.column_advance
-    text_y := params.rect.y + (params.rect.height - theme.TREE_FONT_SIZE) * 0.5
+    inset := input_box_text_inset(params)
+    inner.x += inset
+    inner.width = max(f32(0), inner.width - inset * 2)
+    if params.multiline {
+        inner.y += inset
+        inner.height = max(0, inner.height - inset * 2)
+    }
+    candidate: Unicode_Completion
+    if input_box_unicode_enabled(params) {
+        candidate = input_box_unicode_candidate(params.state, params.descriptor.text)
+        if len(candidate.text) > 0 {
+            inner.width -= params.column_advance * 4
+        }
+    }
     descriptor := input_box_result_descriptor(params)
-    selection := geometry.Rectangle{inner.x + start_x - params.state^.scroll_x,
-        text_y, end_x - start_x, theme.TREE_FONT_SIZE}
-    caret := geometry.Rectangle{inner.x + caret_x - params.state^.scroll_x,
-        text_y, 1, theme.TREE_FONT_SIZE}
-    control := viewmodel.Ui_Control_Geometry{
-        geometry.Rectangle(params.rect), geometry.Rectangle(params.clip_rect)}
-    return {hovered = hovered, focused = params.focused,
-        control_geometry = control, descriptor = descriptor,
-        text_geometry = {
-            control = control,
-            caret = geometry.Rectangle(caret),
-            selection = geometry.Rectangle(selection),
-            cursor_column = input_box_byte_column(
-                descriptor.text, descriptor.cursor_byte),
-            anchor_column = input_box_byte_column(
-                descriptor.text, descriptor.anchor_byte),
-        }, inner = inner,
+    text_geometry := input_box_text_geometry(params, inner, descriptor)
+    caret := text_geometry.caret
+    return {
+        hovered = hovered,
+        focused = params.focused,
+        control_geometry = text_geometry.control,
+        descriptor = descriptor,
+        text_geometry = text_geometry,
+        inner = inner,
         text_x = inner.x - params.state^.scroll_x,
-        selection = selection, caret = caret}
+        selection = text_geometry.selection,
+        caret = caret,
+        unicode_completion = candidate,
+        unicode_hint = {
+            caret.x + params.column_advance * 0.5,
+            caret.y,
+            params.column_advance * 3,
+            caret.height,
+        },
+    }
+}
+
+// input_box_text_geometry projects one UTF-8 selection into scrolled cell geometry.
+input_box_text_geometry :: proc(
+    params: Input_Box_Params, inner: geometry.Rectangle,
+    descriptor: viewmodel.Ui_Editable_Text_Descriptor) ->
+        viewmodel.Ui_Editable_Text_Geometry {
+    cursor := input_box_byte_column(descriptor.text, descriptor.cursor_byte)
+    anchor := input_box_byte_column(descriptor.text, descriptor.anchor_byte)
+    start_x := f32(min(cursor, anchor)) * params.column_advance
+    width := f32(abs(cursor - anchor)) * params.column_advance
+    font_size := theme.TREE_FONT_SIZE if params.font_size <= 0 else params.font_size
+    if params.multiline {
+        return input_box_multiline_text_geometry(params, inner, descriptor, font_size)
+    }
+    text_y := params.rect.y + (params.rect.height - font_size) * 0.5
+    return {
+        control = {params.rect, params.clip_rect},
+        caret = {
+            inner.x + f32(cursor) * params.column_advance - params.state^.scroll_x,
+            text_y,
+            1,
+            font_size,
+        },
+        selection = {
+            inner.x + start_x - params.state^.scroll_x,
+            text_y,
+            width,
+            font_size,
+        },
+        cursor_column = cursor,
+        anchor_column = anchor,
+    }
+}
+
+// input_box_multiline_text_geometry projects the active caret and same-line selection.
+input_box_multiline_text_geometry :: proc(
+    params: Input_Box_Params, inner: geometry.Rectangle,
+    descriptor: viewmodel.Ui_Editable_Text_Descriptor,
+    line_height: f32) -> viewmodel.Ui_Editable_Text_Geometry {
+    columns := input_box_multiline_columns(params)
+    cursor := input_box_visual_position(
+        descriptor.text, descriptor.cursor_byte, columns)
+    anchor := input_box_visual_position(
+        descriptor.text, descriptor.anchor_byte, columns)
+    x := inner.x + f32(cursor.column) * params.column_advance
+    y := inner.y + (f32(cursor.row) - params.state^.scroll_y) * line_height
+    selection: geometry.Rectangle
+    if cursor.row == anchor.row {
+        start_column := min(cursor.column, anchor.column)
+        end_column := max(cursor.column, anchor.column)
+        selection = {inner.x + f32(start_column) * params.column_advance, y,
+            f32(end_column - start_column) * params.column_advance, line_height}
+    }
+    return {
+        control = {params.rect, params.clip_rect},
+        caret = {x, y, 1, line_height},
+        selection = selection,
+        cursor_column = cursor.column,
+        anchor_column = anchor.column,
+    }
 }
 
 // Publish one semantic text-run child beneath its editable input control.
@@ -611,8 +1340,10 @@ input_box_publish_text_run :: proc(
         return
     }
     _ = uisemantics.semantic_register_control(params.semantic_focus, {
-        id = descriptor.text_run_id, parent = descriptor.id,
-        role = .Text_Run, states = {.Visible, .Enabled},
+        id = descriptor.text_run_id,
+        parent = descriptor.id,
+        role = .Text_Run,
+        states = {.Visible, .Enabled},
         region = descriptor.region,
         traversal_order = descriptor.traversal_order,
         bounds = result.inner,
@@ -630,20 +1361,24 @@ input_box_publish_semantics :: proc(
     if params.semantic_focus == nil || descriptor.id == {} {
         return
     }
-    states := viewmodel.Ui_Node_State{.Visible, .Enabled, .Focusable, .Tab_Stop}
+    states: viewmodel.Ui_Node_State = {.Visible, .Enabled, .Focusable, .Tab_Stop}
     if descriptor.mode == .Read_Only {
         states += {.Read_Only}
     }
     _ = uisemantics.semantic_register_control(params.semantic_focus, {
-        id = descriptor.id, parent = descriptor.parent,
-        controls = params.controls, role = .Input,
+        id = descriptor.id,
+        parent = descriptor.parent,
+        controls = params.controls,
+        role = .Input,
         states = states,
         actions = {.Focus, .Replace_Selected_Text, .Set_Text_Selection},
         region = descriptor.region,
         traversal_order = descriptor.traversal_order,
         bounds = result^.text_geometry.control.bounds,
         clip_bounds = result^.text_geometry.control.clip_bounds,
-        label = descriptor.label, value = descriptor.text,
+        text_input_area = result^.caret,
+        label = descriptor.label,
+        value = descriptor.text,
         placeholder = descriptor.placeholder,
         text_cursor_byte = descriptor.cursor_byte,
         text_anchor_byte = descriptor.anchor_byte,
@@ -654,29 +1389,285 @@ input_box_publish_semantics :: proc(
         int(descriptor.id.local_id), descriptor.id)
 }
 
-// draw_encoded_input_box renders one prepared read-only field inside its clip.
+// draw_encoded_input_box renders prepared text, selection, caret, and completion.
 draw_encoded_input_box :: proc(
     encoder: ^native.Draw_Encoder,
     params: Input_Box_Params, prepared: Input_Box_Result) {
     _ = native.draw_encoder_rectangle(
         encoder, prepared.control_geometry.bounds, theme.UI_COMPONENT_BACKGROUND_COLOR)
-    border := theme.UI_BORDER_COLOR
+    border := theme.draw_color(encoder, .Control_Border)
     if prepared.focused {
-        border = theme.UI_TEXT_COLOR
+        border = theme.draw_color(encoder, .Text)
+    }
+    if prepared.edit_rejected {
+        border = theme.draw_color(encoder, .Error_Text)
     }
     _ = native.draw_encoder_rectangle_outline(
-        encoder, prepared.control_geometry.bounds, 1, border)
+        encoder, prepared.control_geometry.bounds,
+        f32(1) if params.control_scale <= 0 else params.control_scale, border)
     _ = native.draw_encoder_push_scissor(encoder, prepared.inner)
-    if prepared.selection.width > 0 {
+    if !params.multiline && prepared.selection.width > 0 {
         _ = native.draw_encoder_rectangle(
-            encoder, prepared.selection, theme.UI_BORDER_COLOR)
+            encoder, prepared.selection,
+            theme.draw_color(encoder, .Selection_Background))
     }
-    _ = viewtext.ui_text_shaped({encoder = encoder, resolver = params.resolver,
-        key = .Regular, text = params.descriptor.text,
-        position = {prepared.text_x, prepared.caret.y}, color = theme.UI_TEXT_COLOR,
-        font = viewtext.ui_text_font(params.font)})
-    if prepared.focused {
-        _ = native.draw_encoder_rectangle(encoder, prepared.caret, theme.UI_TEXT_COLOR)
+    draw_encoded_input_box_text(encoder, params, prepared)
+    draw_encoded_input_box_preedit(encoder, params, prepared)
+    draw_encoded_input_box_caret(encoder, prepared)
+    _ = native.draw_encoder_pop_scissor(encoder)
+    draw_encoded_input_box_completion(encoder, params, prepared)
+}
+
+// draw_encoded_input_box_preedit presents composition without committing its bytes.
+draw_encoded_input_box_preedit :: proc(
+    encoder: ^native.Draw_Encoder, params: Input_Box_Params,
+    prepared: Input_Box_Result) {
+    state := params.state
+    if state == nil || !state^.preedit_active || state^.preedit_length <= 0 {
+        return
     }
+    x := input_box_preedit_x(encoder, params, prepared)
+    preedit := string(state^.preedit[:state^.preedit_length])
+    width := f32(input_box_byte_column(preedit, len(preedit))) *
+        params.column_advance
+    _ = viewtext.ui_text_shaped({
+        encoder = encoder,
+        resolver = params.resolver,
+        key = .Regular,
+        text = preedit,
+        position = {x, prepared.caret.y},
+        color = theme.draw_color(encoder, .Text),
+        font = viewtext.ui_text_font(params.font,
+            encoder^.ui_text_size_percent if encoder != nil else 100),
+    })
+    input_box_draw_preedit_selection(
+        encoder, params, prepared, preedit, x)
+    if width > 0 {
+        _ = native.draw_encoder_rectangle(encoder,
+            {x, prepared.caret.y + prepared.caret.height - 1, width, 1},
+            theme.draw_color(encoder, .Text))
+    }
+}
+
+// input_box_preedit_x masks the captured replacement and returns its display x.
+input_box_preedit_x :: proc(
+    encoder: ^native.Draw_Encoder, params: Input_Box_Params,
+    prepared: Input_Box_Result) -> f32 {
+    state := params.state
+    source := params.descriptor.text
+    start := input_box_clamp_boundary(source, state^.preedit_replace_start)
+    end := input_box_clamp_boundary(source, state^.preedit_replace_end)
+    if params.multiline {
+        position := input_box_visual_position(
+            source, start, input_box_multiline_columns(params))
+        return prepared.inner.x + f32(position.column) * params.column_advance
+    }
+    x := prepared.text_x + f32(input_box_byte_column(source, start)) *
+        params.column_advance
+    replacement_width := f32(input_box_byte_column(source, end) -
+        input_box_byte_column(source, start)) * params.column_advance
+    if replacement_width > 0 {
+        _ = native.draw_encoder_rectangle(encoder, {
+            x,
+            prepared.caret.y,
+            replacement_width,
+            prepared.caret.height,
+        }, theme.UI_COMPONENT_BACKGROUND_COLOR)
+    }
+    return x
+}
+
+// input_box_draw_preedit_selection highlights SDL's selected preedit segment.
+input_box_draw_preedit_selection :: proc(
+    encoder: ^native.Draw_Encoder, params: Input_Box_Params,
+    prepared: Input_Box_Result, preedit: string, x: f32) {
+    state := params.state
+    selection_start := input_box_byte_column(
+        preedit, state^.preedit_selection_start)
+    selection_end := input_box_byte_column(
+        preedit, state^.preedit_selection_end)
+    if selection_end <= selection_start {
+        return
+    }
+    selection_text := preedit[
+        state^.preedit_selection_start:state^.preedit_selection_end]
+    selection_x := x + f32(selection_start) * params.column_advance
+    selection_bounds: geometry.Rectangle = {
+        selection_x,
+        prepared.caret.y,
+        f32(selection_end - selection_start) * params.column_advance,
+        prepared.caret.height,
+    }
+    _ = native.draw_encoder_rectangle(
+        encoder, selection_bounds, theme.draw_color(encoder, .Selection_Background))
+    _ = native.draw_encoder_push_scissor(encoder, selection_bounds)
+    _ = viewtext.ui_text_shaped({
+        encoder = encoder,
+        resolver = params.resolver,
+        key = .Regular,
+        text = selection_text,
+        position = {selection_x, prepared.caret.y},
+        color = theme.draw_color(encoder, .Selection_Text),
+        font = viewtext.ui_text_font(params.font,
+            encoder^.ui_text_size_percent if encoder != nil else 100),
+    })
+    _ = native.draw_encoder_pop_scissor(encoder)
+}
+
+// draw_encoded_input_box_text clips full shaped runs so selection never changes glyph layout.
+draw_encoded_input_box_text :: proc(
+    encoder: ^native.Draw_Encoder,
+    params: Input_Box_Params, prepared: Input_Box_Result) {
+    if params.multiline {
+        draw_encoded_input_box_multiline_text(encoder, params, prepared)
+        return
+    }
+    request: viewtext.Shaped_Text_Draw = {
+        encoder = encoder,
+        resolver = params.resolver,
+        key = .Regular,
+        text = params.descriptor.text,
+        position = {prepared.text_x, prepared.caret.y},
+        color = theme.draw_color(encoder, .Text),
+        font = viewtext.ui_text_font(params.font,
+            encoder^.ui_text_size_percent if encoder != nil else 100),
+    }
+    if prepared.selection.width <= 0 {
+        _ = viewtext.ui_text_shaped(request)
+        return
+    }
+    left, right := prepared.inner, prepared.inner
+    left.width = max(0, min(prepared.selection.x, left.x + left.width) - left.x)
+    right.x = max(right.x, prepared.selection.x + prepared.selection.width)
+    right.width = max(0, prepared.inner.x + prepared.inner.width - right.x)
+    clips: [3]geometry.Rectangle = {left, right, prepared.selection}
+    for clip, index in clips {
+        if clip.width <= 0 {
+            continue
+        }
+        request.color =
+            theme.draw_color(encoder, .Selection_Text) if index == 2 else
+                theme.draw_color(encoder, .Text)
+        _ = native.draw_encoder_push_scissor(encoder, clip)
+        _ = viewtext.ui_text_shaped(request)
+        _ = native.draw_encoder_pop_scissor(encoder)
+    }
+}
+
+// draw_encoded_input_box_multiline_text renders wrapped rows and selection in place.
+draw_encoded_input_box_multiline_text :: proc(
+    encoder: ^native.Draw_Encoder, params: Input_Box_Params,
+    prepared: Input_Box_Result) {
+    text := params.descriptor.text
+    selection_start := min(params.state^.anchor_byte, params.state^.cursor_byte)
+    selection_end := max(params.state^.anchor_byte, params.state^.cursor_byte)
+    columns := input_box_multiline_columns(params)
+    line_height := max(params.font_size, f32(1))
+    start, row := 0, 0
+    for {
+        end, next := input_box_visual_line_range(text, start, columns)
+        y := prepared.inner.y + (f32(row) - params.state^.scroll_y) * line_height
+        if y >= prepared.inner.y + prepared.inner.height {
+            break
+        }
+        if y + line_height > prepared.inner.y {
+            draw_encoded_input_box_multiline_line(
+                encoder, params, {
+                    text = text[start:end],
+                    start = start,
+                    selection = {max(start, selection_start), min(end, selection_end)},
+                },
+                {prepared.inner.x, y, prepared.inner.width, line_height})
+        }
+        if end == len(text) {
+            break
+        }
+        start = next
+        row += 1
+    }
+}
+
+// draw_encoded_input_box_multiline_line paints one clipped visual row and selection.
+draw_encoded_input_box_multiline_line :: proc(
+    encoder: ^native.Draw_Encoder, params: Input_Box_Params,
+    row: Input_Box_Visual_Line,
+    bounds: geometry.Rectangle) {
+    line := row.text
+    start := row.start
+    selected_start := row.selection.first
+    selected_end := row.selection.last
+    if selected_end > selected_start {
+        first_column := input_box_byte_column(
+            line, selected_start - start)
+        last_column := input_box_byte_column(line, selected_end - start)
+        selection_rect: geometry.Rectangle = {bounds.x +
+            f32(first_column) * params.column_advance, bounds.y,
+            f32(last_column - first_column) * params.column_advance, bounds.height}
+        _ = native.draw_encoder_rectangle(
+            encoder, selection_rect, theme.draw_color(encoder, .Selection_Background))
+    }
+    _ = viewtext.ui_text_shaped({
+        encoder = encoder,
+        resolver = params.resolver,
+        key = .Regular,
+        text = line,
+        position = {bounds.x, bounds.y},
+        color = theme.draw_color(encoder, .Text),
+        font = viewtext.ui_text_font(params.font,
+            encoder^.ui_text_size_percent if encoder != nil else 100),
+    })
+    if selected_end > selected_start {
+        first_column := input_box_byte_column(line, selected_start - start)
+        selected_text := line[selected_start - start:selected_end - start]
+        _ = viewtext.ui_text_shaped({
+            encoder = encoder,
+            resolver = params.resolver,
+            key = .Regular,
+            text = selected_text,
+            position = {bounds.x + f32(first_column) * params.column_advance,
+                bounds.y},
+            color = theme.draw_color(encoder, .Selection_Text),
+            font = viewtext.ui_text_font(params.font,
+                encoder^.ui_text_size_percent if encoder != nil else 100),
+        })
+    }
+}
+// draw_encoded_input_box_caret contrasts each caret fragment with its selected or plain backing.
+draw_encoded_input_box_caret :: proc(
+    encoder: ^native.Draw_Encoder, prepared: Input_Box_Result) {
+    if !prepared.focused {
+        return
+    }
+    _ = native.draw_encoder_rectangle(
+        encoder, prepared.caret, theme.draw_color(encoder, .Text))
+    if prepared.selection.width > 0 {
+        _ = native.draw_encoder_push_scissor(encoder, prepared.selection)
+        _ = native.draw_encoder_rectangle(
+            encoder, prepared.caret, theme.draw_color(encoder, .Selection_Text))
+        _ = native.draw_encoder_pop_scissor(encoder)
+    }
+}
+
+// draw_encoded_input_box_completion borrows the regular text path for the inline hint.
+draw_encoded_input_box_completion :: proc(
+    encoder: ^native.Draw_Encoder, params: Input_Box_Params,
+    prepared: Input_Box_Result) {
+    if len(prepared.unicode_completion.text) == 0 {
+        return
+    }
+    bytes: [12]u8
+    count := copy(bytes[:], prepared.unicode_completion.text)
+    count += copy(bytes[count:], " \u2192")
+    _ = native.draw_encoder_push_scissor(encoder, prepared.control_geometry.bounds)
+    _ = viewtext.ui_text_shaped({
+        encoder = encoder,
+        resolver = params.resolver,
+        key = .Regular,
+        text = string(bytes[:count]),
+        position = {prepared.unicode_hint.x, prepared.unicode_hint.y},
+        color = theme.draw_color(encoder, .Text),
+        font = viewtext.ui_text_font(params.font,
+            encoder^.ui_text_size_percent if encoder != nil else 100),
+    })
     _ = native.draw_encoder_pop_scissor(encoder)
 }

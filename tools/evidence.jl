@@ -32,7 +32,7 @@ const CORRELATION_KIND_NAMES = Dict{UInt8,String}(
     0 => "none", 1 => "runtime_request", 2 => "animation",
     3 => "animation_tick", 4 => "scene_batch", 5 => "fixed_step",
     6 => "task", 7 => "capture", 8 => "checkpoint",
-    9 => "scenario_action", 10 => "text")
+    9 => "scenario_action", 10 => "text", 12 => "terminal_highlight")
 
 const EVENT_NAMES = Dict{UInt16,String}(
     0 => "unknown", 1 => "session_started", 2 => "session_configured",
@@ -44,15 +44,23 @@ const EVENT_NAMES = Dict{UInt16,String}(
     62 => "animation_selected", 63 => "animation_tick_accepted",
     64 => "animation_tick_committed", 65 => "animation_tick_rejected",
     66 => "animation_cycle_boundary", 67 => "animation_loaded",
+    68 => "animation_completed_accepted", 69 => "animation_completed",
+    70 => "animation_completion_failed",
     120 => "scene_batch_published",
     121 => "scene_batch_committed", 122 => "scene_batch_rejected",
     123 => "scene_command_rejected", 180 => "point_position_committed",
     181 => "point_style_committed", 182 => "point_visibility_committed",
     183 => "constraint_solve_completed", 184 => "constraint_solve_failed",
     185 => "arc_geometry_committed",
+    190 => "parabola_geometry_committed", 191 => "parabola_frontier_committed",
+    192 => "hyperbola_geometry_committed", 193 => "hyperbola_frontier_committed",
     260 => "pen_joint_committed", 261 => "pen_active_committed",
     262 => "pen_visibility_committed", 263 => "compass_joint_committed",
     264 => "compass_active_committed", 265 => "compass_visibility_committed",
+    270 => "parabola_tool_geometry_committed",
+    271 => "parabola_tool_parameter_committed",
+    272 => "hyperbola_tool_geometry_committed",
+    273 => "hyperbola_tool_parameter_committed",
     320 => "particle_emission_committed", 321 => "particle_emission_rejected",
     360 => "frame_presented", 361 => "dynview_published",
     362 => "capture_requested", 363 => "capture_completed",
@@ -64,6 +72,9 @@ const EVENT_NAMES = Dict{UInt16,String}(
     373 => "terminal_session_ready", 374 => "terminal_raster_published",
     375 => "animation_frame_presented", 376 => "animation_playback_completed",
     377 => "library_search_committed",
+    378 => "terminal_live_highlight_published",
+    379 => "terminal_history_highlight_published",
+    380 => "terminal_highlight_discarded", 381 => "terminal_highlight_failed",
     420 => "checkpoint_requested",
     421 => "checkpoint_stored", 422 => "checkpoint_unavailable",
     423 => "checkpoint_evicted", 460 => "scenario_started",
@@ -76,40 +87,54 @@ const EVENT_NAMES = Dict{UInt16,String}(
     560 => "settings_save_submitted", 561 => "settings_save_committed",
     562 => "settings_save_failed")
 
-const POINT_EVENT_KINDS = Set(UInt16[180, 181, 182])
-const REQUEST_EVENT_KINDS = Set(UInt16[65, 122, 123])
+const POINT_EVENT_KINDS = Set(UInt16[180, 181, 182, 190, 191, 192, 193,
+    270, 271, 272, 273])
+const REQUEST_EVENT_KINDS = Set(UInt16[65, 68, 70, 122, 123, 380, 381])
 const HANDLE_EVENT_KINDS = Set(UInt16[421, 423])
 
 const SCENARIO_ACTIONS = [
     "reset_animation", "select_animation", "reload_runtime",
     "inject_reload_failure", "pause_simulation",
+    "pause_construction", "resume_construction", "show_completed",
     "resume_simulation", "set_view_scroll", "set_splitters", "screenshot",
     "set_library_search", "apply_library_search_suggestion",
     "clear_library_search", "favorite_control", "library_placement", "assert_favorites",
-    "start_gif", "stop_gif", "wait_event", "wait_state", "assert_state",
+    "start_gif", "stop_gif", "set_arrival_style", "wait_event", "wait_state",
+    "assert_state", "confirm_terminal_history_delete",
+    "wait_terminal_history_idle",
     "set_setting", "assert_setting", "checkpoint", "allocation_checkpoint",
     "assert_allocation_baseline", "assert_no_bad_frees", "shutdown"]
 
 const SCENARIO_ACTION_PAYLOADS = (
     favorite_control=(operations=["press", "release", "hover", "leave", "focus"],),
     library_placement=(operations=["press", "release", "hover", "focus",
-        "select", "expand", "collapse"], addresses=["collections", "favorites",
-        "catalogue:NAME", "favorite:NAME"], special=["focus_library", "expand_all"]),
+        "select", "expand", "collapse", "actions_focus", "actions_open",
+        "move_up", "move_down"], addresses=["collections", "favorites",
+        "catalogue:NAME", "favorite:NAME"],
+        special=["focus_library", "expand_all", "scroll_top"],
+        swap_sample=["hold", "start", "middle", "resume"]),
     assert_favorites=(operations=["order", "empty", "absent", "remember", "replaced",
         "selected", "remember_playback", "playing", "hidden", "selection_cleared",
-        "collapsed", "expanded", "failure_retained", "recovered", "capacity"],),
+        "collapsed", "expanded", "failure_retained", "recovered", "capacity",
+        "same_placement", "actions_open", "actions_closed"],),
+    set_arrival_style=(styles=["immediate", "fade", "falling_ink", "draw_in"],),
     set_view_scroll=(required=["y"],),
     set_splitters=(required=["vertical", "horizontal"],),
     set_setting=(required=["key", "value"],),
-    assert_setting=(required=["key", "value"],))
+    assert_setting=(required=["key", "value"],),
+    confirm_terminal_history_delete=(outcomes=["cleared", "failed"],))
 
 const SCENARIO_EVENTS = [
     "runtime_ready", "runtime_reload_committed", "runtime_reload_rolled_back",
     "animation_selected", "animation_tick_committed",
+    "animation_completed", "animation_completion_failed",
     "animation_cycle_boundary", "animation_loaded", "scene_batch_committed",
+    "parabola_frontier_committed", "hyperbola_frontier_committed",
     "constraint_solve_completed", "presentation_cleared",
     "presentation_superseded", "dynview_published",
     "library_search_committed",
+    "terminal_live_highlight_published", "terminal_history_highlight_published",
+    "terminal_highlight_discarded", "terminal_highlight_failed",
     "frame_presented",
     "capture_completed", "gif_completed", "checkpoint_stored",
     "runtime_shutdown_complete", "settings_save_submitted",
@@ -118,11 +143,16 @@ const SCENARIO_EVENTS = [
 const SCENARIO_STATES = [
     "runtime_ready", "runtime_idle", "animation_idle",
     "simulation_paused", "simulation_running", "dynview_enabled",
+    "construction_paused", "construction_playing",
+    "animation_completed", "animation_completion_failed", "particle_effects_disabled",
     "gif_active", "gif_idle", "library_search_idle",
     "library_search_has_matches", "settings_saved", "settings_saving",
     "tree_transitioning", "tree_settled",
     "settings_unavailable", "settings_failed", "settings_worker_only",
-    "tooltip_visible", "tooltip_hidden"]
+    "tooltip_visible", "tooltip_hidden", "presentation_effects_active",
+    "presentation_effects_settled", "presentation_dust_active",
+    "presentation_arrival_active", "presentation_arrival_idle",
+    "presentation_arrival_particles"]
 
 struct TraceEvent
     sequence::UInt64

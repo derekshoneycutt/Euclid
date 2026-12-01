@@ -2,6 +2,7 @@ package dynview_layout
 
 import dynviewmodel "../model"
 
+import dyncore "../core"
 import fontmodel "../../view/font/model"
 
 import storage "../../core/storage"
@@ -11,12 +12,12 @@ import dynmath "../math"
 Document_Copy_Run :: struct {
     run: dynviewmodel.Dynview_Document_Shaped_Run,
     glyphs: []fontmodel.Shaped_Glyph,
-    scale: f32,
+    column_width: f32,
+    text: string,
 }
 
 Document_Copy_Cluster :: struct {
     end: int,
-    advance: i32,
 }
 
 Document_Display_Compose_Context :: struct {
@@ -120,19 +121,28 @@ document_layout_append_atomic_copy_target :: proc(
     if item.source_count <= 0 {
         return .Ok
     }
-    target := dynviewmodel.Dynview_Document_Layout_Copy_Target{
-        line_index = item.line_index, item_index = builders^.items.count,
-        offset = item.source_offset, count = item.source_count,
-        x = item.x, width = item.width,
+    target: dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        line_index = item.line_index,
+        item_index = builders^.items.count,
+        offset = item.source_offset,
+        count = item.source_count,
+        x = item.x,
+        width = item.width,
+        link_id = item.link_id,
+        link_target_offset = item.link_target_offset,
+        link_target_count = item.link_target_count,
     }
     return storage.bounded_element_builder_append(
         &builders^.copy_targets,
-        []dynviewmodel.Dynview_Document_Layout_Copy_Target{target})
+        []dynviewmodel.Dynview_Document_Layout_Copy_Target{
+            target,
+        })
 }
 
 // Resolve and validate the sealed shaping span used by one prose layout item.
 document_layout_copy_run :: proc(
     cache: ^dynviewmodel.Dynview_Compile_Cache,
+    text: []u8,
     item: dynviewmodel.Dynview_Document_Layout_Item) -> (Document_Copy_Run, bool) {
 
     if item.shaped_run_index < 0 ||
@@ -140,7 +150,10 @@ document_layout_copy_run :: proc(
         return {}, false
     }
     run := cache^.document_shaped_runs[item.shaped_run_index]
-    if run.base_pixel_size <= 0 || run.glyph_start < 0 || run.glyph_count <= 0 ||
+    if run.base_pixel_size <= 0 || run.column_advance <= 0 ||
+        run.text_offset < 0 || run.text_count <= 0 ||
+        run.text_count > len(text)-run.text_offset ||
+        run.glyph_start < 0 || run.glyph_count <= 0 ||
         run.glyph_count > len(cache^.document_shaped_glyphs)-run.glyph_start {
         return {}, false
     }
@@ -148,7 +161,8 @@ document_layout_copy_run :: proc(
         run = run,
         glyphs = cache^.document_shaped_glyphs[
             run.glyph_start:run.glyph_start+run.glyph_count],
-        scale = cache^.last_font_size/run.base_pixel_size/64,
+        column_width = cache^.last_font_size/run.base_pixel_size*run.column_advance,
+        text = string(text[run.text_offset:run.text_offset+run.text_count]),
     }, true
 }
 
@@ -157,10 +171,11 @@ document_layout_copy_cluster :: proc(
     glyphs: []fontmodel.Shaped_Glyph,
     start: int) -> Document_Copy_Cluster {
 
-    result := Document_Copy_Cluster{end = start+1, advance = glyphs[start].x_advance}
+    result: Document_Copy_Cluster = {
+        end = start+1,
+    }
     for result.end < len(glyphs) &&
         glyphs[result.end].cluster == glyphs[start].cluster {
-        result.advance += glyphs[result.end].x_advance
         result.end += 1
     }
     return result
@@ -172,31 +187,41 @@ document_layout_append_prose_copy_targets :: proc(
     builders: ^Document_Layout_Builders,
     item: dynviewmodel.Dynview_Document_Layout_Item) -> storage.Bounded_Builder_Status {
 
-    shaped, ok := document_layout_copy_run(cache, item)
+    shaped, ok := document_layout_copy_run(cache, builders^.text, item)
     if !ok {
         return .Invalid_Argument
     }
-    pen_x := item.x
+    column := dyncore.text_codepoint_count_span(
+        shaped.text, 0, int(shaped.glyphs[0].cluster))
     for start := 0; start < len(shaped.glyphs); {
         cluster := document_layout_copy_cluster(shaped.glyphs, start)
         span_end := shaped.run.text_count
         if cluster.end < len(shaped.glyphs) {
             span_end = int(shaped.glyphs[cluster.end].cluster)
         }
-        target := dynviewmodel.Dynview_Document_Layout_Copy_Target{
-            line_index = item.line_index, item_index = builders^.items.count,
-            offset = shaped.run.text_offset+int(shaped.glyphs[start].cluster),
-            count = span_end-int(shaped.glyphs[start].cluster),
-            x = pen_x, width = f32(cluster.advance)*shaped.scale,
+        columns := dyncore.text_codepoint_count_span(
+            shaped.text, int(shaped.glyphs[start].cluster), span_end)
+        target: dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+            line_index = item.line_index,
+            item_index = builders^.items.count,
+            offset = shaped.run.text_offset + int(shaped.glyphs[start].cluster),
+            count = span_end - int(shaped.glyphs[start].cluster),
+            x = item.x + f32(column)*shaped.column_width,
+            width = f32(columns)*shaped.column_width,
+            link_id = item.link_id,
+            link_target_offset = item.link_target_offset,
+            link_target_count = item.link_target_count,
             canonical_text = true,
         }
         status := storage.bounded_element_builder_append(
             &builders^.copy_targets,
-            []dynviewmodel.Dynview_Document_Layout_Copy_Target{target})
+            []dynviewmodel.Dynview_Document_Layout_Copy_Target{
+                target,
+            })
         if status != .Ok {
             return status
         }
-        pen_x += f32(cluster.advance)*shaped.scale
+        column += columns
         start = cluster.end
     }
     return .Ok
@@ -239,9 +264,21 @@ document_layout_line_selection_separator :: proc(
         line.block_index {
         return .Block
     }
-    if line.node_start > 0 &&
-        builders^.nodes.storage[line.node_start-1].kind == .Forced_Break {
-        return .Line
+    if line_index > 0 {
+        previous := builders^.lines.storage[line_index-1]
+        start := previous.node_start+previous.node_count
+        has_space := false
+        for node in builders^.nodes.storage[start:line.node_start] {
+            if node.kind == .Forced_Break {
+                return .Line
+            }
+            if node.kind == .Glue && node.inline_index >= 0 && node.text_count > 0 {
+                has_space = true
+            }
+        }
+        if has_space {
+            return .Space
+        }
     }
     return .None
 }
@@ -308,13 +345,22 @@ document_layout_place_line :: proc(
         line^.node_start:line^.node_start+line^.node_count] {
         node_width := document_layout_node_width(node, line^.adjustment_ratio)
         if node.kind == .Box || node.kind == .Glue {
-            item := dynviewmodel.Dynview_Document_Layout_Item{
-                box_kind = node.box_kind, inline_index = node.inline_index,
-                shaped_run_index = node.shaped_run_index, line_index = line_index,
-                source_offset = node.source_offset, source_count = node.source_count,
-                text_offset = node.text_offset, text_count = node.text_count,
-                x = x, width = node_width,
-                ascent = node.ascent, descent = node.descent,
+            item: dynviewmodel.Dynview_Document_Layout_Item = {
+                box_kind = node.box_kind,
+                inline_index = node.inline_index,
+                shaped_run_index = node.shaped_run_index,
+                line_index = line_index,
+                source_offset = node.source_offset,
+                source_count = node.source_count,
+                text_offset = node.text_offset,
+                text_count = node.text_count,
+                link_id = node.link_id,
+                link_target_offset = node.link_target_offset,
+                link_target_count = node.link_target_count,
+                x = x,
+                width = node_width,
+                ascent = node.ascent,
+                descent = node.descent,
             }
             status := document_layout_append_copy_targets(cache, builders, item)
             if status != .Ok {
@@ -333,18 +379,6 @@ document_layout_place_line :: proc(
     line^.item_count = builders^.items.count-line^.item_start
     document_layout_mark_line_selection_separator(builders, first_target, separator)
     return .Ok
-}
-
-// Retain one block's breaker outcome for diagnostics and evidence snapshots.
-document_layout_record_break_result :: proc(
-    cache: ^dynviewmodel.Dynview_Compile_Cache,
-    result: Document_Break_Result) {
-
-    if result.fallback == .None {
-        return
-    }
-    cache^.document_layout_used_greedy_fallback = true
-    cache^.document_layout_break_fallback_code = i32(result.fallback)
 }
 
 // Position and summarize every newly broken line for one semantic block.
@@ -408,14 +442,18 @@ document_layout_measure_display :: proc(
         source.display_row_count > len(ctx.rows)-source.display_row_start {
         return {}, .Invalid_Argument
     }
-    result := Document_Display_Measurement{rows = ctx.rows[
-        source.display_row_start:source.display_row_start+source.display_row_count]}
+    result_end := source.display_row_start + source.display_row_count
+    result: Document_Display_Measurement = {
+        rows = ctx.rows[source.display_row_start:result_end],
+    }
     cursor := block.node_start
     number_column: f32
     for row in result.rows {
         node_count := 3 if row.secondary_program_id >= 0 else 1
         if cursor < block.node_start || node_count >
-            block.node_start+block.node_count-cursor {return {}, .Invalid_Argument}
+            block.node_start+block.node_count-cursor {
+            return {}, .Invalid_Argument
+        }
         result.max_primary = max(
             result.max_primary, ctx.builders^.nodes.storage[cursor].width)
         if node_count == 3 {
@@ -429,13 +467,21 @@ document_layout_measure_display :: proc(
     if cursor != block.node_start+block.node_count {
         return {}, .Invalid_Argument
     }
-    result.numbered_width = max(
-        1, ctx.available_width-number_column-ctx.cache^.last_font_size)
-    result.alignment_gap = ctx.cache^.last_font_size*0.5
-    result.aligned_width = result.max_primary+result.alignment_gap+result.max_secondary
-    result.align_numbers_below = source.display_kind == .Align &&
-        number_column > 0 && result.aligned_width > result.numbered_width
+    document_layout_finalize_display_measurement(ctx, &result, number_column)
     return result, .Ok
+}
+
+// Derive final display widths and number placement after the row scan succeeds.
+document_layout_finalize_display_measurement :: proc(
+    ctx: Document_Display_Compose_Context, result: ^Document_Display_Measurement,
+    number_column: f32) {
+    result^.numbered_width = max(
+        1, ctx.available_width-number_column-ctx.cache^.last_font_size)
+    result^.alignment_gap = ctx.cache^.last_font_size*0.5
+    result^.aligned_width = result^.max_primary+
+        result^.alignment_gap+result^.max_secondary
+    result^.align_numbers_below = ctx.source.display_kind == .Align &&
+        number_column > 0 && result^.aligned_width > result^.numbered_width
 }
 
 // Emit one measured technical-display row and return its next node cursor.
@@ -461,16 +507,19 @@ document_layout_append_display_row :: proc(
         ctx.source.display_kind != .Align && row.number > 0 && !number_below {
         content_width = measured.numbered_width
     }
-    line := dynviewmodel.Dynview_Document_Layout_Line{
-        node_start = cursor-ctx.block.node_start, node_count = node_count,
-        block_index = ctx.block_index, natural_width = width, width = width,
+    line: dynviewmodel.Dynview_Document_Layout_Line = {
+        node_start = cursor - ctx.block.node_start,
+        node_count = node_count,
+        block_index = ctx.block_index,
+        natural_width = width,
+        width = width,
         overfull = width > content_width || number_below,
-        display_row_index = ctx.source.display_row_start+relative_index,
+        display_row_index = ctx.source.display_row_start + relative_index,
         display_number = row.number,
-        display_number_x = ctx.available_width-number_width,
+        display_number_x = ctx.available_width - number_width,
         display_number_width = number_width,
         display_number_baseline_offset =
-            ctx.cache^.last_font_size*1.2 if number_below else 0,
+            ctx.cache^.last_font_size * 1.2 if number_below else 0,
         display_content_width = content_width,
     }
     status := storage.bounded_element_builder_append(
@@ -508,10 +557,15 @@ document_layout_compose_blocks :: proc(
     label_columns: [dynviewmodel.DYNVIEW_MAX_DOCUMENT_BLOCKS+1]f32
     if !document_layout_measure_list_columns(
         builders, source_blocks, available_width, cache^.last_font_size,
-        label_columns[:]) {return .Invalid_Argument}
-    ctx := Document_Block_Compose_Context{
-        cache = cache, builders = builders, source_blocks = source_blocks,
-        display_rows = display_rows, available_width = available_width,
+        label_columns[:]) {
+        return .Invalid_Argument
+    }
+    ctx: Document_Block_Compose_Context = {
+        cache = cache,
+        builders = builders,
+        source_blocks = source_blocks,
+        display_rows = display_rows,
+        available_width = available_width,
         label_columns = label_columns[:],
     }
     for _, block_index in builders^.blocks.storage[:builders^.blocks.count] {
@@ -532,7 +586,9 @@ document_layout_measure_list_columns :: proc(
 
     for block in builders^.blocks.storage[:builders^.blocks.count] {
         if block.source_block_index < 0 ||
-            block.source_block_index >= len(source_blocks) {return false}
+            block.source_block_index >= len(source_blocks) {
+            return false
+        }
         source := source_blocks[block.source_block_index]
         if source.kind != .List_Item {
             continue
@@ -543,7 +599,9 @@ document_layout_measure_list_columns :: proc(
         }
         width: f32
         for node in builders^.nodes.storage[
-            block.node_start:block.node_start+block.node_count] {width += node.width}
+            block.node_start:block.node_start+block.node_count] {
+            width += node.width
+        }
         if source.list_kind == .Description {
             list_origin := f32(max(0, int(source.left_margin_levels)-1))*font_size*2
             list_measure := max(1, available_width-list_origin-
@@ -590,17 +648,19 @@ document_layout_compose_block_lines :: proc(
 
     if source.kind == .Display && source.display_kind != .Plain {
         return document_layout_compose_display({
-            cache = ctx.cache, builders = ctx.builders, block = block,
-            source = source, rows = ctx.display_rows, block_index = block_index,
+            cache = ctx.cache,
+            builders = ctx.builders,
+            block = block,
+            source = source,
+            rows = ctx.display_rows,
+            block_index = block_index,
             available_width = content_width,
         })
     }
     indent := document_block_first_line_indent(source, ctx.cache^.last_font_size)
-    result := document_optimal_break(ctx.builders^.nodes.storage[
+    return document_greedy_break(ctx.builders^.nodes.storage[
         block.node_start:block.node_start+block.node_count], block_index,
         content_width, &ctx.builders^.lines, indent)
-    document_layout_record_break_result(ctx.cache, result)
-    return result.status
 }
 
 // Break and finalize one validated semantic document block.
@@ -610,7 +670,9 @@ document_layout_compose_block :: proc(
 
     block := ctx.builders^.blocks.storage[block_index]
     if block.source_block_index < 0 ||
-        block.source_block_index >= len(ctx.source_blocks) {return .Invalid_Argument}
+        block.source_block_index >= len(ctx.source_blocks) {
+        return .Invalid_Argument
+    }
     source := ctx.source_blocks[block.source_block_index]
     measure, measure_ok := document_layout_resolve_block_measure(ctx, block, source)
     if !measure_ok {
@@ -675,6 +737,22 @@ document_layout_seal :: proc(
     return .Ok
 }
 
+// Compose horizontal blocks and place them vertically at the current panel width.
+document_layout_compose_and_place :: proc(
+    runtime: ^dynviewmodel.Dynview_System,
+    builders: ^Document_Layout_Builders) -> storage.Bounded_Builder_Status {
+
+    cache := &runtime^.compile_cache
+    available_width := max(1, cache^.last_panel_width-16)
+    status := document_layout_compose_blocks(cache, builders,
+        runtime^.content.document_blocks,
+        runtime^.content.document_display_rows, available_width)
+    if status != .Ok {
+        return status
+    }
+    return document_place_vertical_layout(runtime, builders, available_width)
+}
+
 // Build the authoritative measured semantic document layout.
 rebuild_document_layout_cache :: proc(
     runtime: ^dynviewmodel.Dynview_System,
@@ -692,19 +770,15 @@ rebuild_document_layout_cache :: proc(
     if !document_measure_math_programs(runtime) {
         return .Invalid_Argument
     }
-    builders: Document_Layout_Builders
+    builders: Document_Layout_Builders = {
+        text = runtime^.content.document_text,
+    }
     status := document_layout_builders_init(&builders, arena)
     if status == .Ok {
         status = document_lower_all_blocks(runtime, &builders)
     }
     if status == .Ok {
-        available_width := max(1, cache^.last_panel_width-16)
-        status = document_layout_compose_blocks(cache, &builders,
-            runtime^.content.document_blocks,
-            runtime^.content.document_display_rows, available_width)
-        if status == .Ok {
-            status = document_place_vertical_layout(runtime, &builders, available_width)
-        }
+        status = document_layout_compose_and_place(runtime, &builders)
     }
     if status == .Ok {
         status = document_layout_seal(cache, &builders)

@@ -5,7 +5,7 @@ import diagnostics "../diagnostics"
 import evidence_allocation "../evidence/allocation"
 import evidence_session "../evidence/session"
 import setting_model "../settings"
-import user_data "../userdata"
+import user_data "../persistence/userdata"
 import collections "../collections"
 import view "../view"
 import fmt "core:fmt"
@@ -101,12 +101,15 @@ launch_run_session :: proc(
     launch: Launch_Configuration,
     settings: ^core.Euclid_Run_Settings) -> int {
     resolved: setting_model.Preferences
-    collection_state: collections.Set
     store: user_data.Store
     store_opened := false
     if !launch_prepare_preferences(
-        launch, &resolved, &store, &store_opened, &collection_state) {
+        launch, &resolved, &store, &store_opened) {
         return 1
+    }
+    collection_state: ^collections.Set
+    if store_opened {
+        collection_state = &store.collection_replay_workspace
     }
     return launch_run_view(
         settings, resolved, collection_state, &store, &store_opened)
@@ -116,17 +119,17 @@ launch_run_session :: proc(
 launch_run_view :: proc(
     settings: ^core.Euclid_Run_Settings,
     preferences: setting_model.Preferences,
-    collection_state: collections.Set,
+    collection_state: ^collections.Set,
     store: ^user_data.Store,
     store_opened: ^bool) -> int {
     launch_apply_preferences(settings, preferences)
     print_startup_settings(settings)
-    startup := view.Session_Startup_Inputs{
+    startup: view.Session_Startup_Inputs = {
         preferences = preferences,
         collections = collection_state,
         user_store = store_opened^ ? store : nil,
     }
-    exit_code := view.run_window_loop(settings, &startup)
+    exit_code := run_desktop_application(settings, &startup)
     if !store_opened^ {
         return exit_code
     }
@@ -159,8 +162,9 @@ launch_prepare_preferences :: proc(
         return false
     }
     preferences^ = setting_model.default_preferences()
-    if collection_state != nil {
-        collections.initialize(collection_state)
+    if collection_state != nil && !collections.initialize(collection_state) {
+        fmt.eprintln("Unable to initialize collection replay storage.")
+        return false
     }
     if !state.no_user_db {
         store_available := launch_open_store(store, state, store_opened)
@@ -201,7 +205,10 @@ launch_load_collections :: proc(
         return false
     }
     preferences^ = setting_model.default_preferences()
-    collections.initialize(collection_state)
+    if !collections.initialize(collection_state) {
+        fmt.eprintln("Unable to initialize collection replay storage.")
+        return false
+    }
     return true
 }
 
@@ -275,12 +282,12 @@ launch_open_store :: proc(
         opened^ = true
         return true
     }
-    path, path_error := user_data.default_database_path(context.allocator)
+    path, path_error := user_data.default_database_path(context.temp_allocator)
     if path_error != .None {
         fmt.eprintln("Unable to resolve default settings database path: ", path_error)
         return false
     }
-    defer delete(path, context.allocator)
+    defer delete(path, context.temp_allocator)
     failure := user_data.store_open(store, path)
     if failure.kind != .None {
         log.warnf("default_settings_store_unavailable error=%d", int(failure.kind))
@@ -865,7 +872,7 @@ print_startup_settings :: proc(settings: ^core.Euclid_Run_Settings) {
 //  Parse supplied arguments into settings and explicit launch intent.
 parse_command_line :: proc(args: []string) -> Launch_Configuration {
     defaults := setting_model.default_preferences()
-    settings := core.Euclid_Run_Settings{
+    settings: core.Euclid_Run_Settings = {
         do_run = true,
         do_antialiasing = defaults.rendering.antialiasing,
         do_vsync = defaults.rendering.vsync,
@@ -896,5 +903,8 @@ parse_command_line :: proc(args: []string) -> Launch_Configuration {
 
     state.invalid_launch_option = state.invalid_launch_option ||
         (state.no_user_db && (state.persist_requested || state.custom_user_db_requested))
-    return {run_settings = settings, parse_state = state}
+    return {
+        run_settings = settings,
+        parse_state = state,
+    }
 }

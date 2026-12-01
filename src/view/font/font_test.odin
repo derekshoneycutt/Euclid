@@ -10,15 +10,18 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
+import "base:runtime"
+import tlsf "core:mem/tlsf"
 import vmem "core:mem/virtual"
 import geometry "../../core/geometry"
+import color "../../core/color"
 
 Codepoint_Resolver_Test_Result :: struct {
-    ascii : Font_Glyph_Resolve_Status,
-    math : Font_Glyph_Resolve_Status,
-    unsupported : Font_Glyph_Resolve_Status,
-    capacity : Font_Glyph_Resolve_Status,
-    pending_count : i32,
+    ascii: Font_Glyph_Resolve_Status,
+    math: Font_Glyph_Resolve_Status,
+    unsupported: Font_Glyph_Resolve_Status,
+    capacity: Font_Glyph_Resolve_Status,
+    pending_count: i32,
 }
 
 Math_Shaping_Task_Test_Result :: struct {
@@ -48,6 +51,12 @@ Font_Codepoint_Fallback_Test_Result :: struct {
     glyph_id: u32,
     raster_slot_index: i32,
     configured: bool,
+}
+
+// Return a deterministic arena-init failure for cache rollback coverage.
+font_test_metadata_arena_init_failure :: proc(
+    _: ^vmem.Arena, _: uint, _: uint) -> runtime.Allocator_Error {
+    return .Out_Of_Memory
 }
 
 // Occupy the sole worker until the test explicitly releases its execution gate.
@@ -132,7 +141,9 @@ font_test_configure_raster_cache :: proc(cache: ^Font_Cache, glyph_count: int) -
     entry.generation = 1
     entry.requested_generation = 1
     entry.raster_ascent = 24
-    entry.font = {base_size = JULIA_MONO_FONT_SIZE}
+    entry.font = {
+        base_size = JULIA_MONO_FONT_SIZE,
+    }
     entry.canonical_raster = {
         identity = {
             key = .Regular,
@@ -143,18 +154,80 @@ font_test_configure_raster_cache :: proc(cache: ^Font_Cache, glyph_count: int) -
         },
         state = .Resident,
         raster_ascent = 24,
-        texture = {handle = rawptr(uintptr(1)), width = 16, height = 16},
+        texture = {
+            handle = rawptr(uintptr(1)),
+            width = 16,
+            height = 16,
+        },
     }
     if !font_generation_glyphs_init(entry, glyph_count, context.allocator) {
         return false
     }
     entry.canonical_raster.glyphs[2] = {
-        rectangle = {x = 1, y = 1, width = 4, height = 8},
+        rectangle = {
+            x = 1,
+            y = 1,
+            width = 4,
+            height = 8,
+        },
         offset_y = 24,
         advance_x = 8,
         state = .Resident,
     }
     return true
+}
+
+// Verify failed metadata arena initialization leaves the cache retryable.
+@(test)
+view_test_font_metadata_allocator_init_failure_is_retryable :: proc(t: ^testing.T) {
+    cache: Font_Cache
+    initialized := cache_metadata_allocator_init_with(
+        &cache, font_test_metadata_arena_init_failure)
+    testing.expect(t, !initialized)
+    testing.expect(t, !cache.metadata_arena_initialized)
+    testing.expect(t, !cache.metadata_allocator_initialized)
+    testing.expect(t, cache_metadata_allocator_init(&cache))
+    cache_metadata_allocator_destroy(&cache)
+}
+
+// Verify optional admission pressure cannot consume canonical glyph capacity.
+@(test)
+view_test_optional_metadata_pressure_preserves_canonical_admission :: proc(
+    t: ^testing.T) {
+    cache: Font_Cache
+    testing.expect(t, cache_metadata_allocator_init(&cache))
+    cache.metadata_budget.optional_glyph_bytes =
+        fontmodel.FONT_OPTIONAL_GLYPH_METADATA_BYTE_BUDGET
+    testing.expect(t, !cache_optional_raster_reserve_metadata(&cache, 1))
+    entry := &cache.entries[int(Font_Key.Regular)]
+    testing.expect(t, cache_generation_glyphs_init(&cache, entry, 8))
+    testing.expect_value(
+        t, cache.metadata_budget.canonical_glyph_bytes,
+        u64(8) * u64(size_of(Font_Glyph_Record)))
+    cache.metadata_budget.optional_glyph_bytes = 0
+    cache_generation_glyphs_destroy(&cache, entry)
+    cache_metadata_allocator_destroy(&cache)
+}
+
+// Verify repeated canonical and ink allocations return accounting to baseline.
+@(test)
+view_test_font_metadata_budget_reuse_is_stable :: proc(t: ^testing.T) {
+    cache: Font_Cache
+    testing.expect(t, cache_metadata_allocator_init(&cache))
+    allocator := tlsf.allocator(&cache.metadata_allocator)
+    entry := &cache.entries[int(Font_Key.Regular)]
+    for _ in 0..<3 {
+        testing.expect(t, cache_generation_glyphs_init(&cache, entry, 8))
+        cache_generation_glyphs_destroy(&cache, entry)
+        testing.expect_value(t, cache.metadata_budget.canonical_glyph_bytes, u64(0))
+        testing.expect(t, cache_ink_capture_init(&cache, allocator))
+        testing.expect_value(
+            t, cache.metadata_budget.visible_ink_bytes,
+            fontmodel.FONT_VISIBLE_INK_METADATA_BYTE_BUDGET)
+        cache_ink_capture_destroy(&cache, allocator)
+        testing.expect_value(t, cache.metadata_budget.visible_ink_bytes, u64(0))
+    }
+    cache_metadata_allocator_destroy(&cache)
 }
 
 // Verify optional bitmap advances never replace canonical text spacing.
@@ -163,21 +236,33 @@ view_test_optional_raster_preserves_canonical_advance :: proc(t: ^testing.T) {
     entry: Font_Cache_Entry
     testing.expect(t, font_generation_glyphs_init(
         &entry, 8, context.allocator))
-    defer font_generation_glyphs_destroy(&entry)
+    defer font_generation_glyphs_destroy(&entry, context.allocator)
     entry.canonical_raster.glyphs[2] = {
         advance_x = 8,
         state = .Resident,
     }
     optional_glyphs: [8]Font_Glyph_Record
     optional_glyphs[2] = {
-        rectangle = {x = 1, y = 1, width = 2, height = 4},
+        rectangle = {
+            x = 1,
+            y = 1,
+            width = 2,
+            height = 4,
+        },
         advance_x = 3,
         state = .Resident,
     }
-    optional := Font_Raster_Instance{
-        identity = {pixel_height = 12, slot_incarnation = 2},
+    optional: Font_Raster_Instance = {
+        identity = {
+            pixel_height = 12,
+            slot_incarnation = 2,
+        },
         state = .Resident,
-        texture = {handle = rawptr(uintptr(1)), width = 8, height = 8},
+        texture = {
+            handle = rawptr(uintptr(1)),
+            width = 8,
+            height = 8,
+        },
         glyphs = optional_glyphs[:],
     }
 
@@ -198,7 +283,7 @@ view_test_optional_raster_preserves_canonical_advance :: proc(t: ^testing.T) {
 @(test)
 view_test_optional_raster_admission_and_fallback :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     request, valid := cache_raster_request(&cache, .Regular, 12, 1.5)
     testing.expect(t, valid)
@@ -219,14 +304,15 @@ view_test_optional_raster_admission_and_fallback :: proc(t: ^testing.T) {
         t, cache.optional_rasters[slot_index].glyphs[2].state,
         Font_Glyph_State.Pending)
     cache_optional_raster_destroy(&cache, &cache.optional_rasters[slot_index])
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify target-page tasks retain their raster identity and bounded reservation.
 @(test)
 view_test_optional_raster_page_task_identity :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     request, valid := cache_raster_request(&cache, .Regular, 12, 1.5)
     testing.expect(t, valid)
@@ -257,7 +343,8 @@ view_test_optional_raster_page_task_identity :: proc(t: ^testing.T) {
     cache.preparation.state = .Idle
     cache_preparation_arena_destroy(&cache)
     cache_optional_raster_destroy(&cache, &cache.optional_rasters[slot_index])
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Join a real optional page through the production submission path without GPU work.
@@ -294,7 +381,12 @@ font_test_configure_partial_glyph_run :: proc(
     }
     entry := &cache.entries[int(Font_Key.Regular)]
     entry.canonical_raster.glyphs[3] = {
-        rectangle = {x = 1, y = 1, width = 4, height = 8},
+        rectangle = {
+            x = 1,
+            y = 1,
+            width = 4,
+            height = 8,
+        },
         offset_y = 24,
         advance_x = 8,
         state = .Resident,
@@ -311,9 +403,18 @@ font_test_configure_partial_glyph_run :: proc(
     partial := &cache.optional_rasters[slot_index]
     partial.state = .Resident
     partial.raster_ascent = 14
-    partial.texture = {handle = rawptr(uintptr(2)), width = 16, height = 16}
+    partial.texture = {
+        handle = rawptr(uintptr(2)),
+        width = 16,
+        height = 16,
+    }
     partial.glyphs[2] = {
-        rectangle = {x = 1, y = 1, width = 4, height = 8},
+        rectangle = {
+            x = 1,
+            y = 1,
+            width = 4,
+            height = 8,
+        },
         offset_y = 14,
         advance_x = 8,
         state = .Resident,
@@ -325,11 +426,11 @@ font_test_configure_partial_glyph_run :: proc(
 @(test)
 view_test_glyph_run_selects_one_complete_raster :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     request: fontmodel.Font_Raster_Request
     slot_index := font_test_configure_partial_glyph_run(&cache, &request)
     testing.expect(t, slot_index >= 0)
-    glyph_ids := [2]u32{2, 3}
+    glyph_ids: [2]u32 = {2, 3}
     selection, selected := cache_terminal_select_glyph_raster(
         &cache, .Regular, glyph_ids[:], request)
     testing.expect(t, selected)
@@ -346,27 +447,28 @@ view_test_glyph_run_selects_one_complete_raster :: proc(t: ^testing.T) {
 
     cache_optional_raster_destroy(
         &cache, &cache.optional_rasters[slot_index])
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify a run is rejected when no resident raster contains all of its glyphs.
 @(test)
 view_test_glyph_run_rejects_incomplete_residency :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     request: fontmodel.Font_Raster_Request
     slot_index := font_test_configure_partial_glyph_run(&cache, &request)
     testing.expect(t, slot_index >= 0)
     entry := &cache.entries[int(Font_Key.Regular)]
     entry.canonical_raster.glyphs[3].state = .Missing
-    glyph_ids := [2]u32{2, 3}
+    glyph_ids: [2]u32 = {2, 3}
     _, incomplete_run_selected := cache_terminal_select_glyph_raster(
         &cache, .Regular, glyph_ids[:], request)
     testing.expect(t, !incomplete_run_selected)
 
     cache_optional_raster_destroy(
         &cache, &cache.optional_rasters[slot_index])
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Inspect prepared atlas coverage for one rasterized glyph.
@@ -395,7 +497,7 @@ font_test_publish_page :: proc(
         return 0, false
     }
     task.rgba_reservation_bytes = rgba_bytes
-    texture := Font_Texture{
+    texture: Font_Texture = {
         handle = rawptr(uintptr(2)),
         width = u32(task.prepared.atlas_width),
         height = u32(task.prepared.atlas_height),
@@ -439,7 +541,7 @@ font_test_page_survives_preparation_reset :: proc(
 @(test)
 view_test_optional_raster_page_publication :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     request, _ := cache_raster_request(&cache, .Regular, 12, 1.5)
     _, _ = cache_terminal_resolve_glyph(&cache, .Regular, 0, request)
@@ -474,7 +576,8 @@ view_test_optional_raster_page_publication :: proc(t: ^testing.T) {
     cache_preparation_arena_destroy(&cache)
     cache_optional_raster_destroy(&cache, &cache.optional_rasters[slot_index])
     testing.expect_value(t, cache.raster_budget.resident_bytes, u64(0))
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Configure a resident optional raster with one drawable glyph.
@@ -496,9 +599,18 @@ font_test_configure_resident_optional_glyph :: proc(
     raster := &cache.optional_rasters[slot_index]
     raster.state = .Resident
     raster.raster_ascent = 14
-    raster.texture = {handle = rawptr(uintptr(2)), width = 16, height = 16}
+    raster.texture = {
+        handle = rawptr(uintptr(2)),
+        width = 16,
+        height = 16,
+    }
     raster.glyphs[2] = {
-        rectangle = {x = 1, y = 1, width = 4, height = 8},
+        rectangle = {
+            x = 1,
+            y = 1,
+            width = 4,
+            height = 8,
+        },
         offset_y = 14,
         advance_x = 8,
         state = .Resident,
@@ -510,7 +622,7 @@ font_test_configure_resident_optional_glyph :: proc(
 @(test)
 view_test_optional_raster_frame_pin_blocks_retirement :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     request: fontmodel.Font_Raster_Request
     slot_index := font_test_configure_resident_optional_glyph(&cache, &request)
     testing.expect(t, slot_index >= 0)
@@ -527,19 +639,20 @@ view_test_optional_raster_frame_pin_blocks_retirement :: proc(t: ^testing.T) {
     testing.expect_value(t, raster.frame_pin_count, u32(0))
     testing.expect(t, cache_optional_raster_retire_lru(&cache))
     testing.expect_value(t, raster.state, fontmodel.Font_Raster_Instance_State.Vacant)
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify a recycled raster slot rejects glyph identities from its prior occupant.
 @(test)
 view_test_optional_raster_reuse_rejects_stale_glyph :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     request: fontmodel.Font_Raster_Request
     slot_index := font_test_configure_resident_optional_glyph(&cache, &request)
     testing.expect(t, slot_index >= 0)
     raster := &cache.optional_rasters[slot_index]
-    metadata_backing := raw_data(cache.raster_metadata_backing)
+    metadata_backing := raw_data(cache.metadata_allocator.pool.data)
     resolved, resident := cache_terminal_resolve_glyph(
         &cache, .Regular, 2, request)
     testing.expect(t, resident)
@@ -549,7 +662,7 @@ view_test_optional_raster_reuse_rejects_stale_glyph :: proc(t: ^testing.T) {
     testing.expect(t, replacement_admitted)
     testing.expect_value(t, replacement_index, i32(slot_index))
     testing.expect_value(
-        t, raw_data(cache.raster_metadata_backing), metadata_backing)
+        t, raw_data(cache.metadata_allocator.pool.data), metadata_backing)
     replacement := &cache.optional_rasters[replacement_index]
     testing.expect(t,
         replacement.identity.slot_incarnation != resolved.raster_slot_incarnation)
@@ -559,7 +672,8 @@ view_test_optional_raster_reuse_rejects_stale_glyph :: proc(t: ^testing.T) {
     testing.expect_value(t, replacement.frame_pin_count, u32(0))
     cache_frame_end(&cache)
     testing.expect(t, cache_optional_raster_destroy(&cache, replacement))
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify a stale upload callback cannot complete a newer serialized operation.
@@ -574,7 +688,9 @@ view_test_upload_completion_rejects_stale_identity :: proc(t: ^testing.T) {
         upload_identity = 42,
     }
     cache.preparation.pending_texture = {
-        handle = rawptr(uintptr(7)), width = 8, height = 8,
+        handle = rawptr(uintptr(7)),
+        width = 8,
+        height = 8,
     }
 
     cache_texture_upload_completed(&cache, 41, 3, true)
@@ -590,7 +706,7 @@ view_test_upload_completion_rejects_stale_identity :: proc(t: ^testing.T) {
 @(test)
 view_test_upload_completion_rejects_reused_raster_slot :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     request, _ := cache_raster_request(&cache, .Regular, 12, 1.5)
     slot_index, admitted := cache_optional_raster_admit(&cache, request)
@@ -615,14 +731,15 @@ view_test_upload_completion_rejects_reused_raster_slot :: proc(t: ^testing.T) {
     testing.expect_value(t, raster.state, fontmodel.Font_Raster_Instance_State.Preparing)
     testing.expect_value(t, cache.raster_budget.resident_bytes, u64(0))
     cache_optional_raster_destroy(&cache, raster)
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify optional-slot pressure requests canonical coverage without losing the face.
 @(test)
 view_test_optional_raster_slot_pressure_falls_back :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     cache.raster_budget.optional_instance_count =
         u32(fontmodel.FONT_OPTIONAL_RASTER_INSTANCE_CAPACITY)
@@ -638,14 +755,15 @@ view_test_optional_raster_slot_pressure_falls_back :: proc(t: ^testing.T) {
         u32(fontmodel.FONT_OPTIONAL_RASTER_INSTANCE_CAPACITY))
 
     cache.raster_budget.optional_instance_count = 0
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify unseen glyphs request canonical fallback and target-size pixels together.
 @(test)
 view_test_unseen_glyph_requests_canonical_and_optional :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     request, _ := cache_raster_request(&cache, .Regular, 12, 1.5)
     _, ready := cache_terminal_resolve_glyph(&cache, .Regular, 3, request)
@@ -660,7 +778,8 @@ view_test_unseen_glyph_requests_canonical_and_optional :: proc(t: ^testing.T) {
         Font_Glyph_State.Pending)
     cache_optional_raster_destroy(
         &cache, &cache.optional_rasters[selected.slot_index])
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Verify optional raster admission charges reservations and retirement together.
@@ -704,7 +823,7 @@ view_test_font_raster_budget_candidate_rollback :: proc(t: ^testing.T) {
 @(test)
 view_test_font_raster_budget_retires_lru :: proc(t: ^testing.T) {
     cache: Font_Cache
-    defer cache_raster_metadata_allocator_destroy(&cache)
+    defer cache_metadata_allocator_destroy(&cache)
     testing.expect(t, font_test_configure_raster_cache(&cache, 8))
     request, _ := cache_raster_request(&cache, .Regular, 12, 1.5)
     slot_index, admitted := cache_optional_raster_admit(&cache, request)
@@ -723,7 +842,8 @@ view_test_font_raster_budget_retires_lru :: proc(t: ^testing.T) {
     testing.expect_value(t, cache.raster_budget.candidate_bytes, reservation)
     testing.expect(t, font_raster_budget_release_bytes(
         &cache.raster_budget, reservation, false))
-    font_generation_glyphs_destroy(&cache.entries[int(Font_Key.Regular)])
+    font_generation_glyphs_destroy(
+        &cache.entries[int(Font_Key.Regular)], context.allocator)
 }
 
 // Request cancellation at one deterministic preparation checkpoint.
@@ -787,7 +907,9 @@ test_math_shaping_task :: proc(
     result := cast(^Math_Shaping_Task_Test_Result)payload
     result^.glyph_count, result^.shaped = math_shaping_shape(
         result^.capability, result^.generation, {
-            text = "x+1", role = .Italic, workspace = result^.workspace[:],
+            text = "x+1",
+            role = .Italic,
+            workspace = result^.workspace[:],
         }, result^.glyphs[:])
     result^.properties_ready = math_shaping_has_math_properties(
         result^.capability)
@@ -802,7 +924,7 @@ view_run_math_shaping_task :: proc(
     pool: taskpool.Task_Pool
     testing.expect(t, taskpool.task_pool_init(&pool, 1, 1))
     defer taskpool.task_pool_destroy(&pool)
-    task := Math_Shaping_Task_Test_Result{
+    task: Math_Shaping_Task_Test_Result = {
         capability = capability,
         generation = generation,
     }
@@ -921,7 +1043,9 @@ view_test_terminal_regular_font_key_is_shared :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Regular)] = {
         resident = true,
-        font = {base_size = 32},
+        font = {
+            base_size = 32,
+        },
     }
 
     resolved := cache_terminal_resolve(&cache, .Regular)
@@ -966,14 +1090,22 @@ view_test_raster_metric_normalization :: proc(t: ^testing.T) {
 @(test)
 view_test_raster_baseline_placement_is_height_independent :: proc(t: ^testing.T) {
     top_24, valid_24 := font_raster_bitmap_top_logical({
-        line_top = 10, logical_size = 12, canonical_pixel_height = 32,
-        canonical_ascent = 24, bitmap_offset_y = 20,
-        raster_pixel_height = 24, raster_ascent = 18,
+        line_top = 10,
+        logical_size = 12,
+        canonical_pixel_height = 32,
+        canonical_ascent = 24,
+        bitmap_offset_y = 20,
+        raster_pixel_height = 24,
+        raster_ascent = 18,
     })
     top_48, valid_48 := font_raster_bitmap_top_logical({
-        line_top = 10, logical_size = 12, canonical_pixel_height = 32,
-        canonical_ascent = 24, bitmap_offset_y = 40,
-        raster_pixel_height = 48, raster_ascent = 36,
+        line_top = 10,
+        logical_size = 12,
+        canonical_pixel_height = 32,
+        canonical_ascent = 24,
+        bitmap_offset_y = 40,
+        raster_pixel_height = 48,
+        raster_ascent = 36,
     })
     testing.expect(t, valid_24 && valid_48)
     testing.expect_value(t, top_24, f32(20))
@@ -985,7 +1117,9 @@ view_test_raster_baseline_placement_is_height_independent :: proc(t: ^testing.T)
 view_test_canonical_raster_identity :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 32},
+        font = {
+            base_size = 32,
+        },
         generation = 7,
         raster_ascent = 24,
         resident = true,
@@ -1133,7 +1267,7 @@ view_test_math_generation_teardown :: proc(t: ^testing.T) {
         source, JULIA_MONO_FONT_SIZE, &entry.shaping))
     testing.expect(t, font_generation_glyphs_init(
         &entry, 128, context.allocator))
-    font_generation_destroy(&entry)
+    font_generation_destroy(&entry, {}, context.allocator)
 
     testing.expect(t, entry.shaping.blob == nil)
     testing.expect(t, entry.shaping.face == nil)
@@ -1160,10 +1294,12 @@ view_expect_math_vertical_variants :: proc(
     testing.expect(t, result.count > 0 && result.extended_shape)
     testing.expect_value(t, result.count, 2)
     testing.expect_value(t, variants[0], fontmodel.Font_Math_Glyph_Variant{
-        glyph_id = 874, advance = 2062,
+        glyph_id = 874,
+        advance = 2062,
     })
     testing.expect_value(t, variants[1], fontmodel.Font_Math_Glyph_Variant{
-        glyph_id = 6713, advance = 2869,
+        glyph_id = 6713,
+        advance = 2869,
     })
     testing.expect_value(t, repeated_result.count, result.count)
     testing.expect(t, !stale_result.ok)
@@ -1190,14 +1326,20 @@ view_expect_math_vertical_assembly :: proc(
     testing.expect_value(t, result.min_connector_overlap, i32(41))
     testing.expect_value(t, result.italic_correction, i32(0))
     testing.expect_value(t, parts[0], fontmodel.Font_Math_Glyph_Part{
-        glyph_id = 1296, end_connector_length = 655, full_advance = 3727,
+        glyph_id = 1296,
+        end_connector_length = 655,
+        full_advance = 3727,
     })
     testing.expect_value(t, parts[1], fontmodel.Font_Math_Glyph_Part{
-        glyph_id = 6716, start_connector_length = 1311,
-        end_connector_length = 1311, full_advance = 1311, extender = true,
+        glyph_id = 6716,
+        start_connector_length = 1311,
+        end_connector_length = 1311,
+        full_advance = 1311,
+        extender = true,
     })
     testing.expect_value(t, parts[2], fontmodel.Font_Math_Glyph_Part{
-        glyph_id = 6717, start_connector_length = 655,
+        glyph_id = 6717,
+        start_connector_length = 655,
         full_advance = 1270,
     })
     has_extender := false
@@ -1235,11 +1377,17 @@ view_expect_math_standalone_accent_shape :: proc(
     workspace: [16]u8
     normal: [2]Shaped_Glyph
     normal_count, normal_ok := math_shaping_shape(capability, 7, {
-        text = "̂", standalone_accent = true, workspace = workspace[:]}, normal[:])
+        text = "̂",
+        standalone_accent = true,
+        workspace = workspace[:],
+    }, normal[:])
     flattened: [2]Shaped_Glyph
     flattened_count, flattened_ok := math_shaping_shape(capability, 7, {
-        text = "̂", standalone_accent = true, flattened_accent = true,
-        workspace = workspace[:]}, flattened[:])
+        text = "̂",
+        standalone_accent = true,
+        flattened_accent = true,
+        workspace = workspace[:],
+    }, flattened[:])
     testing.expect(t, normal_ok && flattened_ok)
     testing.expect_value(t, normal_count, 1)
     testing.expect_value(t, flattened_count, 1)
@@ -1252,9 +1400,9 @@ view_expect_math_glyph_kerning :: proc(
     capability: ^Font_Math_Shaping_Capability,
     glyph_id: u32) {
 
-    corners := [4]Harfbuzz_Math_Kern{
+    corners: [4]Harfbuzz_Math_Kern = {
         .Top_Right, .Top_Left, .Bottom_Right, .Bottom_Left}
-    heights := [3]i32{-64, 0, 64}
+    heights: [3]i32 = {-64, 0, 64}
     for corner in corners {
         for height in heights {
             value, ok := math_shaping_glyph_kerning(
@@ -1276,7 +1424,7 @@ view_expect_math_glyph_kern_tables :: proc(
     capability: ^Font_Math_Shaping_Capability,
     glyph_id: u32) {
 
-    corners := [4]Harfbuzz_Math_Kern{
+    corners: [4]Harfbuzz_Math_Kern = {
         .Top_Right, .Top_Left, .Bottom_Right, .Bottom_Left}
     for corner in corners {
         entries: [fontmodel.FONT_MATH_KERN_ENTRY_CAPACITY]fontmodel.Font_Math_Kern_Entry
@@ -1316,13 +1464,19 @@ view_expect_math_shaping_capability :: proc(
     task := view_run_math_shaping_task(t, capability, 7)
     testing.expect(t, task.shaped && task.glyph_count == 3)
     testing.expect_value(t, task.glyphs[0], Shaped_Glyph{
-        glyph_id = 3455, cluster = 0, x_advance = 944,
+        glyph_id = 3455,
+        cluster = 0,
+        x_advance = 944,
     })
     testing.expect_value(t, task.glyphs[1], Shaped_Glyph{
-        glyph_id = 12, cluster = 4, x_advance = 1503,
+        glyph_id = 12,
+        cluster = 4,
+        x_advance = 1503,
     })
     testing.expect_value(t, task.glyphs[2], Shaped_Glyph{
-        glyph_id = 18, cluster = 5, x_advance = 1024,
+        glyph_id = 18,
+        cluster = 5,
+        x_advance = 1024,
     })
     italic_x, italic_x_ok := harfbuzz_nominal_glyph(
         &capability.resource, rune(0x1d465))
@@ -1375,17 +1529,21 @@ view_test_worker_math_shaping_rejects_invalid_requests :: proc(t: ^testing.T) {
 
     output: [4]Shaped_Glyph
     workspace: [16]u8
-    _, stale_ok := math_shaping_shape(
-        &capability, 2, {text = "x", role = .Italic, workspace = workspace[:]},
-        output[:])
-    _, missing_ok := math_shaping_shape(
-        &capability, 3, {
-            text = "\U0010ffff", role = .Upright, workspace = workspace[:],
-        }, output[:])
-    _, role_ok := math_shaping_shape(
-        &capability, 3, {
-            text = "x", role = Math_Shaping_Role(99), workspace = workspace[:],
-        }, output[:])
+    _, stale_ok := math_shaping_shape(&capability, 2, {
+        text = "x",
+        role = .Italic,
+        workspace = workspace[:],
+    }, output[:])
+    _, missing_ok := math_shaping_shape(&capability, 3, {
+        text = "\U0010ffff",
+        role = .Upright,
+        workspace = workspace[:],
+    }, output[:])
+    _, role_ok := math_shaping_shape(&capability, 3, {
+        text = "x",
+        role = Math_Shaping_Role(99),
+        workspace = workspace[:],
+    }, output[:])
     _, extents_ok := math_shaping_glyph_extents(
         &capability, 3, max(u32))
     testing.expect(t, !stale_ok && !missing_ok && !role_ok && !extents_ok)
@@ -1466,6 +1624,22 @@ view_test_font_flags_map_to_cache_keys :: proc(t: ^testing.T) {
     }
 }
 
+// Verify prepared samples transfer into generation storage without borrowing.
+font_test_seed_coverage_record_transfer :: proc(
+    t: ^testing.T, prepared: ^Prepared_Font) {
+    entry: Font_Cache_Entry
+    testing.expect(t, prepared.glyphs[33].coverage_sample_count > 0)
+    testing.expect(t, font_generation_seed_records_init(
+        &entry, prepared, context.allocator))
+    transferred := entry.canonical_raster.glyphs[4]
+    testing.expect_value(t, transferred.coverage_sample_count,
+        prepared.glyphs[33].coverage_sample_count)
+    prepare_destroy(prepared)
+    testing.expect_value(t, entry.canonical_raster.glyphs[4].coverage_samples,
+        transferred.coverage_samples)
+    font_generation_glyphs_destroy(&entry, context.allocator)
+}
+
 // Verify CPU preparation reproduces the production Regular seed contract.
 @(test)
 view_test_prepare_regular :: proc(t: ^testing.T) {
@@ -1500,8 +1674,7 @@ view_test_prepare_regular :: proc(t: ^testing.T) {
     testing.expect_value(t, prepared.glyphs[13].glyph_id, u32(5933))
     testing.expect_value(t, prepared.glyphs[33].glyph_id, u32(4))
     testing.expect_value(t, prepared.glyphs[33].advance_x, i32(16))
-
-    prepare_destroy(&prepared)
+    font_test_seed_coverage_record_transfer(t, &prepared)
     testing.expect_value(t, prepared.glyph_count, i32(0))
     testing.expect_value(t, len(prepared.atlas_pixels), 0)
 }
@@ -1534,7 +1707,9 @@ view_test_prepare_complete_regular :: proc(t: ^testing.T) {
 // Verify cancellation before source I/O leaves no partial prepared-font ownership.
 @(test)
 view_test_prepare_cancels_before_open :: proc(t: ^testing.T) {
-    state := Font_Cancel_Test_State{cancel_at = 1}
+    state: Font_Cancel_Test_State = {
+        cancel_at = 1,
+    }
     prepared: Prepared_Font
     success := prepare({
         path = "assets/JuliaMono-Regular.ttf",
@@ -1557,7 +1732,9 @@ view_test_prepare_cancels_before_open :: proc(t: ^testing.T) {
 @(test)
 view_test_prepare_complete_cancellation_clears_result :: proc(t: ^testing.T) {
     codepoints := seed_codepoint_set()
-    state := Font_Cancel_Test_State{cancel_at = 8}
+    state: Font_Cancel_Test_State = {
+        cancel_at = 8,
+    }
     prepared: Prepared_Font
     success := prepare({
         path = "assets/JuliaMono-Regular.ttf",
@@ -1580,8 +1757,8 @@ view_test_prepare_complete_cancellation_clears_result :: proc(t: ^testing.T) {
 // Verify bounded subset preparation preserves face glyph IDs and deterministic packing.
 @(test)
 view_test_prepare_glyph_page :: proc(t: ^testing.T) {
-    glyph_ids := [3]u32{0, 17, 4000}
-    request := Font_Glyph_Page_Request{
+    glyph_ids: [3]u32 = {0, 17, 4000}
+    request: Font_Glyph_Page_Request = {
         key = .Regular,
         generation = 11,
         path = "assets/JuliaMono-Regular.ttf",
@@ -1608,16 +1785,118 @@ view_test_prepare_glyph_page :: proc(t: ^testing.T) {
     for glyph, index in first.glyphs {
         testing.expect_value(t, glyph.glyph_id, glyph_ids[index])
         testing.expect_value(t, first.rectangles[index], second.rectangles[index])
+        testing.expect_value(t, glyph.coverage_sample_count,
+            second.glyphs[index].coverage_sample_count)
+        testing.expect_value(t, glyph.coverage_samples,
+            second.glyphs[index].coverage_samples)
     }
     prepare_destroy(&first)
     prepare_destroy(&second)
 }
 
+// Verify ink capture is deterministic, bounded, and promoted only on request.
+@(test)
+view_test_visible_ink_capture_reservoir_is_bounded_and_repeatable :: proc(
+    t: ^testing.T) {
+    first, second: Font_Cache
+    color_value: color.Color_RGBA8 = {20, 40, 60, 255}
+    testing.expect(t, cache_ink_capture_init(&first, context.allocator))
+    testing.expect(t, cache_ink_capture_init(&second, context.allocator))
+    defer cache_ink_capture_destroy(&first, context.allocator)
+    defer cache_ink_capture_destroy(&second, context.allocator)
+    cache_ink_capture_begin(&first)
+    cache_ink_capture_begin(&second)
+    for index in 0..<(FONT_VISIBLE_INK_SAMPLE_CAPACITY+1000) {
+        position: geometry.Vector2 = {f32(index), f32(index%31)}
+        cache_ink_capture_sample(&first, position, color_value, u8(index%255+1))
+        cache_ink_capture_sample(&second, position, color_value, u8(index%255+1))
+    }
+    testing.expect_value(t,
+        first.visible_ink_counts[first.visible_ink_capture_index],
+        FONT_VISIBLE_INK_SAMPLE_CAPACITY)
+    testing.expect_value(t, first.visible_ink_seen_count,
+        u64(FONT_VISIBLE_INK_SAMPLE_CAPACITY+1000))
+    font_test_expect_visible_ink_snapshots_match(t, &first, &second)
+    cache_ink_capture_mark_drawn(&first)
+    cache_ink_capture_publish(&first)
+    testing.expect_value(t, len(cache_visible_ink_samples(&first)),
+        FONT_VISIBLE_INK_SAMPLE_CAPACITY)
+    testing.expect_value(t, len(cache_visible_ink_samples(&second)), 0)
+}
+
+// Verify unpublished frames retain both surface identity and ink, while blank presented frames replace them.
+@(test)
+view_test_visible_ink_surface_publication_is_transactional :: proc(t: ^testing.T) {
+    cache: Font_Cache
+    testing.expect(t, cache_ink_capture_init(&cache, context.allocator))
+    defer cache_ink_capture_destroy(&cache, context.allocator)
+    cache_ink_capture_begin(&cache)
+    cache_ink_capture_sample(&cache, {4, 8}, {20, 40, 60, 255}, 255)
+    cache_ink_capture_mark_drawn(&cache, .Terminal)
+    cache_ink_capture_publish(&cache)
+    cache_ink_capture_begin(&cache)
+    cache_ink_capture_mark_drawn(&cache, .History)
+    testing.expect_value(t, cache_visible_ink_surface(&cache), Font_Ink_Surface.Terminal)
+    testing.expect_value(t, len(cache_visible_ink_samples(&cache)), 1)
+    testing.expect_value(t, cache_visible_ink_serial(&cache), u64(1))
+    cache_ink_capture_publish(&cache)
+    testing.expect_value(t, cache_visible_ink_surface(&cache), Font_Ink_Surface.History)
+    testing.expect_value(t, len(cache_visible_ink_samples(&cache)), 0)
+    testing.expect_value(t, cache_visible_ink_serial(&cache), u64(2))
+}
+
+// Verify frames without an eligible presentation keep the last drawn ink until discard.
+@(test)
+view_test_visible_ink_survives_undrawn_frames_until_discard :: proc(
+    t: ^testing.T) {
+    cache: Font_Cache
+    testing.expect(t, cache_ink_capture_init(&cache, context.allocator))
+    defer cache_ink_capture_destroy(&cache, context.allocator)
+    cache_ink_capture_begin(&cache)
+    cache_ink_capture_sample(&cache, {4, 8}, {20, 40, 60, 255}, 255)
+    cache_ink_capture_mark_drawn(&cache)
+    cache_ink_capture_publish(&cache)
+
+    cache_ink_capture_begin(&cache)
+    cache_ink_capture_publish(&cache)
+    samples := cache_visible_ink_samples(&cache)
+    testing.expect_value(t, len(samples), 1)
+    if len(samples) == 1 {
+        testing.expect_value(t, samples[0].position, geometry.Vector2{4, 8})
+    }
+
+    cache_ink_capture_discard(&cache)
+    testing.expect_value(t, len(cache_visible_ink_samples(&cache)), 0)
+}
+
+// Compare deterministic snapshots and verify samples span the complete stream.
+font_test_expect_visible_ink_snapshots_match :: proc(
+    t: ^testing.T, first, second: ^Font_Cache) {
+
+    minimum_x, maximum_x := f32(max(f32)), f32(0)
+    for index in 0..<FONT_VISIBLE_INK_SAMPLE_CAPACITY {
+        sample_offset := first.visible_ink_capture_index*
+            FONT_VISIBLE_INK_SAMPLE_CAPACITY+index
+        second_sample_offset := second.visible_ink_capture_index*
+            FONT_VISIBLE_INK_SAMPLE_CAPACITY+index
+        sample := first.visible_ink_samples[sample_offset]
+        testing.expect_value(t,
+            sample,
+            second.visible_ink_samples[second_sample_offset])
+        minimum_x = min(minimum_x, sample.position.x)
+        maximum_x = max(maximum_x, sample.position.x)
+    }
+    testing.expect(t, minimum_x < f32(FONT_VISIBLE_INK_SAMPLE_CAPACITY))
+    testing.expect(t, maximum_x >= f32(FONT_VISIBLE_INK_SAMPLE_CAPACITY))
+}
+
 // Verify glyph-page cancellation clears partial compact-page ownership.
 @(test)
 view_test_prepare_glyph_page_cancellation_clears_result :: proc(t: ^testing.T) {
-    glyph_ids := [3]u32{0, 17, 4000}
-    state := Font_Cancel_Test_State{cancel_at = 5}
+    glyph_ids: [3]u32 = {0, 17, 4000}
+    state: Font_Cancel_Test_State = {
+        cancel_at = 5,
+    }
     prepared: Prepared_Font
     success := prepare_glyph_page({
         path = "assets/JuliaMono-Regular.ttf",
@@ -1639,10 +1918,10 @@ view_test_prepare_glyph_page_cancellation_clears_result :: proc(t: ^testing.T) {
 // Verify page preparation rejects duplicate and out-of-range face glyph IDs.
 @(test)
 view_test_prepare_glyph_page_rejects_invalid_ids :: proc(t: ^testing.T) {
-    duplicate_ids := [2]u32{17, 17}
-    out_of_range_ids := [1]u32{65535}
+    duplicate_ids: [2]u32 = {17, 17}
+    out_of_range_ids: [1]u32 = {65535}
     prepared: Prepared_Font
-    request := Font_Glyph_Page_Request{
+    request: Font_Glyph_Page_Request = {
         path = "assets/JuliaMono-Regular.ttf",
         pixel_size = JULIA_MONO_FONT_SIZE,
         glyph_ids = duplicate_ids[:],
@@ -1668,10 +1947,10 @@ view_test_font_generation_glyph_demand_lifecycle :: proc(t: ^testing.T) {
     testing.expect_value(
         t, entry.canonical_raster.glyphs[4000].state, Font_Glyph_State.Pending)
 
-    font_generation_glyphs_destroy(&entry)
+    font_generation_glyphs_destroy(&entry, context.allocator)
     testing.expect_value(t, len(entry.canonical_raster.glyphs), 0)
     testing.expect_value(t, entry.canonical_raster.pending_glyph_count, i32(0))
-    font_generation_glyphs_destroy(&entry)
+    font_generation_glyphs_destroy(&entry, context.allocator)
 }
 
 // Verify glyph resolution records one missing face glyph without duplicate demand.
@@ -1694,7 +1973,7 @@ view_test_glyph_resolver_records_missing_demand :: proc(t: ^testing.T) {
     testing.expect_value(t, entry.canonical_raster.pending_glyph_count, i32(1))
     testing.expect_value(
         t, entry.canonical_raster.glyphs[17].state, Font_Glyph_State.Pending)
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify one page task takes a deterministic bounded batch and marks it queued.
@@ -1733,7 +2012,7 @@ view_test_page_task_batches_pending_glyphs :: proc(t: ^testing.T) {
     testing.expect_value(t, entry.canonical_raster.queued_demand_count, i32(0))
     cache.preparation.state = .Idle
     cache_preparation_arena_destroy(&cache)
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify one sparse demand fills the remaining page with deterministic glyph IDs.
@@ -1766,7 +2045,7 @@ view_test_page_task_fills_sparse_demand :: proc(t: ^testing.T) {
     testing.expect_value(t, entry.canonical_raster.pending_glyph_count, i32(1))
     cache.preparation.state = .Idle
     cache_preparation_arena_destroy(&cache)
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify a full page table rejects demand without leaving unschedulable work.
@@ -1788,7 +2067,7 @@ view_test_page_capacity_blocks_scheduling :: proc(t: ^testing.T) {
     testing.expect_value(t, entry.canonical_raster.pending_glyph_count, i32(0))
     _, found := cache_next_page_key(&cache)
     testing.expect(t, !found)
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify a queued final page reserves capacity against newly arriving demand.
@@ -1808,7 +2087,7 @@ view_test_final_queued_page_blocks_new_demand :: proc(t: ^testing.T) {
         t, entry.canonical_raster.glyphs[1].state,
         Font_Glyph_State.Capacity_Blocked)
     testing.expect_value(t, entry.canonical_raster.pending_glyph_count, i32(1))
-    font_generation_glyphs_destroy(&entry)
+    font_generation_glyphs_destroy(&entry, context.allocator)
 }
 
 // Verify superseded page work remains requestable while its old generation survives.
@@ -1836,7 +2115,7 @@ view_test_stale_page_restores_old_generation_demand :: proc(t: ^testing.T) {
     testing.expect_value(
         t, entry.canonical_raster.glyphs[17].state, Font_Glyph_State.Pending)
     testing.expect_value(t, entry.canonical_raster.pending_glyph_count, i32(1))
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify contextual alternates are repeatable and differ from disabled shaping.
@@ -1944,7 +2223,7 @@ view_test_codepoint_resolver_status :: proc(t: ^testing.T) {
     })
 
     harfbuzz_shaper_destroy(&entry.shaping)
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify general-text fallback rasters stay pinned through frame submission.
@@ -1976,9 +2255,18 @@ font_test_configure_codepoint_fallback :: proc(
     fallback := &cache.optional_rasters[fallback_index]
     fallback.state = .Resident
     fallback.raster_ascent = 12
-    fallback.texture = {handle = rawptr(uintptr(2)), width = 16, height = 16}
+    fallback.texture = {
+        handle = rawptr(uintptr(2)),
+        width = 16,
+        height = 16,
+    }
     fallback.glyphs[glyph_id] = {
-        rectangle = {x = 1, y = 1, width = 4, height = 8},
+        rectangle = {
+            x = 1,
+            y = 1,
+            width = 4,
+            height = 8,
+        },
         offset_y = 12,
         advance_x = 8,
         state = .Resident,
@@ -2021,7 +2309,7 @@ view_test_codepoint_fallback_pins_optional_raster :: proc(t: ^testing.T) {
     }
     entry := &cache.entries[int(Font_Key.Regular)]
     harfbuzz_shaper_destroy(&entry.shaping)
-    font_generation_glyphs_destroy(entry)
+    font_generation_glyphs_destroy(entry, context.allocator)
 }
 
 // Verify native source ownership survives arena release and output remains bounded.
@@ -2123,7 +2411,7 @@ view_test_prepared_font_uses_bulk_arena_release :: proc(t: ^testing.T) {
     cache: Font_Cache
     testing.expect(t, cache_preparation_arena_init(&cache))
     allocator := vmem.arena_allocator(&cache.preparation_arena)
-    codepoints := [1]rune{'A'}
+    codepoints: [1]rune = {'A'}
     prepared: Prepared_Font
     testing.expect(t, prepare({
         key = .Bold,
@@ -2147,7 +2435,7 @@ view_test_prepared_font_uses_bulk_arena_release :: proc(t: ^testing.T) {
 // Verify incomplete prepared results are rejected before display finalization.
 @(test)
 view_test_prepared_validation :: proc(t: ^testing.T) {
-    prepared := Prepared_Font{
+    prepared: Prepared_Font = {
         base_size = 64,
         glyph_count = 1,
         atlas_width = 8,
@@ -2169,12 +2457,14 @@ view_test_prepared_validation :: proc(t: ^testing.T) {
 view_test_cache_rejects_stale_publication :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 55},
+        font = {
+            base_size = 55,
+        },
         generation = 5,
         requested_generation = 5,
         resident = true,
     }
-    prepared := Prepared_Font{
+    prepared: Prepared_Font = {
         key = .Bold,
         generation = 4,
         glyph_count = 1,
@@ -2191,7 +2481,9 @@ view_test_cache_rejects_stale_publication :: proc(t: ^testing.T) {
 view_test_cache_reload_supersedes_active_generation :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 55},
+        font = {
+            base_size = 55,
+        },
         generation = 5,
         requested_generation = 5,
         resident = true,
@@ -2200,10 +2492,14 @@ view_test_cache_reload_supersedes_active_generation :: proc(t: ^testing.T) {
     testing.expect(t, cache_reload(&cache, .Bold))
     testing.expect_value(t, cache.preparation.task.generation, u64(6))
     testing.expect(t, cache_reload(&cache, .Bold))
-    testing.expect_value(
-        t, cache.entries[int(Font_Key.Bold)].requested_generation, u64(7))
+    testing.expect_value(t,
+        cache.entries[int(Font_Key.Bold)].requested_generation, u64(7))
 
-    prepared := Prepared_Font{key = .Bold, generation = 6, glyph_count = 1}
+    prepared: Prepared_Font = {
+        key = .Bold,
+        generation = 6,
+        glyph_count = 1,
+    }
     testing.expect(t, !cache_publish(&cache, &prepared))
     testing.expect_value(t, prepared.glyph_count, i32(1))
     testing.expect_value(t, cache.entries[int(Font_Key.Bold)].font.base_size, 55)
@@ -2215,7 +2511,9 @@ view_test_cache_reload_supersedes_active_generation :: proc(t: ^testing.T) {
 view_test_cache_reload_failure_preserves_resident :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Regular)] = {
-        font = {base_size = 64},
+        font = {
+            base_size = 64,
+        },
         generation = 3,
         requested_generation = 3,
         resident = true,
@@ -2236,7 +2534,9 @@ view_test_cache_reload_failure_preserves_resident :: proc(t: ^testing.T) {
 view_test_math_reload_failure_preserves_resident :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Math_Regular)] = {
-        font = {base_size = 32},
+        font = {
+            base_size = 32,
+        },
         generation = 4,
         requested_generation = 4,
         resident = true,
@@ -2272,7 +2572,9 @@ view_test_source_monitor_debounces_rapid_changes :: proc(t: ^testing.T) {
     cache: Font_Cache
     key := Font_Key.Bold
     cache.entries[int(key)] = {
-        font = {base_size = 55},
+        font = {
+            base_size = 55,
+        },
         generation = 2,
         requested_generation = 2,
         resident = true,
@@ -2280,13 +2582,21 @@ view_test_source_monitor_debounces_rapid_changes :: proc(t: ^testing.T) {
     }
     cache.source_monitor.initialized = true
     cache.source_monitor.entries[int(key)].observed = {
-        modification_ns = 10, size = 100, present = true,
+        modification_ns = 10,
+        size = 100,
+        present = true,
     }
 
-    source_monitor_observe(
-        &cache, key, {modification_ns = 20, size = 110, present = true}, 100)
-    source_monitor_observe(
-        &cache, key, {modification_ns = 30, size = 120, present = true}, 200)
+    source_monitor_observe(&cache, key, {
+        modification_ns = 20,
+        size = 110,
+        present = true,
+    }, 100)
+    source_monitor_observe(&cache, key, {
+        modification_ns = 30,
+        size = 120,
+        present = true,
+    }, 200)
     source_monitor_commit(&cache, 200 + FONT_SOURCE_DEBOUNCE_NS - 1)
     testing.expect_value(
         t, cache.entries[int(key)].requested_generation, u64(2))
@@ -2297,9 +2607,8 @@ view_test_source_monitor_debounces_rapid_changes :: proc(t: ^testing.T) {
     testing.expect_value(t, cache.preparation.task.generation, u64(3))
     testing.expect_value(t, cache.source_monitor.change_count, u64(1))
     testing.expect_value(t, cache.source_monitor.reload_count, u64(1))
-    testing.expect_value(
-        t, cache.source_monitor.entries[int(key)].observed.modification_ns,
-        i64(30))
+    testing.expect_value(t,
+        cache.source_monitor.entries[int(key)].observed.modification_ns, i64(30))
 }
 
 // Verify changes to unused optional sources do not create demand.
@@ -2308,10 +2617,13 @@ view_test_source_monitor_ignores_unused_variant :: proc(t: ^testing.T) {
     cache: Font_Cache
     key := Font_Key.Black_Italic
     cache.source_monitor.entries[int(key)].observed = {
-        modification_ns = 10, present = true,
+        modification_ns = 10,
+        present = true,
     }
-    source_monitor_observe(
-        &cache, key, {modification_ns = 20, present = true}, 100)
+    source_monitor_observe(&cache, key, {
+        modification_ns = 20,
+        present = true,
+    }, 100)
     source_monitor_commit(&cache, 100 + FONT_SOURCE_DEBOUNCE_NS)
 
     testing.expect_value(
@@ -2332,7 +2644,9 @@ view_test_cache_service_discards_stale_completion :: proc(t: ^testing.T) {
 
     cache: Font_Cache
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 55},
+        font = {
+            base_size = 55,
+        },
         generation = 4,
         requested_generation = 6,
         resident = true,
@@ -2343,7 +2657,11 @@ view_test_cache_service_discards_stale_completion :: proc(t: ^testing.T) {
     cache.preparation.task = {
         key = .Bold,
         generation = 5,
-        prepared = {key = .Bold, generation = 5, glyph_count = 1},
+        prepared = {
+            key = .Bold,
+            generation = 5,
+            glyph_count = 1,
+        },
     }
     for taskpool.task_pool_poll(&pool, handle) == .Pending {
         thread.yield()
@@ -2472,7 +2790,9 @@ view_test_cache_service_preserves_current_other_key_work :: proc(t: ^testing.T) 
 font_test_request_optional_preparation :: proc(
     t: ^testing.T, cache: ^Font_Cache, reload: bool) {
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 55},
+        font = {
+            base_size = 55,
+        },
         resident = true,
         generation = 1,
         requested_generation = 1,
@@ -2644,7 +2964,10 @@ view_test_cache_retries_queue_full :: proc(t: ^testing.T) {
         &pool, test_task_succeed, nil)
     cache: Font_Cache
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 55}, resident = true,
+        font = {
+            base_size = 55,
+        },
+        resident = true,
     }
     testing.expect(t, cache_request(&cache, .Bold))
     testing.expect(t, prepare_task_set_path(
@@ -2712,11 +3035,15 @@ view_test_cache_shutdown_task_states :: proc(t: ^testing.T) {
 view_test_cache_resolution :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Regular)] = {
-        font = {base_size = 11},
+        font = {
+            base_size = 11,
+        },
         resident = true,
     }
     cache.entries[int(Font_Key.Bold)] = {
-        font = {base_size = 22},
+        font = {
+            base_size = 22,
+        },
         resident = true,
         state = .Ready,
     }
@@ -2747,7 +3074,11 @@ view_test_cache_resolution :: proc(t: ^testing.T) {
 view_test_cache_serializes_demand :: proc(t: ^testing.T) {
     cache: Font_Cache
     cache.entries[int(Font_Key.Regular)] = {
-        font = {base_size = 11}, resident = true, state = .Ready,
+        font = {
+            base_size = 11,
+        },
+        resident = true,
+        state = .Ready,
     }
 
     testing.expect_value(t, cache_resolve(&cache, .Bold).base_size, 11)

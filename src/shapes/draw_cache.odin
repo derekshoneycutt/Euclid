@@ -1,6 +1,7 @@
 package shapes
 
 import shapemodel "model"
+import "core:math"
 
 // This file owns the derived draw-cache packet: item/vertex/triangle storage,
 // depth-based sorting, and polygon ear-clipping triangulation used by any
@@ -27,6 +28,8 @@ Shapes_Pen_Draw :: shapemodel.Shapes_Pen_Draw
 Shapes_Compass_Draw :: shapemodel.Shapes_Compass_Draw
 Shapes_Trochoid_Tool_Draw :: shapemodel.Shapes_Trochoid_Tool_Draw
 Shapes_Cycloid_Tool_Draw :: shapemodel.Shapes_Cycloid_Tool_Draw
+Shapes_Parabola_Tool_Draw :: shapemodel.Shapes_Parabola_Tool_Draw
+Shapes_Hyperbola_Tool_Draw :: shapemodel.Shapes_Hyperbola_Tool_Draw
 Shapes_Draw_Cache_Item :: shapemodel.Shapes_Draw_Cache_Item
 
 // Hold an optional instrument depth classification.
@@ -37,21 +40,21 @@ Draw_Cache_Depth_Classification :: struct {
 }
 
 Polygon_Cache_Range_Reservation :: struct {
-    first_vertex : int,
-    first_triangle : int,
-    max_triangle_count : int,
-    ok : bool,
+    first_vertex: int,
+    first_triangle: int,
+    max_triangle_count: int,
+    ok: bool,
 }
 
 Polygon_Triangulation :: struct {
-    cache : ^shapemodel.Shapes_Draw_Cache,
-    ring : []Shapes_Polygon_Ring_Node,
-    vertices : []Vector3,
-    count : int,
-    want_ccw : bool,
-    triangle_start : int,
-    triangle_count : ^int,
-    base_vertex : int,
+    cache: ^shapemodel.Shapes_Draw_Cache,
+    ring: []Shapes_Polygon_Ring_Node,
+    vertices: []Vector3,
+    count: int,
+    want_ccw: bool,
+    triangle_start: int,
+    triangle_count: ^int,
+    base_vertex: int,
 }
 
 //   Reset one derived packet before rebuilding it from any canonical source.
@@ -64,6 +67,8 @@ draw_cache_reset_storage :: proc(cache: ^shapemodel.Shapes_Draw_Cache) {
     cache.curve_vertex_count = 0
     cache.draw_trochoid_tool = false
     cache.draw_cycloid_tool = false
+    cache.draw_parabola_tool = false
+    cache.draw_hyperbola_tool = false
     cache.draw_pen = false
     cache.draw_compass = false
 }
@@ -94,7 +99,7 @@ draw_cache_polygon_centroid_and_flatness :: proc(
 
     vertices := cache.polygon_vertices[
         poly^.first_vertex:poly^.first_vertex + poly^.vertex_count]
-    sum := Vector3{}
+    sum: Vector3 = {}
     flat := true
 
     for vertex in vertices {
@@ -117,7 +122,7 @@ draw_cache_curve_centroid_and_flatness :: proc(
     }
     vertices := cache.curve_vertices[
         curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
-    sum := Vector3{}
+    sum: Vector3 = {}
     flat := true
     for vertex in vertices {
         sum += vertex
@@ -185,6 +190,24 @@ draw_cache_cycloid_tool_depth_and_flatness :: #force_inline proc(
         draw_cache_point_is_flat(tool.rolling_center)
 }
 
+// Return representative depth for one articulated parabola instrument packet.
+draw_cache_parabola_tool_depth_and_flatness :: #force_inline proc(
+    tool: Shapes_Parabola_Tool_Draw) -> (f32, bool) {
+    flat := draw_cache_point_is_flat(tool.vertex) &&
+        draw_cache_point_is_flat(tool.directrix_contact) &&
+        draw_cache_point_is_flat(tool.focus)
+    return draw_cache_visual_depth(tool.vertex), flat
+}
+
+// Return representative depth for one paired hyperbola instrument packet.
+draw_cache_hyperbola_tool_depth_and_flatness :: #force_inline proc(
+    tool: Shapes_Hyperbola_Tool_Draw) -> (f32, bool) {
+    flat := draw_cache_point_is_flat(tool.center) &&
+        draw_cache_point_is_flat(tool.carriage_positive) &&
+        draw_cache_point_is_flat(tool.carriage_negative)
+    return draw_cache_visual_depth(tool.center), flat
+}
+
 // Return representative depth and flatness for one cached instrument item.
 draw_cache_instrument_depth_and_flatness :: proc(
     item: ^Shapes_Draw_Cache_Item) -> Draw_Cache_Depth_Classification {
@@ -194,6 +217,12 @@ draw_cache_instrument_depth_and_flatness :: proc(
         return {depth, flat, true}
     case Shapes_Cycloid_Tool_Draw:
         depth, flat := draw_cache_cycloid_tool_depth_and_flatness(typed)
+        return {depth, flat, true}
+    case Shapes_Parabola_Tool_Draw:
+        depth, flat := draw_cache_parabola_tool_depth_and_flatness(typed)
+        return {depth, flat, true}
+    case Shapes_Hyperbola_Tool_Draw:
+        depth, flat := draw_cache_hyperbola_tool_depth_and_flatness(typed)
         return {depth, flat, true}
     case Shapes_Pen_Draw:
         depth, flat := draw_cache_pen_depth_and_flatness(typed)
@@ -229,8 +258,10 @@ draw_cache_item_depth_and_flatness :: proc(
     case Shapes_Point_Draw:
         return draw_cache_visual_depth(typed.point1),
             draw_cache_point_is_flat(typed.point1)
-    case Shapes_Line_Draw: return draw_cache_line_depth_and_flatness(typed)
-    case Shapes_Circle_Draw: return draw_cache_circle_depth_and_flatness(typed)
+    case Shapes_Line_Draw:
+        return draw_cache_line_depth_and_flatness(typed)
+    case Shapes_Circle_Draw:
+        return draw_cache_circle_depth_and_flatness(typed)
     case Shapes_Filled_Circle_Draw:
         return draw_cache_filledcircle_depth_and_flatness(typed)
     case Shapes_Curve_Draw:
@@ -240,6 +271,7 @@ draw_cache_item_depth_and_flatness :: proc(
         centroid, flat := draw_cache_polygon_centroid_and_flatness(cache, &typed)
         return draw_cache_visual_depth(centroid), flat
     case Shapes_Trochoid_Tool_Draw, Shapes_Cycloid_Tool_Draw,
+        Shapes_Parabola_Tool_Draw, Shapes_Hyperbola_Tool_Draw,
         Shapes_Pen_Draw, Shapes_Compass_Draw:
         return 0, false
     }
@@ -584,7 +616,33 @@ triangulate_polygon_ear_clip_storage :: proc(
     base_vertex: int,
     vertices: []Vector3,
     triangle_start: int) -> int {
+    normal: Vector3
+    for index in 0..<len(vertices) {
+        first := vertices[index]
+        second := vertices[(index + 1) % len(vertices)]
+        normal.x += (first.y - second.y) * (first.z + second.z)
+        normal.y += (first.z - second.z) * (first.x + second.x)
+        normal.z += (first.x - second.x) * (first.y + second.y)
+    }
+    planar: [shapemodel.MAX_DRAW_CACHE_POLYGON_VERTICES]Vector3
+    for point, index in vertices {
+        if math.abs(normal.x) > math.abs(normal.y) &&
+            math.abs(normal.x) > math.abs(normal.z) {
+            planar[index] = {point.y, point.z, 0}
+        } else if math.abs(normal.y) > math.abs(normal.z) {
+            planar[index] = {point.z, point.x, 0}
+        } else {
+            planar[index] = {point.x, point.y, 0}
+        }
+    }
+    return triangulate_polygon_ear_clip_xy_storage(
+        cache, base_vertex, planar[:len(vertices)], triangle_start)
+}
 
+// Triangulate a plane-projected ring while retaining original world-vertex indices.
+triangulate_polygon_ear_clip_xy_storage :: proc(
+    cache: ^shapemodel.Shapes_Draw_Cache, base_vertex: int,
+    vertices: []Vector3, triangle_start: int) -> int {
     count := len(vertices)
     if count < 3 {
         return 0
@@ -596,7 +654,7 @@ triangulate_polygon_ear_clip_storage :: proc(
     area := polygon_signed_area_xy(vertices)
     want_ccw := area >= 0
     triangle_count := 0
-    triangulation := Polygon_Triangulation{
+    triangulation: Polygon_Triangulation = {
         cache, ring, vertices, count, want_ccw, triangle_start,
         &triangle_count, base_vertex,
     }

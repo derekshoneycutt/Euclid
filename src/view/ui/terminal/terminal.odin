@@ -2,6 +2,7 @@ package uiterminal
 
 import viewterminalmodel "../../terminal/model"
 import core "../../../core"
+import coretext "../../../core/text"
 import geometry "../../../core/geometry"
 import termemulator "../../../terminal/emulator"
 import termhist "../../../terminal/history"
@@ -15,6 +16,13 @@ import uiwidgets "../widgets"
 import uisemantics "../semantics"
 import theme "../theme"
 import uiaccordion "../layout/accordion"
+
+// Terminal_Editable_Cursor_Position holds row-local caret geometry for the draft.
+Terminal_Editable_Cursor_Position :: struct {
+    row: int,
+    column: int,
+    prompt_prefix_columns: int,
+}
 
 // UI-facing actions produced by one terminal input frame.
 Terminal_Frame_Update :: terminalview.Terminal_Frame_Update
@@ -30,6 +38,8 @@ Terminal_Prepared_Frame :: struct {
     geometry_change: terminalview.Terminal_Geometry_Change,
     editable_descriptor: viewmodel.Ui_Editable_Text_Descriptor,
     editable_geometry: viewmodel.Ui_Editable_Text_Geometry,
+    explorer_active: bool,
+    explorer: Terminal_Explorer_Layout,
 }
 
 // Scroll result and routed Terminal content input prepared together.
@@ -47,27 +57,47 @@ Terminal_Content_Route :: struct {
     over_track: bool,
 }
 
+// terminal_apply_text_size keeps the pixel scroll anchor aligned when glyph pitch changes.
+terminal_apply_text_size :: proc(
+    term: ^viewterminalmodel.Terminal_State, percent: int) {
+    previous := term^.text_size_percent
+    if previous > 0 && previous != percent {
+        ratio := terminalview.terminal_text_scale_factor(percent) /
+            terminalview.terminal_text_scale_factor(previous)
+        term^.scroll_offset_y *= ratio
+        term^.scroll_content_height *= ratio
+    }
+    term^.text_size_percent = percent
+}
+
 // terminal_semantic_id identifies one replaceable Terminal animation session.
 terminal_semantic_id :: #force_inline proc(
     state: ^core.Euclid_General_State) -> viewmodel.Ui_Node_Id {
     if state == nil {
         return {}
     }
-    return {domain = .Terminal, local_id = 0,
-        generation = state^.terminal.animation_generation}
+    return {
+        domain = .Terminal,
+        local_id = 0,
+        generation = state^.terminal.animation_generation,
+    }
 }
 
-// terminal_editable_cursor_row resolves the cursor's physical row and row start.
-terminal_editable_cursor_row :: proc(text: string, cursor: int) -> (int, int) {
-    row := 0
-    line_start := 0
-    for byte, index in text[:cursor] {
-        if byte == '\n' {
-            row += 1
-            line_start = index + 1
-        }
+// Resolve row-local prompt coordinates for one editable byte offset.
+terminal_editable_cursor_position :: proc(
+    term: ^viewterminalmodel.Terminal_State, text: string, cursor: int) ->
+        Terminal_Editable_Cursor_Position {
+    columns := terminalview.terminal_live_input_wrap_columns(term, text)
+    row, column := termhist.termhist_visual_cursor_row(text, cursor, columns)
+    prefix := terminalview.TERMINAL_CONTINUATION_PROMPT
+    if row == 0 {
+        prefix = terminalview.terminal_primary_prompt_prefix(term)
     }
-    return row, line_start
+    return {
+        row = row,
+        column = column,
+        prompt_prefix_columns = coretext.text_grapheme_column(prefix, len(prefix)),
+    }
 }
 
 // Build caret and selection geometry for committed Terminal text.
@@ -78,28 +108,44 @@ terminal_editable_text_geometry :: proc(
     text: string,
     cursor: int) -> viewmodel.Ui_Editable_Text_Geometry {
     term := &state^.terminal
-    row, line_start := terminal_editable_cursor_row(text, cursor)
-    prefix := terminalview.TERMINAL_CONTINUATION_PROMPT
-    if row == 0 {
-        prefix = terminalview.terminal_primary_prompt_prefix(term)
-    }
-    column := uiwidgets.input_box_byte_column(
-        text[line_start:cursor], cursor - line_start)
-    prefix_columns := uiwidgets.input_box_byte_column(prefix, len(prefix))
-    column_width := terminalview.terminal_column_width(layout.regular)
+    cursor_position := terminal_editable_cursor_position(term, text, cursor)
+    anchor := termhist.termhist_anchor(term.history)
+    anchor_position := terminal_editable_cursor_position(term, text, anchor)
+    column_width := layout.column_width
     origin_y := scroll.view_rect.y - scroll.scroll_y_out
-    caret := geometry.Rectangle{
-        layout.padded_bounds.x + f32(prefix_columns + column) * column_width,
-        origin_y + f32(layout.line_count + row) * layout.line_height,
+    caret: geometry.Rectangle = {
+        layout.padded_bounds.x +
+            f32(cursor_position.prompt_prefix_columns + cursor_position.column) *
+                column_width,
+        origin_y + f32(layout.line_count + cursor_position.row) * layout.line_height,
         max(f32(1), column_width), layout.line_height,
     }
+    selection := terminal_editable_selection_geometry(
+        layout, caret, cursor_position, anchor_position)
     control := scroll.control_geometry
     return {
-        control = control, caret = caret,
-        selection = {caret.x, caret.y, 0, caret.height},
-        cursor_column = uiwidgets.input_box_byte_column(text, cursor),
-        anchor_column = uiwidgets.input_box_byte_column(text, cursor),
+        control = control,
+        caret = caret,
+        selection = selection,
+        cursor_column = cursor_position.column,
+        anchor_column = anchor_position.column,
     }
+}
+
+// Resolve the selection rectangle between cursor and anchor on one visual row.
+terminal_editable_selection_geometry :: proc(
+    layout: terminalview.Terminal_Draw_Layout, caret: geometry.Rectangle,
+    cursor, anchor: Terminal_Editable_Cursor_Position) ->
+        geometry.Rectangle {
+    selection: geometry.Rectangle = {caret.x, caret.y, 0, caret.height}
+    if cursor.row != anchor.row {
+        return selection
+    }
+    anchor_x := layout.padded_bounds.x +
+        f32(anchor.prompt_prefix_columns + anchor.column) * layout.column_width
+    selection.x = min(caret.x, anchor_x)
+    selection.width = abs(caret.x - anchor_x)
+    return selection
 }
 
 // terminal_editable_text_adapter exposes committed prompt input without preview text.
@@ -113,13 +159,17 @@ terminal_editable_text_adapter :: proc(
         return {}, {}
     }
     text := termhist.termhist_current_text(term.history)
-    cursor := uiwidgets.input_box_clamp_boundary(
-        text, termhist.termhist_cursor(term.history))
+    cursor := termhist.termhist_cursor(term.history)
+    anchor := termhist.termhist_anchor(term.history)
     geometry := terminal_editable_text_geometry(state, layout, scroll, text, cursor)
-    descriptor := viewmodel.Ui_Editable_Text_Descriptor{
-        id = terminal_semantic_id(state), region = .Presentation,
-        label = "Terminal input", text = text, mode = .Editable,
-        cursor_byte = cursor, anchor_byte = cursor,
+    descriptor: viewmodel.Ui_Editable_Text_Descriptor = {
+        id = terminal_semantic_id(state),
+        region = .Presentation,
+        label = "Terminal input",
+        text = text,
+        mode = .Editable,
+        cursor_byte = cursor,
+        anchor_byte = anchor,
         content_revision = termhist.termhist_content_revision(term.history),
     }
     return descriptor, geometry
@@ -132,27 +182,35 @@ register_terminal_semantics :: proc(
     scroll: uiwidgets.Scroll_Container_Update_Result) {
     id := terminal_semantic_id(state)
     _ = uisemantics.semantic_register_control(state^.ui_runtime.semantic_focus, {
-        id = id, role = .Terminal,
+        id = id,
+        role = .Terminal,
         states = {.Visible, .Enabled, .Focusable, .Tab_Stop},
         actions = {.Focus, .Scroll, .Show_Context_Menu},
-        region = .Presentation, traversal_order = 0,
+        region = .Presentation,
+        traversal_order = 0,
         bounds = geometry.Rectangle(bounds),
         clip_bounds = geometry.Rectangle(
-            uiaccordion.ui_presentation_clip(&state^.ui_runtime, bounds)),
-        numeric_range = {f64(scroll.minimum), f64(scroll.maximum),
-            f64(scroll.scroll_y_out), f64(scroll.step), scroll.orientation, true},
+            uiaccordion.ui_presentation_clip(&state^.ui_runtime.layout, bounds)),
+        numeric_range = {
+            f64(scroll.minimum),
+            f64(scroll.maximum),
+            f64(scroll.scroll_y_out),
+            f64(scroll.step),
+            scroll.orientation,
+            true,
+        },
         label = viewmessages.shell_message(state, .Terminal_Accessible_Label),
     })
     semantic := state^.ui_runtime.semantic_focus
-    needs_initial_focus := !state^.ui_runtime.terminal_semantic_focus_initialized ||
-        state^.ui_runtime.terminal_semantic_focus_generation !=
+    needs_initial_focus := !state^.ui_runtime.terminal.semantic_focus_initialized ||
+        state^.ui_runtime.terminal.semantic_focus_generation !=
             state^.terminal.animation_generation
     if !state^.ui_runtime.context_menu.active && (needs_initial_focus ||
-        state^.ui_runtime.interaction.logical_focus.kind == .Terminal &&
+        state^.ui_runtime.input.interaction.logical_focus.kind == .Terminal &&
         semantic^.logical_focus.domain != .Terminal) {
         if uisemantics.semantic_request_pointer_focus(semantic, id) {
-            state^.ui_runtime.terminal_semantic_focus_initialized = true
-            state^.ui_runtime.terminal_semantic_focus_generation =
+            state^.ui_runtime.terminal.semantic_focus_initialized = true
+            state^.ui_runtime.terminal.semantic_focus_generation =
                 state^.terminal.animation_generation
         }
     }
@@ -190,12 +248,22 @@ terminal_line_text :: proc(
 }
 
 // Return the fixed semantic colors used by Terminal presentation.
-terminal_draw_theme :: proc() -> terminalview.Terminal_Draw_Theme {
+terminal_draw_theme :: proc(increased: bool = false) -> terminalview.Terminal_Draw_Theme {
     return {
-        default_foreground = terminalview.Color(theme.UI_TEXT_COLOR),
+        default_foreground = theme.appearance_color(increased, .Text),
         cursor_foreground = terminalview.Color(terminalview.TERMINAL_CURSOR_TEXT_COLOR),
-        selection_foreground = terminalview.Color{255, 255, 255, 255},
-        selection_background = terminalview.Color{82, 96, 112, 255},
+        selection_foreground = terminalview.Color(
+            theme.appearance_color(increased, .Text_Selection_Foreground)),
+        selection_background = terminalview.Color(
+            theme.appearance_color(increased, .Text_Selection_Background)),
+        prompt_colors = {
+            .None = {},
+            .Julia = theme.appearance_color(increased, .Terminal_Prompt),
+            .Help = theme.appearance_color(increased, .Terminal_Help),
+            .Package = theme.appearance_color(increased, .Terminal_Package),
+            .Shell = theme.appearance_color(increased, .Terminal_Shell),
+        },
+        completion_preview = theme.appearance_color(increased, .Terminal_Preview),
     }
 }
 
@@ -224,15 +292,18 @@ terminal_commit_prepared_scroll :: proc(
     state: ^core.Euclid_General_State,
     route: Terminal_Content_Route,
     scroll: uiwidgets.Scroll_Container_Update_Result) -> input.Input_Frame {
-    state^.ui_runtime.terminal_scroll_dragging = scroll.state_out.is_dragging_thumb
-    state^.ui_runtime.terminal_scroll_drag_off = scroll.state_out.drag_offset_y
+    state^.ui_runtime.terminal.scroll_dragging = scroll.state_out.is_dragging_thumb
+    state^.ui_runtime.terminal.scroll_drag_off = scroll.state_out.drag_offset_y
     terminalview.terminal_commit_scroll(
         &state^.terminal, scroll.scroll_y_out, route.layout.content_height)
-    ui_refine_terminal_scroll_route(&state^.ui_runtime, route.over_track,
+    ui_refine_terminal_scroll_route(
+        &state^.ui_runtime.input.interaction_frame, route.over_track,
         scroll.pointer_reserved, route.resolved.mouse_wheel_delta != 0)
     local_capture := state^.terminal.view_selection_dragging ||
+        state^.terminal.draft_selection_dragging ||
         state^.terminal.hyperlink_pressed != 0
-    return ui_route_terminal_content_frame(&state^.ui_runtime, route.resolved,
+    return ui_route_terminal_content_frame(
+        state^.ui_runtime.input.interaction_frame.terminal, route.resolved,
         geometry.Rectangle(route.bounds), {
             local_capture = local_capture,
             child_capture = route.child_pointer_capture,
@@ -263,31 +334,52 @@ terminal_prepare_scroll :: proc(
     initial_scroll := terminalview.terminal_initial_scroll_offset(
         term, layout.padded_bounds, layout.content_height)
     max_scroll := max(0.0, layout.content_height - layout.padded_bounds.height)
-    preview := uiwidgets.build_vertical_scrollbar(
-        {geometry.Rectangle(layout.padded_bounds), layout.content_height,
-            initial_scroll, max_scroll},
-        theme.SCROLLBAR_WIDTH, theme.SCROLLBAR_THUMB_MIN_HEIGHT)
+    preview := uiwidgets.build_vertical_scrollbar({
+        geometry.Rectangle(layout.padded_bounds),
+        layout.content_height,
+        initial_scroll,
+        max_scroll,
+    },
+        theme.ui_control_size_metric(
+            theme.SCROLLBAR_WIDTH,
+            state^.ui_runtime.preferences.values.interface.control_size_percent),
+        theme.ui_control_size_metric(
+            theme.SCROLLBAR_THUMB_MIN_HEIGHT,
+            state^.ui_runtime.preferences.values.interface.control_size_percent))
     mouse := uiwidgets.input_frame_mouse_position(resolved)
     over_track := preview.has_scrollbar && geometry.rectangle_contains(
         preview.track_rect, mouse)
     scroll_frame := terminal_scroll_input(term, resolved, over_track)
     scroll := uiwidgets.scroll_container_update({
-        id = 1002, rect = geometry.Rectangle(layout.padded_bounds),
+        id = 1002,
+        rect = geometry.Rectangle(layout.padded_bounds),
         scroll_y_in = initial_scroll,
-        content_height = layout.content_height, mouse_input = scroll_frame,
+        content_height = layout.content_height,
+        mouse_input = scroll_frame,
         interaction_space_rect = bounds,
         wheel_step = layout.line_height * theme.WHEEL_SCROLL_MULTIPLIER,
-        press_owner = &state^.ui_runtime.ui_press_owner,
-        state_in = {state^.ui_runtime.terminal_scroll_dragging,
-            state^.ui_runtime.terminal_scroll_drag_off},
+        control_size_percent =
+            state^.ui_runtime.preferences.values.interface.control_size_percent,
+        press_owner = &state^.ui_runtime.input.press_owner,
+        state_in = {
+            state^.ui_runtime.terminal.scroll_dragging,
+            state^.ui_runtime.terminal.scroll_drag_off,
+        },
         semantic_focus = state^.ui_runtime.semantic_focus,
         semantic_id = terminal_semantic_id(state),
     })
-    route := Terminal_Content_Route{
-        resolved, bounds, layout,
-        child_pointer_capture, over_track}
+    route: Terminal_Content_Route = {
+        resolved = resolved,
+        bounds = bounds,
+        layout = layout,
+        child_pointer_capture = child_pointer_capture,
+        over_track = over_track,
+    }
     content_frame := terminal_commit_prepared_scroll(state, route, scroll)
-    return {scroll, content_frame}
+    return {
+        scroll,
+        content_frame,
+    }
 }
 
 // Prepare Terminal geometry, scroll ownership, and routed content input.
@@ -296,12 +388,20 @@ terminal_prepare_frame :: proc(
     font_face: font.Font_Face, bounds: geometry.Rectangle,
     child_pointer_capture: bool) -> Terminal_Prepared_Frame {
     term := &state^.terminal
+    terminal_apply_text_size(term,
+        state^.ui_runtime.preferences.values.interface.text_size_percent)
     geometry_change := terminalview.terminal_update_geometry(
         term, font_face, geometry.Rectangle(bounds))
     resolver := font.cache_terminal_resolver(&state^.font_cache)
     layout := terminalview.terminal_draw_layout(
-        term, resolver, bounds, terminal_draw_theme())
-    layout.terminal_focused = state^.ui_runtime.interaction_frame.terminal_focused
+        term, resolver, bounds, terminal_draw_theme(theme.increased_contrast(
+            state^.ui_runtime.preferences.values.interface.increased_contrast,
+            state^.ui_runtime.platform_increased_contrast)))
+    layout.terminal_focused = state^.ui_runtime.input.interaction_frame.terminal_focused
+    if term^.history_explorer.active {
+        return terminal_prepare_explorer_frame(
+            state, frame, layout, bounds, geometry_change)
+    }
     resolved := terminalview.terminal_resolve_mouse_frame(
         term, frame, bounds)
     prepared_scroll := terminal_prepare_scroll(
@@ -310,9 +410,17 @@ terminal_prepare_frame :: proc(
         term, prepared_scroll.content_frame, geometry.Rectangle(bounds))
     descriptor, text_geometry := terminal_editable_text_adapter(
         state, layout, prepared_scroll.scroll)
-    return {true, bounds, layout, prepared_scroll.scroll,
-        prepared_scroll.content_frame, hover, geometry_change,
-        descriptor, text_geometry}
+    return {
+        available = true,
+        bounds = bounds,
+        layout = layout,
+        scroll = prepared_scroll.scroll,
+        content_frame = prepared_scroll.content_frame,
+        hyperlink_hover = hover,
+        geometry_change = geometry_change,
+        editable_descriptor = descriptor,
+        editable_geometry = text_geometry,
+    }
 }
 
 // terminal_draw_encoded emits one prepared Terminal surface into the SDL encoder.
@@ -323,12 +431,21 @@ terminal_draw_encoded :: proc(
     if encoder == nil || !term.initialized || !prepared.available {
         return
     }
+    surface: font.Font_Ink_Surface = .Terminal
+    if prepared.explorer_active {
+        surface = .History
+    }
+    font.cache_ink_capture_mark_drawn(&state^.font_cache, surface)
+    if prepared.explorer_active {
+        terminal_draw_explorer(state, encoder, prepared)
+        return
+    }
 
     resolver := font.cache_terminal_resolver(&state^.font_cache)
     layout := prepared.layout
     layout.encoder = encoder
     scroll := prepared.scroll
-    origin := geometry.Vector2{
+    origin: geometry.Vector2 = {
         scroll.view_rect.x,
         scroll.view_rect.y - scroll.scroll_y_out,
     }
@@ -356,14 +473,35 @@ terminal_prepare_visual :: proc(
     if !term.initialized {
         return {}
     }
+    terminal_apply_text_size(term,
+        state^.ui_runtime.preferences.values.interface.text_size_percent)
     resolver := font.cache_terminal_resolver(&state^.font_cache)
     layout := terminalview.terminal_draw_layout(
-        term, resolver, bounds, terminal_draw_theme())
+        term, resolver, bounds, terminal_draw_theme(theme.increased_contrast(
+            state^.ui_runtime.preferences.values.interface.increased_contrast,
+            state^.ui_runtime.platform_increased_contrast)))
     layout.terminal_focused = false
+    if term^.history_explorer.active {
+        layout = terminal_explorer_draw_layout(layout, bounds)
+        return {
+            available = true,
+            bounds = bounds,
+            layout = layout,
+            explorer_active = true,
+            explorer = terminal_explorer_layout(
+                layout, viewmessages.shell_message(state, .Terminal_History_Query)),
+        }
+    }
     initial_scroll := terminalview.terminal_initial_scroll_offset(
         term, layout.padded_bounds, layout.content_height)
     scroll := uiwidgets.scroll_container_visual(
         layout.padded_bounds, layout.content_height,
-        initial_scroll, layout.line_height * theme.WHEEL_SCROLL_MULTIPLIER)
-    return {available = true, bounds = bounds, layout = layout, scroll = scroll}
+        initial_scroll, layout.line_height * theme.WHEEL_SCROLL_MULTIPLIER,
+        state^.ui_runtime.preferences.values.interface.control_size_percent)
+    return {
+        available = true,
+        bounds = bounds,
+        layout = layout,
+        scroll = scroll,
+    }
 }

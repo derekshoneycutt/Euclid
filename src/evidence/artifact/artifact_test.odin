@@ -11,27 +11,140 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 
+// Playback fields remain top-level scalars, including distinct selected and effective rates.
+@(test)
+artifact_playback_preserves_top_level_json_contract :: proc(t: ^testing.T) {
+    state: observe.Display = {
+        simulation_paused = true,
+        animation_policy_paused = true,
+        animation_controls_hidden = true,
+        animation_playback_rate = .Quadruple,
+        animation_effective_rate = .Normal,
+    }
+    text := artifact_state_json(state, {}, {})
+    decoded: struct {
+        simulation_paused, animation_policy_paused, animation_controls_hidden: bool,
+        animation_playback_rate, animation_effective_rate: int,
+    }
+    testing.expect(t,
+        json.unmarshal_string(text, &decoded, allocator = context.allocator) == nil)
+    testing.expect(t, decoded.simulation_paused)
+    testing.expect(t, decoded.animation_policy_paused)
+    testing.expect(t, decoded.animation_controls_hidden)
+    testing.expect_value(t, decoded.animation_playback_rate,
+        int(state.animation_playback_rate))
+    testing.expect_value(t, decoded.animation_effective_rate,
+        int(state.animation_effective_rate))
+}
+
+// Reclamation evidence preserves scalar counts, policy, and logical completion time.
+@(test)
+artifact_reclamation_preserves_json_contract :: proc(t: ^testing.T) {
+    effects: observe.Presentation_Effects = {
+        transition = .Independent,
+        airborne_count = 3,
+        resting_count = 4,
+        reclaimed_count = 5,
+        fresh_count = 6,
+        live_count = 18,
+        eviction_count = 7,
+        formation_reclaimed = 8,
+        formation_fresh = 9,
+        arrival_elapsed = 0.12,
+        arrival_duration = 0.30,
+        arrival_completed_count = 10,
+        arrival_cancelled_count = 11,
+        arrival_completed_duration = 0.30,
+    }
+    text := artifact_state_json({
+        presentation_effects = effects,
+    }, {}, {})
+    decoded: struct {presentation_effects: observe.Presentation_Effects}
+    testing.expect(t,
+        json.unmarshal_string(text, &decoded, allocator = context.allocator) == nil)
+    testing.expect_value(t, decoded.presentation_effects, effects)
+}
+
+// TLSF domains stay typed and distinct from arena-reset and outer heap evidence.
+@(test)
+artifact_library_storage_preserves_domain_diagnostics :: proc(t: ^testing.T) {
+    text := artifact_allocations_json({
+        library_storage = {
+            display = {
+                initialized = true,
+                current_live_bytes = 13,
+                retained_bytes = 4096,
+            },
+            replay = {
+                initialized = true,
+                current_live_bytes = 17,
+            },
+            native = {
+                initialized = true,
+                current_live_bytes = 19,
+            },
+            placement_count = 1024,
+            collection_count = 601,
+            replay_joined = true,
+        },
+    })
+    decoded: struct {library: observe.Library_Storage}
+    testing.expect(t,
+        json.unmarshal_string(text, &decoded, allocator = context.allocator) == nil)
+    testing.expect_value(t, decoded.library.display.current_live_bytes, uint(13))
+    testing.expect_value(t, decoded.library.display.retained_bytes, uint(4096))
+    testing.expect_value(t, decoded.library.replay.current_live_bytes, uint(17))
+    testing.expect_value(t, decoded.library.native.current_live_bytes, uint(19))
+    testing.expect_value(t, decoded.library.placement_count, 1024)
+    testing.expect_value(t, decoded.library.collection_count, 601)
+    testing.expect(t, decoded.library.replay_joined)
+}
+
 // Tree facts retain their numeric types and remain separate from accordion state.
 @(test)
 artifact_tree_state_preserves_json_contract :: proc(t: ^testing.T) {
-    state := observe.Display{
-        tree_transition_count = 2, tree_visual_height = 130.5, tree_scroll_y = 10.25}
+    state: observe.Display = {
+        tree_transition_count = 2,
+        tree_visual_height = 130.5,
+        tree_scroll_y = 10.25,
+        collection_note_ready = true,
+        collection_note_editing = true,
+        collection_note_dirty = true,
+        collection_note_notes_on_top = true,
+    }
     text := artifact_state_json(state, {}, {})
     decoded: struct {
-        tree: struct {transition_count: int, visual_height: f32, scroll_y: f32},
+        tree: struct {
+            transition_count: int,
+            visual_height: f32,
+            scroll_y: f32,
+            collection_note: struct {
+                ready, editing, dirty, notes_on_top: bool,
+            },
+        },
     }
     testing.expect(t, json.unmarshal_string(
         text, &decoded, allocator = context.allocator) == nil)
     testing.expect_value(t, decoded.tree.transition_count, 2)
     testing.expect_value(t, decoded.tree.visual_height, f32(130.5))
     testing.expect_value(t, decoded.tree.scroll_y, f32(10.25))
+    testing.expect(t, decoded.tree.collection_note.ready)
+    testing.expect(t, decoded.tree.collection_note.editing)
+    testing.expect(t, decoded.tree.collection_note.dirty)
+    testing.expect(t, decoded.tree.collection_note.notes_on_top)
 }
 
 // Host JSON remains valid and keeps lifecycle and trace facts at the snapshot root.
 @(test)
 artifact_host_state_preserves_top_level_json_contract :: proc(t: ^testing.T) {
-    host := observe.Julia_Host{active_request_id = 17, failed_request_count = 3,
-        trace = {event_count = 5, evidence_complete = true}}
+    host: observe.Julia_Host = {
+        active_request_id = 17,
+        failed_request_count = 3,
+        trace = {
+            event_count = 5,
+            evidence_complete = true,
+        },
+    }
     text := artifact_state_json({}, host, {})
     decoded: struct {
         lifecycle: int `json:"julia_lifecycle"`,
@@ -96,6 +209,7 @@ artifact_test_expect_arena_allocations :: proc(t: ^testing.T, directory: string)
     testing.expect(t, strings.contains(text, "\"animation\""))
     testing.expect(t, strings.contains(text, "\"snapshot_slots\""))
     testing.expect(t, strings.contains(text, "\"display_cache\""))
+    testing.expect(t, strings.contains(text, "\"sharing_exchange\""))
     testing.expect(t, strings.contains(text, "\"assertion_present\":true"))
     testing.expect(t, strings.contains(text, "\"matched\":true"))
 }
@@ -146,8 +260,14 @@ artifact_test_failure_bundle_data :: proc(
             curve_retained_point_count = 25,
             curve_retention_ratio = 0.25,
         },
-        julia_host = {runtime_generation = 2},
-        simulation = {particle = {next_sequence = 7}},
+        julia_host = {
+            runtime_generation = 2,
+        },
+        simulation = {
+            particle = {
+                next_sequence = 7,
+            },
+        },
         arena_baselines = arenas,
     }
 }
@@ -158,9 +278,15 @@ artifact_test_failure_bundle :: proc(t: ^testing.T) {
     directory := ".build/test-artifacts/artifact"
     os.remove_all(directory)
     defer os.remove_all(directory)
-    events := [2]trace.Event{
-        {sequence = 1, kind = .Runtime_Starting},
-        {sequence = 2, kind = .Runtime_Reload_Rolled_Back},
+    events: [2]trace.Event = {
+        {
+            sequence = 1,
+            kind = .Runtime_Starting,
+        },
+        {
+            sequence = 2,
+            kind = .Runtime_Reload_Rolled_Back,
+        },
     }
     arenas: allocation.Arena_Baselines
     arenas.present[allocation.Arena_Domain_Kind.Animation] = true

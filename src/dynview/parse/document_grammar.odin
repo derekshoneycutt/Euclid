@@ -1,5 +1,7 @@
 package dynview_parse
 
+import contentmodel "../../core/content"
+
 TEX_DOCUMENT_STYLE_REGULAR :: i32(4)
 TEX_DOCUMENT_STYLE_BOLD :: i32(32)
 TEX_DOCUMENT_STYLE_ITALIC :: i32(1)
@@ -82,6 +84,9 @@ Tex_Document_Parser :: struct {
     paragraph_format: Tex_Document_Format,
     quotation_first_paragraph: bool,
     next_list_id: u16,
+    link_count: u16,
+    active_link_id: u16,
+    active_link_target: Tex_Text_Span,
     list_item_started: bool,
     list_item_first_block: bool,
     list_item_block_start: int,
@@ -123,7 +128,7 @@ tex_classify_source_mode :: proc(source: string) -> Tex_Source_Mode {
         "\\textnormal{", "\\texttt{", "\\bfseries", "\\itshape",
         "\\begin{", "\\noindent", "\\newline", "\\par", "\\euclid",
         "\\%", "\\#", "\\_", "\\&", "\\{", "\\}", "\\ ",
-        "\\\\", "$", "\\(", "\\[", "~", "%",
+        "\\\\", "\\href{", "$", "\\(", "\\[", "~", "%",
     }
     for marker in markers {
         if tex_document_contains(text, marker) {
@@ -154,11 +159,13 @@ tex_parse_document :: proc(
     if !tex_semantic_output_init(output) {
         return .Work_Limit
     }
-    parser := Tex_Document_Parser{
+    parser: Tex_Document_Parser = {
         source = source,
         active_paragraph = -1,
         paragraph_alignment = .Left,
-        paragraph_format = {alignment = .Left},
+        paragraph_format = {
+            alignment = .Left,
+        },
         output = output,
         limits = limits,
     }
@@ -309,6 +316,9 @@ tex_document_parse_run :: proc(
     if structural {
         return structural_status
     }
+    if tex_document_starts(parser, "\\href{") {
+        return tex_document_parse_href(parser, parse_ctx)
+    }
     style_status, style_handled := tex_document_parse_style_command(
         parser, parse_ctx)
     if style_handled {
@@ -333,6 +343,70 @@ tex_document_parse_run :: proc(
         parser, parse_ctx.font_flags, parse_ctx.color, parse_ctx.inline_only)
 }
 
+// Parse one reference-only exercise link and retain its target beside label inlines.
+tex_document_parse_href :: proc(
+    parser: ^Tex_Document_Parser,
+    parse_ctx: Tex_Document_Parse_Context) -> Tex_Parse_Status {
+    if parser.active_link_id != 0 {
+        return .Unexpected_Token
+    }
+    target_span, status := tex_document_parse_href_target(parser)
+    if status != .Ok {
+        return status
+    }
+    return tex_document_parse_href_label(parser, parse_ctx, target_span)
+}
+
+// Parse and retain one validated target before reading its label group.
+tex_document_parse_href_target :: proc(
+    parser: ^Tex_Document_Parser) -> (Tex_Text_Span, Tex_Parse_Status) {
+    if parser.link_count >= u16(TEX_DOCUMENT_LINK_CAPACITY) {
+        return {}, .Work_Limit
+    }
+    parser.offset += len("\\href")
+    target, target_ok := tex_document_take_group_source(parser)
+    if !target_ok {
+        return {}, .Unexpected_Token
+    }
+    _, valid_target := contentmodel.exercise_link_target_parse(target)
+    if !valid_target {
+        return {}, .Unexpected_Token
+    }
+    target_span, stored := tex_semantic_append_text(parser.output, target)
+    if !stored {
+        return {}, .Work_Limit
+    }
+    if parser.offset >= len(parser.source) || parser.source[parser.offset] != '{' {
+        return {}, .Unexpected_Token
+    }
+    parser.link_count += 1
+    return target_span, .Ok
+}
+
+// Parse a bounded inline label while its target metadata is active.
+tex_document_parse_href_label :: proc(
+    parser: ^Tex_Document_Parser,
+    parse_ctx: Tex_Document_Parse_Context,
+    target_span: Tex_Text_Span) -> Tex_Parse_Status {
+    previous_id, previous_target := parser.active_link_id, parser.active_link_target
+    parser.active_link_id, parser.active_link_target =
+        parser.link_count, target_span
+    defer parser.active_link_id, parser.active_link_target =
+        previous_id, previous_target
+    inline_start := parser.output.document_inline_count
+    nested := parse_ctx
+    nested.inline_only = true
+    nested.stop_on_brace = true
+    nested.stop_on_bracket = false
+    status := tex_document_parse_group(parser, nested)
+    if status != .Ok {
+        return status
+    }
+    if parser.output.document_inline_count == inline_start {
+        return .Unexpected_Token
+    }
+    return .Ok
+}
 
 // Parse one scoped prose style command when the current source begins one.
 tex_document_parse_style_command :: proc(
@@ -402,7 +476,9 @@ tex_document_parse_color :: proc(
     }
     parser.offset += 1
     return tex_document_parse_sequence(parser, {
-        font_flags = font_flags, color = color, stop_on_brace = true,
+        font_flags = font_flags,
+        color = color,
+        stop_on_brace = true,
         inline_only = parser.description_label_active,
     })
 }
@@ -461,8 +537,11 @@ tex_document_parse_math_run :: proc(
         return .Work_Limit
     }
     return tex_document_append_semantic_math(parser, {
-        text = span, color = color, root_style = style,
-        math_program = program, source_start = source_start,
+        text = span,
+        color = color,
+        root_style = style,
+        math_program = program,
+        source_start = source_start,
         is_inline = delimiters.is_inline,
     })
 }
@@ -471,7 +550,7 @@ tex_document_parse_math_run :: proc(
 tex_document_append_semantic_math :: proc(
     parser: ^Tex_Document_Parser,
     input: Tex_Document_Math_Input) -> Tex_Parse_Status {
-    item := Tex_Document_Inline{
+    item: Tex_Document_Inline = {
         kind = .Math,
         source = {input.source_start, parser.offset-input.source_start},
         text = input.text,
@@ -697,9 +776,14 @@ tex_document_append_semantic_prose :: proc(
             continue
         }
         status := tex_document_append_semantic_prose_space(parser, {
-            text = text, source_start = source_start, text_start = start,
-            space_start = space_start, space_end = space_end,
-            kind = kind, font_flags = font_flags, color = color,
+            text = text,
+            source_start = source_start,
+            text_start = start,
+            space_start = space_start,
+            space_end = space_end,
+            kind = kind,
+            font_flags = font_flags,
+            color = color,
         })
         if status != .Ok {
             return status
@@ -764,12 +848,17 @@ tex_document_append_semantic_space :: proc(
 tex_document_append_paragraph_inline :: proc(
     parser: ^Tex_Document_Parser,
     item: Tex_Document_Inline) -> Tex_Parse_Status {
+    item_inline := item
+    if parser.active_link_id != 0 {
+        item_inline.link_id = parser.active_link_id
+        item_inline.link_target = parser.active_link_target
+    }
     if parser.active_paragraph < 0 {
         parser.active_paragraph = tex_semantic_append_document_block(
             parser.output, {
                 kind = .Paragraph,
                 inline_start = parser.output.document_inline_count,
-                source = {item.source.offset, 0},
+                source = {item_inline.source.offset, 0},
                 format = tex_document_block_format(
                     parser, parser.paragraph_alignment),
             })
@@ -779,7 +868,7 @@ tex_document_append_paragraph_inline :: proc(
         parser.pending_no_indent = false
     }
     if parser.active_paragraph < 0 || !tex_semantic_append_document_inline(
-        parser.output, parser.active_paragraph, item) {
+        parser.output, parser.active_paragraph, item_inline) {
         return .Work_Limit
     }
     return .Ok
@@ -837,15 +926,24 @@ tex_document_environment_starts :: proc(
 // Return the exact source spelling for one supported alignment environment.
 tex_document_environment_name :: proc(environment: Tex_Document_Environment) -> string {
     switch environment {
-    case .Center: return "center"
-    case .Flush_Left: return "flushleft"
-    case .Flush_Right: return "flushright"
-    case .Quote: return "quote"
-    case .Quotation: return "quotation"
-    case .Itemize: return "itemize"
-    case .Enumerate: return "enumerate"
-    case .Description: return "description"
-    case .None: return ""
+    case .Center:
+        return "center"
+    case .Flush_Left:
+        return "flushleft"
+    case .Flush_Right:
+        return "flushright"
+    case .Quote:
+        return "quote"
+    case .Quotation:
+        return "quotation"
+    case .Itemize:
+        return "itemize"
+    case .Enumerate:
+        return "enumerate"
+    case .Description:
+        return "description"
+    case .None:
+        return ""
     }
     return ""
 }
@@ -856,15 +954,24 @@ tex_document_environment_ends :: proc(
     environment: Tex_Document_Environment) -> bool {
 
     switch environment {
-    case .Center: return tex_document_starts(parser, "\\end{center}")
-    case .Flush_Left: return tex_document_starts(parser, "\\end{flushleft}")
-    case .Flush_Right: return tex_document_starts(parser, "\\end{flushright}")
-    case .Quote: return tex_document_starts(parser, "\\end{quote}")
-    case .Quotation: return tex_document_starts(parser, "\\end{quotation}")
-    case .Itemize: return tex_document_starts(parser, "\\end{itemize}")
-    case .Enumerate: return tex_document_starts(parser, "\\end{enumerate}")
-    case .Description: return tex_document_starts(parser, "\\end{description}")
-    case .None: return false
+    case .Center:
+        return tex_document_starts(parser, "\\end{center}")
+    case .Flush_Left:
+        return tex_document_starts(parser, "\\end{flushleft}")
+    case .Flush_Right:
+        return tex_document_starts(parser, "\\end{flushright}")
+    case .Quote:
+        return tex_document_starts(parser, "\\end{quote}")
+    case .Quotation:
+        return tex_document_starts(parser, "\\end{quotation}")
+    case .Itemize:
+        return tex_document_starts(parser, "\\end{itemize}")
+    case .Enumerate:
+        return tex_document_starts(parser, "\\end{enumerate}")
+    case .Description:
+        return tex_document_starts(parser, "\\end{description}")
+    case .None:
+        return false
     }
     return false
 }
@@ -959,14 +1066,18 @@ tex_document_enter_environment :: proc(
     environment: Tex_Document_Environment) -> Tex_Parse_Status {
 
     switch environment {
-    case .Center: parser.paragraph_alignment = .Center
-    case .Flush_Left: parser.paragraph_alignment = .Left
-    case .Flush_Right: parser.paragraph_alignment = .Right
+    case .Center:
+        parser.paragraph_alignment = .Center
+    case .Flush_Left:
+        parser.paragraph_alignment = .Left
+    case .Flush_Right:
+        parser.paragraph_alignment = .Right
     case .Quote, .Quotation:
         return tex_document_enter_quote_environment(parser, environment)
     case .Itemize, .Enumerate, .Description:
         return tex_document_enter_list_environment(parser, environment)
-    case .None: return .Unexpected_Token
+    case .None:
+        return .Unexpected_Token
     }
     return .Ok
 }
@@ -1045,11 +1156,14 @@ tex_document_append_list_label :: proc(
         return .Work_Limit
     }
     block_index := tex_document_begin_list_label(parser, source)
-    if block_index < 0 || !tex_semantic_append_document_inline(
-        parser.output, block_index, {
-        kind = .Text, source = source, text = span,
-        font_flags = TEX_DOCUMENT_STYLE_BOLD, math_program = -1,
-    }) {
+    if block_index < 0 ||
+        !tex_semantic_append_document_inline(parser.output, block_index, {
+            kind = .Text,
+            source = source,
+            text = span,
+            font_flags = TEX_DOCUMENT_STYLE_BOLD,
+            math_program = -1,
+        }) {
         return .Work_Limit
     }
     return .Ok
@@ -1142,7 +1256,8 @@ tex_document_parse_list_item_label :: proc(
             return .Unexpected_Token
         }
         return tex_document_append_list_label(parser, source, "•")
-    case .None: return .Unexpected_Token
+    case .None:
+        return .Unexpected_Token
     }
     return .Unexpected_Token
 }
@@ -1162,7 +1277,7 @@ tex_document_parse_list_item :: proc(
     }
     source_start := parser.offset
     parser.offset += len("\\item")
-    label_source := Tex_Source_Span{source_start, len("\\item")}
+    label_source: Tex_Source_Span = {source_start, len("\\item")}
     ordinal := int(parser.paragraph_format.item_ordinal)+1
     parser.paragraph_format.item_ordinal += 1
     parser.list_item_started = true
@@ -1270,7 +1385,11 @@ tex_document_shape_command :: proc(
     }
     for index in 0..<len(commands) {
         if tex_document_command_starts(parser, commands[index]) {
-            return {kind = kinds[index], text = commands[index], present = true}
+            return {
+                kind = kinds[index],
+                text = commands[index],
+                present = true,
+            }
         }
     }
     return {}
@@ -1280,10 +1399,19 @@ tex_document_shape_command :: proc(
 tex_document_math_delimiters :: proc(
     parser: ^Tex_Document_Parser) -> Tex_Document_Math_Delimiters {
     if tex_document_starts(parser, "$$") {
-        return {opener = "$$", closer = "$$", present = true}
+        return {
+            opener = "$$",
+            closer = "$$",
+            present = true,
+        }
     }
     if tex_document_starts(parser, "$") {
-        return {opener = "$", closer = "$", is_inline = true, present = true}
+        return {
+            opener = "$",
+            closer = "$",
+            is_inline = true,
+            present = true,
+        }
     }
     if tex_document_starts(parser, "\\(") {
         return {
@@ -1294,7 +1422,11 @@ tex_document_math_delimiters :: proc(
         }
     }
     if tex_document_starts(parser, "\\[") {
-        return {opener = "\\[", closer = "\\]", present = true}
+        return {
+            opener = "\\[",
+            closer = "\\]",
+            present = true,
+        }
     }
     return {}
 }
@@ -1302,7 +1434,9 @@ tex_document_math_delimiters :: proc(
 //   Return a complete outer math fragment and its root style.
 tex_document_whole_math :: proc(
     source: string) -> Tex_Document_Whole_Math {
-    parser := Tex_Document_Parser{source = source}
+    parser: Tex_Document_Parser = {
+        source = source,
+    }
     delimiters := tex_document_math_delimiters(&parser)
     if !delimiters.present ||
         len(source) < len(delimiters.opener)+len(delimiters.closer) ||
@@ -1312,7 +1446,11 @@ tex_document_whole_math :: proc(
     content := source[
         len(delimiters.opener):len(source)-len(delimiters.closer)]
     style := Tex_Math_Root_Style.Text if delimiters.is_inline else .Display
-    return {content = content, style = style, present = true}
+    return {
+        content = content,
+        style = style,
+        present = true,
+    }
 }
 
 //   Consume one nonnested braced source field.

@@ -8,16 +8,43 @@ using Test
 include(joinpath(@__DIR__, "..", "verify.jl"))
 include(joinpath(@__DIR__, "..", "make.jl"))
 include(joinpath(@__DIR__, "..", "julia_test_reporter.jl"))
-include(joinpath(@__DIR__, "..", "scenario_runner.jl"))
+include(joinpath(@__DIR__, "scenario_runner_tests.jl"))
 include(joinpath(@__DIR__, "shader_tests.jl"))
 include(joinpath(@__DIR__, "harfbuzz_linker_tests.jl"))
+include(joinpath(@__DIR__, "pcre2_linker_tests.jl"))
 include(joinpath(@__DIR__, "content_builder_tests.jl"))
 
 const Verification = Main.EuclidVerification
 const TestRunner = Verification.EuclidTestRunner
 const BuildConfiguration = Main.EuclidBuildConfiguration
 const JuliaTestReporter = Main.EuclidJuliaTestReporter
-const ScenarioRunner = Main.EuclidScenarioRunner
+
+include(joinpath(@__DIR__, "verification_statistics_tests.jl"))
+include(joinpath(@__DIR__, "sqlite_analysis_tests.jl"))
+
+@testset "Favorites durable reorder inspection" begin
+    baseline = [Dict("animation" => animation, "placement" => placement,
+        "sibling_order" => index - 1) for (index, (animation, placement)) in
+        enumerate(zip(["point", "line", "circle"], ["a", "b", "c"]))]
+    reordered = deepcopy(baseline[[2, 1, 3]])
+    for (index, row) in enumerate(reordered)
+        row["sibling_order"] = index - 1
+    end
+    @test isnothing(ScenarioRunner.require_favorites_reorder(
+        reordered, baseline, [2, 1, 3]))
+    @test_throws ErrorException ScenarioRunner.require_favorites_reorder(
+        reordered, baseline, [1, 2, 3])
+    replaced = deepcopy(reordered)
+    replaced[1]["placement"] = "replacement"
+    @test_throws ErrorException ScenarioRunner.require_favorites_reorder(
+        replaced, baseline, [2, 1, 3])
+    @test_throws ErrorException ScenarioRunner.require_favorites_reorder(
+        reordered[1:2], baseline, [2, 1, 3])
+    duplicated = deepcopy(reordered)
+    duplicated[2]["sibling_order"] = duplicated[1]["sibling_order"]
+    @test_throws ErrorException ScenarioRunner.require_favorites_reorder(
+        duplicated, baseline, [2, 1, 3])
+end
 
 @testset "settings acceptance evidence validation" begin
     @test isnothing(ScenarioRunner.validate_settings_process(
@@ -407,34 +434,6 @@ end
         @test_throws ErrorException parse_driver_invocation(["unknown"])
     end
 
-    @testset "scenario selection and reporting" begin
-        mktempdir() do root
-            write(joinpath(root, "second.jsonl"), "{}\n")
-            write(joinpath(root, "first.jsonl"), "{}\n")
-            @test ScenarioRunner.scenario_names(root) == ["first", "second"]
-            selected = ScenarioRunner.parse_scenario_options(
-                ["second", "--format=json"]; root)
-            @test selected.names == ["second"]
-            @test selected.format == :json
-            @test ScenarioRunner.parse_scenario_options(["--all"]; root).names ==
-                ["first", "second"]
-            @test_throws ErrorException ScenarioRunner.parse_scenario_options(
-                ["missing"]; root)
-        end
-
-        first_path = ScenarioRunner.fresh_artifact_path("example")
-        second_path = ScenarioRunner.fresh_artifact_path("example")
-        @test first_path != second_path
-        @test !ispath(first_path)
-        inconclusive = (result="inconclusive", trace_complete=false, exit_code=1)
-        @test !ScenarioRunner.scenario_passed(inconclusive)
-        output = IOBuffer()
-        ScenarioRunner.write_json_report(output, [inconclusive])
-        report = ScenarioRunner.JSON.parse(String(take!(output)))
-        @test !report.passed
-        @test report.scenarios[1].result == "inconclusive"
-    end
-
     @testset "check command arguments" begin
         @test analysis_command_arguments(:check, String[]) == ["check", SCRIPT_DIR]
         @test analysis_command_arguments(:check, ["src", "--color=never"]) ==
@@ -571,11 +570,15 @@ reflection_sha256 = "reflection"
             freetype_runtime = Sys.islinux() ? "libfreetype.so.6" :
                 Sys.isapple() ? "@rpath/libfreetype.6.dylib" :
                 "libfreetype-6.dll"
+            pcre2_runtime = Sys.islinux() ? "libpcre2-8.so.0" :
+                Sys.isapple() ? "@rpath/libpcre2-8.0.dylib" :
+                "libpcre2-8-0.dll"
+            packages = [JuliaPackageDep("PCRE2_jll", "test-version")]
             bom = runtime_sbom_document(
                 "00000000-0000-0000-0000-000000000000",
                 Sys.islinux() || Sys.isapple() || Sys.iswindows() ?
-                    [freetype_runtime] : String[],
-                JuliaPackageDep[], binary, assets, manifest)
+                    [freetype_runtime, pcre2_runtime] : String[],
+                packages, binary, assets, manifest)
             components = Dict(component["bom-ref"] => component
                 for component in bom["components"])
             binary_ref = Sys.iswindows() ? "file:bin/euclid.exe" :
@@ -595,6 +598,13 @@ reflection_sha256 = "reflection"
             @test components["native:sqlite3"]["version"] == "3.53.4"
             @test components["native:sqlite3"]["scope"] == "required"
             @test "native:sqlite3" in dependencies
+            pcre2 = components["runtime:$pcre2_runtime"]
+            @test pcre2["version"] == "test-version"
+            @test pcre2["properties"][1]["value"] == "PCRE2_jll"
+            @test pcre2["licenses"][1]["expression"] ==
+                "BSD-3-Clause WITH PCRE2-exception"
+            @test components["pkg:julia/PCRE2_jll"]["licenses"][1][
+                "expression"] == "BSD-3-Clause WITH PCRE2-exception"
             if Sys.islinux() || Sys.isapple() || Sys.iswindows()
                 freetype = components["runtime:$freetype_runtime"]
                 @test freetype["version"] == "2.14.3+1"
@@ -633,34 +643,7 @@ reflection_sha256 = "reflection"
         @test !unit_command_runs_odin(["julia"])
     end
 
-    @testset "sysimage input fingerprint" begin
-        relative_inputs = replace.(
-            relpath.(sysimage_stable_input_paths(), JULIA_TEST_PROJECT), '\\' => '/')
-        @test "animation_catalog.jl" in relative_inputs
-        @test "localized_content.jl" in relative_inputs
-        @test !("animation_catalog_data.jl" in relative_inputs)
-        @test !("animation_catalog_generation.jl" in relative_inputs)
-        @test !("nullanimation.jl" in relative_inputs)
-        @test !any(startswith(path, "elements/") for path in relative_inputs)
-        @test length(content_input_fingerprint()) == 64
-
-        mktempdir() do root
-            first_path = joinpath(root, "first.jl")
-            second_path = joinpath(root, "second.jl")
-            write(first_path, "first")
-            write(second_path, "second")
-            identity = "julia=test;platform=test"
-            first = fingerprint_sysimage_inputs(
-                [first_path, second_path], root; identity)
-            @test first == fingerprint_sysimage_inputs(
-                [first_path, second_path], root; identity)
-            @test first != fingerprint_sysimage_inputs(
-                [first_path, second_path], root; identity=identity * ";changed")
-            write(second_path, "changed")
-            @test first != fingerprint_sysimage_inputs(
-                [first_path, second_path], root; identity)
-        end
-    end
+    include("sysimage_inputs_tests.jl")
 
     @testset "sysimage cache validation" begin
         mktempdir() do cache_root
@@ -725,6 +708,30 @@ reflection_sha256 = "reflection"
         @test report.schema_version == "2.0.0"
         @test report.tests[1].name == name
         @test report.tests[1].elapsed_ns === nothing
+    end
+
+    @testset "Julia failure diagnostics" begin
+        records = [
+            (name="catalog > names", status="failed", file="catalog_tests.jl",
+                line=216, message="Expression: actual == expected\nEvaluated: false"),
+            (name="catalog > load", status="error", file="catalog_tests.jl",
+                line=220, message="unexpected load error"),
+            (name="catalog > identity", status="passed", file="catalog_tests.jl",
+                line=221, message=nothing),
+            (name="catalog > pending", status="broken", file="catalog_tests.jl",
+                line=222, message="broken assertion"),
+        ]
+        output = IOBuffer()
+        JuliaTestReporter.write_failure_details(output, records)
+        text = String(take!(output))
+        @test occursin("FAILURE: catalog > names\ncatalog_tests.jl:216", text)
+        @test occursin("Expression: actual == expected\nEvaluated: false", text)
+        @test occursin("FAILURE: catalog > load\ncatalog_tests.jl:220", text)
+        @test occursin("unexpected load error", text)
+        @test !occursin("catalog > identity", text)
+        @test !occursin("catalog > pending", text)
+        JuliaTestReporter.write_failure_details(output, records[3:4])
+        @test isempty(String(take!(output)))
     end
 
     @testset "test count extraction" begin

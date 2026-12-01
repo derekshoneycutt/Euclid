@@ -31,23 +31,41 @@ these as one generic “application database” would obscure those distinct res
 
 | | Packaged content database | User data database |
 | --- | --- | --- |
-| Purpose | Catalogue, localization and search data | Durable user preferences |
-| Produced or changed by | Julia content declarations and the asset builder | Application startup and settings-save path |
+| Purpose | Catalogue, localization, search data, and built-in exercises | Durable user preferences, collections, user exercises, and opted-in Terminal history |
+| Produced or changed by | Julia content declarations and the asset builder | Application startup and user-data operation owners |
 | Runtime access | Read-only connection owned by the content worker | Read and write through the user-data store |
 | Lifetime | Packaged asset and staged/active content generations | User-data file, admitted for the application session |
-| Current publication model | Build, validate, package, then replace as a complete immutable asset | Load saved values; write validated setting batches transactionally |
-| Schema ownership | Content builder and content-store admission | `src/userdata/`, using typed definitions from `src/settings/` |
+| Current publication model | Build, validate, package, then replace as a complete immutable asset | Load saved values; commit settings/collection batches and user-exercise operations through their serialized owners |
+| Schema ownership | Content builder and content-store admission | `src/persistence/userdata/`, using typed definitions from `src/settings/` |
 
 Both databases use `src/sqlite/` for explicit connection, statement, binding, and column
-operations. Sharing that substrate does not make their connections interchangeable:
-each consumer owns its SQL and policy. The content worker keeps its connection exclusive
+operations. Runtime SQL, binding, decoding, and statement cleanup live in two concrete
+API sets under [`src/persistence/`](../../../src/persistence/):
+
+- [`content/`](../../../src/persistence/content/) owns immutable database admission,
+  native generation materialization, friendly-query-to-FTS compilation, and search.
+- [`userdata/`](../../../src/persistence/userdata/) owns user-store admission,
+  migrations, settings, collections, and their atomic commit composition.
+  Its [`history/`](../../../src/persistence/userdata/history/) child keeps TEMP and
+  durable history operations together, including SQLite search callbacks.
+
+These are ordinary operation APIs, not a generic repository framework. Their SQL
+files and native binding/decoding contracts have the same implementation home.
+The user-store root still creates and migrates durable history tables using the
+schema beside history SQL. The content builder remains a separate tool-owned writer.
+
+Sharing the substrate does not make connections interchangeable.
+The content worker keeps its connection exclusive
 while servicing content requests. The settings connection is opened and admitted by the
 application coordinator; settings writes run as worker-only tasks, are joined before
-their payload or store can be reused, and are drained during shutdown.
+their payload or store can be reused, and are drained during shutdown. User exercise
+operations are serialized on that admitted user connection and return copied results;
+they do not borrow a second connection or run SQL from the UI or Julia host.
 
 The UI does not issue SQL. Content requests cross the worker boundary as bounded values.
-Settings and collection changes are collected into the shared user-data save queue;
-display drawing and controls operate on application-owned state.
+Settings and collection changes use the shared user-data save queue; Terminal history
+and user-exercise operations use the same connection-admission protocol for their
+worker tasks. Display drawing and controls operate on application-owned state.
 
 ## Packaged Content And Search
 
@@ -124,6 +142,20 @@ erDiagram
         text semantic_text
         text aliases
     }
+    BUILTIN_EXERCISE {
+        text exercise_id PK
+        text source_namespace
+        text animation_id FK
+        text reference UK
+        text title
+        integer display_order
+        text instructions
+    }
+    RETIRED_EXERCISE_REFERENCE {
+        text exercise_id
+        text reference PK
+        integer identity_retired
+    }
     ANIMATION_SEARCH {
         integer rowid PK, FK
     }
@@ -144,14 +176,18 @@ erDiagram
     CATALOG_NODE ||--|{ SEARCH_PROJECTION : indexes
     AVAILABILITY ||--o{ SEARCH_PROJECTION : authorizes
     SEARCH_PROJECTION ||--|| ANIMATION_SEARCH : indexed_as
+    CATALOG_NODE ||--o{ BUILTIN_EXERCISE : exercises
 ```
 
 `CONTENT_METADATA` describes the generated content and search generation. UI message
 definitions and translations serve typed native messages; catalogue nodes and localized
 names describe the Library tree; editions and availability connect authored content to
-the catalogue; `SEARCH_PROJECTION` gathers text used for retrieval. `ANIMATION_SEARCH`
-is an FTS5 index over that projection. `SEARCH_TERMS` is the spelling-suggestion
-vocabulary. SQLite-owned FTS shadow tables are omitted.
+the catalogue; `SEARCH_PROJECTION` gathers text used for retrieval. Built-in exercise
+rows attach bounded plain-text instructions to stable catalogue identities, while
+retired-reference rows reserve renamed or deleted identifiers. Exercise text is read
+on demand by the content worker and is not copied into the materialized catalogue
+generation. `ANIMATION_SEARCH` is an FTS5 index over that projection. `SEARCH_TERMS`
+is the spelling-suggestion vocabulary. SQLite-owned FTS shadow tables are omitted.
 
 ### Build-Only Vocabulary
 
@@ -187,7 +223,7 @@ flowchart LR
 
     Julia --> Export --> Builder --> Packaged --> Asset --> Worker
     Display -->|bounded query| Worker
-    Worker -->|IDs and suggestion values| Display
+    Worker -->|IDs, exercise pages, and copied text| Display
 ```
 
 The builder creates the normalized tables, publishes the search indexes, and validates
@@ -198,12 +234,12 @@ inactive slot while the active slot remains available, then publication either p
 the candidate or retires it. This native generation storage is distinct from both
 SQLite's temporary workspace and the packaged database.
 
-The worker copies SQLite column values into the admitted generation before stepping
-statements again; those borrowed column views do not escape. Query execution likewise
-uses worker-local temporary storage, releases it after publishing the bounded result, and
-returns identifiers and copied suggestion values—not SQLite pointers. The display
-checks query and index generations before resolving accepted identifiers against the
-active catalogue.
+The content-reader API copies SQLite column values into the admitted generation before
+stepping statements again; those borrowed column views do not escape. Query execution
+likewise uses worker-local temporary storage, releases it after publishing the bounded
+result, and returns identifiers and copied suggestion values—not SQLite pointers. The
+display checks query and index generations before resolving accepted identifiers against
+the active catalogue.
 
 For editorial declarations and consumer behavior, see
 [Localization And Editions](Localization.md). For Library search syntax and UI policy,
@@ -212,8 +248,10 @@ follow the source map below into the query compiler, worker, and coordinator.
 ## Persistent User Settings
 
 The user database is not the packaged catalogue with writes enabled. It is a separate
-durable file owned by the user-data subsystem. Today its schema is deliberately small:
-one `user_setting` row per known preference, keyed by namespace and key.
+durable file owned by the user-data subsystem. Its schema contains one `user_setting`
+row per known preference, keyed by namespace and key; ordered collection placements
+with an optional per-placement display name; and Terminal history rows when the user
+explicitly opts in.
 
 ```mermaid
 erDiagram
@@ -238,6 +276,33 @@ erDiagram
         integer sibling_order
         text entry_kind
         blob animation_id
+        text custom_name
+    }
+    USER_COLLECTION_NOTE {
+        blob collection_id PK
+        blob entry_id PK
+        text note_text
+        integer notes_on_top
+    }
+    USER_TERMINAL_HISTORY {
+        integer entry_id PK
+        text source
+        integer mode
+        integer submitted_at_unix_ms
+        integer terminal_generation
+        integer source_revision
+    }
+    USER_EXERCISE {
+        blob exercise_id PK
+        blob animation_id
+        text reference UK
+        text title
+        text instructions
+    }
+    USER_EXERCISE_RETIRED_REFERENCE {
+        text reference PK
+        blob exercise_id
+        integer identity_retired
     }
     USER_COLLECTION ||--o{ USER_COLLECTION_ENTRY : contains
     USER_COLLECTION_ENTRY ||--o{ USER_COLLECTION_ENTRY : nests
@@ -267,21 +332,121 @@ sequenceDiagram
     App->>Store: Close after view teardown
 ```
 
-Defaults are the starting point; saved values are loaded before explicit launch
-overrides are applied. Invalid known rows are ignored and reported, while a failed read
-or explicitly requested store is not silently presented as a successful load. During
-the session, changes are coalesced into typed batches. A batch is validated and
-committed in one transaction; failure leaves the batch uncommitted and the save path
-retains it for its retry or reporting policy. Shutdown drains accepted writes before
-the coordinator closes the store.
+### Loading And Saving
 
-The current user-data store contains window, rendering, drawing, and interface
-preferences plus ordered collection placements. Settings edits and Favorites mutations
-share one serialized worker-only transaction queue; the Settings save line reports
-their aggregate durability. Pending indicates accepted edits not yet committed,
-Saving indicates an active transaction, and Saved requires no queued edits or
-unresolved failure. A failed batch remains unresolved through retries until a
-committed batch covers its revision.
+The store contains window, rendering, drawing, and interface preferences plus ordered
+collections and placements. They share one serialized worker-only transaction queue.
+
+- **Load order:** defaults, saved values, then explicit launch overrides.
+- **Invalid data:** invalid known rows are ignored and reported. Failed reads or
+  explicitly requested stores are not silently presented as successful loads.
+- **Commit:** coalesced typed batches are validated and committed atomically. Failed
+  batches remain uncommitted and retained for retry or reporting.
+- **Shutdown:** accepted writes drain before the coordinator closes the store.
+
+The Settings save line reports aggregate durability:
+
+| Status | Meaning |
+| --- | --- |
+| Pending | Accepted edits have not yet committed. |
+| Saving | A transaction is active. |
+| Saved | No queued edits or unresolved failure remain. |
+
+A failed batch stays unresolved until a committed batch covers its revision.
+
+### User Exercises
+
+User-authored exercises live in the same writable user database but use their own
+`user_exercise` records and `user_exercise_retired_reference` reservations. Each record
+has a stable UUID, an associated animation UUID, a friendly alias, a title, and
+plain-text instructions. The user store serializes create/update/delete and read/list
+operations on its admitted connection; callers receive copied, bounded summaries or
+instruction text. Built-in exercise rows remain in the packaged read-only content
+database and are served by its content worker. Neither namespace is imported into or
+merged with the other.
+
+Aliases are unique lowercase ASCII values of 1-16 bytes. Renaming or deleting an
+exercise reserves its old alias; deletion also retires its UUID. A rename preserves the
+UUID. Reusing a retired alias or identity is rejected, and an update cannot change the
+UUID. Titles are nonblank valid UTF-8 of at most 256 bytes; instruction text is
+nonblank valid UTF-8 of at most 32 KiB. NUL bytes and over-limit values are rejected.
+The persistence transaction also rejects records whose animation UUID is unavailable.
+These are per-database identities: user-reference portability between machines is not
+promised.
+
+### Collection Mutations
+
+Favorites and custom collection edits use immutable replay followed by transactional
+replacement of the validated final snapshot—not cascading deletes or delta writes.
+
+| Operation | Durable contract |
+| --- | --- |
+| Create | Carries a UUID and copied bounded name; appends a unique positive custom order. Empty heads need no placeholder entries. Favorites retains order zero. |
+| Rename | Copies bounded nonempty text. Equal display names are valid. |
+| Move | Captures both adjacent head UUIDs and swaps existing positive orders without arithmetic. Replay rejects a neighbor that is no longer adjacent. |
+| Delete | Captures the custom UUID and retires all owned groups, placements, and aliases without allocation or changing canonical animation identities. Favorites and read-only heads reject deletion. |
+
+Editor flushes precede deletion in immutable operation order. A stale delete rejects
+the entire transaction; it cannot resurrect an owner or partially save an earlier rename.
+
+### Animation Membership
+
+One animation placement represents membership; there is no separate join table.
+Model validation and a unique partial SQL index enforce one occurrence per destination,
+including placements inside stored groups.
+
+- **Add:** appends a root placement.
+- **Remove:** captures collection, parent, placement, and target identity.
+- **Re-add:** creates a fresh UUID, canonical label, and end position.
+
+Membership uses the same replay and complete-snapshot transaction path as other edits.
+Schema v2 is updated in place for disposable development databases; there is no
+migration or reset fallback.
+
+### Collection Notes
+
+`user_collection_note` stores at most 4096 UTF-8 bytes and the placement's reading
+order, keyed by `(collection_id, entry_id)`. Reads and writes validate the active
+user-owned animation placement on the serialized worker connection. Notes are not
+embedded in the replay `Set`: collection snapshot replacement can temporarily remove
+placements, so orphan notes are deleted only against the final committed topology.
+An empty note keeps its row and reading-order value durable, but contributes no heading
+or section while reading.
+
+The display owns a single active-generation note buffer. Debounced immutable snapshots
+join the ordinary Settings save queue; reset/reload and workspace retirement wait for a
+covering commit without blocking the display thread. Shutdown performs the existing
+bounded drain and exits unsuccessfully if the final note revision remains dirty.
+
+### Replay Ownership
+
+Replay uses a separate Store-owned TLSF `Set`. Allocation failures preserve structured
+errors through rollback. Save work joins before replay sampling or store close.
+
+### Terminal History Persistence
+
+The durable `user_terminal_history` table is separate from the connection-local
+`TEMP.terminal_history` table. TEMP rows keep Up/Down history available for the current
+launch regardless of the preference and disappear when the SQLite connection closes.
+Durable rows are written only for submissions accepted while the typed
+`terminal.persist_history` setting is enabled. Disabling the preference hides existing
+durable rows from browsing and stops future durable writes; it does not delete saved
+rows or retroactively persist session-only submissions.
+
+The history runtime owns the SQL and uses the already-admitted user-data connection,
+serialized with settings and collection work through worker-only tasks. A paired
+submission is transactionally associated across the TEMP and durable tables so combined
+browsing returns it once. Confirmed deletion clears both tables in one serialized
+transaction even when persistence is disabled. SQLite success is published only after
+the worker result joins; a failed write or clear remains a visible failure, and a failed
+durable insert may still be retained in TEMP so evaluation can continue.
+
+This feature leaves `user_version` at schema version 2 and adds no migration or
+compatibility branch. Pre-feature local development databases are disposable and may be
+removed and recreated; wrong-application and unsupported/future-version admission
+checks remain unchanged. The checked-in schema is maintained under
+[`src/persistence/userdata/`](../../../src/persistence/userdata/) and
+[`src/persistence/userdata/history/`](../../../src/persistence/userdata/history/).
 
 ## Shared SQLite Mechanics
 
@@ -289,6 +454,26 @@ committed batch covers its revision.
 lifetimes, typed bind and column operations, and structured errors. It deliberately does
 not own schemas, application records, migrations, worker scheduling, or transaction
 policy. The content builder, content runtime, and user-data store each own those choices.
+
+The [scalar-function boundary](../../../src/sqlite/function.odin) adds strict INTEGER
+and callback-lifetime TEXT reads, boolean/error/OOM results, and application-only
+`DIRECTONLY` registration without a deterministic flag. Validation failure retains
+caller ownership; a native `_v2` registration attempt transfers destructor
+notification even on failure. Replacement, unregister, and close each notify the
+registered owner exactly once. Inline application adapters must outlive that
+notification; SQLite does not free their surrounding owner.
+
+The [progress boundary](../../../src/sqlite/progress.odin) tracks the connection's
+installed handler. An exclusive temporary user must chain the prior handler and
+restore its registration before releasing admission. History search uses this
+scope together with PCRE2 cancellation, without a connection-wide interrupt or
+auxdata-owned compilation. Its SQL filters full source before matching-row limits;
+neither an FTS index nor a history schema change is involved.
+
+The SQL validation runner requires an explicit `history_matches` fixture capability
+for the history case. It checks the scalar's three-argument ABI using identity `1`
+and the fixed literal query `source`; it does not claim to validate native grammar.
+Store tests execute the real registered predicate, compiled plans, and query plans.
 
 The vendored SQLite build includes FTS5 and the spellfix extension needed by the content
 index. Runtime extension loading is not used. Connections must have exclusive,
@@ -303,6 +488,25 @@ the bytes before caller storage can expire. These short-lived mechanics buffers 
 different from database-owned generations or durable rows; their exact APIs live in
 the substrate rather than in consumer schema policy.
 
+Dedicated SQL follows the [SQLite standard](CodingStandards.md#sqlite-rules-required).
+The six structural rules block production analysis. Typed cases in
+[`sqlite_cases.jl`](../../../tools/sqlite_cases.jl) declare actual schemas,
+ordered setup/operation steps, connection requirements and explicit bindings;
+every discovered first-party SQL file requires successful declared-mode coverage.
+The [Euclid-owned runner](../../../tools/sqlite_validator/) uses this same native
+provider in fresh disposable in-memory processes. No developer/user database is
+opened. Native execution evidence does not replace the owning behavior tests.
+
+```sh
+julia tools/make.jl sqlite-adoption-test
+```
+
+Normal production analysis prepares the native runner before sending the
+analyzer's immutable source snapshots. Structural capabilities, native
+preparation/execution, transaction/cleanup outcomes and source coverage remain
+separate report evidence; neither a successful first statement nor membership
+in a case is full-file validation.
+
 ## Where To Trace A Change
 
 | If the change is about… | Start here |
@@ -311,11 +515,14 @@ the substrate rather than in consumer schema policy.
 | SQLite native build and binding | [`libs/sqlite3/`](../../../libs/sqlite3/) and [`build_config.jl`](../../../tools/build_config.jl) |
 | Content declarations, editions, or search corpus | [`src/content/localization/`](../../../src/content/localization/), [`src/julia/search/`](../../../src/julia/search/) |
 | Content database schema and generation | [`schema.sql`](../../../tools/content_builder/sql/schema.sql), [`content_builder/`](../../../tools/content_builder/) |
-| Content admission, named SQL, or worker lifecycle | [`src/view/content/`](../../../src/view/content/) |
-| Search syntax and query validation | [`query.odin`](../../../src/view/content/query.odin) |
+| Content admission, named SQL, native decoding, or search execution | [`src/persistence/content/`](../../../src/persistence/content/) |
+| Search syntax and query validation | [`query.odin`](../../../src/persistence/content/query.odin) |
+| Content worker scheduling, generation publication, or reload lifecycle | [`src/view/content/`](../../../src/view/content/) |
 | Known preference identities, defaults, and validation | [`src/settings/`](../../../src/settings/) |
-| User database schema, path, admission, and transactions | [`src/userdata/`](../../../src/userdata/) |
+| User database schema, path, admission, and transactions | [`src/persistence/userdata/`](../../../src/persistence/userdata/) |
+| TEMP/durable history SQL, native rows, or SQLite search adapters | [`history/`](../../../src/persistence/userdata/history/) |
 | Startup preference loading and overrides | [`launch.odin`](../../../src/app/launch.odin) |
+| Placement-name bounds, rename mutation, and inline draft admission | [`model.odin`](../../../src/collections/model.odin), [`entry_name.odin`](../../../src/view/ui/library/entry_name.odin) |
 | Runtime saves and shutdown drain | [`settings_save.odin`](../../../src/view/preferences/settings_save.odin), [`shutdown.odin`](../../../src/view/shutdown.odin) |
 
 The tests beside these modules cover substrate mechanics, database admission,
@@ -325,9 +532,7 @@ complete `check` target when a database or lifecycle change requires full valida
 
 ## What Could Grow Next
 
-Custom user lists and optional saved use history could support smarter Library features.
-They are aspirations, not existing tables or behavior. Before adding them, decide which
-database owns each record and how privacy, retention, migration, and deletion work.
-User-created or learned data should not silently become part of the reproducible
-packaged content index; the content and user-data lifecycles should remain distinct
-unless a deliberate design gives them a safe bridge.
+Further user-authored data or saved use history would need an explicit owning database,
+privacy and retention policy, and deletion contract. User-created or learned data must
+not silently become part of the reproducible packaged content index; keep content and
+user-data lifecycles distinct unless a deliberate design gives them a safe bridge.

@@ -3,6 +3,9 @@
 > Tests provide evidence for specific behavior; choose the narrowest useful check, and
 > do not claim more than its evidence shows.
 
+This document currently remains as a bit of a rough draft during initial development. We
+will continue to improve it in future development.
+
 ## Choose A Verification Path
 
 - **Local Odin or Julia behavior:** Run the corresponding language suite:
@@ -19,6 +22,13 @@ Tests live beside the behavior they exercise: Odin package tests are `*_test.odi
 files under `src/`, and Julia tests live under `src/julia/test/`. Add focused coverage
 for changed behavior, then use the complete gate before delivery.
 
+VS Code's Odin Test Explorer uses the workspace
+[argument provider](../../../tools/odin-test-arguments.jl) for native linkage and
+runtime environment. The provider also generates the selected Julia runtime's
+history-search oracle under `.build/test/` and exports its path through
+`EUCLID_HISTORY_SEARCH_ORACLE`. The command-line test runner generates a temporary
+corpus for the same test; neither launch path requires a manually configured oracle.
+
 Worker-ownership tests use explicit condition-variable gates to establish ordering.
 Elapsed wall-clock time must not release a blocked worker or substitute for the
 owner's release signal. Font gate regression coverage deliberately holds a worker
@@ -33,19 +43,61 @@ The `check` target combines the validated build, Odin and Julia tests, and repos
 analysis. `vet` runs the validated build and analysis but does not run the application
 test suites, so it is not a replacement for `check`.
 
+Interactive verification displays a spinner and elapsed `MM:SS` for the active
+phase. Analyzer milestones and diagnostics print above the refreshed line; completion
+replaces it with the phase result and final duration. Redirected output and dumb
+terminals retain static progress without animation or cursor-control sequences.
+The final tables and estimates are unchanged.
+
 ## Runtime Scenarios
 
 Scenarios are bounded JSONL programs in [`tools/scenarios/`](../../../tools/scenarios/).
-Use them when a behavioral claim crosses ordinary application boundaries—for example,
-when a request must be correlated with a later event, a frame must be captured after a
-state change, or shutdown evidence matters.
+Their directories follow the behavior under test, not the mechanism used to drive it:
+shape API scenarios belong to `geometry`, even when they submit Terminal commands.
+Acceptance entry points and their seed, restore, recovery, and failure phases live
+together under the owning feature.
+
+Use scenarios when a behavioral claim crosses ordinary application boundaries: a
+request must correlate with a later event, a frame must follow a state change, or
+shutdown and allocation evidence matters.
+
+| Directory | Coverage |
+| --- | --- |
+| `animation/` | Controls, speed, completed figures, selection and content publication |
+| `content/curves/`, `content/logic/` | Authored showcases and content-specific lifecycles |
+| `runtime/` | Reset, reload, rollback, simulation and allocation preservation |
+| `presentation/` | MIME publication, documents, selection, layout and exercise links |
+| `presentation/effects/`, `presentation/tex/` | Presentation particles and TeX corpora/layout |
+| `terminal/`, `terminal/history/`, `terminal/graphics/` | Terminal interaction, durable history and graphics protocols |
+| `geometry/` | Shape APIs, constraints, handles and world transforms |
+| `library/` | Search, tree navigation, collections, notes and favorites |
+| `exercises/` | Exercise menus, headers, REPL integration and durable user exercises |
+| `ui/`, `settings/` | Shared interaction/accessibility and durable preferences |
+| `capture/`, `rendering/`, `particles/` | Capture, native/font rendering and loose-dust physics |
+
+[`catalog.toml`](../../../tools/scenarios/catalog.toml) is the authoritative public
+inventory. It maps stable public CLI names to source paths and categories. Moving a
+scenario source does not rename its command.
+
+Only catalog entries are public scenarios. Unlisted JSONL files are supporting
+workflow phases, not independently runnable acceptance tests. The
+[runner](../../../tools/scenario_runner.jl) provides public scenario dispatch,
+orchestration, isolated databases, fault injection, and evidence validation. Do not
+recursively discover JSONL files.
 
 ```sh
 julia tools/make.jl scenario SCENARIO_NAME
 julia tools/make.jl scenario --all
+julia tools/make.jl scenario --list
+julia tools/make.jl scenario --list --format=json
 ```
 
-An ad hoc scenario can exercise a debug build and retain its evidence bundle:
+Listing requires neither a build nor a display. It reports each public name,
+feature category, source path, and whether it is a single scenario or an
+orchestrated workflow. Register public sources in the catalog and keep supporting
+phases out of it.
+
+An ad hoc scenario can exercise a debug build and retain evidence:
 
 ```sh
 julia tools/make.jl run --debug -- \
@@ -53,8 +105,8 @@ julia tools/make.jl run --debug -- \
   --scenario-artifacts=.build/scenario
 ```
 
-Each nonempty line issues one action. Use the vocabulary and limits exposed by the
-evidence commands rather than guessing names:
+Each nonempty line issues one action. Use the current vocabulary and limits exposed
+by the evidence commands rather than guessing names:
 
 ```sh
 julia tools/make.jl evidence capabilities
@@ -89,9 +141,13 @@ events such as screenshot completion that do not match the initiating action's i
 | Scenario need | Common actions |
 | --- | --- |
 | Change runtime or animation state | `select_animation`, `{"do":"reset_animation"}`, `{"do":"reload_runtime"}` |
+| Control construction playback | `{"do":"pause_construction"}`, `{"do":"show_completed"}`, `{"do":"resume_construction"}` |
+| Exercise header lifecycle | `set_exercise_header`, `{"do":"expand_exercise_header"}`, `{"do":"hide_exercise_header"}`, `set_exercise_header_scroll` |
 | Submit Terminal or presentation content | `scratchpad`, `set_view_content` |
 | Wait for progress or verify an observation | `wait_event`, `wait_state`, `assert_state`, `assert_focus` |
 | Exercise viewport or input behavior | `set_view_scroll`, `set_splitters`, `key`, `contact_dust` |
+| Verify exact Library search text | `{"assert_library_search":"α"}` (nonempty, exact UTF-8 text) |
+| Type into an open Favorite name editor | `{"type_library_name":"α"}` (requires input focus on that editor) |
 | Capture or retain evidence | `screenshot`, `start_gif`, `checkpoint`, `allocation_checkpoint`, `assert_allocation_baseline` |
 | End a run safely | `assert_no_bad_frees`, `shutdown` |
 
@@ -104,11 +160,8 @@ pass condition.
 
 The scenario runner enforces bounded command, source, line, payload, alias, wait, and
 event-retention limits. Query `evidence capabilities` and `evidence schema` for the
-current vocabulary and bounds. Keep scenarios focused on one behavioral claim, and use
-the checked-in [MIME presentation](../../../tools/scenarios/mime-presentation-acceptance.jsonl),
-[keyboard focus](../../../tools/scenarios/keyboard-focus-acceptance.jsonl), and
-[context menu](../../../tools/scenarios/context-menu-acceptance.jsonl) scenarios as
-examples of longer flows.
+current vocabulary and bounds. Keep scenarios focused on one behavioral claim and
+use public catalog entries as examples of longer flows.
 
 For a successful result, inspect the bundle's `manifest.json` and require both
 `result: "passed"` and `trace_complete: true`; consult `state.json` and `evidence.bin`
@@ -117,6 +170,71 @@ evidence, not proof that the scenario passed.
 
 Scenarios are intentionally separate from `check`: headed scenarios require a display.
 Required evidence loss makes a scenario inconclusive, never passed.
+
+### Native live-resize acceptance
+
+The desktop scheduler is SDL's main-callback interface, including loading. Unit
+regressions cover callback result mapping, nonrecursive admission and nonblocking
+pacing, copied text/IME payloads, bounded off-thread handoff and shutdown, and
+transactional scene-target replacement. Run the complete documented Odin suite;
+the driver does not accept invented file or test selectors.
+
+Use catalogued scenarios as bounded integration checks. A successful process alone is
+insufficient: inspect each manifest's result and trace-completeness fields. Scenarios
+do not themselves synthesize native interactive window resizing.
+
+| Environment | What it can establish | Additional acceptance needed |
+| --- | --- | --- |
+| Linux/Hyprland/Wayland with Vulkan | Callback startup, ordinary input, compositor-requested size changes, relayout, frame/tick progress, target-size agreement, close and restoration | Actual drag gestures, display-scale transitions, and compositor-specific minimize behavior |
+| Linux/X11 with Vulkan | The same lifecycle under the X11 backend when a server is available | Actual WM drag and minimize/restore; XWayland is not a native X11 desktop certification |
+| Windows with D3D12 | SDL modal-resize callback progress | Native Windows machine: loading and ready-state drag, normal/paused animation, close during drag |
+| macOS with Metal | SDL Cocoa live-resize callback progress | Native Mac: loading and ready-state drag, normal/paused animation, close during drag |
+
+During each platform run, check portrait/landscape reversals, Terminal and Dynview
+reflow, DPI/display changes, FPS limiting and vsync on/off, and active GIF cancellation.
+Debug `sdl_frame_extent_admitted` records report logical, pixel, and target dimensions.
+Match those with presented-frame/fixed-step/animation-tick evidence while resizing.
+Programmatic resize requests prove target admission and layout, **not** Windows/macOS
+native modal-loop dispatch. Report unavailable platform checks as unperformed.
+
+Native target replacement currently retains a conservative global GPU-idle wait.
+Measure any drag stutter separately before changing that resource-lifetime guarantee;
+do not infer a scheduling failure solely from compositor/GPU presentation cadence.
+
+### Input And IME Evidence
+
+Scenario evidence can cover real field-to-Terminal focus ownership, selection
+replacement, explicit multiline source, continuation, keyboard focus, context-menu
+navigation, desktop undo/redo shortcuts, redo-branch replacement, completed-command
+reset, and retained edits across incomplete evaluation.
+
+Unit tests separately cover SDL preedit/commit translation, composing-key suppression,
+ordered commit-before-Enter, atomic edits, owner retirement, and foreground encoders.
+Undo model and Terminal tests also cover Julia aliases, cursor/selection restoration,
+operation grouping, transient preedit, completion, retained capacity, and allocation
+failure without partial draft/timeline publication.
+
+Terminal completion scenarios exercise alternatives without replacing the draft,
+evaluation of the resulting function, and clean shutdown. The debug/test-only
+`terminal_completion_ready` predicate waits for a retained useful preview before
+capture or acceptance, rather than guessing at debounce or Julia response timing.
+Screenshots remain supporting visual evidence.
+Owner-level tests deterministically cover Tab with a ready preview and
+before its response, Right acceptance, stale/duplicate responses, undo, Unicode byte
+boundaries, multiline replacement, bounded-buffer reuse, and capacity rejection at
+the exact byte limit and one byte over. Julia adapter tests exercise common prefixes,
+list-only contexts, Unicode cursor conversion, and no-op suppression separately from
+host propagation. No popup or candidate-navigation behavior is implied.
+
+These synthetic tests do not certify a desktop IME. Native Linux composition with an
+installed IBus/Fcitx engine, candidate-window placement through resize/scroll/DPI changes,
+and cancellation during window/menu transitions still require interactive testing.
+Windows TSF and macOS input-source checks also require their native platforms. Report
+those checks as unperformed unless actually observed; a Linux headed scenario is not
+evidence of native candidate selection or cross-platform certification.
+
+Large-store, save/reopen, and warmed-reuse coverage starts at the
+[Favorites runner](../../../tools/favorites_scenarios.jl) and owner-local storage tests.
 
 ## Harness And Semantic Traces
 

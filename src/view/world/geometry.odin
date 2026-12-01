@@ -11,7 +11,10 @@ import linalg "core:math/linalg"
 import worldmodel "model"
 import projection "projection"
 import viewtext "../ui/text"
+import authoredink "../ink"
+import uitheme "../ui/theme"
 import core "../../core"
+import particles "../../particles"
 
 // We draw the basic surface and all the shapes and tools here
 
@@ -153,6 +156,7 @@ Circle_Arc_Geometry :: struct {
     sweep_delta: f32,
     radius: f32,
     start_theta: f32,
+    orientation: quaternion128,
 }
 
 //   Batch world points plus their SoA scratch and output slices.
@@ -294,6 +298,20 @@ Tool_Brush_Occluder_Context :: struct {
     count: int,
 }
 
+
+// resolve_animation_authored_ink reads live preferences without mutating cached colors.
+resolve_animation_authored_ink :: proc(
+    state: ^core.Euclid_General_State,
+    original: color.Color_RGBA8) -> color.Color_RGBA8 {
+    preferences := state^.ui_runtime.preferences.values
+    effective_contrast := uitheme.increased_contrast(
+        preferences.interface.increased_contrast,
+        state^.ui_runtime.platform_increased_contrast)
+    return authoredink.resolve_content_ink(
+        original, preferences.animation.monochrome, effective_contrast)
+}
+
+
 //   Return canonical view depth, with larger values closer to the camera.
 tool_brush_view_depth :: #force_inline proc(point: geometry.Vector3) -> f32 {
     return linalg.dot(point, STROKE3D_VIEW_FORWARD)
@@ -305,13 +323,13 @@ make_tool_brush_occluder :: #force_inline proc(
     p0, p1: geometry.Vector3, thickness: f32) -> Tool_Brush_Occluder {
 
     direction := p1 - p0
-    tangent := geometry.Vector3{}
+    tangent: geometry.Vector3 = {}
     if linalg.dot(direction, direction) > 0.00000001 {
         tangent = linalg.normalize(tool_brush_light_to_view(direction))
     }
     return Tool_Brush_Occluder{
-        p0 = projection.iso_to_cartesian(p0, state^.iso_scale^),
-        p1 = projection.iso_to_cartesian(p1, state^.iso_scale^),
+        p0 = projection.iso_to_cartesian(p0, state^.iso_scale),
+        p1 = projection.iso_to_cartesian(p1, state^.iso_scale),
         thickness = thickness,
         depth0 = tool_brush_view_depth(p0),
         depth1 = tool_brush_view_depth(p1),
@@ -335,19 +353,19 @@ tool_brush_occluder_overlaps :: #force_inline proc(
     caster_radius := caster.thickness * 0.5
     padding := receiver_radius + caster_radius * 4.0
 
-    receiver_min := geometry.Vector2{
+    receiver_min: geometry.Vector2 = {
         math.min(receiver.p0.x, receiver.p1.x) - padding,
         math.min(receiver.p0.y, receiver.p1.y) - padding,
     }
-    receiver_max := geometry.Vector2{
+    receiver_max: geometry.Vector2 = {
         math.max(receiver.p0.x, receiver.p1.x) + padding,
         math.max(receiver.p0.y, receiver.p1.y) + padding,
     }
-    caster_min := geometry.Vector2{
+    caster_min: geometry.Vector2 = {
         math.min(caster.p0.x, caster.p1.x),
         math.min(caster.p0.y, caster.p1.y),
     }
-    caster_max := geometry.Vector2{
+    caster_max: geometry.Vector2 = {
         math.max(caster.p0.x, caster.p1.x),
         math.max(caster.p0.y, caster.p1.y),
     }
@@ -386,9 +404,11 @@ trochoid_tool_defers_to_compass :: #force_inline proc(
 // draw_encoded_drawing_surface encodes the projected plane and border triangles.
 draw_encoded_drawing_surface :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder) {
-    room := state^.draw_surface
+    _ = draw_encoded_surface_shadow(
+        encoder, state^.draw_surface, state^.iso_scale)
+    room := &state^.draw_surface
     edge_size := room.edge_size
-    world_points := [8]geometry.Vector3{room.zeros, room.right_up, room.left_down,
+    world_points: [8]geometry.Vector3 = {room.zeros, room.right_up, room.left_down,
         room.right_down, room^.zeros + {edge_size, edge_size, 0},
         room^.right_up + {-edge_size, edge_size, 0},
         room^.left_down + {edge_size, -edge_size, 0},
@@ -396,8 +416,12 @@ draw_encoded_drawing_surface :: proc(
     xs, ys, zs: [8]f32
     projected: [8]geometry.Vector2
     _ = project_iso_points_batch_with_components(state, {
-        world_points = world_points[:], xs = xs[:], ys = ys[:],
-        zs = zs[:], out = projected[:]})
+        world_points = world_points[:],
+        xs = xs[:],
+        ys = ys[:],
+        zs = zs[:],
+        out = projected[:],
+    })
     edge_color := room.edge_color
     surface_color := room.color
     _ = native.draw_encoder_triangle(encoder, geometry.Vector2(projected[0]),
@@ -432,20 +456,26 @@ draw_encoded_basic_label :: proc(
     if shadow_point_is_elevated(item^.point1) != high {
         return
     }
-    source, found := shapes.shape_world_draw_label_source(state^.shape_world, item^)
+    source, found := shapes.shape_world_draw_label_source(&state^.shape_world, item^)
     if !found {
         return
     }
-    screen := projection.iso_to_cartesian(item^.point1, state^.iso_scale^)
+    screen := projection.iso_to_cartesian(item^.point1, state^.iso_scale)
     resolver := view_font.cache_terminal_resolver(&state^.font_cache)
+    // Zero-alpha ink still submits so forming glyphs keep their rasters resident.
+    draw_color := resolve_animation_authored_ink(state, color.Color_RGBA8(item^.color))
+    draw_color.a = u8(f32(draw_color.a) * formation_label_draw_opacity(state, item))
+    font_size := projection.effective_ink_size(
+        item^.brush_size, state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent)
     viewtext.ui_text_shaped({
         encoder = encoder,
         resolver = resolver,
         key = .Regular,
         text = source,
         position = geometry.Vector2{screen.x, screen.y},
-        color = color.Color_RGBA8(item^.color),
-        font = {view_font.cache_borrow(&state^.font_cache, .Regular), item^.brush_size},
+        color = draw_color,
+        font = {view_font.cache_borrow(&state^.font_cache, .Regular), font_size},
     })
 }
 
@@ -453,36 +483,28 @@ draw_encoded_basic_label :: proc(
 draw_encoded_basic_circle :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     item: ^shapemodel.Shapes_Circle_Draw, high: bool) {
-    if draw_cached_circle_is_elevated(item) == high {
-        draw_encoded_cached_circle(state, encoder, item)
-    }
+    draw_encoded_cached_circle(state, encoder, item, high)
 }
 
 // draw_encoded_basic_filled_circle encodes one filled circle in its matching layer.
 draw_encoded_basic_filled_circle :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     item: ^shapemodel.Shapes_Filled_Circle_Draw, high: bool) {
-    if draw_cached_filledcircle_is_elevated(item) == high {
-        draw_encoded_cached_filled_circle(state, encoder, item)
-    }
+    draw_encoded_cached_filled_circle(state, encoder, item, high)
 }
 
 // draw_encoded_basic_curve encodes one curve in its matching depth layer.
 draw_encoded_basic_curve :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     item: ^shapemodel.Shapes_Curve_Draw, high: bool) {
-    if draw_cached_curve_is_elevated(state, item) == high {
-        draw_encoded_cached_curve(state, encoder, item, high)
-    }
+    draw_encoded_cached_curve(state, encoder, item, high)
 }
 
 // draw_encoded_basic_polygon encodes one polygon in its matching depth layer.
 draw_encoded_basic_polygon :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     item: ^shapemodel.Shapes_Polygon_Draw, high: bool) {
-    if draw_cached_polygon_is_elevated(state, item) == high {
-        draw_encoded_cached_polygon(state, encoder, item)
-    }
+    draw_encoded_cached_polygon(state, encoder, item, high)
 }
 
 // draw_encoded_cached_basic_item dispatches one item in a depth layer.
@@ -505,15 +527,17 @@ draw_encoded_cached_basic_item :: proc(
     case shapemodel.Shapes_Polygon_Draw:
         draw_encoded_basic_polygon(state, encoder, &typed, high)
     case shapemodel.Shapes_Trochoid_Tool_Draw,
-        shapemodel.Shapes_Cycloid_Tool_Draw, shapemodel.Shapes_Pen_Draw,
-        shapemodel.Shapes_Compass_Draw:
+        shapemodel.Shapes_Cycloid_Tool_Draw,
+        shapemodel.Shapes_Parabola_Tool_Draw,
+        shapemodel.Shapes_Hyperbola_Tool_Draw,
+        shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
     }
 }
 
 // draw_encoded_cached_basic_pass encodes points and lines in one depth layer.
 draw_encoded_cached_basic_pass :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder, high: bool) {
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     for index in 0..<cache^.item_count {
         draw_encoded_cached_basic_item(
             state, encoder, &cache^.items[index], high)
@@ -540,7 +564,7 @@ encoded_stroke_fragment_uniforms :: proc(
     scale_x := f32(encoder^.physical_extent.x) / encoder^.logical_extent.x
     scale_y := f32(encoder^.physical_extent.y) / encoder^.logical_extent.y
     average_scale := (scale_x + scale_y) * 0.5
-    light := linalg.normalize(-state^.iso_scale^.main_light_dir)
+    light := linalg.normalize(-state^.iso_scale.main_light_dir)
     light = tool_brush_light_to_view(light)
     material := STROKE3D_TITANIUM_MATERIAL
     return {
@@ -576,14 +600,14 @@ encoded_tool_segment_vertices :: proc(
     delta := draw.second - draw.first
     segment_length := linalg.length(delta)
     direction := delta / segment_length
-    perpendicular := geometry.Vector2{-direction.y, direction.x}
+    perpendicular: geometry.Vector2 = {-direction.y, direction.x}
     scale_x := f32(encoder^.physical_extent.x) / encoder^.logical_extent.x
     scale_y := f32(encoder^.physical_extent.y) / encoder^.logical_extent.y
     coverage_radius := draw.thickness * 0.5 + 1 / min(scale_x, scale_y)
     start := draw.first - direction * coverage_radius
     finish := draw.second + direction * coverage_radius
     offset := perpendicular * coverage_radius
-    corners := [4]geometry.Vector2{start - offset, start + offset,
+    corners: [4]geometry.Vector2 = {start - offset, start + offset,
         finish - offset, finish + offset}
     return {
         encoded_stroke_vertex(corners[0], draw.color),
@@ -607,10 +631,15 @@ draw_encoded_tool_segment :: proc(
         return
     }
     if !encoder^.strokes_enabled {
-        points := [2]geometry.Vector2{geometry.Vector2(p0), geometry.Vector2(p1)}
-        style := native.Draw_Polyline_Style{width = thickness,
-            miter_limit = COLORED_STROKE_MITER_LIMIT, color = draw_color,
-            topology = .Open, start_cap = .Round, finish_cap = .Round}
+        points: [2]geometry.Vector2 = {geometry.Vector2(p0), geometry.Vector2(p1)}
+        style: native.Draw_Polyline_Style = {
+            width = thickness,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+            color = draw_color,
+            topology = .Open,
+            start_cap = .Round,
+            finish_cap = .Round,
+        }
         _ = native.draw_encoder_polyline(encoder, points[:], nil, style)
         return
     }
@@ -622,12 +651,41 @@ draw_encoded_tool_segment :: proc(
     appended := native.draw_encoder_append_stroke(encoder, vertices[:],
         encoded_stroke_vertex_uniforms(encoder), fragment_uniforms)
     if !appended {
-        points := [2]geometry.Vector2{geometry.Vector2(p0), geometry.Vector2(p1)}
-        style := native.Draw_Polyline_Style{width = thickness,
-            miter_limit = COLORED_STROKE_MITER_LIMIT, color = draw_color,
-            topology = .Open, start_cap = .Round, finish_cap = .Round}
+        points: [2]geometry.Vector2 = {geometry.Vector2(p0), geometry.Vector2(p1)}
+        style: native.Draw_Polyline_Style = {
+            width = thickness,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+            color = draw_color,
+            topology = .Open,
+            start_cap = .Round,
+            finish_cap = .Round,
+        }
         _ = native.draw_encoder_polyline(encoder, points[:], nil, style)
     }
+}
+
+// make_cached_pen_occluders prepares fitted brush footprints for one pen.
+make_cached_pen_occluders :: proc(
+    state: ^core.Euclid_General_State, pen: ^shapemodel.Shapes_Pen_Draw,
+    compass_caster: ^shapemodel.Shapes_Compass_Draw) -> Tool_Brush_Occluder_Context {
+    occluders: Tool_Brush_Occluder_Context
+    if compass_caster == nil {
+        return occluders
+    }
+    receiver := make_tool_brush_occluder(state, pen^.joint1, pen^.joint2,
+        projection.effective_ink_size(pen^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent))
+    first_leg := make_tool_brush_occluder(state, compass_caster^.joint1,
+        compass_caster^.pivot,
+        projection.effective_ink_size(compass_caster^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent))
+    second_leg := make_tool_brush_occluder(state, compass_caster^.pivot,
+        compass_caster^.joint2,
+        projection.effective_ink_size(compass_caster^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent))
+    append_tool_brush_occluder(&occluders, receiver, first_leg)
+    append_tool_brush_occluder(&occluders, receiver, second_leg)
+    return occluders
 }
 
 // draw_encoded_cached_pen restores one cached pen and its active-end indicator.
@@ -635,8 +693,8 @@ draw_encoded_cached_pen :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     pen: ^shapemodel.Shapes_Pen_Draw,
     compass_caster: ^shapemodel.Shapes_Compass_Draw = nil) {
-    first := projection.iso_to_cartesian(pen^.joint1, state^.iso_scale^)
-    second := projection.iso_to_cartesian(pen^.joint2, state^.iso_scale^)
+    first := projection.iso_to_cartesian(pen^.joint1, state^.iso_scale)
+    second := projection.iso_to_cartesian(pen^.joint2, state^.iso_scale)
     if pen^.active_child == 1 || pen^.active_child == 2 {
         active := pen^.color
         if pen^.has_active_color {
@@ -647,28 +705,27 @@ draw_encoded_cached_pen :: proc(
            center = second
         }
         _ = native.draw_encoder_circle(
-            encoder, geometry.Vector2(center), pen^.brush_size, active)
+            encoder, geometry.Vector2(center),
+            projection.effective_ink_size(pen^.brush_size, state^.iso_scale,
+                state^.ui_runtime.preferences.values.animation.scale_percent),
+            resolve_animation_authored_ink(state, color.Color_RGBA8(active)))
     }
-    occluders := Tool_Brush_Occluder_Context{}
-    if compass_caster != nil {
-        receiver := make_tool_brush_occluder(
-            state, pen^.joint1, pen^.joint2, pen^.brush_size)
-        first_leg := make_tool_brush_occluder(state, compass_caster^.joint1,
-            compass_caster^.pivot, compass_caster^.brush_size)
-        second_leg := make_tool_brush_occluder(state, compass_caster^.pivot,
-            compass_caster^.joint2, compass_caster^.brush_size)
-        append_tool_brush_occluder(&occluders, receiver, first_leg)
-        append_tool_brush_occluder(&occluders, receiver, second_leg)
-    }
+    occluders := make_cached_pen_occluders(state, pen, compass_caster)
     draw_encoded_tool_segment(state, encoder, {
-        first = first, second = second, thickness = pen^.brush_size,
-        color = pen^.color, occluders = &occluders})
+        first = first,
+        second = second,
+        thickness = projection.effective_ink_size(
+            pen^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent),
+        color = pen^.color,
+        occluders = &occluders,
+    })
 }
 
 // draw_encoded_cached_shadow_pass encodes ordinary floor shadows in cache order.
 draw_encoded_cached_shadow_pass :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder) {
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     for index in 0..<cache^.item_count {
         switch &item in &cache^.items[index] {
         case shapemodel.Shapes_Point_Draw:
@@ -684,8 +741,10 @@ draw_encoded_cached_shadow_pass :: proc(
         case shapemodel.Shapes_Polygon_Draw:
             draw_encoded_cached_polygon_shadow(state, encoder, &item)
         case shapemodel.Shapes_Label_Draw, shapemodel.Shapes_Trochoid_Tool_Draw,
-            shapemodel.Shapes_Cycloid_Tool_Draw, shapemodel.Shapes_Pen_Draw,
-            shapemodel.Shapes_Compass_Draw:
+            shapemodel.Shapes_Cycloid_Tool_Draw,
+            shapemodel.Shapes_Parabola_Tool_Draw,
+            shapemodel.Shapes_Hyperbola_Tool_Draw,
+            shapemodel.Shapes_Pen_Draw, shapemodel.Shapes_Compass_Draw:
         }
     }
 }
@@ -696,34 +755,12 @@ draw_cached_point_is_elevated :: #force_inline proc(
     return shadow_point_is_elevated(p^.point1)
 }
 
-//   Return true when a cached circle draw item belongs to the elevated layer.
-draw_cached_circle_is_elevated :: #force_inline proc(
-    c: ^shapemodel.Shapes_Circle_Draw) -> bool {
-    return shadow_point_is_elevated(c^.center)
-}
-
-//   Return true when a cached filled-circle draw item belongs to the elevated layer.
-draw_cached_filledcircle_is_elevated :: #force_inline proc(
-    c: ^shapemodel.Shapes_Filled_Circle_Draw) -> bool {
-    return shadow_point_is_elevated(c^.center)
-}
-
-// Return true when any explicated curve vertex belongs to the elevated layer.
-draw_cached_curve_is_elevated :: #force_inline proc(
-    state: ^core.Euclid_General_State,
-    curve: ^shapemodel.Shapes_Curve_Draw) -> bool {
-    cache := &state^.shape_world^.draw_cache
-    vertices := cache^.curve_vertices[
-        curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
-    return has_any_elevated_shadow_point(vertices)
-}
-
 //   Return true when any cached polygon vertex belongs to the elevated layer.
 draw_cached_polygon_is_elevated :: #force_inline proc(
     state: ^core.Euclid_General_State,
     poly: ^shapemodel.Shapes_Polygon_Draw) -> bool {
 
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     vertices := cache^.polygon_vertices[
         poly^.first_vertex:poly^.first_vertex + poly^.vertex_count]
     return has_any_elevated_shadow_point(vertices)
@@ -746,10 +783,10 @@ build_trochoid_tool_ring_samples :: proc(
         parameter := f32(index) / f32(TROCHOID_TOOL_RING_SEGMENTS)
         angle := 2 * math.PI * parameter
         center3d := trochoid_tool_ring_point(center, radius, angle)
-        tangent3d := geometry.Vector3{-math.sin(angle), math.cos(angle), 0}
-        projected := projection.iso_to_cartesian(center3d, state^.iso_scale^)
+        tangent3d: geometry.Vector3 = {-math.sin(angle), math.cos(angle), 0}
+        projected := projection.iso_to_cartesian(center3d, state^.iso_scale)
         tangent_point := projection.iso_to_cartesian(
-            center3d + tangent3d, state^.iso_scale^)
+            center3d + tangent3d, state^.iso_scale)
 
         tangent := tangent_point - projected
         tangent_length := linalg.length(tangent)
@@ -758,7 +795,7 @@ build_trochoid_tool_ring_samples :: proc(
         }
 
         tangent /= tangent_length
-        perpendicular := geometry.Vector2{-tangent.y, tangent.x}
+        perpendicular: geometry.Vector2 = {-tangent.y, tangent.x}
         samples^.tangents_view[index] =
             linalg.normalize(tool_brush_light_to_view(tangent3d))
         samples^.left[index] = projected - perpendicular * coverage_radius
@@ -967,7 +1004,9 @@ curve_visible_count_edge :: #force_inline proc(counts: ^Curve_Visible_Run_Counts
 // Count clipped curve points and contiguous runs without mutating output storage.
 curve_visible_run_counts :: proc(
     points: []geometry.Vector3, keep_above: bool) -> Curve_Visible_Run_Counts {
-    counts := Curve_Visible_Run_Counts{unchanged = true}
+    counts: Curve_Visible_Run_Counts = {
+        unchanged = true,
+    }
     active := false
     for index in 1..<len(points) {
         first_in := z_split_point_in_halfspace(points[index - 1], keep_above)
@@ -1053,7 +1092,10 @@ build_projected_curve_visible_runs :: proc(input: Curve_Visible_Run_Input,
     if counts.unchanged && counts.run_count == 1 {
         output_topology = input.topology
     }
-    writer := Curve_Visible_Run_Writer{input = input, buffers = buffers}
+    writer: Curve_Visible_Run_Writer = {
+        input = input,
+        buffers = buffers,
+    }
     for index in 1..<len(input.points) {
         first_in := z_split_point_in_halfspace(input.points[index - 1], input.keep_above)
         second_in := z_split_point_in_halfspace(input.points[index], input.keep_above)
@@ -1167,7 +1209,9 @@ curve_reduction_next_index :: proc(
 curve_reduction_summarize_run :: proc(
     points: []geometry.Vector2, kinds: []shapemodel.Curve_Point_Kind,
     width: f32, budget: Curve_Reduction_Budget) -> Curve_Reduction_Run_Summary {
-    summary := Curve_Reduction_Run_Summary{retained_count = 1}
+    summary: Curve_Reduction_Run_Summary = {
+        retained_count = 1,
+    }
     previous, anchor, last := -1, 0, len(points) - 1
     for anchor < last {
         next := curve_reduction_next_index(
@@ -1379,7 +1423,7 @@ polygon_plane :: proc(
         return false
     }
 
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     vertices := cache^.polygon_vertices[
         polygon^.first_vertex:polygon^.first_vertex + polygon^.vertex_count]
     triangles := cache^.polygon_triangles[
@@ -1417,7 +1461,7 @@ point_inside_polygon :: proc(
     polygon: ^shapemodel.Shapes_Polygon_Draw,
     point: geometry.Vector3) -> bool {
 
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     vertices := cache^.polygon_vertices[
         polygon^.first_vertex:polygon^.first_vertex + polygon^.vertex_count]
     triangles := cache^.polygon_triangles[
@@ -1552,7 +1596,7 @@ pen_polygon_resolve_crossing_point :: proc(
     ctx: ^Pen_Polygon_Clip_Context,
     out: ^geometry.Vector3) -> bool {
 
-    intersection := geometry.Vector3{}
+    intersection: geometry.Vector3 = {}
     if !segment_plane_intersection(
         ctx^.clip_start,
         ctx^.clip_end,
@@ -1586,7 +1630,7 @@ pen_polygon_split_part :: proc(
     ctx: ^Pen_Polygon_Clip_Context,
     crossing: ^Pen_Polygon_Crossing) -> bool {
 
-    intersection_unbiased := geometry.Vector3{}
+    intersection_unbiased: geometry.Vector3 = {}
     if !pen_polygon_resolve_crossing_point(
         state, polygon, ctx, &intersection_unbiased) {
         return false
@@ -1639,7 +1683,7 @@ build_pen_polygon_crossing :: proc(
 find_cached_pen_item :: proc(
     cache: ^shapemodel.Shapes_Draw_Cache) -> (shapemodel.Shapes_Pen_Draw, int) {
 
-    pen := shapemodel.Shapes_Pen_Draw{}
+    pen: shapemodel.Shapes_Pen_Draw = {}
     for i in 0..<cache^.item_count {
         switch &item_typed in &cache^.items[i] {
         case shapemodel.Shapes_Pen_Draw:
@@ -1653,6 +1697,8 @@ find_cached_pen_item :: proc(
             shapemodel.Shapes_Polygon_Draw,
             shapemodel.Shapes_Trochoid_Tool_Draw,
             shapemodel.Shapes_Cycloid_Tool_Draw,
+            shapemodel.Shapes_Parabola_Tool_Draw,
+            shapemodel.Shapes_Hyperbola_Tool_Draw,
             shapemodel.Shapes_Compass_Draw:
         }
     }
@@ -1663,7 +1709,7 @@ find_cached_pen_item :: proc(
 find_cached_trochoid_tool_item :: proc(
     cache: ^shapemodel.Shapes_Draw_Cache) -> (
         shapemodel.Shapes_Trochoid_Tool_Draw, int) {
-    tool := shapemodel.Shapes_Trochoid_Tool_Draw{}
+    tool: shapemodel.Shapes_Trochoid_Tool_Draw = {}
     for i in 0..<cache^.item_count {
         switch &item_typed in &cache^.items[i] {
         case shapemodel.Shapes_Trochoid_Tool_Draw:
@@ -1676,6 +1722,8 @@ find_cached_trochoid_tool_item :: proc(
             shapemodel.Shapes_Curve_Draw,
             shapemodel.Shapes_Polygon_Draw,
             shapemodel.Shapes_Cycloid_Tool_Draw,
+            shapemodel.Shapes_Parabola_Tool_Draw,
+            shapemodel.Shapes_Hyperbola_Tool_Draw,
             shapemodel.Shapes_Pen_Draw,
             shapemodel.Shapes_Compass_Draw:
         }
@@ -1686,7 +1734,7 @@ find_cached_trochoid_tool_item :: proc(
 //   Find the first cached compass draw item in the merged cache.
 find_cached_compass_item :: proc(
     cache: ^shapemodel.Shapes_Draw_Cache) -> (shapemodel.Shapes_Compass_Draw, int) {
-    compass := shapemodel.Shapes_Compass_Draw{}
+    compass: shapemodel.Shapes_Compass_Draw = {}
     for i in 0..<cache^.item_count {
         switch &item_typed in &cache^.items[i] {
         case shapemodel.Shapes_Compass_Draw:
@@ -1700,6 +1748,8 @@ find_cached_compass_item :: proc(
             shapemodel.Shapes_Polygon_Draw,
             shapemodel.Shapes_Trochoid_Tool_Draw,
             shapemodel.Shapes_Cycloid_Tool_Draw,
+            shapemodel.Shapes_Parabola_Tool_Draw,
+            shapemodel.Shapes_Hyperbola_Tool_Draw,
             shapemodel.Shapes_Pen_Draw:
         }
     }
@@ -1713,16 +1763,13 @@ find_pen_crossing_polygon :: proc(
     pen_index: int,
     out_crossing: ^Pen_Polygon_Crossing) -> bool {
 
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     for i in 0..<cache^.item_count {
         switch &item_typed in &cache^.items[i] {
         case shapemodel.Shapes_Polygon_Draw:
-            if !draw_cached_polygon_is_elevated(state, &item_typed) {
-                continue
-            }
-
-            trial := Pen_Polygon_Crossing{}
-            if !build_pen_polygon_crossing(state, pen, &item_typed, &trial) {
+            trial: Pen_Polygon_Crossing = {}
+            if !draw_cached_polygon_is_elevated(state, &item_typed) ||
+                !build_pen_polygon_crossing(state, pen, &item_typed, &trial) {
                 continue
             }
 
@@ -1740,6 +1787,8 @@ find_pen_crossing_polygon :: proc(
             shapemodel.Shapes_Curve_Draw,
             shapemodel.Shapes_Trochoid_Tool_Draw,
             shapemodel.Shapes_Cycloid_Tool_Draw,
+            shapemodel.Shapes_Parabola_Tool_Draw,
+            shapemodel.Shapes_Hyperbola_Tool_Draw,
             shapemodel.Shapes_Pen_Draw,
             shapemodel.Shapes_Compass_Draw:
         }
@@ -1752,7 +1801,7 @@ find_pen_polygon_crossing :: proc(
     state: ^core.Euclid_General_State,
     out_crossing: ^Pen_Polygon_Crossing) -> bool {
 
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     pen, pen_index := find_cached_pen_item(cache)
     if pen_index < 0 {
         return false
@@ -1775,20 +1824,20 @@ average_shadow_height :: #force_inline proc(points: []geometry.Vector3) -> f32 {
     return total / f32(len(points))
 }
 
-//   Project a 3D point onto the floor plane using light direction.
+//   Project along the scene light onto a horizontal receiver, normally z = 0.
 project_to_floor_shadow :: proc(
     p: geometry.Vector3,
-    scale: worldmodel.Iso_Scale) -> geometry.Vector3 {
+    scale: worldmodel.Iso_Scale, floor_height: f32 = 0) -> geometry.Vector3 {
     if !scale.use_directional_shadow {
-        return {p.x, p.y, 0}
+        return {p.x, p.y, floor_height}
     }
 
     l := scale.main_light_dir
     if math.abs(l.z) < SHADOW_EPSILON_LZ {
-        return {p.x, p.y, 0}
+        return {p.x, p.y, floor_height}
     }
 
-    t := -p.z / l.z
+    t := (floor_height - p.z) / l.z
     return p + l * t
 }
 
@@ -1796,19 +1845,21 @@ project_to_floor_shadow :: proc(
 shadow_to_screen :: proc(
     p: geometry.Vector3,
     state: ^core.Euclid_General_State) -> geometry.Vector2 {
-    p_shadow := project_to_floor_shadow(p, state^.iso_scale^)
-    return projection.iso_to_cartesian(p_shadow, state^.iso_scale^)
+    p_shadow := project_to_floor_shadow(p, state^.iso_scale)
+    return projection.iso_to_cartesian(p_shadow, state^.iso_scale)
 }
 
 //   Package direct canonical arc parameters for shared sampling passes.
 circle_arc_geometry :: #force_inline proc(
     center: geometry.Vector3,
-    radius, start_theta, sweep_theta: f32) -> Circle_Arc_Geometry {
+    radius, start_theta, sweep_theta: f32,
+    orientation: quaternion128 = 1) -> Circle_Arc_Geometry {
     return Circle_Arc_Geometry{
         center = center,
         sweep_delta = sweep_theta,
         radius = radius,
         start_theta = start_theta,
+        orientation = orientation,
     }
 }
 
@@ -1820,11 +1871,11 @@ circle_arc_sample_world :: proc(
     for i in 0..<len(arc_world) {
         t := f32(i) / seg_count
         theta := geom^.start_theta + geom^.sweep_delta * t
-        arc_world[i] = geometry.Vector3{
-            geom^.center.x + f32(math.cos(theta)) * geom^.radius,
-            geom^.center.y + f32(math.sin(theta)) * geom^.radius,
-            geom^.center.z,
-        }
+        local: geometry.Vector3 = {
+            f32(math.cos(theta)) * geom^.radius,
+            f32(math.sin(theta)) * geom^.radius, 0}
+        arc_world[i] = geom^.center +
+            linalg.mul(geom^.orientation, local)
     }
 }
 
@@ -1865,8 +1916,8 @@ project_iso_points_batch_with_components :: proc(
         params.ys[:count],
         params.zs[:count],
         params.out[:count],
-        state^.iso_scale^,
-    }, state^.ui_runtime.use_simd_batch_projection)
+        state^.iso_scale,
+    }, state^.ui_runtime.rendering.use_simd_batch_projection)
 }
 
 
@@ -1876,9 +1927,11 @@ project_iso_points_batch_with_components :: proc(
 draw_encoded_cached_point :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     point: ^shapemodel.Shapes_Point_Draw) {
-    screen := projection.iso_to_cartesian(point^.point1, state^.iso_scale^)
+    screen := projection.iso_to_cartesian(point^.point1, state^.iso_scale)
     _ = native.draw_encoder_circle(encoder, geometry.Vector2(screen),
-        point^.brush_size, color.Color_RGBA8(point^.color))
+        projection.effective_ink_size(point^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent),
+        resolve_animation_authored_ink(state, color.Color_RGBA8(point^.color)))
 }
 
 
@@ -1898,13 +1951,20 @@ draw_encoded_cached_line :: proc(
         faded := z_split_lower_fragment_color(color.Color_RGBA8(draw_color))
         draw_color = shapemodel.Color(faded)
     }
-    first := projection.iso_to_cartesian(clipped0, state^.iso_scale^)
-    second := projection.iso_to_cartesian(clipped1, state^.iso_scale^)
-    points := [2]geometry.Vector2{geometry.Vector2(first), geometry.Vector2(second)}
-    style := native.Draw_Polyline_Style{width = line^.brush_size,
+    draw_color = shapemodel.Color(resolve_animation_authored_ink(
+        state, color.Color_RGBA8(draw_color)))
+    first := projection.iso_to_cartesian(clipped0, state^.iso_scale)
+    second := projection.iso_to_cartesian(clipped1, state^.iso_scale)
+    points: [2]geometry.Vector2 = {geometry.Vector2(first), geometry.Vector2(second)}
+    style: native.Draw_Polyline_Style = {
+        width = projection.effective_ink_size(line^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent),
         miter_limit = COLORED_STROKE_MITER_LIMIT,
-        color = color.Color_RGBA8(draw_color), topology = .Open,
-        start_cap = .Round, finish_cap = .Round}
+        color = color.Color_RGBA8(draw_color),
+        topology = .Open,
+        start_cap = .Round,
+        finish_cap = .Round,
+    }
     _ = native.draw_encoder_polyline(encoder, points[:], nil, style)
 }
 
@@ -1922,39 +1982,22 @@ draw_encoded_curve_visible_runs :: proc(
         if run.topology != .Open {
             topology = .Closed
         }
-        style := native.Draw_Polyline_Style{width = width,
-            miter_limit = COLORED_STROKE_MITER_LIMIT, color = draw_color,
-            topology = topology, start_cap = .Round, finish_cap = .Round}
+        style: native.Draw_Polyline_Style = {
+            width = width,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+            color = draw_color,
+            topology = topology,
+            start_cap = .Round,
+            finish_cap = .Round,
+        }
         _ = native.draw_encoder_polyline(encoder, points, kinds, style)
     }
 }
 
-// draw_encoded_cached_curve encodes every z-clipped explicated curve run.
-draw_encoded_cached_curve :: proc(
-    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    curve: ^shapemodel.Shapes_Curve_Draw, keep_above: bool) {
-    cache := &state^.shape_world^.draw_cache
-    vertices := cache^.curve_vertices[
-        curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
-    kinds := cache^.curve_vertex_kinds[
-        curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
-    projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
-    projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
-    runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers := Curve_Visible_Run_Buffers{projected[:], projected_kinds[:], runs[:]}
-    result := build_projected_curve_visible_runs({state^.iso_scale^,
-        vertices, kinds, curve^.topology, keep_above, false}, buffers)
-    if !result.ok {
-        return
-    }
-    reduction := reduce_projected_curve_visible_runs(buffers, result,
-        curve^.brush_size, curve_reduction_budget(state^.iso_scale^.half_scale))
-    if !reduction.ok {
-        return
-    }
-    native.draw_encoder_record_curve_reduction(
-        encoder, reduction.candidate_count, reduction.retained_count)
-    result.point_count = reduction.retained_count
+// cached_curve_fragment_color resolves the visible curve's depth treatment.
+cached_curve_fragment_color :: proc(
+    curve: ^shapemodel.Shapes_Curve_Draw,
+    vertices: []geometry.Vector3, keep_above: bool) -> color.Color_RGBA8 {
     draw_color := color.Color_RGBA8(curve^.color)
     if !keep_above {
         for point in vertices {
@@ -1964,8 +2007,42 @@ draw_encoded_cached_curve :: proc(
             }
         }
     }
+    return draw_color
+}
+
+// draw_encoded_cached_curve encodes every z-clipped explicated curve run.
+draw_encoded_cached_curve :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    curve: ^shapemodel.Shapes_Curve_Draw, keep_above: bool) {
+    cache := &state^.shape_world.draw_cache
+    vertices := cache^.curve_vertices[
+        curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
+    kinds := cache^.curve_vertex_kinds[
+        curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
+    projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
+    projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
+    runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
+    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
+    result := build_projected_curve_visible_runs({state^.iso_scale,
+        vertices, kinds, curve^.topology, keep_above, false}, buffers)
+    if !result.ok {
+        return
+    }
+    brush_size := projection.effective_ink_size(
+        curve^.brush_size, state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent)
+    reduction := reduce_projected_curve_visible_runs(buffers, result, brush_size,
+        curve_reduction_budget(state^.iso_scale.half_scale))
+    if !reduction.ok {
+        return
+    }
+    native.draw_encoder_record_curve_reduction(
+        encoder, reduction.candidate_count, reduction.retained_count)
+    result.point_count = reduction.retained_count
+    draw_color := resolve_animation_authored_ink(
+        state, cached_curve_fragment_color(curve, vertices, keep_above))
     draw_encoded_curve_visible_runs(
-        encoder, buffers, result, curve^.brush_size, draw_color)
+        encoder, buffers, result, brush_size, draw_color)
 }
 
 // circle_arc_polyline_topology closes only complete sampled circumferences.
@@ -1980,60 +2057,66 @@ circle_arc_polyline_topology :: #force_inline proc(
 // draw_encoded_cached_circle encodes one sampled projected circle or arc.
 draw_encoded_cached_circle :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    circle: ^shapemodel.Shapes_Circle_Draw) {
+    circle: ^shapemodel.Shapes_Circle_Draw, keep_above: bool) {
     arc_world: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector3
     geometry_value := circle_arc_geometry(circle^.center, circle^.radius,
-        circle^.start_theta, circle^.sweep_theta)
+        circle^.start_theta, circle^.sweep_theta, circle^.orientation)
     circle_arc_sample_world(&geometry_value, arc_world[:])
-    xs, ys, zs: [CIRCLE_ARC_SEGMENTS + 1]f32
-    projected: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector2
-    _ = project_iso_points_batch_with_components(state, {
-        world_points = arc_world[:], xs = xs[:], ys = ys[:],
-        zs = zs[:], out = projected[:]})
-    topology := circle_arc_polyline_topology(circle^.sweep_theta)
-    style := native.Draw_Polyline_Style{width = circle^.brush_size,
-        miter_limit = COLORED_STROKE_MITER_LIMIT,
-        color = color.Color_RGBA8(circle^.color), topology = topology,
-        start_cap = .Round, finish_cap = .Round}
-    _ = native.draw_encoder_polyline(encoder, projected[:], nil, style)
+    topology := shapemodel.Curve_Topology.Open
+    if circle_arc_polyline_topology(circle^.sweep_theta) == .Closed {
+        topology = .Closed
+    }
+    width := projection.effective_ink_size(circle^.brush_size, state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent)
+    draw_sampled_surface_curve(state, encoder, arc_world[:], {
+        topology = topology,
+        keep_above = keep_above,
+        width = width,
+        color = color.Color_RGBA8(circle^.color),
+    })
 }
 
 // draw_encoded_cached_filled_circle encodes one projected filled sector.
 draw_encoded_cached_filled_circle :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    circle: ^shapemodel.Shapes_Filled_Circle_Draw) {
+    circle: ^shapemodel.Shapes_Filled_Circle_Draw, keep_above: bool) {
     arc_world: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector3
+    owner: shapemodel.Shape_Entity = {
+        slot = u32(circle^.source_index + 1),
+        generation = circle^.source_generation,
+    }
+    sweep := particles.formation_sweep_fill(&state^.particle_system,
+        shapemodel.shape_entity_pack(owner), circle^.sweep_theta)
     geometry_value := circle_arc_geometry(circle^.center, circle^.radius,
-        circle^.start_theta, circle^.sweep_theta)
+        circle^.start_theta, sweep, circle^.orientation)
     circle_arc_sample_world(&geometry_value, arc_world[:])
-    xs, ys, zs: [CIRCLE_ARC_SEGMENTS + 1]f32
-    projected: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector2
-    _ = project_iso_points_batch_with_components(state, {
-        world_points = arc_world[:], xs = xs[:], ys = ys[:],
-        zs = zs[:], out = projected[:]})
-    center := geometry.Vector2(
-        projection.iso_to_cartesian(geometry_value.center, state^.iso_scale^))
-    for index in 1..<len(projected) {
-        _ = native.draw_encoder_triangle(encoder, center,
-            geometry.Vector2(projected[index - 1]),
-            geometry.Vector2(projected[index]), color.Color_RGBA8(circle^.color))
+    for index in 1..<len(arc_world) {
+        draw_encoded_split_triangle(state, encoder,
+            {circle^.center, arc_world[index - 1], arc_world[index]}, keep_above,
+            resolve_animation_authored_ink(
+                state, color.Color_RGBA8(circle^.color)))
     }
 }
 
 // draw_encoded_cached_polygon encodes authoritative cached polygon triangles.
 draw_encoded_cached_polygon :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    polygon: ^shapemodel.Shapes_Polygon_Draw) {
+    polygon: ^shapemodel.Shapes_Polygon_Draw, keep_above: bool) {
     if polygon^.vertex_count < 3 || polygon^.triangle_count <= 0 {
         return
     }
-    projected: [shapemodel.MAX_DRAW_CACHE_POLYGON_VERTICES]geometry.Vector2
-    if !project_cached_polygon_vertices(state, polygon, projected[:]) {
-        return
-    }
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     triangles := cache^.polygon_triangles[polygon^.first_triangle:
         polygon^.first_triangle + polygon^.triangle_count]
+    draw_color := resolve_animation_authored_ink(
+        state, color.Color_RGBA8(polygon^.color))
+    owner: shapemodel.Shape_Entity = {
+        slot = u32(polygon^.source_index + 1),
+        generation = polygon^.source_generation,
+    }
+    draw_color.a = u8(f32(draw_color.a) *
+        particles.formation_region_opacity(
+            &state^.particle_system, shapemodel.shape_entity_pack(owner)))
     for triangle in triangles {
         first := triangle.a - polygon^.first_vertex
         second := triangle.b - polygon^.first_vertex
@@ -2043,9 +2126,10 @@ draw_encoded_cached_polygon :: proc(
             third >= polygon^.vertex_count {
             continue
         }
-        _ = native.draw_encoder_triangle(encoder,
-            geometry.Vector2(projected[first]), geometry.Vector2(projected[second]),
-            geometry.Vector2(projected[third]), color.Color_RGBA8(polygon^.color))
+        vertices := cache^.polygon_vertices
+        draw_encoded_split_triangle(state, encoder,
+            {vertices[triangle.a], vertices[triangle.b], vertices[triangle.c]},
+            keep_above, draw_color)
     }
 }
 
@@ -2059,14 +2143,16 @@ draw_encoded_cached_point_shadow :: proc(
     screen := shadow_to_screen(point^.point1, state)
     draw_color := encoded_shadow_color(point^.point1.z)
     _ = native.draw_encoder_circle(encoder, geometry.Vector2(screen),
-        point^.brush_size, draw_color)
+        projection.effective_ink_size(point^.brush_size, state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent),
+        draw_color)
 }
 
 // draw_encoded_cached_line_shadow encodes one elevated line floor shadow.
 draw_encoded_cached_line_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     line: ^shapemodel.Shapes_Line_Draw) {
-    points := [2]geometry.Vector3{line^.point1, line^.point2}
+    points: [2]geometry.Vector3 = {line^.point1, line^.point2}
     if !has_any_elevated_shadow_point(points[:]) {
         return
     }
@@ -2075,15 +2161,22 @@ draw_encoded_cached_line_shadow :: proc(
         line^.point1, line^.point2, true, &clipped0, &clipped1) {
         return
     }
-    clipped := [2]geometry.Vector3{clipped0, clipped1}
+    clipped: [2]geometry.Vector3 = {clipped0, clipped1}
     draw_color := encoded_shadow_color(average_shadow_height(clipped[:]))
-    projected := [2]geometry.Vector2{
+    projected: [2]geometry.Vector2 = {
         geometry.Vector2(shadow_to_screen(clipped0, state)),
         geometry.Vector2(shadow_to_screen(clipped1, state))}
-    style := native.Draw_Polyline_Style{
-        width = math.max(line^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
-        miter_limit = COLORED_STROKE_MITER_LIMIT, color = draw_color,
-        topology = .Open, start_cap = .Round, finish_cap = .Round}
+    style: native.Draw_Polyline_Style = {
+        width = projection.effective_ink_size(
+            math.max(line^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
+            state^.iso_scale,
+            state^.ui_runtime.preferences.values.animation.scale_percent),
+        miter_limit = COLORED_STROKE_MITER_LIMIT,
+        color = draw_color,
+        topology = .Open,
+        start_cap = .Round,
+        finish_cap = .Round,
+    }
     _ = native.draw_encoder_polyline(encoder, projected[:], nil, style)
 }
 
@@ -2091,7 +2184,7 @@ draw_encoded_cached_line_shadow :: proc(
 draw_encoded_cached_curve_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     curve: ^shapemodel.Shapes_Curve_Draw) {
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     vertices := cache^.curve_vertices[
         curve^.first_vertex:curve^.first_vertex + curve^.vertex_count]
     if !has_any_elevated_shadow_point(vertices) {
@@ -2102,15 +2195,18 @@ draw_encoded_cached_curve_shadow :: proc(
     projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
     projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
     runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers := Curve_Visible_Run_Buffers{projected[:], projected_kinds[:], runs[:]}
-    result := build_projected_curve_visible_runs({state^.iso_scale^,
+    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
+    result := build_projected_curve_visible_runs({state^.iso_scale,
         vertices, kinds, curve^.topology, true, true}, buffers)
     if !result.ok {
         return
     }
-    thickness := math.max(curve^.brush_size * 0.8, SHADOW_MIN_THICKNESS)
+    thickness := projection.effective_ink_size(
+        math.max(curve^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
+        state^.iso_scale,
+        state^.ui_runtime.preferences.values.animation.scale_percent)
     reduction := reduce_projected_curve_visible_runs(buffers, result, thickness,
-        curve_reduction_budget(state^.iso_scale^.half_scale))
+        curve_reduction_budget(state^.iso_scale.half_scale))
     if !reduction.ok {
         return
     }
@@ -2125,43 +2221,43 @@ draw_encoded_cached_curve_shadow :: proc(
 draw_encoded_cached_circle_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     circle: ^shapemodel.Shapes_Circle_Draw) {
-    if !shadow_point_is_elevated(circle^.center) {
-        return
-    }
     geometry_value := circle_arc_geometry(circle^.center, circle^.radius,
-        circle^.start_theta, circle^.sweep_theta)
+        circle^.start_theta, circle^.sweep_theta, circle^.orientation)
     points: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector3
     circle_arc_sample_world(&geometry_value, points[:])
-    projected: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector2
-    for point, index in points {
-        projected[index] = shadow_to_screen(point, state)
+    topology := shapemodel.Curve_Topology.Open
+    if circle_arc_polyline_topology(circle^.sweep_theta) == .Closed {
+        topology = .Closed
     }
-    topology := circle_arc_polyline_topology(circle^.sweep_theta)
-    style := native.Draw_Polyline_Style{
-        width = math.max(circle^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
-        miter_limit = COLORED_STROKE_MITER_LIMIT,
-        color = encoded_shadow_color(circle^.center.z), topology = topology,
-        start_cap = .Round, finish_cap = .Round}
-    _ = native.draw_encoder_polyline(encoder, projected[:], nil, style)
+    width := projection.effective_ink_size(
+        math.max(circle^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
+        state^.iso_scale, state^.ui_runtime.preferences.values.animation.scale_percent)
+    draw_sampled_surface_curve(state, encoder, points[:], {
+        topology = topology,
+        keep_above = true,
+        width = width,
+        color = encoded_shadow_color(average_shadow_height(points[:])),
+        shadow = true,
+    })
 }
 
 // draw_encoded_cached_filled_circle_shadow encodes a projected filled shadow fan.
 draw_encoded_cached_filled_circle_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     circle: ^shapemodel.Shapes_Filled_Circle_Draw) {
-    if !shadow_point_is_elevated(circle^.center) {
-        return
+    owner: shapemodel.Shape_Entity = {
+        slot = u32(circle^.source_index + 1),
+        generation = circle^.source_generation,
     }
+    sweep := particles.formation_sweep_fill(&state^.particle_system,
+        shapemodel.shape_entity_pack(owner), circle^.sweep_theta)
     geometry_value := circle_arc_geometry(circle^.center, circle^.radius,
-        circle^.start_theta, circle^.sweep_theta)
+        circle^.start_theta, sweep, circle^.orientation)
     points: [CIRCLE_ARC_SEGMENTS + 1]geometry.Vector3
     circle_arc_sample_world(&geometry_value, points[:])
-    center := geometry.Vector2(shadow_to_screen(geometry_value.center, state))
-    draw_color := encoded_shadow_color(circle^.center.z)
     for index in 1..<len(points) {
-        _ = native.draw_encoder_triangle(encoder, center,
-            geometry.Vector2(shadow_to_screen(points[index - 1], state)),
-            geometry.Vector2(shadow_to_screen(points[index], state)), draw_color)
+        draw_encoded_split_triangle_shadow(
+            state, encoder, circle^.center, points[index - 1], points[index])
     }
 }
 
@@ -2172,17 +2268,12 @@ draw_encoded_cached_polygon_shadow :: proc(
     if polygon^.vertex_count < 3 || polygon^.triangle_count <= 0 {
         return
     }
-    cache := &state^.shape_world^.draw_cache
+    cache := &state^.shape_world.draw_cache
     vertices := cache^.polygon_vertices[
         polygon^.first_vertex:polygon^.first_vertex + polygon^.vertex_count]
     if !has_any_elevated_shadow_point(vertices) {
         return
     }
-    projected: [shapemodel.MAX_DRAW_CACHE_POLYGON_VERTICES]geometry.Vector2
-    for index in 0..<polygon^.vertex_count {
-        projected[index] = shadow_to_screen(vertices[index], state)
-    }
-    draw_color := encoded_shadow_color(average_shadow_height(vertices))
     triangles := cache^.polygon_triangles[polygon^.first_triangle:
         polygon^.first_triangle + polygon^.triangle_count]
     for triangle in triangles {
@@ -2194,34 +2285,9 @@ draw_encoded_cached_polygon_shadow :: proc(
             third >= polygon^.vertex_count {
             continue
         }
-        _ = native.draw_encoder_triangle(encoder,
-            geometry.Vector2(projected[first]), geometry.Vector2(projected[second]),
-            geometry.Vector2(projected[third]), draw_color)
+        draw_encoded_split_triangle_shadow(
+            state, encoder, vertices[first], vertices[second], vertices[third])
     }
-}
-
-//   Batch-project cached polygon vertices into screen space.
-project_cached_polygon_vertices :: #force_inline proc(
-    state: ^core.Euclid_General_State,
-    poly: ^shapemodel.Shapes_Polygon_Draw,
-    projected: []geometry.Vector2) -> bool {
-
-    cache := &state^.shape_world^.draw_cache
-    vertices := cache^.polygon_vertices[
-        poly^.first_vertex:poly^.first_vertex + poly^.vertex_count]
-    xs, ys, zs: [shapemodel.MAX_DRAW_CACHE_POLYGON_VERTICES]f32
-
-    _ = project_iso_points_batch_with_components(
-        state,
-        Iso_Batch_Project_Params{
-            world_points = vertices,
-            xs = xs[:],
-            ys = ys[:],
-            zs = zs[:],
-            out = projected,
-        })
-
-    return true
 }
 
 //   Compute the orthonormal arc basis, radius, and outside sweep for a compass.
@@ -2231,7 +2297,7 @@ project_cached_polygon_vertices :: #force_inline proc(
 //   - ok: true when the leg vectors are non-degenerate and radius is positive.
 compass_top_circle_basis :: proc(
     p0, p1, p2: geometry.Vector3) -> (Compass_Top_Circle_Basis, bool) {
-    basis := Compass_Top_Circle_Basis{}
+    basis: Compass_Top_Circle_Basis = {}
 
     a := p0 - p1
     b := p2 - p1
@@ -2295,16 +2361,16 @@ build_compass_arc_samples :: proc(
         direction := basis.u * math.cos(angle) + basis.v * math.sin(angle)
         tangent3d := -basis.u * math.sin(angle) + basis.v * math.cos(angle)
         center3d := center + direction * basis.radius
-        projected := projection.iso_to_cartesian(center3d, draw.state^.iso_scale^)
+        projected := projection.iso_to_cartesian(center3d, draw.state^.iso_scale)
         tangent_point := projection.iso_to_cartesian(
-            center3d + tangent3d, draw.state^.iso_scale^)
+            center3d + tangent3d, draw.state^.iso_scale)
         tangent := tangent_point - projected
         tangent_length := linalg.length(tangent)
         if tangent_length <= 0.0001 {
             return false
         }
         tangent /= tangent_length
-        perpendicular := geometry.Vector2{-tangent.y, tangent.x}
+        perpendicular: geometry.Vector2 = {-tangent.y, tangent.x}
         samples^.tangents_view[i] =
             linalg.normalize(tool_brush_light_to_view(tangent3d))
         samples^.left[i] = projected - perpendicular * coverage_radius

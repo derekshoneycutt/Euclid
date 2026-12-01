@@ -35,6 +35,7 @@ const DrawLineDuration = 3.8f0
 const ArcMoveDuration = 1.8f0
 const PointDrawDuration = 2f0
 const EndLiftDuration = 1.8f0
+const LabelRevealDuration = 1.4f0
 const FinalHoldDuration = 0.8f0
 
 """Stable native handles for one line owned by the animation."""
@@ -168,6 +169,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhaseDrawLineA
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, labela_id)
+            EuclidAnimations.reveal_label(state_ptr, labela_id;
+                duration=LabelRevealDuration)
         end
     elseif phase == PhaseDrawLineA
         EuclidAnimations.animate_draw_line(state_ptr,
@@ -192,6 +195,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
         timer += dt
         if timer >= ArcMoveDuration
             OdinJuliaBridge.show_point(state_ptr, label_a_id)
+            EuclidAnimations.reveal_label(state_ptr, label_a_id;
+                duration=LabelRevealDuration)
             phase = PhaseDrawPointA
             timer = 0f0
         end
@@ -254,6 +259,43 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
 end
 
 
+"""Establish the authored final composition without replaying construction history."""
+function show_completed(state_ptr::Ptr{Cvoid})::Bool
+    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
+    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
+    OdinJuliaBridge.hide_point(state_ptr, state.line_a.host)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_a)
+    OdinJuliaBridge.hide_point(state_ptr, state.parallel.host)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_line_a)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_a)
+    EuclidAnimations.complete_line(
+        state_ptr,
+        LineAStart,
+        LineAEnd;
+        penbrush=LineMaxBrush,
+        pencolor=LineAColor,
+        line_host_id=state.line_a.host,
+        line_joint1_id=state.line_a.joint1,
+        line_joint2_id=state.line_a.joint2)
+    EuclidAnimations.complete_point(state_ptr,
+        PointA, PointMaxBrush, PointAColor, state.point_a)
+    EuclidAnimations.complete_line(
+        state_ptr,
+        ParallelStart,
+        ParallelEnd;
+        penbrush=LineMaxBrush,
+        pencolor=ParallelColor,
+        line_host_id=state.parallel.host,
+        line_joint1_id=state.parallel.joint1,
+        line_joint2_id=state.parallel.joint2)
+    OdinJuliaBridge.show_point(state_ptr, state.label_line_a)
+    OdinJuliaBridge.show_point(state_ptr, state.label_a)
+    OdinJuliaBridge.hide_pen(state_ptr)
+    OdinJuliaBridge.hide_compass(state_ptr)
+    return true
+end
+
+
 """Dispatch one bridge-stable lifecycle operation for this animation."""
 function animation_entry(
     state_ptr::Ptr{Cvoid}, operation::Int32, dt::Float32)::Bool
@@ -263,6 +305,8 @@ function animation_entry(
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_ENTER
         OdinJuliaBridge.animation_content_specification(state_ptr)
         initialize(state_ptr)
+    elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_SHOW_COMPLETED
+        return show_completed(state_ptr)
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_TICK
         loop(state_ptr, dt)
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_EXIT

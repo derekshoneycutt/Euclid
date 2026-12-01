@@ -25,16 +25,15 @@ const PenTopZ = 1.4f0
 const PentagonColor = :steelblue
 const PentagonMaxBrush = 5f0
 const PentagonBaseColor = OdinJuliaBridge.bridge_color(PentagonColor)
-const FlickerColor = :white
-const FlickerSamplesPerFrame = 8
 
 const DescendDuration = 1.8f0
 const ArcMoveDuration = 1.9f0
 const DrawPointDuration = 1.8f0
 const DrawLineDuration = 2.25f0
 const RiseDuration = 1.8f0
-const FlickerDuration = 1f0
-const FinalHoldDuration = 0.8f0
+const RegionRevealDuration = 3.5f0
+const FinalHoldDuration = 2.35f0
+const LabelRevealDuration = 1.4f0
 
 const PointAColor = :khaki3
 const PointBColor = :palevioletred1
@@ -122,34 +121,6 @@ function with_timing(state::AnimationState, phase::Float32, timer::Float32)
 end
 
 
-"""Pick a random interior point of the triangle with vertices a, b, and c."""
-function random_triangle_point(a::Vector{Float32}, b::Vector{Float32}, c::Vector{Float32})
-    u = rand(Float32)
-    v = rand(Float32)
-
-    if u + v > 1f0
-        u = 1f0 - u
-        v = 1f0 - v
-    end
-
-    [
-        a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]),
-        a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]),
-        0f0,
-    ]
-end
-
-"""Pick a random interior point of the pentagon built from the current vertices."""
-function random_pentagon_point()
-    t = rand(Float32)
-    if t < 1f0 / 3f0
-        return random_triangle_point(VertexA, VertexB, VertexC)
-    elseif t < 2f0 / 3f0
-        return random_triangle_point(VertexA, VertexC, VertexD)
-    end
-    random_triangle_point(VertexA, VertexD, VertexK)
-end
-
 """Set the pentagon's fill alpha from a normalized [0, 1] opacity."""
 function set_pentagon_alpha(state_ptr::Ptr{Cvoid}, shape_host_id, alpha01)
     t = clamp(alpha01, 0f0, 1f0)
@@ -196,7 +167,7 @@ function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
          line4_host_id, line5_host_id, shape_host_id,
          point_a_id, point_b_id, point_c_id, point_d_id, point_k_id,
          label_a_id, label_b_id, label_c_id, label_d_id, label_k_id])
-    set_pentagon_alpha(state_ptr, shape_host_id, 0f0)
+    set_pentagon_alpha(state_ptr, shape_host_id, 1f0)
 
     OdinJuliaBridge.set_point_position(state_ptr, line1_joint2_id, VertexA)
     OdinJuliaBridge.set_point_position(state_ptr, line2_joint2_id, VertexB)
@@ -318,6 +289,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointA
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_a_id)
+            EuclidAnimations.reveal_label(
+                state_ptr, label_a_id; duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointA
         EuclidAnimations.animate_draw_point(
@@ -339,6 +312,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointB
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_b_id)
+            EuclidAnimations.reveal_label(
+                state_ptr, label_b_id; duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointB
         EuclidAnimations.animate_draw_point(
@@ -360,6 +335,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointC
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_c_id)
+            EuclidAnimations.reveal_label(
+                state_ptr, label_c_id; duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointC
         EuclidAnimations.animate_draw_point(
@@ -381,6 +358,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointD
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_d_id)
+            EuclidAnimations.reveal_label(
+                state_ptr, label_d_id; duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointD
         EuclidAnimations.animate_draw_point(
@@ -402,6 +381,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             phase = PhasePutPointK
             timer = 0f0
             OdinJuliaBridge.show_point(state_ptr, label_k_id)
+            EuclidAnimations.reveal_label(
+                state_ptr, label_k_id; duration=LabelRevealDuration)
         end
     elseif phase == PhasePutPointK
         EuclidAnimations.animate_draw_point(
@@ -497,18 +478,12 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
         if timer >= DrawLineDuration
             phase = PhaseRise
             timer = 0f0
+            set_pentagon_alpha(state_ptr, shape_host_id, 1f0)
+            OdinJuliaBridge.show_point(state_ptr, shape_host_id)
+            EuclidAnimations.reveal_region(
+                state_ptr, shape_host_id; duration=RegionRevealDuration)
         end
     elseif phase == PhaseRise
-        set_pentagon_alpha(state_ptr, shape_host_id, timer / FlickerDuration)
-        OdinJuliaBridge.show_point(state_ptr, shape_host_id)
-
-        if timer <= FlickerDuration
-            for _ in 1:FlickerSamplesPerFrame
-                sample_pos = random_pentagon_point()
-                OdinJuliaBridge.emit_flicker_particle(state_ptr, sample_pos, FlickerColor)
-            end
-        end
-
         EuclidAnimations.animate_pen_rise(
             state_ptr, timer, RiseDuration, PenTopZ, VertexA[1], VertexA[2])
 
@@ -532,6 +507,85 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
 end
 
 
+"""Retire current ink before changing the completed composition."""
+function complete_ink(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_a)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_b)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_c)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_d)
+    OdinJuliaBridge.hide_point(state_ptr, state.point_k)
+    OdinJuliaBridge.hide_point(state_ptr, state.line1_host)
+    OdinJuliaBridge.hide_point(state_ptr, state.line2_host)
+    OdinJuliaBridge.hide_point(state_ptr, state.line3_host)
+    OdinJuliaBridge.hide_point(state_ptr, state.line4_host)
+    OdinJuliaBridge.hide_point(state_ptr, state.line5_host)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_a)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_b)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_c)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_d)
+    OdinJuliaBridge.hide_point(state_ptr, state.label_k)
+    OdinJuliaBridge.hide_point(state_ptr, state.shape_host)
+end
+
+"""Establish the completed construction's point locations and ink."""
+function complete_points(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    EuclidAnimations.complete_point(state_ptr, VertexA, PentagonMaxBrush, PointAColor,
+        state.point_a)
+    EuclidAnimations.complete_point(state_ptr, VertexB, PentagonMaxBrush, PointBColor,
+        state.point_b)
+    EuclidAnimations.complete_point(state_ptr, VertexC, PentagonMaxBrush, PointCColor,
+        state.point_c)
+    EuclidAnimations.complete_point(state_ptr, VertexD, PentagonMaxBrush, PointDColor,
+        state.point_d)
+    EuclidAnimations.complete_point(state_ptr, VertexK, PentagonMaxBrush, PointKColor,
+        state.point_k)
+end
+
+"""Establish the completed construction's straight edges directly."""
+function complete_lines(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    EuclidAnimations.complete_line(state_ptr, VertexA, VertexB;
+        penbrush=PentagonMaxBrush, pencolor=PentagonColor, line_host_id=state.line1_host,
+        line_joint1_id=state.line1_joint1, line_joint2_id=state.line1_joint2)
+    EuclidAnimations.complete_line(state_ptr, VertexB, VertexC;
+        penbrush=PentagonMaxBrush, pencolor=PentagonColor, line_host_id=state.line2_host,
+        line_joint1_id=state.line2_joint1, line_joint2_id=state.line2_joint2)
+    EuclidAnimations.complete_line(state_ptr, VertexC, VertexD;
+        penbrush=PentagonMaxBrush, pencolor=PentagonColor, line_host_id=state.line3_host,
+        line_joint1_id=state.line3_joint1, line_joint2_id=state.line3_joint2)
+    EuclidAnimations.complete_line(state_ptr, VertexD, VertexK;
+        penbrush=PentagonMaxBrush, pencolor=PentagonColor, line_host_id=state.line4_host,
+        line_joint1_id=state.line4_joint1, line_joint2_id=state.line4_joint2)
+    EuclidAnimations.complete_line(state_ptr, VertexK, VertexA;
+        penbrush=PentagonMaxBrush, pencolor=PentagonColor, line_host_id=state.line5_host,
+        line_joint1_id=state.line5_joint1, line_joint2_id=state.line5_joint2)
+end
+
+"""Expose final annotations and fills while hiding construction instruments."""
+function complete_labels(state_ptr::Ptr{Cvoid}, state::AnimationState)
+    OdinJuliaBridge.show_point(state_ptr, state.label_a)
+    OdinJuliaBridge.show_point(state_ptr, state.label_b)
+    OdinJuliaBridge.show_point(state_ptr, state.label_c)
+    OdinJuliaBridge.show_point(state_ptr, state.label_d)
+    OdinJuliaBridge.show_point(state_ptr, state.label_k)
+    OdinJuliaBridge.show_point(state_ptr, state.shape_host)
+    OdinJuliaBridge.hide_pen(state_ptr)
+    OdinJuliaBridge.hide_compass(state_ptr)
+end
+
+
+
+"""Establish the authored final composition without replaying construction history."""
+function show_completed(state_ptr::Ptr{Cvoid})::Bool
+    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
+    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
+    complete_ink(state_ptr, state)
+    complete_points(state_ptr, state)
+    complete_lines(state_ptr, state)
+    complete_labels(state_ptr, state)
+    return true
+end
+
+
 """Dispatch one bridge-stable lifecycle operation for this animation."""
 function animation_entry(
     state_ptr::Ptr{Cvoid}, operation::Int32, dt::Float32)::Bool
@@ -541,6 +595,8 @@ function animation_entry(
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_ENTER
         OdinJuliaBridge.animation_content_specification(state_ptr)
         initialize(state_ptr)
+    elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_SHOW_COMPLETED
+        return show_completed(state_ptr)
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_TICK
         loop(state_ptr, dt)
     elseif operation == OdinJuliaBridge.ANIMATION_OPERATION_EXIT

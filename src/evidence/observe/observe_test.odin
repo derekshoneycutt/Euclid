@@ -14,19 +14,92 @@ import shapemodel "../../shapes/model"
 import viewterminalmodel "../../view/terminal/model"
 import testing "core:testing"
 
+// Observe_Display_Fixture owns the borrowed state used by one display observation.
+Observe_Display_Fixture :: struct {
+    source: Display_Source,
+}
+
+// Allocate the independent component fixtures for a composed observation test.
+observe_test_display_fixture_init :: proc(fixture: ^Observe_Display_Fixture) {
+    fixture^.source.ui_layout = new(viewmodel.Ui_Layout_State, context.allocator)
+    fixture^.source.ui_library = new(viewmodel.Ui_Library_State, context.allocator)
+    fixture^.source.ui_presentation = new(
+        viewmodel.Ui_Presentation_Interaction_State, context.allocator)
+    fixture^.source.ui_preferences = new(
+        viewmodel.Ui_Preference_State, context.allocator)
+    fixture^.source.ui_playback = new(
+        viewmodel.Ui_Playback_Control_State, context.allocator)
+    fixture^.source.ui_tooltip = new(viewmodel.Ui_Tooltip_State, context.allocator)
+    fixture^.source.telemetry = new(telemetrymodel.Runtime, context.allocator)
+    fixture^.source.gif_capture = new(
+        capturemodel.Gif_Capture_Session, context.allocator)
+    fixture^.source.terminal = new(viewterminalmodel.Terminal_State, context.allocator)
+    fixture^.source.dynview = new(dynviewmodel.Dynview_System, context.allocator)
+    fixture^.source.shape_world = new(shapemodel.Shape_World, context.allocator)
+    fixture^.source.particle_system =
+        new(particlemodel.Particle_System, context.allocator)
+    fixture^.source.julia_service =
+        new(bridgemodel.Julia_Runtime_Service, context.allocator)
+    fixture^.source.evidence_ring = new(evidence_trace.Ring, context.allocator)
+}
+
+// Release each owner allocation retained by the observation fixture.
+observe_test_display_fixture_destroy :: proc(fixture: ^Observe_Display_Fixture) {
+    free(fixture^.source.ui_layout, context.allocator)
+    free(fixture^.source.ui_library, context.allocator)
+    free(fixture^.source.ui_presentation, context.allocator)
+    free(fixture^.source.ui_preferences, context.allocator)
+    free(fixture^.source.ui_playback, context.allocator)
+    free(fixture^.source.ui_tooltip, context.allocator)
+    free(fixture^.source.telemetry, context.allocator)
+    free(fixture^.source.gif_capture, context.allocator)
+    free(fixture^.source.terminal, context.allocator)
+    free(fixture^.source.dynview, context.allocator)
+    free(fixture^.source.shape_world, context.allocator)
+    free(fixture^.source.particle_system, context.allocator)
+    free(fixture^.source.julia_service, context.allocator)
+    free(fixture^.source.evidence_ring, context.allocator)
+}
+
+// Completion readiness reflects a useful retained response, never just an idle prompt.
+@(test)
+observe_test_terminal_completion_readiness :: proc(t: ^testing.T) {
+    terminal: viewterminalmodel.Terminal_State = {
+        initialized = true,
+        julia_session_ready = true,
+    }
+    source: Display_Source = {
+        terminal = &terminal,
+    }
+    testing.expect(t, !display(&source).terminal_completion_ready)
+    terminal.completion_result_received = true
+    testing.expect(t, !display(&source).terminal_completion_ready)
+    terminal.completion_preview_insertion = "function"
+    snapshot := display(&source)
+    testing.expect(t, snapshot.terminal_completion_ready)
+    terminal.awaiting_eval = true
+    testing.expect(t, !display(&source).terminal_completion_ready)
+    terminal.completion_preview_insertion = ""
+    testing.expect(t, snapshot.terminal_completion_ready)
+}
+
 // Verify capture evidence survives an absent UI and never borrows policy storage.
 @(test)
 observe_test_independent_capture_owner :: proc(t: ^testing.T) {
-    status := capturemodel.Gif_Capture_Status{
-        gif_capture_phase = .Recording, gif_captured_frames = 7}
-    source := Display_Source{gif_capture_status = &status}
+    status: capturemodel.Gif_Capture_Status = {
+        gif_capture_phase = .Recording,
+        gif_captured_frames = 7,
+    }
+    source: Display_Source = {
+        gif_capture_status = &status,
+    }
     result := display(&source)
     status.gif_capture_phase = .Saved
     status.gif_captured_frames = 8
     testing.expect_value(t,
         result.gif_capture_phase, capturemodel.Gif_Capture_Phase.Recording)
     testing.expect_value(t, result.gif_captured_frames, 7)
-    empty_source := Display_Source{}
+    empty_source: Display_Source = {}
     empty := display(&empty_source)
     testing.expect_value(t, empty.gif_capture_phase, capturemodel.Gif_Capture_Phase.Idle)
     testing.expect_value(t, empty.gif_captured_frames, 0)
@@ -35,49 +108,69 @@ observe_test_independent_capture_owner :: proc(t: ^testing.T) {
 // Verify persistence evidence is copied from its owner even without a UI projection.
 @(test)
 observe_test_independent_persistence_owner :: proc(t: ^testing.T) {
-    runtime := preferencesmodel.Settings_Save_Runtime{
-        settings_pending = {count = 2},
+    runtime := new(preferencesmodel.Settings_Save_Runtime, context.allocator)
+    defer free(runtime, context.allocator)
+    runtime^ = preferencesmodel.Settings_Save_Runtime{
+        settings_pending = {
+            count = 2,
+        },
         settings_save_active = true,
         settings_save_commit_count = 3,
         settings_save_failure_count = 4,
         settings_save_owner_execution_count = 5,
     }
-    source := Display_Source{preferences_runtime = &runtime}
+    source: Display_Source = {
+        preferences_runtime = runtime,
+    }
     result := display(&source)
     testing.expect(t, result.settings_save_active)
     testing.expect_value(t, result.settings_pending_count, 2)
     testing.expect_value(t, result.settings_save_commit_count, u64(3))
     testing.expect_value(t, result.settings_save_failure_count, u64(4))
     testing.expect_value(t, result.settings_save_owner_execution_count, u64(5))
-    testing.expect_value(t, runtime.settings_pending.count, 2)
+    testing.expect_value(t, runtime^.settings_pending.count, 2)
 }
 
 // Verify the display copies only initialized branch motion and retained visual geometry.
 @(test)
 observe_tree_motion_is_pointer_free_and_bounded :: proc(t: ^testing.T) {
-    runtime: viewmodel.Euclid_Ui_Runtime_State
-    runtime.tree_motion.count = 2
-    runtime.tree_motion.branches[0].running = true
-    runtime.tree_motion.branches[2].running = true
-    runtime.tree_motion.visual_height = 140.25
-    runtime.tree_scroll_y = 20.5
+    library: viewmodel.Ui_Library_State
+    library.motion.branches =
+        make([]viewmodel.Ui_Tree_Branch_Motion, 3, context.allocator)
+    defer delete(library.motion.branches, context.allocator)
+    library.motion.count = 2
+    library.motion.branches[0].running = true
+    library.motion.branches[2].running = true
+    library.motion.visual_height = 140.25
+    library.tree.scroll_y = 20.5
     result: Display
-    observe_display_settings(&runtime, &result)
+    observe_display_tree(&library, &result)
     testing.expect_value(t, result.tree_transition_count, 1)
     testing.expect_value(t, result.tree_visual_height, f32(140.25))
     testing.expect_value(t, result.tree_scroll_y, f32(20.5))
-    testing.expect(t, runtime.tree_motion.branches[0].running)
+    testing.expect(t, library.motion.branches[0].running)
+}
+
+// Verify tree-settled evidence includes attached drawer and reorder transitions.
+@(test)
+observe_tree_motion_includes_drawer_and_swap :: proc(t: ^testing.T) {
+    library: viewmodel.Ui_Library_State
+    library.actions.reorder.active = true
+    library.actions.drawer.running = true
+    result: Display
+    observe_display_tree(&library, &result)
+    testing.expect_value(t, result.tree_transition_count, 2)
 }
 
 // Seed authoritative display scalars used by the observation contract test.
 observe_test_seed_display_scalars :: proc(source: ^Display_Source) {
     source^.fixed_step = 17
     source^.simulation_time = 2.5
-    source^.ui_runtime^.simulation_paused = true
-    source^.ui_runtime^.view_text_scroll_y = 90.5
-    source^.ui_runtime^.view_text_scroll_max = 120
-    source^.ui_runtime^.vertical_split_x = 640
-    source^.ui_runtime^.horizontal_split_y = 360
+    source^.ui_playback^.simulation_paused = true
+    source^.ui_presentation^.text_scroll_y = 90.5
+    source^.ui_presentation^.text_scroll_max = 120
+    source^.ui_layout^.vertical_split_x = 640
+    source^.ui_layout^.horizontal_split_y = 360
     source^.telemetry^.colored_vertex_count = 400
     source^.telemetry^.colored_index_count = 600
     source^.telemetry^.curve_candidate_point_count = 100
@@ -96,7 +189,12 @@ observe_test_seed_display_scalars :: proc(source: ^Display_Source) {
     source^.particle_system^.dust_peak_speed_sq = 0.03125
     source^.particle_system^.dust_kinetic_measure = 0.0625
     source^.particle_system^.dust_field.previous_solve_bounds = {
-        min_x = 2, min_y = 3, max_x = 5, max_y = 7, valid = true}
+        min_x = 2,
+        min_y = 3,
+        max_x = 5,
+        max_y = 7,
+        valid = true,
+    }
     source^.particle_system^.dust_tool_contact_overflow_count = 1
     source^.particle_system^.dust_tool_contact_coalesced_count = 4
     source^.particle_system^.dust_tool_contact_sample_count = 5
@@ -144,40 +242,13 @@ observe_test_expect_display_scalars :: proc(
 // Verify display observation copies authoritative Euclid scalars without mutation.
 @(test)
 observe_test_display_scalars :: proc(t: ^testing.T) {
-    ui_runtime := new(viewmodel.Euclid_Ui_Runtime_State, context.allocator)
-    defer free(ui_runtime)
-    telemetry := new(telemetrymodel.Runtime, context.allocator)
-    defer free(telemetry)
-    gif_capture := new(capturemodel.Gif_Capture_Session, context.allocator)
-    defer free(gif_capture)
-    terminal := new(viewterminalmodel.Terminal_State, context.allocator)
-    defer free(terminal)
-    dynview := new(dynviewmodel.Dynview_System, context.allocator)
-    defer free(dynview)
-    shape_world := new(shapemodel.Shape_World, context.allocator)
-    defer free(shape_world)
-    particle_system := new(particlemodel.Particle_System, context.allocator)
-    defer free(particle_system)
-    julia_service := new(bridgemodel.Julia_Runtime_Service, context.allocator)
-    defer free(julia_service)
-    evidence_ring := new(evidence_trace.Ring, context.allocator)
-    defer free(evidence_ring)
-    source := Display_Source{
-        ui_runtime = ui_runtime,
-        telemetry = telemetry,
-        gif_capture = gif_capture,
-        terminal = terminal,
-        dynview = dynview,
-        shape_world = shape_world,
-        particle_system = particle_system,
-        julia_service = julia_service,
-        evidence_ring = evidence_ring,
-    }
-    observe_test_seed_display_scalars(&source)
-    evidence_trace.ring_init(source.evidence_ring, .Display)
-
-    result := display(&source)
-    observe_test_expect_display_scalars(t, result, &source)
+    fixture: Observe_Display_Fixture
+    observe_test_display_fixture_init(&fixture)
+    defer observe_test_display_fixture_destroy(&fixture)
+    observe_test_seed_display_scalars(&fixture.source)
+    evidence_trace.ring_init(fixture.source.evidence_ring, .Display)
+    result := display(&fixture.source)
+    observe_test_expect_display_scalars(t, result, &fixture.source)
 }
 
 // Verify Julia-host observation includes its independent producer evidence state.
@@ -207,7 +278,7 @@ observe_test_simulation_owner_rings :: proc(t: ^testing.T) {
     evidence_trace.ring_init(&rings[1], .Constraint_Worker)
     evidence_trace.ring_init(&rings[2], .Shape_Cache_Worker)
     evidence_trace.ring_init(&rings[3], .Dynview_Worker)
-    source := Simulation_Source{
+    source: Simulation_Source = {
         particle = &rings[0],
         constraint = &rings[1],
         shape_cache = &rings[2],

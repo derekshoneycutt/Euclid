@@ -1,5 +1,7 @@
 package content
 
+import reader "../../persistence/content"
+
 import contentdata "../../core/content"
 
 import "core:sync/chan"
@@ -16,7 +18,9 @@ Search_Coalesced_Request :: struct {
 search_worker_coalesce :: proc(
     service: ^Content_Service,
     first: Content_Worker_Request) -> Search_Coalesced_Request {
-    result := Search_Coalesced_Request{query = first}
+    result: Search_Coalesced_Request = {
+        query = first,
+    }
     for {
         candidate, available := chan.try_recv(service.requests)
         if !available {
@@ -45,9 +49,9 @@ content_worker_control_result :: proc(
 
 // Stage one immutable candidate while preserving the active query connection.
 content_worker_stage :: proc(
-    service: ^Content_Service, staged: ^Content_Database,
+    service: ^Content_Service, staged: ^reader.Content_Database,
     request: ^Content_Worker_Request) {
-    if !content_database_close(staged) {
+    if !reader.content_database_close(staged) {
         log.error("content_stage_close_failed")
         content_worker_control_result(service, .Unavailable, 0)
         return
@@ -55,8 +59,9 @@ content_worker_stage :: proc(
     _ = contentdata.content_generation_reset(service.staged_generation)
     path := string(request.database_path[:request.database_path_length])
     fingerprint := string(request.expected_fingerprint[:])
-    if content_database_open(staged, path, fingerprint, service.staged_generation) &&
-         staged.index_generation == service.staged_generation^.generation {
+    if reader.content_database_open(
+        staged, path, fingerprint, service.staged_generation) &&
+        staged.index_generation == service.staged_generation^.generation {
         content_worker_control_result(
             service, .Candidate_Ready, staged.index_generation)
         return
@@ -66,8 +71,8 @@ content_worker_stage :: proc(
 
 // Promote one admitted candidate and retire the previous active connection.
 content_worker_commit :: proc(
-    service: ^Content_Service, active, staged: ^Content_Database) -> bool {
-    if staged.connection.handle == nil || service.active_generation == nil ||
+    service: ^Content_Service, active, staged: ^reader.Content_Database) -> bool {
+    if !reader.content_database_ready(staged) || service.active_generation == nil ||
        service.staged_generation == nil ||
        !service.staged_generation^.sealed || !service.staged_generation^.data.complete ||
        active.index_generation != service.active_generation^.generation ||
@@ -85,23 +90,25 @@ content_worker_commit :: proc(
 
 // Retire or roll back one candidate and preserve the prior active connection.
 content_worker_discard :: proc(
-    service: ^Content_Service, active, staged: ^Content_Database,
+    service: ^Content_Service, active, staged: ^reader.Content_Database,
     committed: bool) {
     if committed {
         active^, staged^ = staged^, active^
     }
-    closed := content_database_close(staged)
+    closed := reader.content_database_close(staged)
     if !closed {
         log.error("content_discard_close_failed")
     }
     _ = chan.send(service.control_results, Content_Control_Result{
-        status = .Candidate_Discarded, cleanup_failed = !closed})
+        status = .Candidate_Discarded,
+        cleanup_failed = !closed,
+    })
 }
 
 // Retire the previous active connection after the outer transaction publishes.
 content_worker_finalize :: proc(
-    service: ^Content_Service, staged: ^Content_Database) -> bool {
-    closed := content_database_close(staged)
+    service: ^Content_Service, staged: ^reader.Content_Database) -> bool {
+    closed := reader.content_database_close(staged)
     if !closed {
         log.error("content_finalize_close_failed")
     }
@@ -112,17 +119,22 @@ content_worker_finalize :: proc(
 
 // Dispatch one non-query command and report whether the owner loop should stop.
 content_worker_dispatch_control :: proc(
-    service: ^Content_Service, active, staged: ^Content_Database,
+    service: ^Content_Service, active, staged: ^reader.Content_Database,
     request: ^Content_Worker_Request,
     candidate_committed: ^bool) -> (bool, bool) {
     if request.kind == .Query {
         return false, false
     }
     if request.kind == .Shutdown {
-        _ = chan.send(service.results, Search_Query_Result{status = .Stopped})
+        _ = chan.send(service.results, Search_Query_Result{
+            status = .Stopped,
+        })
         return true, true
     }
-    if request.kind == .Stage {
+    if request.kind == .Exercise_List || request.kind == .Exercise_Resolve_Alias ||
+       request.kind == .Exercise_Resolve_Uuid || request.kind == .Exercise_Read {
+        content_worker_execute_exercise(service, active, request^)
+    } else if request.kind == .Stage {
         content_worker_stage(service, staged, request)
     } else if request.kind == .Commit {
         candidate_committed^ = content_worker_commit(service, active, staged)
@@ -138,28 +150,59 @@ content_worker_dispatch_control :: proc(
     return true, false
 }
 
+// Execute one exercise request and publish into its separately bounded result queue.
+content_worker_execute_exercise :: proc(
+    service: ^Content_Service, database: ^reader.Content_Database,
+    request: Content_Worker_Request) {
+    result: Exercise_Query_Result
+    if request.exercise_query.kind == .Children {
+        result = contentdata.exercise_catalogue_children(
+            service.active_generation, request.exercise_query)
+    } else {
+        result = reader.content_database_execute_exercise(
+            database, request.exercise_query)
+        if request.exercise_query.kind == .List &&
+            result.status == .Ready {
+            query := request.exercise_query
+            identity := string(query.animation_id[:query.animation_id_length])
+            if !contentdata.exercise_animation_exists(
+                service.active_generation, identity) {
+                result.status = .Missing_Animation
+            }
+        }
+    }
+    if !chan.try_send(service.exercise_results, result) {
+        log.error("exercise_query_result_capacity_exhausted")
+    }
+}
+
+// Consume a retained control before receiving later requests from the channel.
+content_worker_next_request :: proc(
+    service: ^Content_Service,
+    coalesced: ^Search_Coalesced_Request) -> (Content_Worker_Request, bool) {
+    if coalesced.has_pending {
+        coalesced.has_pending = false
+        return coalesced.pending, true
+    }
+    return chan.recv(service.requests)
+}
+
 // Run the SQLite owner loop, coalescing adjacent queries without crossing controls.
-content_worker_run :: proc(service: ^Content_Service, database: ^Content_Database) {
-    staged: Content_Database
-    pending: Content_Worker_Request
-    has_pending := false
+content_worker_run :: proc(
+    service: ^Content_Service, database: ^reader.Content_Database) {
+    staged: reader.Content_Database
+    coalesced: Search_Coalesced_Request
     candidate_committed := false
     defer {
-        if !content_database_close(&staged) {
+        if !reader.content_database_close(&staged) {
             log.error("content_shutdown_candidate_close_failed")
         }
     }
     for {
-        request: Content_Worker_Request
-        if has_pending {
-            request = pending
-            has_pending = false
-        } else {
-            received: bool
-            request, received = chan.recv(service.requests)
-            if !received {
-                return
-            }
+        defer free_all(context.temp_allocator)
+        request, received := content_worker_next_request(service, &coalesced)
+        if !received {
+            return
         }
         handled, stop := content_worker_dispatch_control(
             service, database, &staged, &request, &candidate_committed)
@@ -169,42 +212,43 @@ content_worker_run :: proc(service: ^Content_Service, database: ^Content_Databas
         if handled {
             continue
         }
-        coalesced := search_worker_coalesce(service, request)
-        pending = coalesced.pending
-        has_pending = coalesced.has_pending
+        coalesced = search_worker_coalesce(service, request)
         content_worker_execute_query(service, database, coalesced.query.query)
     }
 }
 
-// Execute and publish a bounded result before retiring query-local temporary storage.
+// Execute and publish a pointer-free result within the owning request's scratch lifetime.
 content_worker_execute_query :: proc(
-    service: ^Content_Service, database: ^Content_Database,
+    service: ^Content_Service, database: ^reader.Content_Database,
     query: Search_Query_Request) {
-    execution := content_database_execute(database, query)
+    execution := reader.content_database_execute(database, query)
     if !execution.ok {
         execution.result.status = .Query_Failed
     }
     _ = chan.try_send(service.results, execution.result)
-    free_all(context.temp_allocator)
 }
 
 // Own SQLite from open through finalization on the dedicated worker thread.
 content_worker_entry :: proc(data: rawptr) {
+    defer free_all(context.temp_allocator)
     service := cast(^Content_Service)data
     path := string(service.database_path[:service.database_path_length])
     fingerprint := string(service.expected_fingerprint[:])
-    database: Content_Database
-    ready := content_database_open(
+    database: reader.Content_Database
+    ready := reader.content_database_open(
         &database, path, fingerprint, service.active_generation) &&
         service.active_generation^.sealed && service.active_generation^.data.complete &&
         database.index_generation == service.active_generation^.generation
     status := ready ? Search_Query_Status.Ready : .Unavailable
     _ = chan.send(service.results, Search_Query_Result{
-        status = status, index_generation = database.index_generation})
+        status = status,
+        index_generation = database.index_generation,
+    })
+    free_all(context.temp_allocator)
     if ready {
         content_worker_run(service, &database)
     }
-    if !content_database_close(&database) {
+    if !reader.content_database_close(&database) {
         log.error("content_shutdown_active_close_failed")
     }
 }

@@ -21,6 +21,7 @@ expected to mature.
 1. [Plane And Surface Treatment](#plane-and-surface-treatment)
 1. [Point Labels](#point-labels)
 1. [Reset Behavior](#reset-behavior)
+1. [Completed Figures](#completed-figures)
 1. [View Text Authoring](#view-text-authoring)
 1. [Practical Review Check](#practical-review-check)
 
@@ -58,6 +59,45 @@ The first four colors form the shared working palette for lines, circles,
 planes, and points. Assign them according to object relationships and the
 balance of the complete scene, not fixed object types.
 
+### Monochrome authored ink
+
+Animation and Dynview authored colors share one resolver. Standard palette
+colors use fixed gray-byte assignments; other colors use linear-light Rec. 709
+luminance. The custom fallback decodes sRGB channels using the standard sRGB
+transfer function, maps luminance into the normal `[0.30, 0.82]` or increased
+contrast `[0.55, 1.00]` linear-light range, encodes the result to sRGB, then
+rounds to the nearest byte with half values rounded upward. Alpha is preserved.
+
+| Color | Normal gray | Increased-contrast gray |
+| --- | ---: | ---: |
+| `steelblue` | 185 | 212 |
+| `palevioletred1` | 230 | 246 |
+| `khaki3` | 210 | 230 |
+| `grey60` | 165 | 200 |
+| `plum1` | 245 | 255 |
+| `lightgreen` | 220 | 240 |
+| `firebrick` | 190 | 220 |
+
+These assignments are stable identities, not a guarantee that every pair of
+colors has a perceptually unique shade. Increased contrast is selected by the
+existing combined user and platform contrast preference.
+
+The resolver reads current preferences during display encoding; it does not
+rewrite animation snapshots, Dynview source, or cached authored colors. It
+applies to construction strokes, points, labels, fills and their edges, active
+tool-contact indicators, explicit Dynview ink, and matching formation,
+departure, and presentation fragments. Physical tool materials, environmental
+dust and lighting, ordinary default document text, UI semantic paint, and
+Terminal output remain unchanged.
+
+Dynview ink sampling retains original RGBA and authored provenance, not the
+resolved display gray. Presentation fragments retain original, monochrome,
+and increased-contrast variants in bounded particle storage. Reclaim transitions
+blend each variant independently and preserve them when interrupted. Live
+preference changes select the current variant without restarting effects or
+rebuilding layout; disabling monochrome restores original colors. Ordinary
+text fragments keep their normal colors, including during mixed transfers.
+
 ## Color Relationships
 
 - Shapes that appear at the same time and have a direct geometric relationship
@@ -70,13 +110,38 @@ balance of the complete scene, not fixed object types.
   `palevioletred1`: as part of the shared palette, assigned by relationship and
   composition.
 - For Lens and Lune demonstrations, draw the two source circles as distinct
-  constructions before revealing the filled region. Region flickers belong to the
-  reveal itself and should run while fill alpha rises, not as a separate prelude.
+  constructions before revealing the filled region.
+- Show a filled region with `reveal_region` once, on the tick it is shown. The
+  reveal owns the settling particles, the fill, and the slide of floor dust out of
+  its outline; do not hand-fade alpha, emit extra particles, or push dust for it.
+  Leave enough hold after the reveal before the cycle resets.
+- A compass-drawn filled sector (`animate_draw_filledcircle`) starts its own sweep
+  reveal: the fill forms from settling particles just behind the swinging leg.
+  Highlight sweeps keep the sampled radius trail.
 - For order/between demonstrations that use drag passes, the drag color SHOULD
   match the center or emphasized point of that statement. Do not use an
   unrelated shared highlight color when a specific point is the focus.
 
 ## Motion Conventions
+
+Each authored animation owns its state, phases, initialization, reset, `loop`,
+completed form, cleanup, and lifecycle entry. The leaf module controls its phase
+order and transitions; reusable content must not introduce a shared lifecycle or
+generic animation runner.
+
+Reusable motion lives in the sysimage-owned `EuclidAnimations` module. Its entry
+point is [`animations.jl`](../../../src/julia/animations.jl), which includes
+[`animations/`](../../../src/julia/animations/). These helpers receive explicit
+phase-local elapsed time, duration, geometry, and native identities. They perform
+one motion or drawing step and do not own clocks, phase succession, reset,
+publication, or catalogue registration.
+
+Keep tools visible from descent through drawing and rise. A pen preserves its
+physical length and follows the drawing tip. Contact is active only during drawing.
+
+Named curves keep their own animation flows when they share an apparatus. Reuse
+the Cycloid, Trochoid, Parabola, Hyperbola, pen, and compass helpers where those
+mechanics apply.
 
 A typical construction follows this visual rhythm:
 
@@ -120,31 +185,26 @@ meaningful action, and legible finish.
 | `z < 0.0` | Below surface | Avoid unless a script documents a specific need. |
 
 Pen and compass rise phases should target a positive top height, commonly
-around `1.4` in existing scripts. Shared pen poses use a `0.35` world-unit length,
-matching the native tool distance constraint; do not author a shorter pose and rely
-on a later constraint solve to stretch it. Plane primitives require an intentional
-profile:
+around `1.4` in existing scripts. Plane primitives require an intentional profile:
 
 - Flat or on-surface demonstrations keep plane vertices at `z = 0.0`.
 - Perspective or emphasis demonstrations may use positive `z` offsets for
   elevated vertices.
 - Negative `z` is not the default way to communicate depth.
 
-Trochoid and cycloid constructions keep the analytic curve on one constant-z plane. The
-permanent guide and compass descend together, remain aligned while drawing, then rise
-together before either tool is hidden. Hiding a guide is intentionally silent; hiding
-the finished curve is the operation that emits clear dust.
+For curve constructions:
 
-Hypocycloid families use one common fixed-circle scale so changes in `k = R/r` remain
-visually comparable. For reduced rational `k = p/q`, animate one uninterrupted parameter
-domain of `0..2pi*q`; scale draw duration with `q` to preserve angular speed. The fixed
-and internally rolling rings remain guides, while the compass from rolling center to
-tracer is the drawing instrument.
-
-Long rational Trochoid showcases may deliberately increase angular speed when preserving
-the baseline would make the construction drag. The 5-point Hypotrochoid covers its full
-`0..6pi` closure domain in 10 seconds rather than the 15-second baseline; it still uses
-one uninterrupted draw phase and one cycle boundary.
+- Keep ink on the board plane while drawing; tilt completed geometry when that
+  helps explain its spatial relationships.
+- Lower and lift the apparatus together, keeping tracing tips aligned with the
+  ink. Reference rails and rings are guides, not extra construction strokes.
+- Conic drawing nibs push floor dust at the tracing point, not the apparatus anchor;
+  lifted tools and unselected Hyperbola branches produce no floor contacts.
+- Finish at the actual draw endpoint, then hide the apparatus for the readable
+  hold. Finite conic endpoints are display extents, not mathematical endpoints.
+- Use comparable scales and angular speeds across related rolling curves.
+  Show a full closure without resetting midway; speed up a long showcase when
+  the baseline would make it drag.
 
 ## Isometric Projection and Right-Hand Rule
 
@@ -161,6 +221,13 @@ What that means in practice:
   (height/elevation).
 - Positive rotation follows the right-hand rule around each axis: curl your right-hand
   fingers in the rotation direction; your thumb points toward the positive axis.
+
+Queued shape transformations use world axes and explicit pivots. Compose rotations
+by queueing individual operations in the desired order rather than assuming an
+Euler/compound rotation convention. Planar reflection is a directed `+pi` half-turn
+about its in-plane world line; swapping the endpoints reverses the intermediate
+above/below-surface motion. Keep every defining point and the analytic plane on
+the same rigid path rather than choosing an independent lift direction per point.
 
 Projection note:
 
@@ -181,10 +248,11 @@ Current frame order is:
 | 1 | Drawing surface | Persistent background surface. |
 | 2 | Low cached geometry | Labels, points, lines, circles, and polygons. |
 | 3 | Low particles | Effects behind tool shadows and high geometry. |
-| 4 | Tool shadows | Roulette guides, pen, and compass shadows. |
+| 4 | Shape and tool shadows | Elevated shape shadows, roulette guides, pen, and compass shadows. |
 | 5 | Mid particles | Effects between shadows and active tools. |
 | 6 | High cached tools | Roulette guides, active tool dots, pen, and compass strokes. |
-| 7 | High particles | Effects above tools. |
+| 7 | Formation material | Authored region settling; airborne above the board and tools. |
+| 8 | High particles | Effects above tools. |
 
 Important implications:
 
@@ -213,6 +281,12 @@ Tool crossing guidance for 3D plane barriers:
 
 ## Plane and Surface Treatment
 
+- The persistent drawing surface casts a soft shadow onto a virtual receiver below
+  `z = 0`. Shape and tool shadows follow the same world-space light: they land on
+  the board, including its border, or on that lower receiver when the light ray
+  misses the board. The board visually occludes ground shadows; overlapping
+  translucent shadows retain their usual blending. This display-only treatment
+  does not change construction coordinates, projection, brush sizes, or labels.
 - The app already provides a persistent drawing surface; do not simulate a full
   plane by drawing a large fake fill stroke unless the plane stroke itself is
   the geometric point being demonstrated.
@@ -241,11 +315,36 @@ Tool crossing guidance for 3D plane barriers:
   for labels placed above a point.
 - Labels should appear only after the related point has been established, unless
   the animation intentionally needs earlier annotation.
+- Call `reveal_label` once, on the tick a label is shown, so it forms from ink.
+  A repeated call restarts the reveal, so guard per-frame shows to fire it once.
 - For primed names in text/output, prefer ASCII apostrophe (`A'`) unless a
   specific UI path is confirmed to support Unicode prime consistently.
 - Decorated labels (prime/hat/bar) should read as one symbol with the base
   letter: the decoration must be visually attached to the letter, not floating
   as an independent mark.
+
+## Completed Figures
+
+Every catalog animation handles `ANIMATION_OPERATION_SHOW_COMPLETED`. Author its
+readable final composition directly, using existing persistent handles and authored
+target geometry. Do not replay ticks, advance timers, infer a completion timestamp,
+or run a drawing helper with an artificial duration. Shared-family handlers are
+appropriate; the null family's two circles and triangle retain each entry's own text.
+
+Hide the currently visible shapes **before** moving or restyling them so departure
+dust samples the actual partial construction. Then establish full geometry and show
+it without formation or tool motion. Hide the instruments. The direct
+`complete_point`, `complete_line`, and `complete_circle` helpers do not hide old ink
+for their caller. Completed figures disperse through the ordinary hide/reset paths.
+
+Pause holds construction, not native effects. Already-started reveals may finish;
+tools, committed curve frontiers and unissued phases must not advance. Paused FF shows
+the authored completed form. Play or Restart from it starts ordinary construction at
+the remembered speed; it does not resume the abandoned partial construction.
+
+Completed-first is a saved selection policy, not a reset policy. Particle enablement
+is independent: with effects disabled, both forms remain fully readable without dust.
+No animation slider or reversible time model is provided.
 
 ## Reset Behavior
 
@@ -260,7 +359,8 @@ Tool crossing guidance for 3D plane barriers:
 Every catalog-owned animation file is ordinary Julia source with a permanent
 `AnimationId`. It must expose named `get_view_content`, `initialize`, `loop`, and `clean`
 functions plus a direct `animation_entry(state_ptr, operation, dt)::Bool`. The entry
-dispatches bridge-stable Enter, Tick, Exit, and Presentation Selection Changed
+dispatches bridge-stable Enter, Tick, Exit, Presentation Selection Changed, and
+Show Completed
 values; it is not generated by source
 rewriting or replaced by a reflective hot-path adapter.
 
@@ -272,8 +372,8 @@ bound entry directly. Keep `get_view_content` named even though view updates are
 On Enter, exercise `animation_content_specification(state_ptr)` before initialization.
 This read-only owned value reports the application locale, edition ID/name/text
 language, selection revision, animation UUID, and content/runtime generations.
-Enter, Tick, and Exit read their own invocation value; old Exit must not read a
-replacement's selection. Querying outside an invocation is an error.
+Enter, Tick, Show Completed, and Exit read their own invocation value; old Exit must not
+read a replacement's selection. Querying outside an invocation is an error.
 
 Handle `ANIMATION_OPERATION_PRESENTATION_SELECTION_CHANGED` (`Int32(4)`) explicitly
 before the ordinary lifecycle branches and return `true` without side effects.

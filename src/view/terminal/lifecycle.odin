@@ -15,6 +15,7 @@ import termattachment "../../terminal/attachment"
 import termhist "../../terminal/history"
 import termhyperlink "../../terminal/hyperlink"
 import termpalette "../../terminal/palette"
+import termmodel "../../terminal/model"
 import termshellintegration "../../terminal/shell_integration"
 import "../input"
 import "core:fmt"
@@ -128,7 +129,10 @@ terminal_init_retained_storage :: proc(
 //   - Sets generation-one dimensions, configured limits, and zeroed scroll metrics.
 terminal_init_geometry :: proc(term: ^viewterminalmodel.Terminal_State) {
     term.geometry = {
-        dimensions = {columns = TERMINAL_GRID_COLUMNS, rows = TERMINAL_GRID_ROWS},
+        dimensions = {
+            columns = TERMINAL_GRID_COLUMNS,
+            rows = TERMINAL_GRID_ROWS,
+        },
         generation = 1,
     }
     term.dimension_limits = TERMINAL_DIMENSION_LIMITS
@@ -138,7 +142,9 @@ terminal_init_geometry :: proc(term: ^viewterminalmodel.Terminal_State) {
 
 // Release terminal semantic owners after initialization fails.
 terminal_rollback_init :: proc(
-    term: ^viewterminalmodel.Terminal_State, history: ^termhist.Termhist_State) {
+    term: ^viewterminalmodel.Terminal_State, history: ^termhist.Termhist_State,
+    allocator: mem.Allocator) {
+    history_explorer_destroy(&term.history_explorer, allocator)
     termhist.termhist_destroy(history)
 }
 
@@ -149,19 +155,27 @@ terminal_construct_candidate :: proc(
     ambiguous_width: termgrid.Ambiguous_Width_Mode) -> bool {
     history := &term.history_storage
     if !termhist.termhist_init_with_allocator(
-        history, TERMINAL_INITIAL_TEXT_CAPACITY,
-        TERMINAL_INITIAL_HISTORY_CAPACITY, allocator) {
-        terminal_rollback_init(term, history)
+        history, TERMINAL_INITIAL_TEXT_CAPACITY, allocator) {
+        terminal_rollback_init(term, history, allocator)
+        return false
+    }
+    if !history_explorer_init(&term.history_explorer, allocator) {
+        terminal_rollback_init(term, history, allocator)
         return false
     }
     if !terminal_init_retained_storage(term, allocator) {
-        terminal_rollback_init(term, history)
+        terminal_rollback_init(term, history, allocator)
         return false
     }
 
     if !terminal_output_init(
         term, allocator, allocator, ambiguous_width) {
-        terminal_rollback_init(term, history)
+        terminal_rollback_init(term, history, allocator)
+        return false
+    }
+    if !terminal_highlight_init(term, allocator) {
+        terminal_output_destroy(term)
+        terminal_rollback_init(term, history, allocator)
         return false
     }
     return true
@@ -177,7 +191,9 @@ terminal_init_with_allocator :: proc(
     if term.initialized || term.history != nil {
         return false
     }
-    term^ = {allocator = allocator, animation_generation = generation}
+    term^ = {
+        animation_generation = generation,
+    }
     if !terminal_construct_candidate(term, allocator, ambiguous_width) {
         term^ = {}
         return false
@@ -199,24 +215,6 @@ terminal_init_for_animation :: proc(
     return terminal_init_with_allocator(
         term, animation_model.animation_memory_allocator(memory),
         generation, ambiguous_width)
-}
-
-//   Allocate test-owned terminal state with the explicitly supplied context allocator.
-//
-// Parameters:
-//   - term: The terminal state field owned by the caller.
-//
-// Returns:
-//   - true if the backing term history state was created.
-//
-// Side effects:
-//   - Initializes history, reserves terminal virtual storage, allocates retained buffers
-//     and display resources, and rolls back every acquired resource on failure.
-terminal_init :: proc(
-    term: ^viewterminalmodel.Terminal_State,
-    ambiguous_width: termgrid.Ambiguous_Width_Mode = .Narrow) -> bool {
-    return terminal_init_with_allocator(
-        term, context.allocator, 1, ambiguous_width)
 }
 
 //   Initialize checkpoint and interpreter state after all display grids exist.
@@ -436,7 +434,7 @@ terminal_log_teardown_rejections :: proc(term: ^viewterminalmodel.Terminal_State
     query := interpreter.title_state
     palette := &query.palette
     log.warnf(
-        "terminal teardown columns=%d rows=%d scrollback_rows=%d malformed_sequences=%d unsupported_sequences=%d cancelled_sequences=%d overflow_sequences=%d invalid_utf8=%d truncated_graphemes=%d hyperlink_accepts=%d hyperlink_rejects=%d hyperlink_activations=%d hyperlink_activation_rejects=%d hyperlink_http=%d hyperlink_https=%d hyperlink_mailto=%d hyperlink_file=%d shell_cwd_accepts=%d shell_cwd_rejects=%d shell_marker_accepts=%d shell_marker_rejects=%d query_accepts=%d query_rejects=%d palette_generation=%d color_accepts=%d color_rejects=%d color_query_accepts=%d color_query_rejects=%d synchronized_begins=%d synchronized_publishes=%d synchronized_forced_publishes=%d synchronized_capture_failures=%d",
+        "terminal teardown columns=%d rows=%d scrollback_rows=%d malformed_sequences=%d unsupported_sequences=%d cancelled_sequences=%d overflow_sequences=%d invalid_utf8=%d truncated_graphemes=%d hyperlink_accepts=%d hyperlink_rejects=%d hyperlink_activations=%d hyperlink_activation_rejects=%d hyperlink_http=%d hyperlink_https=%d hyperlink_mailto=%d hyperlink_file=%d hyperlink_euclid=%d shell_cwd_accepts=%d shell_cwd_rejects=%d shell_marker_accepts=%d shell_marker_rejects=%d query_accepts=%d query_rejects=%d palette_generation=%d color_accepts=%d color_rejects=%d color_query_accepts=%d color_query_rejects=%d synchronized_begins=%d synchronized_publishes=%d synchronized_forced_publishes=%d synchronized_capture_failures=%d",
         grid.columns, grid.row_count, scrollback.count,
         interpreter.malformed_sequence_count,
         interpreter.unsupported_sequence_count,
@@ -449,6 +447,7 @@ terminal_log_teardown_rejections :: proc(term: ^viewterminalmodel.Terminal_State
         hyperlinks.acceptance_by_scheme[.Https],
         hyperlinks.acceptance_by_scheme[.Mailto],
         hyperlinks.acceptance_by_scheme[.File],
+        hyperlinks.acceptance_by_scheme[.Euclid],
         shell.cwd_acceptance_count, shell.cwd_rejection_count,
         shell.marker_acceptance_count, shell.marker_rejection_count,
         query.query_acceptance_count, query.query_rejection_count,
@@ -506,8 +505,9 @@ terminal_output_destroy :: proc(term: ^viewterminalmodel.Terminal_State) {
 //
 // Side effects:
 //   - Logs final diagnostics, destroys history and display resources, releases retained
-//     source views, destroys the storage arena, and clears published storage handles.
-terminal_destroy_semantics :: proc(term: ^viewterminalmodel.Terminal_State) {
+//     source views, and clears published storage handles without resetting the arena.
+terminal_destroy_semantics :: proc(
+    term: ^viewterminalmodel.Terminal_State, allocator: mem.Allocator) {
     if term == nil {
         return
     }
@@ -517,7 +517,9 @@ terminal_destroy_semantics :: proc(term: ^viewterminalmodel.Terminal_State) {
     terminal_log_teardown(term)
     terminal_log_shell_index_teardown(term)
     terminal_log_clipboard_teardown(term)
+    terminal_highlight_destroy(term, allocator)
 
+    history_explorer_destroy(&term.history_explorer, allocator)
     if term.history != nil {
         termhist.termhist_destroy(term.history)
         term.history = nil
@@ -539,12 +541,13 @@ terminal_destroy_semantics :: proc(term: ^viewterminalmodel.Terminal_State) {
     term.shell_integration = nil
 }
 
-// Release semantic terminal owners before the animation owner resets shared memory.
-terminal_destroy :: proc(term: ^viewterminalmodel.Terminal_State) {
+// Release semantic owners with the initialization allocator before its owner resets memory.
+terminal_destroy :: proc(
+    term: ^viewterminalmodel.Terminal_State, allocator: mem.Allocator) {
     if term == nil || !term.initialized {
         return
     }
-    terminal_destroy_semantics(term)
+    terminal_destroy_semantics(term, allocator)
     term^ = {}
 }
 
@@ -586,6 +589,7 @@ terminal_begin_eval :: proc(
     term.next_eval_request_id += 1
     term.pending_eval_request_id = term.next_eval_request_id
     term.awaiting_eval = true
+    term.eval_submission_pending = false
     term.collecting_continuation = false
     return true
 }
@@ -602,12 +606,20 @@ terminal_complete_eval :: proc(term: ^viewterminalmodel.Terminal_State) {
     if term == nil {
         return
     }
+    terminal_history_navigation_invalidate(term)
     termemulator.interpreter_restore_primary_screen(&term.output_interpreter)
     termemulator.interpreter_finish_input(&term.output_interpreter)
     term.awaiting_eval = false
+    term.eval_submission_pending = false
+    term.interactive_input_request_id = 0
     term.collecting_continuation = false
     term.output_checkpoint.valid = false
     term.pending_eval_request_id = 0
+    term.pending_draft_valid = false
+    term.history_navigation_active = false
+    term.history_navigation_intent_count = 0
+    term.history_navigation_pending_id = 0
+    termhist.termhist_reset_undo(term.history)
     terminal_clear_completion(term)
     if len(term.pending_eval_source) > 0 {
         term.pending_eval_source = ""
@@ -621,6 +633,8 @@ terminal_restore_output_checkpoint :: proc(term: ^viewterminalmodel.Terminal_Sta
         &term.output_interpreter, true)
     if termgrid.display_checkpoint_restore(
         term.output_checkpoint, &term.output_grid, &term.output_scrollback) {
+        terminal_highlight_remove_submission(
+            term, term.provisional_submission_id)
         term.output_started = term.output_checkpoint_started
     }
 }
@@ -660,20 +674,46 @@ terminal_continue_eval :: proc(term: ^viewterminalmodel.Terminal_State) {
 
     terminal_restore_output_checkpoint(term)
     term.pending_eval_request_id = 0
-    source := term.pending_eval_source
-    termhist.termhist_clear(term.history)
-    if !termhist.termhist_insert_text(term.history, source) {
-        return
-    }
-
-    termhist.termhist_insert_text(term.history, "\n")
-    termhist.termhist_insert_text(term.history, terminal_continuation_indent(source))
+    terminal_restore_continuation_draft(term)
     if len(term.pending_eval_source) > 0 {
         term.pending_eval_source = ""
     }
     term.awaiting_eval = false
+    term.eval_submission_pending = false
     term.collecting_continuation = true
     terminal_clear_completion(term)
+}
+
+// Restore the submitted editing position before committing one continuation suffix.
+terminal_restore_continuation_draft :: proc(
+    term: ^viewterminalmodel.Terminal_State) {
+    source := term.pending_eval_source
+    snapshot := term.pending_draft
+    if !term.pending_draft_valid {
+        snapshot = {
+            length = len(source),
+            cursor = len(source),
+            anchor = len(source),
+            preferred_column = -1,
+        }
+    }
+    if termhist.termhist_resume_draft(term.history, source, snapshot) {
+        _ = termhist.termhist_continue_draft(
+            term.history, terminal_continuation_indent(source))
+    }
+    term.pending_draft_valid = false
+    terminal_report_edit_failure(term)
+}
+
+// Surface rejected allocation-backed edits once at their display-owned boundary.
+terminal_report_edit_failure :: proc(term: ^viewterminalmodel.Terminal_State) {
+    if term.history == nil || !term.history.allocation_failed {
+        return
+    }
+    term.history.allocation_failed = false
+    log.error("terminal_edit_rejected reason=allocation_failed")
+    terminal_append_output_line(
+        term, "Terminal edit rejected: unable to allocate edit history storage.")
 }
 
 //   Return the source submitted for the current live line.
@@ -881,13 +921,20 @@ terminal_update :: proc(
             term, request.font, request.bounds)
     }
     focused := input.input_frame_terminal_focused(request.frame)
+    explorer_was_active := term.history_explorer.active
     keyboard := terminal_update_keyboard(term, request.frame, focused)
-    hyperlink_activation := terminal_update_hyperlink_click(
-        term, request.frame, request.bounds)
-    terminal_update_mouse_selection(
-        term, request.frame, request.font, request.bounds)
-    terminal_update_clipboard_copy(term, request.frame, focused)
-    completion := terminal_apply_keyboard_update(term, keyboard, request.now)
+    hyperlink_activation: Terminal_Hyperlink_Activation
+    completion: Terminal_Completion_Request
+    explorer_owned_input := explorer_was_active || term.history_explorer.active
+    if !explorer_owned_input {
+        hyperlink_activation = terminal_update_hyperlink_click(
+            term, request.frame, request.bounds)
+        terminal_update_mouse_selection(
+            term, request.frame, request.font, request.bounds)
+        terminal_update_clipboard_copy(term, request.frame, focused)
+        completion = terminal_apply_keyboard_update(term, keyboard, request.now)
+        terminal_highlight_observe_live(term, request.now)
+    }
     return {
         submission = keyboard.submission,
         completion = completion,
@@ -911,7 +958,16 @@ terminal_update :: proc(
 //     the live line via termhist. Does not append any output line; the
 //     caller appends the real evaluated result once it arrives.
 terminal_submit :: proc(term: ^viewterminalmodel.Terminal_State) -> string {
+    terminal_history_navigation_invalidate(term)
     text := termhist.termhist_current_text(term.history)
+    term.pending_draft = {
+        length = len(text),
+        cursor = term.history.cursor,
+        anchor = term.history.anchor,
+        preferred_column = term.history.preferred_column,
+    }
+    term.pending_draft_valid = true
+    term.history.undo.sequence = false
     if term.collecting_continuation {
         terminal_restore_output_checkpoint(term)
     } else {
@@ -920,16 +976,17 @@ terminal_submit :: proc(term: ^viewterminalmodel.Terminal_State) -> string {
             term.output_checkpoint, &term.output_grid, &term.output_scrollback)
     }
 
-    prompt_style := termhist.Termhist_Text_Style{
+    prompt_style: termhist.Termhist_Text_Style = {
         color_rgba = terminal_palette_rgba(
             terminal_prompt_palette_color(term.input_mode)),
         is_bold = true,
     }
-    history_tag := terminal_history_tag_for_mode(term.input_mode)
-
+    terminal_highlight_begin_submission(term, text)
     terminal_append_submitted_input(term, text, prompt_style)
-    termhist.termhist_accept_current(
-        term.history, history_tag, term.collecting_continuation)
+    if !termhist.termhist_accept_current(term.history, true) &&
+        term.highlighting != nil {
+        term.highlighting.recording = false
+    }
     return text
 }
 
@@ -937,6 +994,7 @@ terminal_submit :: proc(term: ^viewterminalmodel.Terminal_State) -> string {
 terminal_append_submitted_line :: proc(
     term: ^viewterminalmodel.Terminal_State, prefix, line: string,
     prompt_style, input_style: termgrid.Cell_Style) {
+    terminal_highlight_record_line(term, line)
     termgrid.grid_set_style(&term.output_grid, prompt_style)
     termgrid.grid_write(&term.output_grid, prefix)
     termgrid.grid_set_style(&term.output_grid, input_style)
@@ -959,11 +1017,12 @@ terminal_append_submitted_input :: proc(
     term: ^viewterminalmodel.Terminal_State, text: string,
     prompt_style: termhist.Termhist_Text_Style) {
     saved_style := term.output_grid.style
-    prompt_cell_style := termgrid.Cell_Style{
+    prompt_cell_style: termgrid.Cell_Style = {
         foreground = termpalette.terminal_color_direct(prompt_style.color_rgba),
         bold = prompt_style.is_bold,
+        application_prompt = terminal_application_prompt(term.input_mode),
     }
-    input_cell_style := termgrid.Cell_Style{}
+    input_cell_style: termgrid.Cell_Style = {}
     remaining := text
     first_line := true
     for {
@@ -1017,7 +1076,12 @@ terminal_prompt_palette_color :: proc(
 // Returns:
 //   - The configured prompt color assigned to that mode.
 terminal_prompt_draw_color :: proc(
-    mode: protocol.Evaluation_Mode) -> color.Color_RGBA8 {
+    mode: protocol.Evaluation_Mode,
+    theme: Terminal_Draw_Theme = {}) -> color.Color_RGBA8 {
+    custom := theme.prompt_colors[terminal_application_prompt(mode)]
+    if custom.a > 0 {
+        return custom
+    }
     switch mode {
     case .Pkg:
         return TERMINAL_PKG_PROMPT_COLOR
@@ -1028,5 +1092,22 @@ terminal_prompt_draw_color :: proc(
     case .Normal:
         return TERMINAL_PROMPT_COLOR
     }
+
     return TERMINAL_PROMPT_COLOR
+}
+
+// terminal_application_prompt preserves prefix ownership through grid scrolling and reflow.
+terminal_application_prompt :: proc(
+    mode: protocol.Evaluation_Mode) -> termmodel.Application_Prompt {
+    switch mode {
+    case .Normal:
+        return .Julia
+    case .Help:
+        return .Help
+    case .Pkg:
+        return .Package
+    case .Shell:
+        return .Shell
+    }
+    return .None
 }

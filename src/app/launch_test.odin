@@ -4,7 +4,7 @@ package app
 import core "../core"
 import evidence_session "../evidence/session"
 import setting_model "../settings"
-import user_data "../userdata"
+import user_data "../persistence/userdata"
 import collections "../collections"
 import uuid "core:encoding/uuid"
 
@@ -28,16 +28,26 @@ launch_test_id :: proc(value: u8) -> uuid.Identifier {
 
 // Save one Favorite fixture before exercising the startup loader.
 launch_test_save_favorite :: proc(store: ^user_data.Store) -> bool {
-    snapshot: collections.Set
-    collections.initialize(&snapshot)
-    snapshot.entries[0] = {
+    snapshot := new(collections.Set, context.allocator)
+    defer launch_test_destroy_set(snapshot)
+    if !collections.initialize(snapshot) {
+        return false
+    }
+    if collections.append_entry(snapshot, {
         id = launch_test_id(1),
         collection_id = collections.FAVORITES_COLLECTION_ID,
         kind = .Animation,
         animation_id = launch_test_id(2),
+    }) != .None {
+        return false
     }
-    snapshot.entry_count = 1
-    return user_data.store_replace_collections(store, &snapshot).kind == .None
+    return user_data.store_replace_collections(store, snapshot).kind == .None
+}
+
+// Destroy an owned collection fixture before freeing its test owner record.
+launch_test_destroy_set :: proc(snapshot: ^collections.Set) {
+    collections.destroy(snapshot)
+    free(snapshot, context.allocator)
 }
 
 // Create an isolated durable path for coordinator/store integration tests.
@@ -200,7 +210,9 @@ scenario_arguments_configure_debug_automation :: proc(t: ^testing.T) {
 // Verify retained semantic-trace options configure the typed evidence session.
 @(test)
 semantic_trace_arguments_configure_evidence_policy :: proc(t: ^testing.T) {
-    config := evidence_session.Config{lanes = evidence_session.ALL_LANES}
+    config: evidence_session.Config = {
+        lanes = evidence_session.ALL_LANES,
+    }
 
     handled, valid := parse_semantic_trace_argument("--semantic-trace", &config)
     testing.expect(t, handled)
@@ -238,7 +250,9 @@ semantic_trace_arguments_configure_evidence_policy :: proc(t: ^testing.T) {
 // Verify invalid evidence selections are recognized without changing lane policy.
 @(test)
 semantic_trace_arguments_reject_unknown_lane :: proc(t: ^testing.T) {
-    config := evidence_session.Config{lanes = evidence_session.ALL_LANES}
+    config: evidence_session.Config = {
+        lanes = evidence_session.ALL_LANES,
+    }
     original_lanes := config.lanes
 
     handled, valid := parse_semantic_trace_argument(
@@ -257,7 +271,7 @@ semantic_trace_arguments_reject_unknown_lane :: proc(t: ^testing.T) {
 // Verify final command-line values and presence masks cover every CLI preference.
 launch_expect_cli_override_ids :: proc(
     t: ^testing.T, overrides: setting_model.Setting_Set) {
-    ids := [10]setting_model.Setting_Id{
+    ids: [10]setting_model.Setting_Id = {
         .Window_Width, .Window_Height, .Window_Mode, .Window_Layout,
         .Rendering_Vsync, .Rendering_Antialiasing, .Rendering_Limit_Fps,
         .Rendering_Simd, .Rendering_Gpu_Dust_Instancing, .Drawing_Dust_Limit,
@@ -387,6 +401,45 @@ persist_without_overrides_is_noop :: proc(t: ^testing.T) {
     launch_test_path_destroy(path)
 }
 
+// Load animation style settings into the startup preference snapshot.
+@(test)
+launch_loads_saved_animation_style_preferences :: proc(t: ^testing.T) {
+    path := launch_test_path(t)
+    testing.expect(t, path.valid)
+    if !path.valid {
+        return
+    }
+    defer launch_test_path_destroy(path)
+
+    store: user_data.Store
+    testing.expect_value(t, user_data.store_open(&store, path.filename).kind,
+        user_data.Store_Error_Kind.None)
+    changes: setting_model.Change_Set
+    testing.expect(t, setting_model.change_set_set(
+        &changes, .Animation_Scale_Percent, setting_model.integer_value(175)))
+    testing.expect(t, setting_model.change_set_set(
+        &changes, .Animation_Monochrome, setting_model.boolean_value(true)))
+    testing.expect_value(t, user_data.store_commit_batch(&store, changes).outcome,
+        user_data.Commit_Outcome.Committed)
+    testing.expect_value(t, user_data.store_close(&store).kind,
+        user_data.Store_Error_Kind.None)
+
+    launch := parse_command_line([]string{
+        fmt.tprintf("--user-db=%s", path.filename),
+    })
+    preferences: setting_model.Preferences
+    opened := false
+    testing.expect(t, launch_prepare_preferences(
+        launch, &preferences, &store, &opened))
+    testing.expect(t, opened)
+    testing.expect_value(t, preferences.animation.scale_percent, 175)
+    testing.expect(t, preferences.animation.monochrome)
+    testing.expect(t, .Animation_Scale_Percent in preferences.present)
+    testing.expect(t, .Animation_Monochrome in preferences.present)
+    testing.expect_value(t, user_data.store_close(&store).kind,
+        user_data.Store_Error_Kind.None)
+}
+
 // Load the persisted collection snapshot at the application startup boundary.
 @(test)
 launch_loads_saved_collections_before_runtime_handoff :: proc(t: ^testing.T) {
@@ -407,13 +460,14 @@ launch_loads_saved_collections_before_runtime_handoff :: proc(t: ^testing.T) {
         fmt.tprintf("--user-db=%s", path.filename),
     })
     preferences: setting_model.Preferences
-    loaded_collections: collections.Set
+    loaded_collections := new(collections.Set, context.allocator)
+    defer launch_test_destroy_set(loaded_collections)
     opened := false
     testing.expect(t, launch_prepare_preferences(
-        launch, &preferences, &store, &opened, &loaded_collections))
+        launch, &preferences, &store, &opened, loaded_collections))
     testing.expect(t, opened)
-    testing.expect_value(t, loaded_collections.entry_count, 1)
-    testing.expect_value(t, loaded_collections.entries[0].id, launch_test_id(1))
+    testing.expect_value(t, loaded_collections^.entry_count, 1)
+    testing.expect_value(t, loaded_collections^.entries[0].id, launch_test_id(1))
     testing.expect_value(t, user_data.store_close(&store).kind,
         user_data.Store_Error_Kind.None)
 }

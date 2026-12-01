@@ -19,6 +19,8 @@ Color :: color.Color_RGBA8
 // Caller-visible evaluation submission produced by one keyboard update.
 Terminal_Submission :: struct {
     text: string,
+    mode: protocol.Evaluation_Mode,
+    continuation: bool,
     submitted: bool,
 }
 
@@ -189,6 +191,9 @@ Terminal_Draw_Layout :: struct {
     encoder: ^native.Draw_Encoder,
     padded_bounds: geometry.Rectangle,
     line_height: f32,
+    font_size: f32,
+    column_width: f32,
+    text_size_percent: int,
     line_count: int,
     prompt_visible: bool,
     content_height: f32,
@@ -198,12 +203,21 @@ Terminal_Draw_Layout :: struct {
     terminal_focused: bool,
 }
 
+// Terminal_Draw_Content_State captures output and prompt extents for one layout.
+Terminal_Draw_Content_State :: struct {
+    line_count: int,
+    prompt_visible: bool,
+    content_height: f32,
+}
+
 // Frame-local semantic colors supplied by the terminal container owner.
 Terminal_Draw_Theme :: struct {
     default_foreground: color.Color_RGBA8,
     cursor_foreground: color.Color_RGBA8,
     selection_foreground: color.Color_RGBA8,
     selection_background: color.Color_RGBA8,
+    prompt_colors: [termmodel.Application_Prompt]color.Color_RGBA8,
+    completion_preview: color.Color_RGBA8,
 }
 
 // Complete frame-local request for terminal input and geometry update.
@@ -280,6 +294,9 @@ Terminal_Prompt_Draw :: struct {
     position: geometry.Vector2,
     exclusions: Terminal_Prompt_Shape_Exclusions,
     theme: Terminal_Draw_Theme,
+    highlights: []protocol.Highlight_Run,
+    source_offset: int,
+    palette: ^termpalette.Terminal_Palette_State,
 }
 
 // Complete state for drawing one single-line prompt and its overlays.
@@ -302,7 +319,6 @@ Terminal_Multiline_Prompt_Row_Draw :: struct {
     prompt_color: Color,
     position: geometry.Vector2,
     line: int,
-    line_start: int,
     cursor: int,
     theme: Terminal_Draw_Theme,
 }
@@ -339,6 +355,10 @@ Terminal_Prompt_Text_Draw :: struct {
     position: geometry.Vector2,
     exclusions: Terminal_Prompt_Shape_Exclusions,
     color: Color,
+    highlights: []protocol.Highlight_Run,
+    source_offset: int,
+    palette: ^termpalette.Terminal_Palette_State,
+    theme: Terminal_Draw_Theme,
 }
 
 // Complete state for one bounded shaped prompt span.

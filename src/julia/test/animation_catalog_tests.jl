@@ -183,24 +183,27 @@ end
 end
 
 @testset "complete production catalog contract" begin
-    @test length(AnimationDescriptors) == 138
+    @test length(AnimationDescriptors) == 141
     corpus_records = EuclidLegacySearchCorpus.build_catalog_corpus(
         AnimationDescriptors,
         _ -> EuclidSearchContent.SearchContent("Catalog metadata.", ()))
     ordered_records = sort(corpus_records; by=record -> record.catalog_order)
-    @test getproperty.(ordered_records, :catalog_order) == collect(0:137)
+    @test getproperty.(ordered_records, :catalog_order) == collect(0:140)
     @test getproperty.(ordered_records, :sibling_order) ==
         getproperty.(AnimationDescriptors, :sibling_order)
     @test getproperty.(ordered_records, :implementation_path) ==
         getproperty.(AnimationDescriptors, :implementation_path)
-    @test count(record -> record.implementation_path === nothing,
-        ordered_records) == 1
-    @test only(filter(record -> record.implementation_path === nothing,
-        ordered_records)).node_kind == UInt8(TerminalNode)
+    native_records = filter(record -> record.implementation_path === nothing,
+        ordered_records)
+    @test length(native_records) == 2
+    @test getproperty.(native_records, :node_kind) ==
+        UInt8.([TerminalNode, BuilderNode])
     @test all(record -> !isempty(record.animation_id) &&
         !isempty(record.display_name) && !isempty(record.hierarchy_path),
         ordered_records)
     @test count(descriptor -> descriptor.kind == TerminalNode,
+        AnimationDescriptors) == 1
+    @test count(descriptor -> descriptor.kind == BuilderNode,
         AnimationDescriptors) == 1
     @test all(descriptor -> descriptor.kind == AnimationNode,
         filter(descriptor -> descriptor.implementation_path !== nothing,
@@ -209,17 +212,19 @@ end
         AnimationDescriptors)
     @test first(roots).kind == TerminalNode
     @test first(roots).display_name == "Terminal"
-    @test getproperty.(roots, :sibling_order) == collect(0:6)
+    @test roots[2].kind == BuilderNode
+    @test roots[2].display_name == "Builder"
+    @test getproperty.(roots, :sibling_order) == collect(0:7)
     curves_id = UUID("13d8650f-98d2-4701-9312-d9b6ce4c46a6")
     curves = sort(filter(descriptor -> descriptor.parent_id == curves_id,
         AnimationDescriptors); by=descriptor -> descriptor.sibling_order)
     @test getproperty.(curves, :display_name) ==
-        ["Circle", "Ellipse", "Cycloid", "Curtate Cycloid",
+        ["Circle", "Ellipse", "Parabola", "Hyperbola", "Cycloid", "Curtate Cycloid",
             "Prolate Cycloid", "Cardioid", "Limaçon", "Dimpled Limaçon",
-            "Convex Limaçon", "Deltoid", "Astroid", "5-Hypocycloid",
-                "11⁄2-Hypocycloid", "Nephroid", "3-Dimple Epitrochoid",
-                "5-Point Hypotrochoid"]
-            @test getproperty.(curves, :sibling_order) == collect(0:15)
+            "Convex Limaçon", "Deltoid", "Astroid", "5-Cusped Hypocycloid",
+            "11⁄2 Hypocycloid", "Nephroid", "3-Dimple Epitrochoid",
+            "5-Round-Point Hypotrochoid"]
+    @test getproperty.(curves, :sibling_order) == collect(0:17)
     logic_id = UUID("2905c158-007b-4412-be60-20a27decc0b2")
     logic = sort(filter(descriptor -> descriptor.parent_id == logic_id,
         AnimationDescriptors); by=descriptor -> descriptor.sibling_order)
@@ -228,11 +233,11 @@ end
     path_backed = filter(
         descriptor -> descriptor.implementation_path !== nothing,
         AnimationDescriptors)
-    @test length(path_backed) == 137
+    @test length(path_backed) == 139
     implementation_paths = String[
         descriptor.implementation_path for descriptor in path_backed]
     expected_sidecars = sort!(content_sidecar_path.(implementation_paths))
-    @test length(unique(implementation_paths)) == 137
+    @test length(unique(implementation_paths)) == 139
     @test production_content_sidecars() == expected_sidecars
     generation = create_euclid_runtime_generation(ProductionContentRoot)
     for descriptor in path_backed
@@ -286,6 +291,27 @@ end
     @test isempty(violations)
 end
 
+@testset "authored labels and regions use formation reveals" begin
+    missing_labels = String[]
+    missing_regions = String[]
+    region = r"create_new_(?:triangle|square|pentagon|lens|lune)\b"
+    for (directory, _, files) in walkdir(ProductionContentRoot)
+        for file in filter(path -> endswith(path, ".jl"), files)
+            path = joinpath(directory, file)
+            source = read(path, String)
+            for included in eachmatch(r"include\(\"([^\"]+)\"\)", source)
+                source *= read(joinpath(directory, included.captures[1]), String)
+            end
+            occursin("create_new_label", source) &&
+                !occursin("reveal_label", source) && push!(missing_labels, path)
+            occursin(region, source) &&
+                !occursin("reveal_region", source) && push!(missing_regions, path)
+        end
+    end
+    @test isempty(missing_labels)
+    @test isempty(missing_regions)
+end
+
 @testset "animation loading contract" begin
     implementation = ensure_animation_loaded(
         dirname(@__DIR__), test_catalog(), CatalogChildId)
@@ -295,4 +321,57 @@ end
     mismatch_catalog = test_catalog(child_id=uuid4())
     @test_throws ArgumentError ensure_animation_loaded(
         dirname(@__DIR__), mismatch_catalog, mismatch_catalog[2].id)
+end
+
+"""Check lowered content for unresolved handles without invoking native bridge calls."""
+function completed_globals_resolve(expression)::Bool
+    expression isa GlobalRef && return isdefined(expression.mod, expression.name)
+    expression isa Expr || return true
+    return all(completed_globals_resolve, expression.args)
+end
+
+"""Reject a completion stage that directly calls itself instead of issuing scene work."""
+function completed_helper_is_nonrecursive(expression, owner::Module, name::Symbol)
+    if expression isa GlobalRef
+        return expression.mod !== owner || expression.name !== name
+    end
+    expression isa Expr || return true
+    return all(child -> completed_helper_is_nonrecursive(child, owner, name),
+        expression.args)
+end
+
+@testset "every catalog program authors a completed form" begin
+    generation = create_euclid_runtime_generation(ProductionContentRoot)
+    for descriptor in AnimationDescriptors
+        descriptor.implementation_path === nothing && continue
+        implementation = load_generation_animation(
+            generation, descriptor.id, descriptor.implementation_path)
+        owner = parentmodule(implementation.entry)
+        source = read(
+            joinpath(ProductionContentRoot, descriptor.implementation_path), String)
+        helper_names = [Symbol(match.captures[1]) for match in
+            eachmatch(r"(?m)^function (complete_[a-z_]+)\(", source)]
+        @test length(helper_names) == length(unique(helper_names))
+        for name in helper_names
+            helper = Base.invokelatest(getfield, owner, name)
+            state_type = Base.invokelatest(getfield, owner, :AnimationState)
+            lowered = Base.invokelatest(code_lowered, helper,
+                Tuple{Ptr{Cvoid},state_type})
+            @test all(code -> all(completed_globals_resolve, code.code), lowered)
+            @test all(code -> all(expression ->
+                completed_helper_is_nonrecursive(expression, owner, name),
+                code.code), lowered)
+        end
+        entry_code = Base.invokelatest(
+            code_lowered, implementation.entry, Tuple{Ptr{Cvoid},Int32,Float32})
+        @test all(code -> all(completed_globals_resolve, code.code), entry_code)
+        if Base.invokelatest(isdefined, owner, :show_completed)
+            handler = Base.invokelatest(getfield, owner, :show_completed)
+            @test Base.invokelatest(applicable, handler, C_NULL)
+            lowered = Base.invokelatest(code_lowered, handler, Tuple{Ptr{Cvoid}})
+            @test all(code -> all(completed_globals_resolve, code.code), lowered)
+        else
+            @test occursin("NullAnimation.show_completed(state_ptr)", source)
+        end
+    end
 end

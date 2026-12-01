@@ -57,6 +57,7 @@ Correlation_Kind :: enum u8 {
     Scenario_Action = 9,
     Text = 10,
     Attachment = 11,
+    Terminal_Highlight = 12,
 }
 
 // Stable semantic occurrence identifiers serialized by schema version.
@@ -91,6 +92,9 @@ Kind :: enum u16 {
     Animation_Tick_Rejected = 65,
     Animation_Cycle_Boundary = 66,
     Animation_Loaded = 67,
+    Animation_Completed_Accepted = 68,
+    Animation_Completed_Committed = 69,
+    Animation_Completed_Rejected = 70,
 
     // Scene transport (120-179).
     Scene_Batch_Published = 120,
@@ -109,6 +113,11 @@ Kind :: enum u16 {
     Trochoid_Frontier_Committed = 187,
     Cycloid_Geometry_Committed = 188,
     Cycloid_Frontier_Committed = 189,
+    Parabola_Geometry_Committed = 190,
+    Parabola_Frontier_Committed = 191,
+    Hyperbola_Geometry_Committed = 192,
+    Hyperbola_Frontier_Committed = 193,
+    Shape_Orientation_Committed = 194,
 
     // Drawing tools (260-319).
     Pen_Joint_Committed = 260,
@@ -121,6 +130,10 @@ Kind :: enum u16 {
     Trochoid_Tool_Parameter_Committed = 267,
     Cycloid_Tool_Geometry_Committed = 268,
     Cycloid_Tool_Parameter_Committed = 269,
+    Parabola_Tool_Geometry_Committed = 270,
+    Parabola_Tool_Parameter_Committed = 271,
+    Hyperbola_Tool_Geometry_Committed = 272,
+    Hyperbola_Tool_Parameter_Committed = 273,
 
     // Particles (320-359).
     Particle_Emission_Committed = 320,
@@ -146,6 +159,12 @@ Kind :: enum u16 {
     Animation_Frame_Presented = 375,
     Animation_Playback_Completed = 376,
     Library_Search_Committed = 377,
+    // Display-validated source publication: counts are source bytes and accepted runs.
+    Terminal_Live_Highlight_Published = 378,
+    Terminal_History_Highlight_Published = 379,
+    // Rejected publication or failed service outcome: request.reason identifies failure.
+    Terminal_Highlight_Discarded = 380,
+    Terminal_Highlight_Failed = 381,
 
     // Rich checkpoint storage (420-459).
     Checkpoint_Requested = 420,
@@ -197,13 +216,13 @@ Flags :: bit_set[Flag; u16]
 // One existing runtime identity; zero ID means no correlation is available.
 Identity :: struct {
     // Namespace that defines the meaning and uniqueness scope of id.
-    kind : Correlation_Kind,
+    kind: Correlation_Kind,
 
     // Existing subsystem-issued identity; zero represents no concrete identity.
-    id : u64,
+    id: u64,
 
     // Reuse generation, or zero for identity domains that are not generational.
-    generation : u64,
+    generation: u64,
 }
 
 // Bounded point mutation payload stored directly in an event.
@@ -251,31 +270,31 @@ Event_Payload :: struct #raw_union {
 // kind-relevant metadata and payload values; zero consistently means unavailable.
 Event :: struct {
     // Producer-local ordering and optional monotonic timing metadata.
-    sequence : u64,
-    timestamp_ns : u64,
+    sequence: u64,
+    timestamp_ns: u64,
 
     // Existing runtime identity and optional reuse generation.
-    correlation : u64,
-    generation : u64,
+    correlation: u64,
+    generation: u64,
 
     // Optional authoritative simulation position observed by the producer.
-    tick : u64,
-    revision : u64,
+    tick: u64,
+    revision: u64,
 
     // Event ownership, evidence class, and correlation namespace.
-    producer : Producer,
-    lane : Lane,
-    correlation_kind : Correlation_Kind,
+    producer: Producer,
+    lane: Lane,
+    correlation_kind: Correlation_Kind,
 
     // Reserved schema byte; producers write zero and readers ignore it.
-    reserved : u8,
+    reserved: u8,
 
     // Semantic occurrence and independent evidence properties.
-    kind : Kind,
-    flags : Flags,
+    kind: Kind,
+    flags: Flags,
 
     // Kind-specific fixed payload selected by the event kind.
-    payload : Event_Payload,
+    payload: Event_Payload,
 }
 
 #assert(size_of(Event) == TRACE_EVENT_SIZE_BYTES)

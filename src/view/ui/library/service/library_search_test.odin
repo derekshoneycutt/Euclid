@@ -1,7 +1,9 @@
 package libraryservice
 
+import bridge_animation "../../../../bridge/animation"
+
 import bridgemodel "../../../../bridge/model"
-import bridge "../../../../bridge"
+import bridge "../../../../bridge/host"
 import evidence_session "../../../../evidence/session"
 import evidence_trace "../../../../evidence/trace"
 import files "../../../../files"
@@ -15,27 +17,33 @@ import viewmodel "../../model"
 import core "../../../../core"
 
 Library_Search_Quality_Fixture :: struct {
-    query:        string,
-    expected_id:  string,
+    query: string,
+    expected_id: string,
     display_name: string,
 }
 
 LIBRARY_SEARCH_QUALITY_FIXTURES :: [?]Library_Search_Quality_Fixture{
     {"draw circle", "4d9de8df-9439-523a-957e-99439f5ad927", "Draw a Circle"},
-    {"equidistant fixed center", "5eae70a6-d48e-4b85-9fe3-db3b2e82cb3b", "Circle"},
-    {"two fixed foci", "9836d89f-5b15-45b6-be0a-92c2e61c541c", "Ellipse"},
-    {"tracer inside rolling circle", "0a8ada74-d72a-403d-a065-2269c72dfd4b",
+    {"constant radius equidistant points",
+        "5eae70a6-d48e-4b85-9fe3-db3b2e82cb3b", "Circle"},
+    {"ellipse two foci constant distance sum",
+        "9836d89f-5b15-45b6-be0a-92c2e61c541c", "Ellipse"},
+    {"curtate cycloid point inside rolling circle smooth",
+        "0a8ada74-d72a-403d-a065-2269c72dfd4b",
         "Curtate Cycloid"},
-    {"heart shaped one cusp", "bad550b7-54c6-40df-adf1-c19e2e88fe25", "Cardioid"},
-    {"eleven cusps two circuits", "d6fcda98-5195-457d-8154-939930ec00c5",
+    {"cardioid heart-shaped curve equal rolling circles",
+        "bad550b7-54c6-40df-adf1-c19e2e88fe25", "Cardioid"},
+    {"11 cusps 2 cycles rational hypocycloid", "d6fcda98-5195-457d-8154-939930ec00c5",
         "11⁄2-Hypocycloid"},
-    {"kidney shaped two cusp", "5cea3464-3e41-444d-a326-2fbd9b20de7e", "Nephroid"},
-    {"two element reflection symmetry", "de580f25-1901-50de-84b3-3d7966a8bfd4", "ℤ₂"},
-    {"cyclic rotations equal angle steps", "36baf769-897f-5e3d-8e7f-a5f7dd605dd7", "Cₙ"},
-    {"commutative order does not matter", "ab55384b-ed8e-5a51-b367-4ea2b4fbd9fb",
+    {"nephroid two-cusped epicycloid kidney-shaped curve",
+        "5cea3464-3e41-444d-a326-2fbd9b20de7e", "Nephroid"},
+    {"two-element group reflection symmetry", "de580f25-1901-50de-84b3-3d7966a8bfd4", "ℤ₂"},
+    {"cyclic group equal-step rotations", "36baf769-897f-5e3d-8e7f-a5f7dd605dd7", "Cₙ"},
+    {"abelian commutative group order does not matter", "ab55384b-ed8e-5a51-b367-4ea2b4fbd9fb",
         "Abelian"},
-    {"intersection lens both conditions", "8785c9e6-53e9-4433-b1ae-7e18cef22c88", "And"},
-    {"bounded negation lune difference", "9f6972f7-949b-4290-bfda-11dcbfcab409", "Not"},
+    {"conjunction both conditions set intersection",
+        "8785c9e6-53e9-4433-b1ae-7e18cef22c88", "And"},
+    {"bounded negation set difference lune region", "9f6972f7-949b-4290-bfda-11dcbfcab409", "Not"},
     {"all sides unequal proclus", "fc8d5e5e-3135-53aa-8e4e-4021f78443d4",
         "Scalene Triangle"},
     {"twenty three definitions points lines angles",
@@ -112,7 +120,9 @@ LIBRARY_SEARCH_QUALITY_FIXTURES :: [?]Library_Search_Quality_Fixture{
 
 // search_test_document_key builds one canonical built-in result identity.
 search_test_document_key :: proc(text: string) -> viewcontent.Search_Document_Key {
-    result := viewcontent.Search_Document_Key{source_namespace = .Builtin}
+    result: viewcontent.Search_Document_Key = {
+        source_namespace = .Builtin,
+    }
     copy(result.document_id.bytes[:], text)
     return result
 }
@@ -127,7 +137,8 @@ library_search_quality_fixture_matches :: proc(
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
     state^.julia_interface = registry
-    search := &state^.ui_runtime.library_search
+    search := &state^.ui_runtime.library.search
+    defer viewmodel.library_search_destroy(search)
     copy(search^.query[:], fixture.query)
     search^.query_length = len(fixture.query)
     search^.generation = generation
@@ -155,32 +166,44 @@ library_search_quality_fixture_matches :: proc(
 // Verify a current result derives ancestors without mutating stored expansion.
 @(test)
 library_search_commit_derives_visible_ancestry :: proc(t: ^testing.T) {
-    root_id, _ := uuid.read("11111111-1111-4111-8111-111111111111")
     leaf_id, _ := uuid.read("22222222-2222-4222-8222-222222222222")
-    nodes: [2]bridgemodel.Euclid_Julia_Animation_Interface
-    nodes[0].stable_id = root_id
-    nodes[0].first_child = &nodes[1]
-    nodes[0].next_in_registry = &nodes[1]
-    nodes[1].stable_id = leaf_id
-    nodes[1].parent = &nodes[0]
+    nodes := make([]bridgemodel.Euclid_Julia_Animation_Interface, 600,
+        context.allocator)
+    defer delete(nodes, context.allocator)
+    for index in 0..<len(nodes) {
+        nodes[index].stable_id[0] = u8(index & 0xff)
+        nodes[index].stable_id[1] = u8(index >> 8)
+        if index > 0 {
+            nodes[index].parent = &nodes[index - 1]
+            nodes[index - 1].next_in_registry = &nodes[index]
+        }
+    }
+    nodes[len(nodes) - 1].stable_id = leaf_id
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
+    defer viewmodel.library_search_destroy(
+        &state^.ui_runtime.library.search)
     state^.julia_interface = &state^.julia_interface_slots[0]
     state^.julia_interface^.animation_head = &nodes[0]
     state^.julia_interface^.animation_count = len(nodes)
-    search := &state^.ui_runtime.library_search
+    search := &state^.ui_runtime.library.search
     search.query_length = 4
     search.generation = 7
     search.index_generation = 11
-    result := viewcontent.Search_Query_Result{generation = 7,
-        index_generation = 11, status = .Ready, total_match_count = 1,
-        returned_count = 1}
+    result: viewcontent.Search_Query_Result = {
+        generation = 7,
+        index_generation = 11,
+        status = .Ready,
+        total_match_count = 1,
+        returned_count = 1,
+    }
     result.document_keys[0] = search_test_document_key(
         "22222222-2222-4222-8222-222222222222")
 
     testing.expect(t, library_search_commit_result(state, &result))
     testing.expect(t, search.active)
-    testing.expect_value(t, search.visible_id_count, 2)
+    testing.expect_value(t, search.visible_id_count, len(nodes))
+    testing.expect_value(t, search.visible_ids[0], leaf_id)
     testing.expect(t, !nodes[0].is_expanded)
 }
 
@@ -189,12 +212,15 @@ library_search_commit_derives_visible_ancestry :: proc(t: ^testing.T) {
 library_search_commit_rejects_stale_generation :: proc(t: ^testing.T) {
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
-    search := &state^.ui_runtime.library_search
+    search := &state^.ui_runtime.library.search
     search.generation = 8
     search.index_generation = 12
     search.visible_id_count = 1
-    result := viewcontent.Search_Query_Result{generation = 7,
-        index_generation = 12, status = .Ready}
+    result: viewcontent.Search_Query_Result = {
+        generation = 7,
+        index_generation = 12,
+        status = .Ready,
+    }
     testing.expect(t, !library_search_commit_result(state, &result))
     testing.expect_value(t, search.visible_id_count, 1)
 }
@@ -208,15 +234,21 @@ library_search_commit_records_typed_evidence :: proc(t: ^testing.T) {
     state^.evidence_session.lanes = evidence_session.ALL_LANES
     state^.evidence_session.required_evidence_complete = true
     evidence_trace.ring_init(&state^.evidence_ring, .Display)
-    search := &state^.ui_runtime.library_search
+    search := &state^.ui_runtime.library.search
     search^.query_length = 4
     search^.generation = 7
     search^.index_generation = 11
     search^.scenario_correlation = 23
     search^.scenario_correlation_generation = 1
-    result := viewcontent.Search_Query_Result{generation = 7,
-        index_generation = 11, status = .Ready, total_match_count = 81,
-        returned_count = 64, more_available = true, suggestion_length = 3}
+    result: viewcontent.Search_Query_Result = {
+        generation = 7,
+        index_generation = 11,
+        status = .Ready,
+        total_match_count = 81,
+        returned_count = 64,
+        more_available = true,
+        suggestion_length = 3,
+    }
     copy(result.suggestion_bytes[:], "ray")
 
     testing.expect(t, library_search_commit_result(state, &result))
@@ -237,11 +269,49 @@ library_search_commit_records_typed_evidence :: proc(t: ^testing.T) {
     testing.expect(t, .Suggested in event.flags)
 }
 
+// Invalid query acceptance clears results without publishing ready-result evidence.
+@(test)
+library_search_invalid_query_clears_without_commit_evidence :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.evidence_session.enabled = true
+    state^.evidence_session.lanes = evidence_session.ALL_LANES
+    state^.evidence_session.required_evidence_complete = true
+    evidence_trace.ring_init(&state^.evidence_ring, .Display)
+    search := &state^.ui_runtime.library.search
+    search^.query_length = 4
+    search^.generation = 7
+    search^.committed_generation = 6
+    search^.index_generation = 11
+    search^.scenario_correlation = 23
+    search^.scenario_correlation_generation = 1
+    search^.active = true
+    search^.visible_id_count = 1
+    search^.total_match_count = 9
+    result: viewcontent.Search_Query_Result = {
+        generation = 7,
+        index_generation = 11,
+        status = .Invalid_Query,
+    }
+
+    testing.expect(t, library_search_commit_result(state, &result))
+    testing.expect(t, search^.invalid_query && !search^.active)
+    testing.expect_value(t, search^.visible_id_count, 0)
+    testing.expect_value(t, search^.total_match_count, u32(0))
+    testing.expect_value(t, search^.committed_generation, u64(6))
+    testing.expect_value(t, search^.scenario_correlation, u64(23))
+    testing.expect_value(t, state^.evidence_ring.count, 0)
+    testing.expect_value(t, state^.evidence_session.event_count, 0)
+}
+
 // Verify debounce waits for elapsed time while explicit submit is immediate.
 @(test)
 library_search_debounce_and_submit_timing :: proc(t: ^testing.T) {
-    search := viewmodel.Library_Search_State{query_length = 4,
-        query_dirty = true, debounce_remaining_seconds = 0.175}
+    search: viewmodel.Library_Search_State = {
+        query_length = 4,
+        query_dirty = true,
+        debounce_remaining_seconds = 0.175,
+    }
     testing.expect(t, !library_search_debounce_ready(&search, 0.1))
     testing.expect(t, library_search_debounce_ready(&search, 0.075))
     search.debounce_remaining_seconds = 1
@@ -252,9 +322,14 @@ library_search_debounce_and_submit_timing :: proc(t: ^testing.T) {
 // Content replacement invalidates old projections and immediately reissues retained intent.
 @(test)
 library_search_requeries_after_content_publication :: proc(t: ^testing.T) {
-    search := viewmodel.Library_Search_State{query_length = 4, generation = 8,
-        index_generation = 12, active = true, visible_id_count = 2,
-        suggestion_length = 3}
+    search: viewmodel.Library_Search_State = {
+        query_length = 4,
+        generation = 8,
+        index_generation = 12,
+        active = true,
+        visible_id_count = 2,
+        suggestion_length = 3,
+    }
     copy(search.query[:], "line")
     library_search_content_generation_changed(&search, 13)
     testing.expect_value(t, search.index_generation, u64(13))
@@ -278,7 +353,7 @@ library_search_packaged_index_commits_visible_node :: proc(t: ^testing.T) {
     testing.expect(t, bin_join_err == nil)
     defer delete(bin_dir)
     asset_config := files.make_asset_root_config(bin_dir, context.allocator)
-    defer files.destroy_asset_root_config(&asset_config)
+    defer files.destroy_asset_root_config(&asset_config, context.allocator)
     asset, asset_ok := files.packaged_content_asset_with_config(
         &asset_config, context.allocator)
     defer delete(asset.database_path, context.allocator)
@@ -291,18 +366,24 @@ library_search_packaged_index_commits_visible_node :: proc(t: ^testing.T) {
        return
     }
     defer viewcontent.content_service_destroy_owned(service)
+    library_search_assert_packaged_fixtures(t, service)
+}
 
+// Materialize the worker generation and validate every packaged search fixture.
+library_search_assert_packaged_fixtures :: proc(
+    t: ^testing.T, service: ^viewcontent.Content_Service) {
     registry_state := new(core.Euclid_General_State, context.allocator)
     defer free(registry_state, context.allocator)
     defer bridge.destroy_julia_interface_resources(registry_state)
     registry := &registry_state^.julia_interface_slots[0]
     registry_state^.julia_interface = registry
-     generation := viewcontent.content_service_generation(service)
-     testing.expect(t, generation != nil)
-     if generation == nil {
-       return
+    generation := viewcontent.content_service_generation(service)
+    testing.expect(t, generation != nil)
+    if generation == nil {
+        return
     }
-     testing.expect(t, bridge.content_generation_materialize(registry, generation))
+    testing.expect(t,
+        bridge_animation.content_generation_materialize(registry, generation))
 
     for fixture, index in LIBRARY_SEARCH_QUALITY_FIXTURES {
         library_search_quality_fixture_matches(

@@ -10,6 +10,7 @@
 1. [Particle Layers And Lifecycle](#particle-layers-and-lifecycle)
 1. [Grounded Dust As A Field](#grounded-dust-as-a-field)
 1. [Contacts And Rendering](#contacts-and-rendering)
+1. [Pane-Local UI Dust](#pane-local-ui-dust)
 1. [Where To Trace A Change](#where-to-trace-a-change)
 1. [Evidence And Exploration](#evidence-and-exploration)
 
@@ -67,25 +68,57 @@ and [`src/view/frame.odin`](../../../src/view/frame.odin).
 
 ## Particle Layers And Lifecycle
 
-The layers are a rendering and effect organization, not three different particle
-frameworks. Low particles are primarily dust; middle particles carry trails and embers;
-high particles provide flicker and sparkle. Their relative ordering helps preserve the
-intended relationship between dust, shadows, tools, and effects.
+The layers are a rendering and effect organization, not separate particle frameworks.
+Low particles are primarily dust; middle particles are the tool trails. Their relative
+ordering helps preserve the intended relationship between dust, shadows, tools, and
+effects.
 
 | Layer | Typical role | Position in the draw order |
 | --- | --- | --- |
 | Low | Grounded and airborne dust | Behind tool shadows and active geometry |
-| Middle | Embers and trails | Between shadows and active tools |
-| High | Flicker and sparkle | Above tools |
+| Middle | Tool trails | Between shadows and active tools |
+| Formation | Authored settling material | Above tools |
+
+Formation is the authored settling material for filled regions and labels. Julia
+requests a reveal, and ordinary playback advances it on accepted authored ticks.
+Construction Pause permits already-admitted material to settle on native effect time
+without changing accepted authored progress, tools, or committed sweep frontiers.
+Resume retains that settled material; it does not restart the reveal.
+Material lands on the shape's real geometry or the label's glyph ink. Each piece
+follows one of two roles:
+
+| Role | Lifecycle |
+| --- | --- |
+| Pigment | Fades and grows in, in the shape's color, while falling onto its target. |
+| Leaper | Appears small and pale near its target, makes a few low hops (a rare one pops higher), cools to the shape's color, and settles into place. |
+
+Landings are staggered, and the crisp shape fades in under them. Formation draws above
+tools, back to front.
+
+Outgoing dust comes from what is actually visible: region triangles, label glyph ink,
+or line strokes. Hiding something mid-formation only sends away the part that has
+already appeared.
+
+Completed-form publication bypasses formation, wakes existing dust and queues the
+completed polygons' ordinary bounded footprint pushes. Hiding either form still uses
+the same sampled departure path. The saved `interface.enable_particle_effects` switch
+clears all particle slots, reveals, pending contacts and pushes immediately, preserving
+capacity and instancing intent. Producers reject new effects while disabled.
+Presentation dust uses the same policy and settles pending arrivals to readable text;
+re-enabling never replays cleared work.
+
+Tool trails borrow the same two roles. Pigment drops a short way onto the stroke and
+fades where it lands; leapers start small and white, hop off the stroke, and cool to its
+color. Trails follow simulated time rather than accepted animation ticks.
 
 ```mermaid
 flowchart TB
-    High[High: flicker and sparkle]
+    Formation[Formation: settling material]
     Tools[Tools and active geometry]
-    Middle[Middle: embers and trails]
+    Middle[Middle: tool trails]
     Shadows[Tool shadows]
     Low[Low: individual dust sprites]
-    High --> Tools --> Middle --> Shadows --> Low
+    Formation --> Tools --> Middle --> Shadows --> Low
 ```
 
 Dust changes between airborne and grounded motion. Airborne particles follow ballistic
@@ -215,6 +248,33 @@ For renderer changes, follow
 [`src/view/world/particles_encoder.odin`](../../../src/view/world/particles_encoder.odin),
 and [`src/view/native/sdl_dust_pipeline.odin`](../../../src/view/native/sdl_dust_pipeline.odin).
 
+## Pane-Local UI Dust
+
+Presentation dust is display-owned and separate from world particles. It uses one
+fixed 4,096-slot pool and advances on UI time, even while animation is paused.
+
+- Replacing content, selecting an animation, or refreshing releases the old text
+  as dust. It reaches the pane floor in 0.30 seconds and fades over about a second.
+- Falling Ink reuses visible airborne dust to form the new text, emitting fresh
+  fragments only for shortages. Floor residue is not reused.
+- Interrupted arrivals continue from their visible position and motion. Unused dust
+  keeps aging; particles do not restart or duplicate the text's opacity.
+- New text finishes forming within 0.30 seconds of its ink samples becoming
+  available. Missing samples fall back to a fade rather than leaving text hidden.
+- Hidden panes, visual-context changes, and runtime reload clear effects.
+  Reduced motion skips them.
+
+Falling Ink is the product style. Immediate, Fade, and Draw In remain debug
+comparison styles. Reclaim is the product policy; Independent remains internal.
+
+For implementation and exact limits, start with:
+
+- [`ui_dust/`](../../../src/particles/ui_dust/): pool, motion, matching, and visibility.
+- [`presentation_runtime.odin`](../../../src/view/presentation/presentation_runtime.odin):
+  content lifecycle and captured ink.
+- [`transition_draw.odin`](../../../src/view/ui/presentation/transition_draw.odin):
+  pane-clipped rendering.
+
 ## Where To Trace A Change
 
 | If you are changing... | Start with... |
@@ -225,16 +285,26 @@ and [`src/view/native/sdl_dust_pipeline.odin`](../../../src/view/native/sdl_dust
 | Projection, instancing, fallback drawing, or alpha | [`src/view/world/particles.odin`](../../../src/view/world/particles.odin), [`src/view/world/particles_encoder.odin`](../../../src/view/world/particles_encoder.odin), [`src/view/native/sdl_dust_pipeline.odin`](../../../src/view/native/sdl_dust_pipeline.odin) |
 | Runtime evidence or scenario observations | [`src/evidence/`](../../../src/evidence/), [`tools/scenarios/`](../../../tools/scenarios/) |
 | Deterministic field and particle behavior | [`src/particles/field_test.odin`](../../../src/particles/field_test.odin), [`src/particles/particles_test.odin`](../../../src/particles/particles_test.odin) |
+| Pane-local UI dust and transition timing | [`src/particles/ui_dust/effects_test.odin`](../../../src/particles/ui_dust/effects_test.odin), [`src/view/presentation/presentation_runtime_test.odin`](../../../src/view/presentation/presentation_runtime_test.odin) |
+| Shared dust slot ownership and rendering | [`src/particles/ui_dust/slots_test.odin`](../../../src/particles/ui_dust/slots_test.odin), [`src/view/ui/presentation/transition_draw_test.odin`](../../../src/view/ui/presentation/transition_draw_test.odin) |
+| Reclamation and interrupted arrivals | [`reclaim_test.odin`](../../../src/particles/ui_dust/reclaim_test.odin), [`presentation_reclaim_test.odin`](../../../src/view/presentation/presentation_reclaim_test.odin) |
 
 ## Evidence And Exploration
 
 The field tests are the clearest place to understand transfer conservation, boundary
 handling, impulses, and solver behavior. Particle tests cover emission, fixed-step
 transitions, and the interaction between field state and particle state. The checked-in
-[`dust-emission-acceptance`](../../../tools/scenarios/dust-emission-acceptance.jsonl),
-[`dust-settling-acceptance`](../../../tools/scenarios/dust-settling-acceptance.jsonl), and
-[`dust-pic-dense-acceptance`](../../../tools/scenarios/dust-pic-dense-acceptance.jsonl)
+[`dust-emission-acceptance`](../../../tools/scenarios/particles/dust-emission-acceptance.jsonl),
+[`dust-settling-acceptance`](../../../tools/scenarios/particles/dust-settling-acceptance.jsonl), and
+[`dust-pic-dense-acceptance`](../../../tools/scenarios/particles/dust-pic-dense-acceptance.jsonl)
 scenarios exercise progressively broader runtime behavior.
+
+For pane dust, run [`reclaim acceptance`](../../../tools/scenarios/presentation/effects/dynview-dust-reclaim-acceptance.jsonl)
+for interrupted reuse and [`capacity acceptance`](../../../tools/scenarios/presentation/effects/dynview-dust-capacity-acceptance.jsonl)
+for shortages, floor residue, and eviction. `state.json` retains phase counts and
+the latest formation outcome. Completion duration is logical effect time, not
+wall-clock frame latency. Predicate names live in
+[`scenario.odin`](../../../src/evidence/scenario/scenario.odin).
 
 Use observations and scenario artifacts to support claims about settling, contact
 response, rendered particles, allocation behavior, or shutdown. A screenshot can help

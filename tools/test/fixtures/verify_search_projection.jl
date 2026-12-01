@@ -48,7 +48,7 @@ function content_record_field(record, name::String)
     return last(record.fields[index])
 end
 
-"""Require the schema-3 projection to preserve each schema-2 search input."""
+"""Require the schema-4 projection to preserve each schema-2 search input."""
 function main()
     descriptors = ProjectionCompatibilityInput.AnimationDescriptors
     manifest = ProjectionCompatibilityInput.AuthoredManifest
@@ -60,7 +60,7 @@ function main()
     projections = Dict(
         content_record_field(record, "animation_id") => record
         for record in current if record.kind == 11)
-    length(projections) == length(legacy) == 138 ||
+    length(projections) == length(legacy) == 140 ||
         error("search projection count changed")
     for source in legacy
         target = get(projections, source.animation_id, nothing)

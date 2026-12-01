@@ -1,0 +1,59 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"select_animation":"Terminal","as":"terminal"}
+{"wait_event":"animation_selected","correlation":"terminal","timeout_ms":10000}
+{"wait_state":"terminal_ready","timeout_ms":10000}
+{"type":"p=parabola!([0.5,0.4,0];focal_distance=0.1,parameter_start=-0.5,parameter_finish=0.5,draw_parameter="}
+{"type":"0,duration=0.2); hpos=hyperbola!([0.25,0.65,0];semimajor=0.1,semiminor=0.05,parameter_start=-0.3,par"}
+{"type":"ameter_finish=0.3,draw_parameter=0.1,branches=:positive,duration=0.2); hneg=hyperbola!([0.5,0.65,0];"}
+{"type":"semimajor=0.1,semiminor=0.05,parameter_start=-0.3,parameter_finish=0.3,draw_parameter=0,branches=:ne"}
+{"type":"gative,duration=0.2); hboth=hyperbola!([0.75,0.65,0];semimajor=0.1,semiminor=0.05,parameter_start=-0"}
+{"type":".3,parameter_finish=0.3,draw_parameter=-0.1,branches=:both,duration=0.2); @assert all(x->x.status==0"}
+{"type":",(p,hpos,hneg,hboth)); \"verified-terminal\"*\"-shapes-conics-acceptance-1\""}
+{"key":"enter"}
+{"wait_terminal_contains":"verified-terminal-shapes-conics-acceptance-1","timeout_ms":20000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"type":"while !status().drained && !status().failed; sleep(0.01); end; \"native-ready-\"*\"conics-2\""}
+{"key":"enter"}
+{"wait_terminal_contains":"native-ready-conics-2","timeout_ms":20000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"wait_event":"animation_tick_committed","timeout_ms":10000}
+{"type":"@assert !status().failed && status().managed_shape_count==4; pq=OdinJuliaBridge.get_parabola_geometr"}
+{"type":"y(state_ptr,p.host_id); qpos=OdinJuliaBridge.get_hyperbola_geometry(state_ptr,hpos.host_id); qneg=Od"}
+{"type":"inJuliaBridge.get_hyperbola_geometry(state_ptr,hneg.host_id); qboth=OdinJuliaBridge.get_hyperbola_ge"}
+{"type":"ometry(state_ptr,hboth.host_id); @assert isapprox(pq.geometry.draw_parameter,0f0;atol=1f-5) && isapprox(qpos.geometry.draw_parameter,0.1f0;atol=1f-5) && isapprox(qneg.geometry.draw_parameter,0f0;atol=1f-5) && isapprox(qboth.geometry.draw_parameter,-0.1f0;atol=1f-5); @assert qpos.branches==OdinJuliaBridge.HYPERBOLA_POSITIVE && qneg.branches==OdinJuliaBridge.HYPERBOLA_NEGATIVE"}
+{"type":" && qboth.branches==OdinJuliaBridge.HYPERBOLA_BOTH"}
+{"type":"==OdinJuliaBridge.HYPERBOLA_BOTH; \"verified-terminal\"*\"-shapes-conics-acceptance-2\""}
+{"key":"enter"}
+{"wait_terminal_contains":"verified-terminal-shapes-conics-acceptance-2","timeout_ms":20000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"type":"rotate_z!(p,-pi/2;pivot=[0.5,0.5,0],duration=0.4); rotate_z!(hpos,pi;pivot=[0.5,0.5,0],duration=0.4)"}
+{"type":"; rotate_z!(hneg,-pi;pivot=[0.5,0.5,0],duration=0.4); rotate_z!(hboth,2pi;pivot=[0.5,0.5,0],duration"}
+{"type":"=0.4); sleep(0.15); println(\"conics-\"*\"rotating\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"conics-rotating","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"do":"pause_animation"}
+{"wait_state":"animation_paused","timeout_ms":10000}
+{"type":"q=OdinJuliaBridge.get_shape_orientation(state_ptr,p.host_id).orientation;"}
+{"type":" @assert q[3]<0; observed=OdinJuliaBridge.get_point(state_ptr,p.host_id).pos; v=EuclidRepl."}
+{"type":"motion_rotate(q,(0f0,-0.1f0,0f0)); expected=Float32[0.5+v[1],0.5+v[2],v[3]]; "}
+{"type":"@assert isapprox(Float32[observed...],expected;atol=0.002); "}
+{"type":"\"verified-terminal\"*\"-shapes-conics-acceptance-4\""}
+{"key":"enter"}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"wait_terminal_contains":"verified-terminal-shapes-conics-acceptance-4","timeout_ms":20000}
+{"do":"resume_animation"}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"type":"while !status().drained && !status().failed; sleep(0.01); end; \"native-ready-\"*\"conics-4\""}
+{"key":"enter"}
+{"wait_terminal_contains":"native-ready-conics-4","timeout_ms":20000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"wait_event":"animation_tick_committed","timeout_ms":10000}
+{"type":"@assert !status().failed && status().drained; @assert isapprox(OdinJuliaBridge.get_point(state_ptr,p.host_id).pos[1],0.4f0;atol=1f-4) && isapprox(OdinJuliaBridge.get_point(state_ptr,p.host_id).pos[2],0.5f0;atol=1f-4); \"native-conics-point-frontier\""}
+{"key":"enter"}
+{"wait_terminal_contains":"native-conics-point-frontier","timeout_ms":20000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"screenshot":".build/terminal-shapes-conics.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

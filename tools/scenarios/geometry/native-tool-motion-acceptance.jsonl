@@ -1,0 +1,24 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"select_animation":"Terminal","as":"terminal"}
+{"wait_event":"animation_selected","correlation":"terminal","timeout_ms":10000}
+{"wait_state":"terminal_ready","timeout_ms":10000}
+{"type":"c=circle!([0.4,0.6,0],0.2;sweep_theta=pi,duration=4); l=line!([0.4,0.4,0],[0.6,0.4,0];duration=0.1); p=point!([0.2,0.3,0];duration=0.1); println(\"tools-\"*\"queued\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"tools-queued","timeout_ms":10000}
+{"type":"while !status().drained && !status().failed && (!status().active || status().elapsed === nothing || status().elapsed < 0.5f0); sleep(0.01); end; @assert !status().failed && status().active && status().elapsed !== nothing && status().elapsed >= 0.5f0; println(\"tools-\"*\"progress\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"tools-progress","timeout_ms":10000}
+{"do":"pause_simulation"}
+{"wait_state":"simulation_paused","timeout_ms":10000}
+{"screenshot":".build/native-tool-compass-progress.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"type":"sleep(0.05); paused_elapsed=status().elapsed; sleep(0.1); @assert status().active && status().elapsed==paused_elapsed; println(\"tools-\"*\"paused\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"tools-paused","timeout_ms":10000}
+{"do":"resume_simulation"}
+{"type":"while !status().drained && !status().failed; sleep(0.01); end; arc=OdinJuliaBridge.get_arc_geometry(state_ptr,c.host_id); @assert status().drained && !status().failed && arc.status==0 && l.status==0 && p.status==0; println(\"tools-\"*\"verified\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"tools-verified","timeout_ms":20000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

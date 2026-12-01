@@ -1,6 +1,7 @@
 package native
 
 import "core:mem"
+import "core:log"
 import "core:os"
 import vmem "core:mem/virtual"
 
@@ -12,19 +13,36 @@ DRAW_BATCH_CAPACITY :: 4_096
 DRAW_COMMAND_CAPACITY :: 8_192
 STROKE_VERTEX_CAPACITY :: 32_768
 STROKE_DRAW_CAPACITY :: 1_024
-DUST_INSTANCE_CAPACITY :: 65_536
+DUST_WORLD_INSTANCE_CAPACITY :: 65_536
+// Reserve pane-local presentation dust (outgoing plus incoming) beyond world dust.
+DUST_UI_INSTANCE_RESERVE :: 4_096
+DUST_INSTANCE_CAPACITY :: DUST_WORLD_INSTANCE_CAPACITY + DUST_UI_INSTANCE_RESERVE
 DUST_DRAW_CAPACITY :: 4
 DUST_EXPANDED_VERTEX_CAPACITY ::
     DUST_INSTANCE_CAPACITY * DUST_EXPANDED_VERTICES_PER_INSTANCE
 DRAW_ARENA_RESERVE_SIZE :: 32 * mem.Megabyte
 DRAW_ARENA_INITIAL_COMMIT_SIZE :: 8 * mem.Megabyte
 
-// Sdl_Draw_Shader_Paths names the four packaged 2D shader artifacts.
+// Sdl_Draw_Shader_Paths names 2D and final-composition shader artifacts.
 Sdl_Draw_Shader_Paths :: struct {
     colored_vertex: string,
     colored_fragment: string,
     textured_vertex: string,
     textured_fragment: string,
+    magnifier_vertex: string,
+    magnifier_fragment: string,
+}
+
+// Sdl_Magnifier_Presentation carries a pointer-mode lens in logical display coordinates.
+Sdl_Magnifier_Presentation :: struct {
+    visible: bool,
+    source_x: f32,
+    source_y: f32,
+    lens_x: f32,
+    lens_y: f32,
+    lens_width: f32,
+    lens_height: f32,
+    zoom: f32,
 }
 
 // Sdl_Draw_Vertex_Input owns one complete fixed 2D vertex-input description.
@@ -61,6 +79,7 @@ Sdl_Draw_Submission :: struct {
     command_buffer: ^sdl.GPUCommandBuffer,
     image: Sdl_Swapchain_Image,
     clear_color: sdl.FColor,
+    magnifier: Sdl_Magnifier_Presentation,
 }
 
 // Sdl_Draw_Frame_Statistics records the last successfully submitted frame.
@@ -129,6 +148,7 @@ Sdl_Draw_Runtime_Statistics :: struct {
 Sdl_Draw_Runtime :: struct {
     colored_pipeline: ^sdl.GPUGraphicsPipeline,
     textured_pipeline: ^sdl.GPUGraphicsPipeline,
+    magnifier_pipeline: ^sdl.GPUGraphicsPipeline,
     nearest_sampler: ^sdl.GPUSampler,
     linear_sampler: ^sdl.GPUSampler,
     vertex_buffer: ^sdl.GPUBuffer,
@@ -140,6 +160,8 @@ Sdl_Draw_Runtime :: struct {
     stroke_upload_buffer: ^sdl.GPUTransferBuffer,
     stroke_ready: bool,
     dust_pipeline: ^sdl.GPUGraphicsPipeline,
+    light_brighten_pipeline: ^sdl.GPUGraphicsPipeline,
+    light_glow_pipeline: ^sdl.GPUGraphicsPipeline,
     dust_quad_buffer: ^sdl.GPUBuffer,
     dust_instance_buffer: ^sdl.GPUBuffer,
     dust_expanded_buffer: ^sdl.GPUBuffer,
@@ -150,6 +172,7 @@ Sdl_Draw_Runtime :: struct {
     arena: vmem.Arena,
     arena_initialized: bool,
     storage: Draw_Storage,
+    shadow_storage: Draw_Storage,
     custom_storage: Draw_Custom_Storage,
     last_frame: Sdl_Draw_Frame_Statistics,
     statistics: Sdl_Draw_Runtime_Statistics,
@@ -181,6 +204,9 @@ sdl_draw_runtime_release_core_state :: proc(
     }
     if runtime^.nearest_sampler != nil {
         sdl.ReleaseGPUSampler(device, runtime^.nearest_sampler)
+    }
+    if runtime^.magnifier_pipeline != nil {
+        sdl.ReleaseGPUGraphicsPipeline(device, runtime^.magnifier_pipeline)
     }
     if runtime^.textured_pipeline != nil {
         sdl.ReleaseGPUGraphicsPipeline(device, runtime^.textured_pipeline)
@@ -266,13 +292,31 @@ sdl_draw_pipeline_create :: proc(
 
 // sdl_draw_vertex_input describes the fixed Draw_Vertex ABI.
 sdl_draw_vertex_input :: proc(textured: bool) -> Sdl_Draw_Vertex_Input {
-    input := Sdl_Draw_Vertex_Input{}
+    input: Sdl_Draw_Vertex_Input = {}
     input.descriptions = {{
-        slot = 0, pitch = size_of(Draw_Vertex), input_rate = .VERTEX}}
+        slot = 0,
+        pitch = size_of(Draw_Vertex),
+        input_rate = .VERTEX,
+    }}
     input.attributes = {
-        {location = 0, buffer_slot = 0, format = .FLOAT2, offset = 0},
-        {location = 1, buffer_slot = 0, format = .FLOAT2, offset = 8},
-        {location = 2, buffer_slot = 0, format = .UBYTE4_NORM, offset = 16},
+        {
+            location = 0,
+            buffer_slot = 0,
+            format = .FLOAT2,
+            offset = 0,
+        },
+        {
+            location = 1,
+            buffer_slot = 0,
+            format = .FLOAT2,
+            offset = 8,
+        },
+        {
+            location = 2,
+            buffer_slot = 0,
+            format = .UBYTE4_NORM,
+            offset = 16,
+        },
     }
     input.attribute_count = 2
     if textured {
@@ -290,7 +334,7 @@ sdl_draw_pipeline_create_from_shaders :: proc(
     textured: bool,
     sample_count: sdl.GPUSampleCount) -> ^sdl.GPUGraphicsPipeline {
     input := sdl_draw_vertex_input(textured)
-    targets := [1]sdl.GPUColorTargetDescription{
+    targets: [1]sdl.GPUColorTargetDescription = {
         sdl_stroke_target_description()}
     return sdl.CreateGPUGraphicsPipeline(device, {
         vertex_shader = vertex_shader,
@@ -303,10 +347,53 @@ sdl_draw_pipeline_create_from_shaders :: proc(
         },
         primitive_type = .TRIANGLELIST,
         rasterizer_state = {
-            fill_mode = .FILL, cull_mode = .NONE,
+            fill_mode = .FILL,
+            cull_mode = .NONE,
             front_face = .COUNTER_CLOCKWISE,
         },
-        multisample_state = {sample_count = sample_count},
+        multisample_state = {
+            sample_count = sample_count,
+        },
+        target_info = {
+            color_target_descriptions = raw_data(targets[:]),
+            num_color_targets = 1,
+        },
+    })
+}
+
+// Create the fullscreen composition pipeline for a platform's swapchain format.
+sdl_draw_magnifier_pipeline_create :: proc(
+    device: ^sdl.GPUDevice,
+    vertex_path, fragment_path: string,
+    target_format: sdl.GPUTextureFormat) -> ^sdl.GPUGraphicsPipeline {
+    vertex_shader := sdl_draw_shader_create(device, vertex_path, .VERTEX, 0, 0)
+    if vertex_shader == nil {
+        return nil
+    }
+    defer sdl.ReleaseGPUShader(device, vertex_shader)
+    fragment_shader := sdl_draw_shader_create(
+        device, fragment_path, .FRAGMENT, 2, 1)
+    if fragment_shader == nil {
+        return nil
+    }
+    defer sdl.ReleaseGPUShader(device, fragment_shader)
+    targets: [1]sdl.GPUColorTargetDescription = {
+        {
+            format = target_format,
+        },
+    }
+    return sdl.CreateGPUGraphicsPipeline(device, {
+        vertex_shader = vertex_shader,
+        fragment_shader = fragment_shader,
+        primitive_type = .TRIANGLELIST,
+        rasterizer_state = {
+            fill_mode = .FILL,
+            cull_mode = .NONE,
+            front_face = .COUNTER_CLOCKWISE,
+        },
+        multisample_state = {
+            sample_count = ._1,
+        },
         target_info = {
             color_target_descriptions = raw_data(targets[:]),
             num_color_targets = 1,
@@ -335,9 +422,21 @@ sdl_draw_runtime_allocate_core_storage :: proc(
     batches, batch_error := make([]Draw_Batch, DRAW_BATCH_CAPACITY, allocator)
     commands, command_error := make(
         []Draw_Command, DRAW_COMMAND_CAPACITY, allocator)
+    shadow_vertices, shadow_vertex_error := make(
+        []Draw_Vertex, DRAW_VERTEX_CAPACITY, allocator)
+    shadow_indices, shadow_index_error := make(
+        []u32, DRAW_INDEX_CAPACITY, allocator)
+    shadow_batches, shadow_batch_error := make([]Draw_Batch, 1, allocator)
+    shadow_commands, shadow_command_error := make([]Draw_Command, 1, allocator)
     if vertex_error != nil || index_error != nil || batch_error != nil ||
-        command_error != nil {return false}
+        command_error != nil || shadow_vertex_error != nil ||
+        shadow_index_error != nil || shadow_batch_error != nil ||
+        shadow_command_error != nil {
+        return false
+    }
     runtime^.storage = {vertices, indices, batches, commands, nil}
+    runtime^.shadow_storage = {
+        shadow_vertices, shadow_indices, shadow_batches, shadow_commands, nil}
     return true
 }
 
@@ -359,7 +458,9 @@ sdl_draw_runtime_allocate_custom_storage :: proc(
     if stroke_vertex_error != nil || stroke_draw_error != nil ||
         dust_instance_error != nil ||
         dust_draw_error != nil || dust_expanded_vertex_error != nil ||
-        dust_expanded_draw_error != nil {return false}
+        dust_expanded_draw_error != nil {
+        return false
+    }
     runtime^.custom_storage = {
         stroke_vertices = stroke_vertices,
         stroke_draws = stroke_draws,
@@ -382,31 +483,45 @@ sdl_draw_runtime_allocate_storage :: proc(runtime: ^Sdl_Draw_Runtime) -> bool {
     runtime^.arena_initialized = true
     allocator := vmem.arena_allocator(&runtime^.arena)
     if !sdl_draw_runtime_allocate_core_storage(runtime, allocator) ||
-        !sdl_draw_runtime_allocate_custom_storage(runtime, allocator) {return false}
+        !sdl_draw_runtime_allocate_custom_storage(runtime, allocator) {
+        return false
+    }
     return true
 }
 
 // Create all GPU resources for one not-yet-published draw runtime candidate.
 sdl_draw_runtime_create_gpu_resources :: proc(
     candidate: ^Sdl_Draw_Runtime, device: ^sdl.GPUDevice,
-    paths: Sdl_Draw_Shader_Paths, sample_count: sdl.GPUSampleCount) -> bool {
+    paths: Sdl_Draw_Shader_Paths, sample_count: sdl.GPUSampleCount,
+    swapchain_format: sdl.GPUTextureFormat) -> bool {
     candidate^.colored_pipeline = sdl_draw_pipeline_create(device,
         paths.colored_vertex, paths.colored_fragment, false, sample_count)
     candidate^.textured_pipeline = sdl_draw_pipeline_create(device,
         paths.textured_vertex, paths.textured_fragment, true, sample_count)
+    candidate^.magnifier_pipeline = sdl_draw_magnifier_pipeline_create(
+        device, paths.magnifier_vertex, paths.magnifier_fragment, swapchain_format)
     candidate^.nearest_sampler = sdl_draw_sampler_create(device, .NEAREST)
     candidate^.linear_sampler = sdl_draw_sampler_create(device, .LINEAR)
     candidate^.vertex_buffer = sdl.CreateGPUBuffer(device, {
-        usage = {.VERTEX}, size = u32(size_of(Draw_Vertex) * DRAW_VERTEX_CAPACITY)})
+        usage = {.VERTEX},
+        size = u32(size_of(Draw_Vertex) * DRAW_VERTEX_CAPACITY),
+    })
     candidate^.index_buffer = sdl.CreateGPUBuffer(device, {
-        usage = {.INDEX}, size = u32(size_of(u32) * DRAW_INDEX_CAPACITY)})
+        usage = {.INDEX},
+        size = u32(size_of(u32) * DRAW_INDEX_CAPACITY),
+    })
     upload_size := size_of(Draw_Vertex) * DRAW_VERTEX_CAPACITY +
         size_of(u32) * DRAW_INDEX_CAPACITY
     candidate^.upload_buffer = sdl.CreateGPUTransferBuffer(device, {
-        usage = .UPLOAD, size = u32(upload_size)})
+        usage = .UPLOAD,
+        size = u32(upload_size),
+    })
     candidate^.texture_upload_buffer = sdl.CreateGPUTransferBuffer(device, {
-        usage = .UPLOAD, size = TEXTURE_UPLOAD_BYTE_CAPACITY})
+        usage = .UPLOAD,
+        size = TEXTURE_UPLOAD_BYTE_CAPACITY,
+    })
     return candidate^.colored_pipeline != nil && candidate^.textured_pipeline != nil &&
+        candidate^.magnifier_pipeline != nil &&
         candidate^.nearest_sampler != nil && candidate^.linear_sampler != nil &&
         candidate^.vertex_buffer != nil && candidate^.index_buffer != nil &&
         candidate^.upload_buffer != nil && candidate^.texture_upload_buffer != nil
@@ -416,7 +531,8 @@ sdl_draw_runtime_create_gpu_resources :: proc(
 sdl_draw_runtime_create :: proc(
     runtime: ^Sdl_Draw_Runtime, device: ^sdl.GPUDevice,
     paths: Sdl_Draw_Shader_Paths,
-    sample_count: sdl.GPUSampleCount) -> bool {
+    sample_count: sdl.GPUSampleCount,
+    swapchain_format: sdl.GPUTextureFormat) -> bool {
     if runtime == nil || device == nil {
        return false
     }
@@ -428,7 +544,7 @@ sdl_draw_runtime_create :: proc(
        return false
     }
     if !sdl_draw_runtime_create_gpu_resources(
-        &candidate, device, paths, sample_count) {
+        &candidate, device, paths, sample_count, swapchain_format) {
         return false
     }
     runtime^ = candidate
@@ -453,7 +569,11 @@ sdl_sampled_texture_create :: proc(
         num_levels = 1,
         sample_count = ._1,
     })
-    return {handle = handle, width = width, height = height}
+    return {
+        handle = handle,
+        width = width,
+        height = height,
+    }
 }
 
 // sdl_sampled_texture_release immediately releases one owner-held texture.
@@ -494,9 +614,11 @@ sdl_draw_tool_command_valid :: proc(
 sdl_draw_instanced_dust_command_valid :: proc(
     encoder: ^Draw_Encoder, command: Draw_Command) -> bool {
     if !encoder^.dust_instancing_enabled ||
-        command.index >= u32(encoder^.dust_draw_count) {return false}
+        command.index >= u32(encoder^.dust_draw_count) {
+        return false
+    }
     draw := encoder^.dust_draws[command.index]
-    return draw.texture != nil && draw.count > 0 &&
+    return (draw.texture != nil || draw.light) && draw.count > 0 &&
         draw.first + draw.count <= u32(encoder^.dust_instance_count)
 }
 
@@ -515,10 +637,14 @@ sdl_draw_expanded_dust_command_valid :: proc(
 sdl_draw_command_valid :: proc(
     encoder: ^Draw_Encoder, command: Draw_Command) -> bool {
     switch command.kind {
-    case .Batch:          return sdl_draw_batch_command_valid(encoder, command)
-    case .Tool:           return sdl_draw_tool_command_valid(encoder, command)
-    case .Dust_Instanced: return sdl_draw_instanced_dust_command_valid(encoder, command)
-    case .Dust_Expanded:  return sdl_draw_expanded_dust_command_valid(encoder, command)
+    case .Batch:
+        return sdl_draw_batch_command_valid(encoder, command)
+    case .Tool:
+        return sdl_draw_tool_command_valid(encoder, command)
+    case .Dust_Instanced:
+        return sdl_draw_instanced_dust_command_valid(encoder, command)
+    case .Dust_Expanded:
+        return sdl_draw_expanded_dust_command_valid(encoder, command)
     }
     return false
 }
@@ -597,7 +723,7 @@ sdl_draw_accumulate_statistics :: proc(
 // sdl_draw_upload_statistics calculates custom-stream upload counts and bytes.
 sdl_draw_upload_statistics :: proc(
     encoder: ^Draw_Encoder) -> Sdl_Draw_Upload_Statistics {
-    result := Sdl_Draw_Upload_Statistics{
+    result: Sdl_Draw_Upload_Statistics = {
         stroke_bytes = u32(
             encoder^.stroke_vertex_count * size_of(Stroke_Vertex)),
         dust_bytes = u32(
@@ -620,7 +746,7 @@ sdl_draw_record_statistics :: proc(
     runtime: ^Sdl_Draw_Runtime, encoder: ^Draw_Encoder,
     pipeline_bindings, vertex_bytes, index_bytes: u32) {
     upload := sdl_draw_upload_statistics(encoder)
-    frame := Sdl_Draw_Frame_Statistics{
+    frame: Sdl_Draw_Frame_Statistics = {
         vertices = u32(encoder^.vertex_count),
         indices = u32(encoder^.index_count),
         batches = u32(encoder^.batch_count),
@@ -658,13 +784,24 @@ sdl_draw_issue_buffer_uploads :: proc(
     vertex_bytes, index_bytes: u32) {
     if vertex_bytes > 0 {
         sdl.UploadToGPUBuffer(copy_pass,
-            {transfer_buffer = runtime^.upload_buffer},
-            {buffer = runtime^.vertex_buffer, size = vertex_bytes}, true)
+            {
+                transfer_buffer = runtime^.upload_buffer,
+            },
+            {
+                buffer = runtime^.vertex_buffer,
+                size = vertex_bytes,
+            }, true)
     }
     if index_bytes > 0 {
         sdl.UploadToGPUBuffer(copy_pass,
-            {transfer_buffer = runtime^.upload_buffer, offset = vertex_bytes},
-            {buffer = runtime^.index_buffer, size = index_bytes}, true)
+            {
+                transfer_buffer = runtime^.upload_buffer,
+                offset = vertex_bytes,
+            },
+            {
+                buffer = runtime^.index_buffer,
+                size = index_bytes,
+            }, true)
     }
     sdl.EndGPUCopyPass(copy_pass)
 }
@@ -837,7 +974,7 @@ sdl_draw_record_batch :: proc(
         if batch.sampler == .Linear {
            sampler = runtime^.linear_sampler
         }
-        binding := [1]sdl.GPUTextureSamplerBinding{{
+        binding: [1]sdl.GPUTextureSamplerBinding = {{
             texture = cast(^sdl.GPUTexture)batch.texture,
             sampler = sampler,
         }}
@@ -850,7 +987,7 @@ sdl_draw_record_batch :: proc(
 // sdl_draw_push_2d_uniform restores the viewport cbuffer after a custom draw.
 sdl_draw_push_2d_uniform :: proc(
     command_buffer: ^sdl.GPUCommandBuffer, encoder: ^Draw_Encoder) {
-    viewport_uniform := [4]f32{
+    viewport_uniform: [4]f32 = {
         encoder^.logical_extent.x, encoder^.logical_extent.y, 0, 0}
     sdl.PushGPUVertexUniformData(
         command_buffer, 0, raw_data(viewport_uniform[:]), size_of(viewport_uniform))
@@ -859,8 +996,12 @@ sdl_draw_push_2d_uniform :: proc(
 // sdl_draw_bind_2d_buffers restores the core vertex and index bindings.
 sdl_draw_bind_2d_buffers :: proc(
     runtime: ^Sdl_Draw_Runtime, pass: ^sdl.GPURenderPass) {
-    vertex_binding := [1]sdl.GPUBufferBinding{{buffer = runtime^.vertex_buffer}}
-    index_binding := sdl.GPUBufferBinding{buffer = runtime^.index_buffer}
+    vertex_binding: [1]sdl.GPUBufferBinding = {{
+        buffer = runtime^.vertex_buffer,
+    }}
+    index_binding: sdl.GPUBufferBinding = {
+        buffer = runtime^.index_buffer,
+    }
     sdl.BindGPUVertexBuffers(pass, 0, raw_data(vertex_binding[:]), 1)
     sdl.BindGPUIndexBuffer(pass, index_binding, ._32BIT)
 }
@@ -912,15 +1053,28 @@ sdl_draw_record_expanded_dust_command :: proc(
 sdl_draw_record_commands :: proc(
     runtime: ^Sdl_Draw_Runtime, encoder: ^Draw_Encoder,
     command_buffer: ^sdl.GPUCommandBuffer, pass: ^sdl.GPURenderPass) {
-    ctx := Sdl_Draw_Record_Context{runtime, encoder, command_buffer, pass}
-    state := Sdl_Draw_Command_State{active_kind = .Batch}
+    ctx: Sdl_Draw_Record_Context = {
+        runtime,
+        encoder,
+        command_buffer,
+        pass,
+    }
+    state: Sdl_Draw_Command_State = {
+        active_kind = .Batch,
+    }
     for command in encoder^.commands[:encoder^.command_count] {
         switch command.kind {
-        case .Batch: sdl_draw_record_batch_command(ctx, &state, command)
-        case .Tool: sdl_draw_record_tool_command(ctx, &state, command)
+        case .Batch:
+            sdl_draw_record_batch_command(ctx, &state, command)
+        case .Tool:
+            sdl_draw_record_tool_command(ctx, &state, command)
         case .Dust_Instanced:
-            sdl_dust_record_instanced(runtime, command_buffer, pass,
-                &encoder^.dust_draws[command.index])
+            draw := &encoder^.dust_draws[command.index]
+            if draw^.light {
+                sdl_dust_record_light(runtime, command_buffer, pass, draw)
+            } else {
+                sdl_dust_record_instanced(runtime, command_buffer, pass, draw)
+            }
         case .Dust_Expanded:
             sdl_draw_record_expanded_dust_command(ctx, &state, command)
         }
@@ -935,7 +1089,7 @@ sdl_draw_record_scene :: proc(
     encoder: ^Draw_Encoder, command_buffer: ^sdl.GPUCommandBuffer,
     clear_color: sdl.FColor) -> bool {
     sdl_draw_push_2d_uniform(command_buffer, encoder)
-    target := [1]sdl.GPUColorTargetInfo{
+    target: [1]sdl.GPUColorTargetInfo = {
         sdl_scene_color_target_info(platform, clear_color)}
     pass := sdl.BeginGPURenderPass(
         command_buffer, raw_data(target[:]), len(target), nil)
@@ -944,8 +1098,11 @@ sdl_draw_record_scene :: proc(
     }
     sdl_draw_bind_2d_buffers(runtime, pass)
     sdl.SetGPUViewport(pass, {
-        w = f32(platform^.scene_width), h = f32(platform^.scene_height),
-        min_depth = 0, max_depth = 1})
+        w = f32(platform^.scene_width),
+        h = f32(platform^.scene_height),
+        min_depth = 0,
+        max_depth = 1,
+    })
     sdl_draw_record_commands(runtime, encoder, command_buffer, pass)
     sdl.EndGPURenderPass(pass)
     return true
@@ -963,9 +1120,38 @@ sdl_draw_prepare_submission :: proc(
         !sdl_stroke_upload(runtime, encoder, platform^.device,
             submission.command_buffer) ||
         !sdl_dust_upload(runtime, encoder, platform^.device,
-            submission.command_buffer) {return false}
+            submission.command_buffer) {
+        return false
+    }
     return sdl_draw_record_scene(platform, runtime, encoder,
         submission.command_buffer, submission.clear_color)
+}
+
+// Replay prepared world commands into temporary targets without rerunning scene policy.
+// Targets match the scene extent so projection, scissors and MSAA remain identical.
+sdl_draw_record_world_capture :: proc(
+    platform: ^Sdl_Platform, runtime: ^Sdl_Draw_Runtime,
+    encoder: ^Draw_Encoder, submission: Sdl_Draw_Submission) {
+    capture := &platform.world_capture
+    if !capture.requested {
+        return
+    }
+    capture.targets = sdl_scene_targets_create(platform.device,
+        platform.scene_width, platform.scene_height, platform.sample_count)
+    if capture.targets.scene == nil {
+        log.error("png_capture_target_failed")
+        return
+    }
+    source := platform^
+    source.scene_target = capture.targets.scene
+    source.multisample_target = capture.targets.multisample
+    world := encoder^
+    world.command_count = encoder.world_command_count
+    capture.ready = sdl_draw_record_scene(&source, runtime, &world,
+        submission.command_buffer, submission.clear_color)
+    if !capture.ready {
+        log.error("png_capture_render_failed")
+    }
 }
 
 // sdl_draw_pipeline_binding_count counts ordered native state transitions.
@@ -988,7 +1174,76 @@ sdl_draw_pipeline_binding_count :: proc(encoder: ^Draw_Encoder) -> u32 {
     return count
 }
 
-// sdl_draw_submit uploads, renders, blits, and submits one eligible frame.
+// Prepare the fullscreen fragment uniforms in swapchain pixel coordinates.
+sdl_draw_magnifier_uniforms :: proc(
+    platform: ^Sdl_Platform,
+    image: Sdl_Swapchain_Image,
+    magnifier: Sdl_Magnifier_Presentation) -> [12]f32 {
+    scale_x := f32(image.width) / f32(platform^.metrics.logical_width)
+    scale_y := f32(image.height) / f32(platform^.metrics.logical_height)
+    scale := min(scale_x, scale_y)
+    return {
+        magnifier.lens_x * scale_x,
+        magnifier.lens_y * scale_y,
+        magnifier.lens_width * scale_x,
+        magnifier.lens_height * scale_y,
+        magnifier.source_x * scale_x,
+        magnifier.source_y * scale_y,
+        f32(image.width),
+        f32(image.height),
+        magnifier.zoom,
+        12 * scale,
+        3 * scale,
+        2 * scale,
+    }
+}
+
+// Render one fullscreen sampling pass with the lens composed over the resolved scene.
+sdl_draw_compose_magnifier :: proc(
+    platform: ^Sdl_Platform,
+    runtime: ^Sdl_Draw_Runtime,
+    command_buffer: ^sdl.GPUCommandBuffer,
+    image: Sdl_Swapchain_Image,
+    magnifier: Sdl_Magnifier_Presentation) -> bool {
+    target: [1]sdl.GPUColorTargetInfo = {
+        {
+            texture = image.texture,
+            load_op = .DONT_CARE,
+            store_op = .STORE,
+        },
+    }
+    pass := sdl.BeginGPURenderPass(
+        command_buffer, raw_data(target[:]), len(target), nil)
+    if pass == nil {
+        return false
+    }
+    sdl.BindGPUGraphicsPipeline(pass, runtime^.magnifier_pipeline)
+    bindings: [2]sdl.GPUTextureSamplerBinding = {
+        {
+            texture = platform^.scene_target,
+            sampler = runtime^.nearest_sampler,
+        },
+        {
+            texture = platform^.scene_target,
+            sampler = runtime^.linear_sampler,
+        },
+    }
+    sdl.BindGPUFragmentSamplers(pass, 0, raw_data(bindings[:]), len(bindings))
+    uniforms := sdl_draw_magnifier_uniforms(platform, image, magnifier)
+    sdl.PushGPUFragmentUniformData(
+        command_buffer, 0, raw_data(uniforms[:]), size_of(uniforms))
+    sdl.SetGPUViewport(pass, {
+        w = f32(image.width),
+        h = f32(image.height),
+        min_depth = 0,
+        max_depth = 1,
+    })
+    sdl.DrawGPUPrimitives(pass, 3, 1, 0, 0)
+    sdl.EndGPURenderPass(pass)
+    return true
+}
+
+// sdl_draw_submit uploads, renders, and submits one eligible frame.
 sdl_draw_submit :: proc(
     platform: ^Sdl_Platform, runtime: ^Sdl_Draw_Runtime,
     encoder: ^Draw_Encoder, submission: Sdl_Draw_Submission) -> bool {
@@ -997,14 +1252,31 @@ sdl_draw_submit :: proc(
         sdl_draw_discard_texture_operations(runtime, platform^.device)
         return false
     }
-    sdl.BlitGPUTexture(submission.command_buffer, {
-        source = {texture = platform^.scene_target,
-            w = platform^.scene_width, h = platform^.scene_height},
-        destination = {texture = submission.image.texture,
-            w = submission.image.width, h = submission.image.height},
-        load_op = .DONT_CARE,
-        filter = .NEAREST,
-    })
+    sdl_draw_record_world_capture(platform, runtime, encoder, submission)
+    if submission.magnifier.visible {
+        if !sdl_draw_compose_magnifier(
+            platform, runtime, submission.command_buffer,
+            submission.image, submission.magnifier) {
+            _ = sdl.CancelGPUCommandBuffer(submission.command_buffer)
+            sdl_draw_discard_texture_operations(runtime, platform^.device)
+            return false
+        }
+    } else {
+        sdl.BlitGPUTexture(submission.command_buffer, {
+            source = {
+                texture = platform^.scene_target,
+                w = platform^.scene_width,
+                h = platform^.scene_height,
+            },
+            destination = {
+                texture = submission.image.texture,
+                w = submission.image.width,
+                h = submission.image.height,
+            },
+            load_op = .DONT_CARE,
+            filter = .NEAREST,
+        })
+    }
     if !sdl.SubmitGPUCommandBuffer(submission.command_buffer) {
         sdl_draw_discard_texture_operations(runtime, platform^.device)
         return false

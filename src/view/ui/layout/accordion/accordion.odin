@@ -53,18 +53,31 @@ Accordion_Context :: struct {
     font_resolver: view_font.Font_Resolver,
     transition: ^viewmodel.Ui_Accordion_Transition,
     reduce_motion: bool,
+    text_size_percent: int,
+    control_size_percent: int,
+}
+
+// accordion_control_scale shares the global policy used by other controls.
+accordion_control_scale :: #force_inline proc(ctx: Accordion_Context) -> f32 {
+    return theme.ui_control_size_scale(ctx.control_size_percent)
 }
 
 // accordion_semantic_id returns the stable identity for one section header.
 accordion_semantic_id :: #force_inline proc(
     section: viewmodel.Ui_Accordion_Section) -> viewmodel.Ui_Node_Id {
-    return {domain = .Accordion, local_id = u64(section) + 1}
+    return {
+        domain = .Accordion,
+        local_id = u64(section) + 1,
+    }
 }
 
 // accordion_panel_semantic_id returns the stable identity for one section panel.
 accordion_panel_semantic_id :: #force_inline proc(
     section: viewmodel.Ui_Accordion_Section) -> viewmodel.Ui_Node_Id {
-    return {domain = .Accordion, local_id = u64(section) + 101}
+    return {
+        domain = .Accordion,
+        local_id = u64(section) + 101,
+    }
 }
 
 // register_accordion_header publishes one operable header in visual order.
@@ -76,7 +89,7 @@ register_accordion_header :: proc(
     order: int) -> viewmodel.Ui_Node_Id {
     id := accordion_semantic_id(descriptor.section)
     controls: viewmodel.Ui_Node_Id
-    states := viewmodel.Ui_Node_State{
+    states: viewmodel.Ui_Node_State = {
         .Visible, .Enabled, .Focusable, .Tab_Stop}
     if descriptor.section == active {
         states += {.Selected, .Expanded}
@@ -89,7 +102,7 @@ register_accordion_header :: proc(
         states = states,
         actions = {.Focus, .Activate, .Expand},
         region = .Accordion_Headers,
-        traversal_order = u16(order),
+        traversal_order = u32(order),
         bounds = geometry.Rectangle(rect),
         clip_bounds = geometry.Rectangle(ctx.panel),
         label = descriptor.label,
@@ -108,9 +121,13 @@ register_accordion_panel :: proc(
         clip = geometry.Rectangle(ctx.transition^.clips[int(descriptor.section)])
     }
     _ = uisemantics.semantic_register_control(ctx.semantic_focus, {
-        id = id, role = .Panel, states = {.Visible, .Enabled},
-        region = .Accordion_Content, bounds = geometry.Rectangle(rect),
-        clip_bounds = geometry.Rectangle(clip), label = descriptor.label,
+        id = id,
+        role = .Panel,
+        states = {.Visible, .Enabled},
+        region = .Accordion_Content,
+        bounds = geometry.Rectangle(rect),
+        clip_bounds = geometry.Rectangle(clip),
+        label = descriptor.label,
     })
     if ctx.semantic_focus != nil {
         ctx.semantic_focus^.staging_accordion_parent = id
@@ -124,9 +141,18 @@ accordion_landscape_sections :: proc(
     labels: [3]string = {}) -> Accordion_Section_Set {
     return {
         items = {
-            {section = .Library, label = labels[0]},
-            {section = .Save_Gif, label = labels[1]},
-            {section = .Settings, label = labels[2]},
+            {
+                section = .Library,
+                label = labels[0],
+            },
+            {
+                section = .Save_Gif,
+                label = labels[1],
+            },
+            {
+                section = .Settings,
+                label = labels[2],
+            },
             {},
         },
         count = 3,
@@ -139,7 +165,10 @@ accordion_portrait_sections :: proc(
     utilities := accordion_landscape_sections(labels)
     return {
         items = {
-            {section = .View, label = title},
+            {
+                section = .View,
+                label = title,
+            },
             utilities.items[0],
             utilities.items[1],
             utilities.items[2],
@@ -175,21 +204,24 @@ accordion_section_index :: proc(
 accordion_layout :: proc(
     panel: geometry.Rectangle,
     sections: Accordion_Section_Set,
-    active: viewmodel.Ui_Accordion_Section) -> Accordion_Layout {
+    active: viewmodel.Ui_Accordion_Section,
+    scale := f32(1)) -> Accordion_Layout {
     inner := panel
-    inner.x += theme.ACCORDION_PANEL_INSET
-    inner.y += theme.ACCORDION_PANEL_INSET
-    inner.width = max(f32(0), inner.width - theme.ACCORDION_PANEL_INSET * 2)
-    inner.height = max(f32(0), inner.height - theme.ACCORDION_PANEL_INSET * 2)
+    inset := theme.ACCORDION_PANEL_INSET * scale
+    header_height := theme.ACCORDION_HEADER_HEIGHT * scale
+    inner.x += inset
+    inner.y += inset
+    inner.width = max(f32(0), inner.width - inset * 2)
+    inner.height = max(f32(0), inner.height - inset * 2)
     content_height := max(
-        inner.height - theme.ACCORDION_HEADER_HEIGHT * f32(sections.count), 0)
-    result := Accordion_Layout{}
+        inner.height - header_height * f32(sections.count), 0)
+    result: Accordion_Layout = {}
     cursor_y := inner.y
     active_index := accordion_section_index(sections, active)
     for section_index in 0..<sections.count {
         result.headers[section_index] = {
-            inner.x, cursor_y, inner.width, theme.ACCORDION_HEADER_HEIGHT}
-        cursor_y += theme.ACCORDION_HEADER_HEIGHT
+            inner.x, cursor_y, inner.width, header_height}
+        cursor_y += header_height
         if section_index == active_index {
             result.content = {inner.x, cursor_y, inner.width, content_height}
             result.contents[int(active)] = result.content
@@ -212,8 +244,10 @@ accordion_transition_sample :: proc(
         progress = 1
     }
     remaining := 1 - interface_motion_ease(transition^.start_seconds, now_seconds)
-    height := max(f32(0), transition^.panel.height - theme.ACCORDION_PANEL_INSET * 2 -
-        theme.ACCORDION_HEADER_HEIGHT * f32(transition^.section_count))
+    height := max(f32(0), transition^.panel.height -
+        theme.ACCORDION_PANEL_INSET * transition^.scale * 2 -
+        theme.ACCORDION_HEADER_HEIGHT * transition^.scale *
+        f32(transition^.section_count))
     transition^.heights = {}
     transferred: f32
     for start_height, index in transition^.start_heights {
@@ -236,42 +270,48 @@ interface_motion_ease :: proc(start_seconds, now_seconds: f64) -> f32 {
 }
 
 // ui_reduced_motion combines explicit interface intent with independent platform policy.
-ui_reduced_motion :: proc(runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> bool {
-    return runtime^.settings_preferences.interface.reduce_motion ||
-        runtime^.platform_reduce_motion
+ui_reduced_motion :: #force_inline proc(
+    user_reduce_motion, platform_reduce_motion: bool) -> bool {
+    return user_reduce_motion || platform_reduce_motion
 }
 
 // accordion_transition_settle assigns the entire available height without animation.
 accordion_transition_settle :: proc(
     transition: ^viewmodel.Ui_Accordion_Transition, panel: geometry.Rectangle,
-    sections: Accordion_Section_Set, selected: viewmodel.Ui_Accordion_Section) {
+    sections: Accordion_Section_Set, selected: viewmodel.Ui_Accordion_Section,
+    scale := f32(1)) {
     transition^ = {
-        initialized = true, panel = geometry.Rectangle(panel),
-        section_count = sections.count, selected = selected,
+        initialized = true,
+        panel = geometry.Rectangle(panel),
+        section_count = sections.count,
+        scale = scale,
+        selected = selected,
     }
     transition^.heights[int(selected)] = max(f32(0),
-        panel.height - theme.ACCORDION_PANEL_INSET * 2 -
-        theme.ACCORDION_HEADER_HEIGHT * f32(sections.count))
+        panel.height - theme.ACCORDION_PANEL_INSET * scale * 2 -
+        theme.ACCORDION_HEADER_HEIGHT * scale * f32(sections.count))
 }
 
 // accordion_visual_layout separates full-size child layout from bounded reveal clips.
 accordion_visual_layout :: proc(
     panel: geometry.Rectangle, sections: Accordion_Section_Set,
     transition: ^viewmodel.Ui_Accordion_Transition) -> Accordion_Layout {
-    inner := geometry.Rectangle{panel.x + theme.ACCORDION_PANEL_INSET,
-        panel.y + theme.ACCORDION_PANEL_INSET,
-        max(f32(0), panel.width - theme.ACCORDION_PANEL_INSET * 2),
-        max(f32(0), panel.height - theme.ACCORDION_PANEL_INSET * 2)}
+    inset := theme.ACCORDION_PANEL_INSET * transition^.scale
+    header_height := theme.ACCORDION_HEADER_HEIGHT * transition^.scale
+    inner: geometry.Rectangle = {panel.x + inset,
+        panel.y + inset,
+        max(f32(0), panel.width - inset * 2),
+        max(f32(0), panel.height - inset * 2)}
     content_height := max(f32(0),
-        inner.height - theme.ACCORDION_HEADER_HEIGHT * f32(sections.count))
+        inner.height - header_height * f32(sections.count))
     result: Accordion_Layout
     cursor_y := inner.y
     for index in 0..<sections.count {
         descriptor := sections.items[index]
         section := int(descriptor.section)
         result.headers[index] = {
-            inner.x, cursor_y, inner.width, theme.ACCORDION_HEADER_HEIGHT}
-        cursor_y += theme.ACCORDION_HEADER_HEIGHT
+            inner.x, cursor_y, inner.width, header_height}
+        cursor_y += header_height
         result.contents[section] = {inner.x, cursor_y, inner.width, content_height}
         result.clips[section] = {
             inner.x, cursor_y, inner.width, transition^.heights[section]}
@@ -290,12 +330,14 @@ accordion_transition_layout :: proc(
     ctx: Accordion_Context, sections: Accordion_Section_Set,
     selected: viewmodel.Ui_Accordion_Section) -> Accordion_Layout {
     transition := ctx.transition
+    scale := accordion_control_scale(ctx)
     if transition == nil {
-        return accordion_layout(ctx.panel, sections, selected)
+        return accordion_layout(ctx.panel, sections, selected, scale)
     }
     if !transition^.initialized || transition^.panel != geometry.Rectangle(ctx.panel) ||
-        transition^.section_count != sections.count || ctx.reduce_motion {
-        accordion_transition_settle(transition, ctx.panel, sections, selected)
+        transition^.section_count != sections.count ||
+        transition^.scale != scale || ctx.reduce_motion {
+        accordion_transition_settle(transition, ctx.panel, sections, selected, scale)
     } else {
         accordion_transition_sample(transition, ctx.mouse_input.sample_time_seconds)
         if transition^.selected != selected {
@@ -310,24 +352,26 @@ accordion_transition_layout :: proc(
 
 // accordion_content_rect returns prepared child geometry, falling back before first frame.
 accordion_content_rect :: proc(
-    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    layout: ^viewmodel.Ui_Layout_State,
     section: viewmodel.Ui_Accordion_Section) -> geometry.Rectangle {
-    if runtime^.accordion_transition.initialized {
-        return geometry.Rectangle(runtime^.accordion_transition.contents[int(section)])
+    if layout^.accordion_transition.initialized {
+        return geometry.Rectangle(
+            layout^.accordion_transition.contents[int(section)])
     }
-    sections := accordion_section_descriptors(runtime^.current_layout_mode, "")
+    sections := accordion_section_descriptors(layout^.current_layout_mode, "")
     return accordion_layout(
-        geometry.Rectangle(runtime^.ui_regions.accordion_rect), sections, section).content
+        geometry.Rectangle(layout^.ui_regions.accordion_rect), sections, section).content
 }
 
 // accordion_content_clip exposes only the visible part of a selected child's layout.
 accordion_content_clip :: proc(
-    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    layout: ^viewmodel.Ui_Layout_State,
     section: viewmodel.Ui_Accordion_Section) -> geometry.Rectangle {
-    if runtime^.accordion_transition.initialized {
-        return geometry.Rectangle(runtime^.accordion_transition.clips[int(section)])
+    if layout^.accordion_transition.initialized {
+        return geometry.Rectangle(
+            layout^.accordion_transition.clips[int(section)])
     }
-    return accordion_content_rect(runtime, section)
+    return accordion_content_rect(layout, section)
 }
 
 // Build one full-width accordion header button.
@@ -335,7 +379,7 @@ accordion_header_params :: proc(
     ctx: Accordion_Context,
     descriptor: Accordion_Section_Descriptor,
     rect: geometry.Rectangle,
-    order: u16) -> uiwidgets.Text_Button_Params {
+    order: u32) -> uiwidgets.Text_Button_Params {
     id := accordion_semantic_id(descriptor.section)
     return {
         id = ACCORDION_HEADER_ID_BASE + int(descriptor.section),
@@ -355,7 +399,8 @@ accordion_header_params :: proc(
             region = .Accordion_Headers,
             traversal_order = order,
             clip_bounds = geometry.Rectangle(ctx.panel),
-            label = descriptor.label, value = descriptor.accessible_value,
+            label = descriptor.label,
+            value = descriptor.accessible_value,
         },
     }
 }
@@ -381,7 +426,7 @@ prepare_accordion_header_interactions :: proc(
         result^.headers[section_index] = uiwidgets.update_text_button(
             accordion_header_params(
                 ctx, descriptor, result^.layout.headers[section_index],
-                u16(section_index)),
+                u32(section_index)),
             ctx.press_owner)
         id := accordion_semantic_id(descriptor.section)
         if result^.headers[section_index].action.activated ||
@@ -414,7 +459,7 @@ prepare_accordion :: proc(
     active: ^viewmodel.Ui_Accordion_Section) -> Accordion_Preparation {
     active_index := accordion_section_index(sections, active^)
     active^ = sections.items[active_index].section
-    result := Accordion_Preparation{
+    result: Accordion_Preparation = {
         sections = sections,
         layout = accordion_transition_layout(ctx, sections, active^),
     }

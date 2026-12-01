@@ -1,8 +1,8 @@
 package uiaccessibility
 
 import native "../../native"
+import native_accessibility "../../native/accessibility"
 import accessibility "../../../accessibility"
-import core "../../../core"
 import uuid "core:encoding/uuid"
 import log "core:log"
 import viewmodel "../model"
@@ -52,13 +52,20 @@ accessibility_tree_focus_owner :: proc(
 accessibility_primary_command_kind :: proc(
     kind: native.Sdl_Accessibility_Action_Kind) -> viewmodel.Ui_Focus_Command_Kind {
     #partial switch kind {
-    case .Focus: return .Focus
-    case .Activate: return .Activate
-    case .Toggle: return .Toggle
-    case .Increment: return .Increment
-    case .Decrement: return .Decrement
-    case .Set_Value: return .Set_Value
-    case: return .None
+    case .Focus:
+        return .Focus
+    case .Activate:
+        return .Activate
+    case .Toggle:
+        return .Toggle
+    case .Increment:
+        return .Increment
+    case .Decrement:
+        return .Decrement
+    case .Set_Value:
+        return .Set_Value
+    case:
+        return .None
     }
 }
 
@@ -66,15 +73,24 @@ accessibility_primary_command_kind :: proc(
 accessibility_extended_command_kind :: proc(
     kind: native.Sdl_Accessibility_Action_Kind) -> viewmodel.Ui_Focus_Command_Kind {
     #partial switch kind {
-    case .Replace_Selected_Text: return .Replace_Selected_Text
-    case .Replace_Text: return .Replace_Text
-    case .Set_Text_Selection: return .Set_Text_Selection
-    case .Select: return .Select
-    case .Expand: return .Expand
-    case .Collapse: return .Collapse
-    case .Scroll: return .Scroll_Page
-    case .Set_Scroll_Value: return .Set_Scroll_Value
-    case .Show_Context_Menu: return .Show_Context_Menu
+    case .Replace_Selected_Text:
+        return .Replace_Selected_Text
+    case .Replace_Text:
+        return .Replace_Text
+    case .Set_Text_Selection:
+        return .Set_Text_Selection
+    case .Select:
+        return .Select
+    case .Expand:
+        return .Expand
+    case .Collapse:
+        return .Collapse
+    case .Scroll:
+        return .Scroll_Page
+    case .Set_Scroll_Value:
+        return .Set_Scroll_Value
+    case .Show_Context_Menu:
+        return .Show_Context_Menu
     }
     return .None
 }
@@ -91,16 +107,16 @@ accessibility_command_kind :: proc(
 
 // apply_accessibility_action converges one validated request with its UI owner.
 apply_accessibility_action :: proc(
-    state: ^core.Euclid_General_State, action: ^native.Sdl_Accessibility_Action) {
+    semantic: ^viewmodel.Ui_Semantic_Focus_State,
+    action: ^native.Sdl_Accessibility_Action) {
     identity := action^.identity
-    target := viewmodel.Ui_Node_Id{
+    target: viewmodel.Ui_Node_Id = {
         domain = cast(viewmodel.Ui_Node_Domain)identity.owner_domain,
         local_id = identity.local_id,
         stable_id = cast(uuid.Identifier)identity.stable_uuid,
         generation = identity.generation,
     }
     kind := accessibility_command_kind(action^.kind)
-    semantic := state^.ui_runtime.semantic_focus
     if kind == .Focus {
         target = accessibility_tree_focus_owner(semantic, target)
     }
@@ -121,7 +137,8 @@ apply_accessibility_action :: proc(
 
 // drain_accessibility_actions converges validated native requests with UI commands.
 drain_accessibility_actions :: proc(
-    state: ^core.Euclid_General_State, platform: ^native.Sdl_Platform) {
+    semantic: ^viewmodel.Ui_Semantic_Focus_State,
+    platform: ^native.Sdl_Platform) {
     for {
         action: native.Sdl_Accessibility_Action
         status := native.sdl_platform_drain_accessibility_action(platform, &action)
@@ -131,7 +148,7 @@ drain_accessibility_actions :: proc(
         if status != .Ok {
             continue
         }
-        apply_accessibility_action(state, &action)
+        apply_accessibility_action(semantic, &action)
     }
 }
 
@@ -151,15 +168,24 @@ accessibility_button_bounds :: proc(
 accessibility_ordinary_publication_role :: proc(
     role: viewmodel.Ui_Node_Role) -> (accessibility.Publication_Role, bool) {
     #partial switch role {
-    case .Button: return .Button, true
-    case .Checkbox: return .Checkbox, true
-    case .Slider: return .Slider, true
-    case .Accordion_Header: return .Accordion_Header, true
-    case .Panel: return .Panel, true
-    case .Status: return .Status, true
-    case .Menu: return .Menu, true
-    case .Menu_Item: return .Menu_Item, true
-    case: return {}, false
+    case .Button:
+        return .Button, true
+    case .Checkbox:
+        return .Checkbox, true
+    case .Slider:
+        return .Slider, true
+    case .Accordion_Header:
+        return .Accordion_Header, true
+    case .Panel:
+        return .Panel, true
+    case .Status:
+        return .Status, true
+    case .Menu:
+        return .Menu, true
+    case .Menu_Item:
+        return .Menu_Item, true
+    case:
+        return {}, false
     }
 }
 
@@ -167,11 +193,16 @@ accessibility_ordinary_publication_role :: proc(
 accessibility_composite_publication_role :: proc(
     role: viewmodel.Ui_Node_Role) -> (accessibility.Publication_Role, bool) {
     #partial switch role {
-    case .Input: return .Search_Input, true
-    case .Text_Run: return .Text_Run, true
-    case .Tree: return .Tree, true
-    case .Tree_Item: return .Tree_Item, true
-    case .Document, .Terminal: return .Panel, true
+    case .Input:
+        return .Search_Input, true
+    case .Text_Run:
+        return .Text_Run, true
+    case .Tree:
+        return .Tree, true
+    case .Tree_Item:
+        return .Tree_Item, true
+    case .Document, .Terminal:
+        return .Panel, true
     case .Surface:
     }
     return {}, false
@@ -257,10 +288,12 @@ accessibility_pane_record :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     node: viewmodel.Ui_Semantic_Node) -> accessibility.Control_Publication_Input {
     return {
-        role = .Panel, bounds = accessibility_button_bounds(node),
+        role = .Panel,
+        bounds = accessibility_button_bounds(node),
         label = uisemantics.semantic_node_text(
             snapshot, node.label_offset, node.label_length),
-        enabled = .Enabled in node.states, focusable = .Focusable in node.states,
+        enabled = .Enabled in node.states,
+        focusable = .Focusable in node.states,
         focused = semantic^.logical_focus == node.id,
         actions = {.Focus, .Show_Context_Menu},
     }
@@ -275,7 +308,7 @@ accessibility_control_record :: proc(
     if node.role == .Document || node.role == .Terminal {
         return accessibility_pane_record(semantic, snapshot, node)
     }
-    record := accessibility.Control_Publication_Input{
+    record: accessibility.Control_Publication_Input = {
         role = role,
         bounds = accessibility_button_bounds(node),
         label = uisemantics.semantic_node_text(
@@ -321,33 +354,59 @@ accessibility_control_input :: proc(
     }
 }
 
-// publish_accessibility_controls projects all committed ordinary controls.
-publish_accessibility_controls :: proc(
-    state: ^core.Euclid_General_State, platform: ^native.Sdl_Platform) {
-    semantic := state^.ui_runtime.semantic_focus
+// accessibility_project_controls borrows native-owner workspace for the committed projection.
+accessibility_project_controls :: proc(
+    semantic: ^viewmodel.Ui_Semantic_Focus_State,
+    owner: ^native_accessibility.Adapter) -> (
+        []native.Sdl_Accessibility_Control_Input, bool) {
     snapshot := uisemantics.semantic_snapshot(semantic)
-    root_bounds := accessibility.Bounds{0, 0,
-        f64(platform^.metrics.logical_width), f64(platform^.metrics.logical_height)}
-    controls: [accessibility.CONTROL_NODE_CAPACITY]native.Sdl_Accessibility_Control_Input
-    control_count := 0
+    if snapshot == nil {
+        return nil, false
+    }
+    count := 0
+    for node in snapshot^.nodes[:snapshot^.node_count] {
+        _, supported := accessibility_publication_role(node.role)
+        if supported && .Visible in node.states {
+            count += 1
+        }
+    }
+    controls, ok := native_accessibility.adapter_projection_workspace(owner, count)
+    if !ok {
+        return nil, false
+    }
+    index := 0
     for node in snapshot^.nodes[:snapshot^.node_count] {
         role, supported := accessibility_publication_role(node.role)
         if !supported || .Visible not_in node.states {
             continue
         }
-        if control_count >= len(controls) {
-            log.warn("accessibility_control_capacity_exceeded")
-            return
-        }
-        controls[control_count] = accessibility_control_input(
-            semantic, snapshot, node, role)
-        control_count += 1
+        controls[index] = accessibility_control_input(semantic, snapshot, node, role)
+        index += 1
     }
-    if !native.sdl_platform_publish_accessibility_controls(platform, {
+    return controls, true
+}
+
+// publish_accessibility_controls projects all committed controls without fixed staging limits.
+publish_accessibility_controls :: proc(
+    semantic: ^viewmodel.Ui_Semantic_Focus_State,
+    platform: ^native.Sdl_Platform) {
+    if platform == nil {
+        return
+    }
+    controls, ready := accessibility_project_controls(semantic, &platform^.accessibility)
+    if !ready {
+        log.warn("accessibility_control_workspace_failed")
+        return
+    }
+    defer native_accessibility.adapter_projection_release(&platform^.accessibility)
+    root_bounds: accessibility.Bounds = {0, 0,
+        f64(platform^.metrics.logical_width), f64(platform^.metrics.logical_height)}
+    if !native.sdl_platform_publish_accessibility_controls(platform,
+        {
             root_bounds = root_bounds,
             bounds_scale = f64(platform^.metrics.display_scale),
             window_focused = semantic^.window_focused,
-            controls = controls[:control_count],
+            controls = controls,
         }) {
         log.warn("accessibility_control_publication_failed")
     }

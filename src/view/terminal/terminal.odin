@@ -44,23 +44,14 @@ TERMINAL_CURSOR_TEXT_COLOR :: color.Color_RGBA8{36, 5, 16, 255}
 // Prompt colors distinguish Julia's four input modes.
 TERMINAL_PROMPT_COLOR :: color.Color_RGBA8{0x38, 0x98, 0x26, 0xFF}
 TERMINAL_HELP_PROMPT_COLOR :: color.Color_RGBA8{0xD4, 0xB0, 0x06, 0xFF}
-TERMINAL_PKG_PROMPT_COLOR :: color.Color_RGBA8{0x40, 0x63, 0xD8, 0xFF}
-TERMINAL_SHELL_PROMPT_COLOR :: color.Color_RGBA8{0xCB, 0x3C, 0x33, 0xFF}
+TERMINAL_PKG_PROMPT_COLOR :: color.Color_RGBA8{0x83, 0x9A, 0xE6, 0xFF}
+TERMINAL_SHELL_PROMPT_COLOR :: color.Color_RGBA8{0xDD, 0x80, 0x7A, 0xFF}
 
 // Muted foreground used for noncommitted inline completion insertion.
-TERMINAL_COMPLETION_PREVIEW_COLOR :: color.Color_RGBA8{0x59, 0x59, 0x59, 0xFF}
-
-// Termhist history-entry tags recording which prompt mode submitted a line.
-TERMINAL_HISTORY_TAG_NORMAL :: 0
-TERMINAL_HISTORY_TAG_HELP :: 1
-TERMINAL_HISTORY_TAG_PKG :: 2
-TERMINAL_HISTORY_TAG_SHELL :: 3
+TERMINAL_COMPLETION_PREVIEW_COLOR :: color.Color_RGBA8{0x84, 0x84, 0x84, 0xFF}
 
 // Initial byte capacity of termhist's recyclable editable text storage.
 TERMINAL_INITIAL_TEXT_CAPACITY :: 128
-
-// Initial command-entry capacity of termhist history storage.
-TERMINAL_INITIAL_HISTORY_CAPACITY :: 64
 
 // Initial primary and alternate terminal viewport width in character cells.
 TERMINAL_GRID_COLUMNS :: 128
@@ -70,8 +61,14 @@ TERMINAL_GRID_ROWS :: 34
 
 // Inclusive terminal geometry policy used for viewport-derived candidates.
 TERMINAL_DIMENSION_LIMITS :: protocol.Terminal_Dimension_Limits{
-    minimum = {columns = 20, rows = 4},
-    maximum = {columns = 256, rows = 128},
+    minimum = {
+        columns = 20,
+        rows = 4,
+    },
+    maximum = {
+        columns = 256,
+        rows = 128,
+    },
 }
 
 TERMINAL_SYNCHRONIZED_OUTPUT_DEADLINE_SECONDS :: 0.250
@@ -118,3 +115,22 @@ TERMINAL_SHAPING_CAPACITY ::
 TERMINAL_COMMAND_SEARCH_TEXT_BYTE_CAPACITY :: 4096
 TERMINAL_COMMAND_SEARCH_POSITION_CAPACITY ::
     TERMINAL_COMMAND_SEARCH_TEXT_BYTE_CAPACITY + 1
+
+// terminal_text_scale_factor normalizes persisted and default Terminal text sizes.
+terminal_text_scale_factor :: #force_inline proc(percent: int) -> f32 {
+    effective := percent
+    if effective == 0 {
+        effective = 100
+    }
+    return f32(clamp(effective, 100, 175)) / 100
+}
+
+// terminal_font_size resolves the logical monospace glyph height for one scale.
+terminal_font_size :: #force_inline proc(percent := 100) -> f32 {
+    return TERMINAL_FONT_SIZE * terminal_text_scale_factor(percent)
+}
+
+// terminal_line_spacing resolves matching baseline spacing for one text scale.
+terminal_line_spacing :: #force_inline proc(percent := 100) -> f32 {
+    return TERMINAL_LINE_SPACING * terminal_text_scale_factor(percent)
+}

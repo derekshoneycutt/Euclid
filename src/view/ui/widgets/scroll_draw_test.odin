@@ -18,7 +18,7 @@ scrollbar_draw_matches_prepared_geometry :: proc(t: ^testing.T) {
     testing.expect(t, native.draw_encoder_begin(&encoder,
         {vertices[:], indices[:], batches[:], commands[:], nil},
         {200, 200}, {200, 200}))
-    offsets := [3]f32{0, 150, 300}
+    offsets: [3]f32 = {0, 150, 300}
     for scroll_y in offsets {
         scrollbar := build_vertical_scrollbar(
             {{10, 20, 100, 100}, 400, scroll_y, 300},
@@ -26,7 +26,7 @@ scrollbar_draw_matches_prepared_geometry :: proc(t: ^testing.T) {
         draw_encoded_scrollbar(&encoder, scrollbar)
         testing.expect_value(t, encoder.vertex_count, 8)
         testing.expect_value(t, encoder.index_count, 12)
-        rectangles := [2]geometry.Rectangle{
+        rectangles: [2]geometry.Rectangle = {
             scrollbar.track_rect, scrollbar.thumb_rect}
         for rect, index in rectangles {
             testing.expect_value(t, vertices[index * 4].position,
@@ -35,7 +35,7 @@ scrollbar_draw_matches_prepared_geometry :: proc(t: ^testing.T) {
                 geometry.Vector2{rect.x + rect.width, rect.y + rect.height})
         }
         testing.expect_value(t, vertices[0].color, worldmodel.BACKGROUND_COLOR)
-        testing.expect_value(t, vertices[4].color, theme.UI_BORDER_COLOR)
+        testing.expect_value(t, vertices[4].color, theme.UI_CONTROL_BORDER_COLOR)
         testing.expect(t, native.draw_encoder_begin(&encoder,
             {vertices[:], indices[:], batches[:], commands[:], nil},
             {200, 200}, {200, 200}))
@@ -53,7 +53,7 @@ scrollbar_draw_omits_non_overflowing_content :: proc(t: ^testing.T) {
     testing.expect(t, native.draw_encoder_begin(&encoder,
         {vertices[:], indices[:], batches[:], commands[:], nil},
         {200, 200}, {200, 200}))
-    heights := [3]f32{0, 50, 100}
+    heights: [3]f32 = {0, 50, 100}
     for content_height in heights {
         scrollbar := build_vertical_scrollbar(
             {{10, 20, 100, 100}, content_height, 0, 0},
@@ -63,4 +63,19 @@ scrollbar_draw_omits_non_overflowing_content :: proc(t: ^testing.T) {
     testing.expect_value(t, encoder.vertex_count, 0)
     testing.expect_value(t, encoder.index_count, 0)
     testing.expect_value(t, encoder.command_count, 0)
+}
+
+// Scrollbar targets use control size without inheriting interface text size.
+@(test)
+scrollbar_visual_scales_width_and_thumb_target :: proc(t: ^testing.T) {
+    baseline := scroll_container_visual({10, 20, 100, 100}, 1000, 0, 20, 100)
+    enlarged := scroll_container_visual({10, 20, 100, 100}, 1000, 0, 20, 200)
+    testing.expect_value(t, baseline.scrollbar.track_rect.width,
+        theme.SCROLLBAR_WIDTH)
+    testing.expect_value(t, enlarged.scrollbar.track_rect.width,
+        theme.SCROLLBAR_WIDTH * 2)
+    testing.expect_value(t, baseline.scrollbar.thumb_height,
+        theme.SCROLLBAR_THUMB_MIN_HEIGHT)
+    testing.expect_value(t, enlarged.scrollbar.thumb_height,
+        theme.SCROLLBAR_THUMB_MIN_HEIGHT * 2)
 }

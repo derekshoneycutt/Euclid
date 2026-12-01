@@ -30,13 +30,39 @@ end
 @testset "localized content declarations" begin
     @test validate_content_manifest(AuthoredManifest, AnimationDescriptors) ===
         AuthoredManifest
-    @test length(AuthoredManifest.ui_messages) == 83
-    @test length(AuthoredManifest.translations) == 83
-    @test length(AuthoredManifest.catalog_names) == 138
+    expected_ui_messages = only(filter(pair -> first(pair) == :ui_messages,
+        RECORD_CAPACITIES))
+    @test length(AuthoredManifest.ui_messages) == last(expected_ui_messages)
+    @test length(AuthoredManifest.translations) == last(expected_ui_messages)
+    contrast_message = only(filter(entry -> entry.key == "ui.settings.increased_contrast",
+        AuthoredManifest.ui_messages))
+    @test contrast_message.native_id == UInt16(1223)
+    @test isempty(contrast_message.arguments)
+    system_contrast_message = only(filter(
+        entry -> entry.key == "ui.settings.system_increased_contrast",
+        AuthoredManifest.ui_messages))
+    @test system_contrast_message.native_id == UInt16(1224)
+    @test isempty(system_contrast_message.arguments)
+    unicode_message = only(filter(entry -> entry.key == "ui.library.unicode_completion",
+        AuthoredManifest.ui_messages))
+    @test unicode_message.native_id == UInt16(1115)
+    @test only(unicode_message.arguments).name == "symbol"
+    @test only(unicode_message.arguments).kind == TextArgument
+    actions_message = only(filter(entry -> entry.key == "ui.library.actions_for",
+        AuthoredManifest.ui_messages))
+    @test actions_message.native_id == UInt16(1112)
+    @test length(actions_message.arguments) == 1
+    @test only(actions_message.arguments).name == "name"
+    @test only(actions_message.arguments).kind == TextArgument
+    actions_translation = only(filter(
+        entry -> entry.message_key == "ui.library.actions_for",
+        AuthoredManifest.translations))
+    @test actions_translation.template == "Actions for {name}"
+    @test length(AuthoredManifest.catalog_names) == 141
     @test length(AuthoredManifest.editions) == 3
-    @test length(AuthoredManifest.subjects) == 139
-    @test length(AuthoredManifest.availability) == 139
-    @test count(entry -> entry.is_default, AuthoredManifest.availability) == 139
+    @test length(AuthoredManifest.subjects) == 142
+    @test length(AuthoredManifest.availability) == 142
+    @test count(entry -> entry.is_default, AuthoredManifest.availability) == 142
     @test getproperty.(AuthoredManifest.locales, :tag) == ["en-US"]
     @test Set(getproperty.(AuthoredManifest.editions, :edition_id)) == Set((
         "elements-heath-adapted", "hilbert-townsend-adapted", "original-en-us"))
@@ -53,7 +79,7 @@ end
     @test count(entry -> entry.edition_id == "hilbert-townsend-adapted",
         AuthoredManifest.availability) == 61
     @test count(entry -> entry.edition_id == "original-en-us",
-        AuthoredManifest.availability) == 39
+        AuthoredManifest.availability) == 42
 
     @testset "duplicate identities and names" begin
         duplicate_message = copy_content_manifest(AuthoredManifest)

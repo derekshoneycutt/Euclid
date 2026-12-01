@@ -11,10 +11,47 @@ import storage_pkg "../storage"
 CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Library", "Save GIF", "Settings", "Animation", "Presentation", "Animation library",
     "Context menu", "Copy", "Select All", "Paste", "Terminal",
+    "History search: ", "?: help   Enter: recall   Esc: cancel",
+    "Enlarge Terminal to explore history. Esc: cancel",
+    "Searching history...", "No matching history",
+    "Terminal history unavailable", "History search failed",
+    "History capacity exceeded", "Loaded history",
+    "History source preview", "Loading source...", "Source preview failed",
+    "Source exceeds preview capacity", "now", "{count}s", "{count}m",
+    "{count}h", "{count}d",
+    "History search: words match source; spaces require all words. Semicolons separate conditions.",
+    "Regexes use PCRE2, e.g. /(?i)Foo; no closing slash is needed. Inline flags can override regex case behavior.",
+    "Up/Down or Ctrl+P/N: select. Enter recalls exact source into the draft; it never runs the entry.",
+    "??: details   Up/Down: scroll   Esc: restore search",
+    "History help: enlarge Terminal to read syntax. Esc: restore search. Enter does nothing.",
+    "Malformed regex skipped; ?? explains syntax. No remaining conditions browses all history.",
+    "Match emphasis unavailable (range/resource limit or stale source); recall is unchanged.",
+    "Search resource or regex execution limit reached; simplify the query.",
+    "History database search failed.",
+    "History search cancelled.",
+    "Invalid history query or query limit exceeded.",
+    "History search help",
+    "=text: exact substring   !text: exclude   /pattern: regex   `abbr: initialism   ~text: fuzzy",
+    "julia>, help>, pkg>, shell>: modes. Multiple modes form a union, then combine with text conditions.",
+    "Overlines mark positive matches without changing syntax faces. Exclusions and modes have no source emphasis.",
+    "?: help   ??: details   Esc: restore search   Enter: no action in help. Edit the query to search again.",
+    "Smart case: uppercase in an ordinary semicolon segment makes all its words case-sensitive; otherwise they ignore case.",
+    "Escape semicolons with \\; e.g. =a\\;b. Other backslashes are preserved, including regex escapes such as /\\d+.",
+    "Malformed regex conditions are skipped. No effective conditions browses all history. Memory/execution failures are errors.",
+    "~fb matches with gaps (fuzzy); `fb follows word/camel boundaries (initialism), e.g. fooBar.",
+    "PageUp/PageDown or Alt+V/Ctrl+V: adjacent page. Alt+Shift+< / >: oldest/newest.",
+    "Alt+PageUp/PageDown or preview wheel: scroll source. In help, Up/Down, PageUp/PageDown and wheel scroll help.",
+    "Limits: 1024 query UTF-8 bytes, 64 conditions, 256 ranges per page or preview. Source stays readable if emphasis cannot fit.",
+    "Equal distinct submissions stay separate. Linked saved/session copies appear once. Recall preserves original source and mode.",
     "Search animations", "Clear search", "Library search status", "Did you mean...",
     "Use suggested search", "Use suggested search: {query}", "Search query is invalid",
     "Searching animations", "No matching animations", "Matching animations: {count}",
-    "Matching animations: {count} or more", "Display FPS", "Limit FPS",
+    "Matching animations: {count} or more", "Actions for {name}", "Move Up", "Move Down",
+    "Unicode completion: {symbol}. Press Right Arrow to insert; Escape to dismiss.",
+    "Library name", "Create collection", "New Collection",
+    "Delete collection", "Confirm delete", "Edit notes", "Done editing",
+    "Notes on top", "Collection notes: {name}", "Loading notes...", "Notes unavailable",
+    "Display FPS", "Limit FPS",
     "Enable Drawing Sound", "Use SIMD Projection", "Use SIMD Projection (Unavailable)",
     "GPU Dust Instancing", "GPU Dust Instancing (Unavailable)", "Maximum Dust particles",
     "Dust particles Rendered: {count}", "Trail particles Rendered: {count}",
@@ -22,6 +59,28 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "FPS {fps}", "User data saved", "User data not saved yet", "Saving user data...",
     "User-data storage unavailable", "User data could not be saved",
     "Reduce interface motion", "System requests reduced motion",
+    "UI Dust particles: {count}",
+    "Peaks per 5-second interval.",
+    "Increased contrast", "System requests increased contrast",
+    "Text size", "Accessibility", "Particles", "Other Settings",
+    "History", "Persist Terminal History", "Delete Terminal History",
+    "Confirm Delete",
+    "Confirmation required; activate again to delete Terminal history.",
+    "Deleting Terminal history...", "Terminal history deleted.",
+    "Terminal history could not be deleted.",
+    "Animation scale",
+    "Scales animation ink after viewport fitting; 100% preserves authored sizing.",
+    "100% (Default)", "Monochrome", "Focus follows mouse hover",
+    "Move keyboard focus as the pointer moves. Hover does not activate controls or change input carets.",
+    "Control size",
+    "Scales interface controls and pointer targets without changing text or animation geometry.",
+    "Show magnifier",
+    "Magnifies a view of the completed frame near the pointer. It does not change hit targets.",
+    "Lock magnifier to text input",
+    "Shows the magnifier only at a visible focused text caret. It hides when no eligible input is focused.",
+    "Enable particle effects", "Open animations at their completed figure",
+    "Turning this off clears all particles and makes geometry and text immediately readable. Pause holds construction, not dust.",
+    "Applies to the next animation you select. Play disperses its completed figure and starts construction at your remembered speed.",
     "Output scale", "Capture every", "Playback timing", "Animation",
     "Recorded", "Use animation timing", "Use recorded timing", "Downsample", "Path",
     "Saved GIF path", "100%", "50%", "33%", "25%", "frame", "{count} frames",
@@ -33,7 +92,39 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Canceled: refresh during pause interrupts GIF capture.",
     "Error: failed to submit GIF frame.", "Window resized; GIF capture cancelled.",
     "Restart animation", "Pause animation", "Resume animation",
-    "Add to Favorites", "Remove from Favorites",
+    "Add to Favorites", "Remove from Favorites", "Add to collections",
+    "Hide animation controls", "Show animation controls",
+    "Playback speed: 1x. Change to 2x", "Playback speed: 2x. Change to 4x",
+    "Playback speed: 4x. Change to 1x", "Playback speed: 1x. Locked during GIF capture",
+    "Show completed figure", "Completed figure", "Play animation from beginning",
+    "Could not show completed figure",
+    "Sharing", "Save PNG", "Save the current animation frame.",
+    "Status: Idle", "Status: Saving", "Status: Saved",
+    "Could not save PNG.", "Available after GIF saving finishes.", "Saved PNG path",
+    "Share Collections", "Export…", "Import…", "Import Selected ({count})",
+    "Cancel", "{count} animations not found; they will be left out",
+    "Not importable", "No installed animations", "Invalid collection",
+    "Exported {count} collections", "Imported {count} collections",
+    "Last import left out {count} entries", "Could not read the file",
+    "This file needs a newer version of Euclid", "Could not write the file",
+    "Point", "On", "Off", "Steel blue", "Pale violet red", "Khaki", "Grey",
+    "Brush size", "Brush size: {value}", "Hide", "Show",
+    "Choose Point, Line, or Circle to begin drawing.", "Click and release on the board to place.",
+    "Selected point", "Constructing point...", "Point construction failed.",
+    "Hidden: choosing another shape loses access.", "Builder changes queued.",
+    "Builder queue is full.", "Point capacity is full.",
+    "Builder failed. Restart to continue.", "Select / clear selection",
+    "Line", "Press and drag on the board to draw a line.", "Selected line",
+    "Constructing line...", "Line construction failed.", "Line capacity is full.",
+    "Line changes queued.",
+    "Circle", "Press at the center and drag to choose the radius.",
+    "Selected circle", "Constructing circle...", "Circle construction failed.",
+    "Circle capacity is full.", "Circle changes queued.",
+    "The center is too close to the board edge for a circle.",
+    "Open in Builder — Draw with visual tools",
+    "Open in Terminal — Construct with Julia commands",
+    "Open exercise links", "Ask each time", "In Builder", "In Terminal",
+    "Could not open exercise.",
 }
 
 // Build a complete message fixture with a stable arena owner for consumer tests.
@@ -80,19 +171,33 @@ content_message_test_append :: proc(
         &translation.template)
 }
 
-// Freeze the ten dynamic consumers' named kinds separately from authored templates.
+// Freeze dynamic consumers' named kinds separately from authored templates.
 content_message_test_signature :: proc(
     id: Content_Message_Id) -> (string, Content_Argument_Kind) {
     #partial switch id {
-    case .Library_Suggestion_Action: return "query", .Text
+    case .Library_Suggestion_Action:
+        return "query", .Text
+    case .Library_Actions_For, .Library_Collection_Notes_Heading:
+        return "name", .Text
+    case .Library_Unicode_Completion:
+        return "symbol", .Text
+    case .Builder_Brush_Value:
+        return "value", .Uint32
     case .Library_Status_Match_Count, .Library_Status_Match_Count_More,
-         .Gif_Cadence_Multiple:
+         .Gif_Cadence_Multiple, .Share_Import_Selected,
+         .Share_Missing_Animations, .Share_Exported, .Share_Imported,
+         .Share_Imported_With_Omissions:
         return "count", .Uint32
     case .Settings_Stats_Dust, .Settings_Stats_Trail, .Settings_Stats_Flicker,
-         .Settings_Stats_Animation_Entries, .Gif_Status_Recording:
+         .Settings_Stats_Ui_Dust, .Settings_Stats_Animation_Entries,
+         .Gif_Status_Recording, .Terminal_History_Age_Seconds,
+         .Terminal_History_Age_Minutes, .Terminal_History_Age_Hours,
+         .Terminal_History_Age_Days:
         return "count", .Int64
-    case .Fps_Overlay: return "fps", .Float32_One_Decimal
-    case: return "", .Text
+    case .Fps_Overlay:
+        return "fps", .Float32_One_Decimal
+    case:
+        return "", .Text
     }
 }
 
@@ -106,7 +211,18 @@ content_message_test_destroy :: proc(generation: ^Content_Generation) {
 content_message_test_expected :: proc(
     template: string, kind: Content_Argument_Kind) -> string {
     switch kind {
-    case .Text: return "Use suggested search: Elements"
+    case .Text:
+        if template ==
+            "Unicode completion: {symbol}. Press Right Arrow to insert; Escape to dismiss." {
+            return "Unicode completion: Elements. Press Right Arrow to insert; Escape to dismiss."
+        }
+        if template == "Actions for {name}" {
+            return "Actions for Elements"
+        }
+        if template == "Collection notes: {name}" {
+            return "Collection notes: Elements"
+        }
+        return "Use suggested search: Elements"
     case .Uint32, .Int64:
         // Baseline templates each contain one named count placeholder.
         for index in 0..<len(template) {
@@ -114,7 +230,8 @@ content_message_test_expected :: proc(
                 return fmt.tprintf("%s42%s", template[:index], template[index + 7:])
             }
         }
-    case .Float32_One_Decimal: return "FPS 59.2"
+    case .Float32_One_Decimal:
+        return "FPS 59.2"
     }
     return template
 }
@@ -127,7 +244,9 @@ content_messages_preserve_every_shipped_output :: proc(t: ^testing.T) {
     templates := CONTENT_MESSAGE_TEST_TEMPLATES
     covered := 0
     for id in Content_Message_Id {
-        if id == .Invalid { continue }
+        if id == .Invalid {
+            continue
+        }
         identity, ordinal := content_message_identity(id)
         testing.expect(t, ordinal >= 0 && identity.native_id == u16(id))
         view, status := content_message_lookup(generation, id)
@@ -151,10 +270,14 @@ content_message_test_output :: proc(
     if len(name) > 0 {
         arguments[0].name = name
         switch kind {
-        case .Text: arguments[0].value = string("Elements")
-        case .Uint32: arguments[0].value = u32(42)
-        case .Int64: arguments[0].value = i64(42)
-        case .Float32_One_Decimal: arguments[0].value = f32(59.25)
+        case .Text:
+            arguments[0].value = string("Elements")
+        case .Uint32:
+            arguments[0].value = u32(42)
+        case .Int64:
+            arguments[0].value = i64(42)
+        case .Float32_One_Decimal:
+            arguments[0].value = f32(59.25)
         }
         count = 1
     }
@@ -195,7 +318,9 @@ content_message_test_reject :: proc(
     t: ^testing.T, generation: ^Content_Generation, id: Content_Message_Id,
     arguments: []Content_Format_Argument, expected: Content_Message_Status) {
     storage: [UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
-    for &byte in storage[:] { byte = 0xa5 }
+    for &byte in storage[:] {
+        byte = 0xa5
+    }
     baseline := storage
     text, status := content_message_format(generation, id, arguments, storage[:])
     testing.expect_value(t, status, expected)
@@ -253,8 +378,10 @@ content_messages_enforce_exact_output_capacity :: proc(t: ^testing.T) {
     generation := content_message_test_generation(t)
     defer content_message_test_destroy(generation)
     query: [UI_FORMAT_TEXT_BYTE_CAPACITY]u8
-    for &byte in query[:] { byte = 'q' }
-    arguments := []Content_Format_Argument{{"query", string(query[:])}}
+    for &byte in query[:] {
+        byte = 'q'
+    }
+    arguments: []Content_Format_Argument = {{"query", string(query[:])}}
     exact: [534]u8
     text, status := content_message_format(
         generation, .Library_Suggestion_Action, arguments, exact[:])
@@ -312,14 +439,14 @@ proc(t: ^testing.T) {
     defer content_message_test_destroy(generation)
     count_view, _ := content_message_lookup(generation, .Library_Status_Match_Count)
     query_view, _ := content_message_lookup(generation, .Library_Suggestion_Action)
-    message := Content_Message{
+    message: Content_Message = {
         argument_count = 2,
         arguments = {
             count_view.message.arguments[0],
             query_view.message.arguments[0],
         },
     }
-    arguments := []Content_Format_Argument{
+    arguments: []Content_Format_Argument = {
         {"query", string("Elements")},
         {"count", u32(42)},
     }

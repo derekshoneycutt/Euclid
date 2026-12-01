@@ -12,92 +12,94 @@ import font "../../font"
 import math "core:math"
 import fmt "core:fmt"
 import viewtext "../text"
+import theme "../theme"
+import authoredink "../../ink"
 
 //   Measured per-cell items plus per-column widths and per-row extents.
 Matrix_Draw_Cells :: struct {
-    col_widths : [16]f32,
-    row_ascents : [16]f32,
-    row_descents : [16]f32,
+    col_widths: [16]f32,
+    row_ascents: [16]f32,
+    row_descents: [16]f32,
 }
 
 //   Matrix grid geometry: column alignments, grid extents, and inter-cell gaps.
 Matrix_Draw_Geometry :: struct {
-    alignments : [16]dynmath.Dynview_Matrix_Column_Alignment,
-    column_boundaries : [17]f32,
-    row_boundaries : [17]f32,
-    row_rule_offsets : [17]f32,
-    vertical_rule_counts : [17]u8,
-    horizontal_rule_counts : [17]u8,
-    rows : int,
-    cols : int,
-    rule_thickness : f32,
-    rule_separation : f32,
-    color : dynviewmodel.Color,
+    alignments: [16]dynmath.Dynview_Matrix_Column_Alignment,
+    column_boundaries: [17]f32,
+    row_boundaries: [17]f32,
+    row_rule_offsets: [17]f32,
+    vertical_rule_counts: [17]u8,
+    horizontal_rule_counts: [17]u8,
+    rows: int,
+    cols: int,
+    rule_thickness: f32,
+    rule_separation: f32,
+    color: dynviewmodel.Color,
 }
 
 //   Control points and style for one normalized cubic Bezier segment.
 Cubic_Segment_Params :: struct {
     encoder: ^native.Draw_Encoder,
-    p0, p1, p2, p3 : geometry.Vector2,
-    color : dynviewmodel.Color,
-    thickness : f32,
-    segment_count : int,
+    p0, p1, p2, p3: geometry.Vector2,
+    color: dynviewmodel.Color,
+    thickness: f32,
+    segment_count: int,
 }
 
 //   Vertical stem run endpoints and stroke for one stretched brace.
 Brace_Stem :: struct {
     encoder: ^native.Draw_Encoder,
-    y0 : f32,
-    y1 : f32,
-    thickness : f32,
-    color : dynviewmodel.Color,
+    y0: f32,
+    y1: f32,
+    thickness: f32,
+    color: dynviewmodel.Color,
 }
 
 //   Radical bar/hook geometry derived from one radical layout item.
 Radical_Bar_Geometry :: struct {
-    bar_y : f32,
-    bar_start_x : f32,
-    bar_end_x : f32,
-    hook_start_x : f32,
-    hook_start_y : f32,
-    hook_flag_x : f32,
-    root_low_x : f32,
-    root_low_y : f32,
-    root_rise_x : f32,
-    root_rise_y : f32,
-    root_high_x : f32,
-    root_high_y : f32,
-    bar_thickness : f32,
-    hook_stroke : f32,
+    bar_y: f32,
+    bar_start_x: f32,
+    bar_end_x: f32,
+    hook_start_x: f32,
+    hook_start_y: f32,
+    hook_flag_x: f32,
+    root_low_x: f32,
+    root_low_y: f32,
+    root_rise_x: f32,
+    root_rise_y: f32,
+    root_high_x: f32,
+    root_high_y: f32,
+    bar_thickness: f32,
+    hook_stroke: f32,
 }
 
 //   Per-side variant for one stretch delimiter glyph (which delimiter, where).
 Stretch_Glyph_Side :: struct {
-    delimiter_kind : i32,
-    draw_x : f32,
+    delimiter_kind: i32,
+    draw_x: f32,
 }
 
 //   Measured limit/glyph metrics for one large operator item.
 Large_Op_Metrics :: struct {
-    script_style : dyncore.Dynview_Text_Style,
-    script_font : font.Font_Face,
-    glyph_font_size : f32,
-    glyph_ascent : f32,
-    glyph_descent : f32,
-    glyph_width : f32,
-    limit_font_size : f32,
-    sup_height : f32,
-    sub_height : f32,
-    sup_ascent : f32,
-    sub_ascent : f32,
-    sup_width : f32,
-    sub_width : f32,
-    limit_advance : f32,
-    limit_gap : f32,
-    sup_text : string,
-    sub_text : string,
-    sup_cols : int,
-    sub_cols : int,
+    script_style: dyncore.Dynview_Text_Style,
+    script_font: font.Font_Face,
+    glyph_font_size: f32,
+    glyph_ascent: f32,
+    glyph_descent: f32,
+    glyph_width: f32,
+    limit_font_size: f32,
+    sup_height: f32,
+    sub_height: f32,
+    sup_ascent: f32,
+    sub_ascent: f32,
+    sup_width: f32,
+    sub_width: f32,
+    limit_advance: f32,
+    limit_gap: f32,
+    sup_text: string,
+    sub_text: string,
+    sup_cols: int,
+    sub_cols: int,
 }
 
 Large_Op_Limit_Position :: struct {
@@ -116,29 +118,29 @@ Stretch_Construction_Raster :: struct {
 
 //   Normalized control-point geometry for one stretched brace glyph.
 Brace_Control_Geometry :: struct {
-    r_norm : f32,
-    tip_x : f32,
-    stem_x : f32,
-    cusp_x : f32,
-    bend : f32,
+    r_norm: f32,
+    tip_x: f32,
+    stem_x: f32,
+    cusp_x: f32,
+    bend: f32,
 }
 
 //   Resolved text payload and font for one cached text item.
 Cached_Item_Text :: struct {
-    text : string,
-    resolved_font : font.Font_Face,
-    draw_x : f32,
+    text: string,
+    resolved_font: font.Font_Face,
+    draw_x: f32,
 }
 
 //   Grouped inputs for one matrix cell grid draw pass.
 Matrix_Cell_Draw :: struct {
-    ctx : Layout_Draw_Context,
-    cell_program : ^dynviewmodel.Dynview_Math_Program,
-    cells : ^Matrix_Draw_Cells,
-    geometry : Matrix_Draw_Geometry,
-    math_style : dynmath.Math_Style,
-    draw_x : f32,
-    item_y : f32,
+    ctx: Layout_Draw_Context,
+    cell_program: ^dynviewmodel.Dynview_Math_Program,
+    cells: ^Matrix_Draw_Cells,
+    geometry: Matrix_Draw_Geometry,
+    math_style: dynmath.Math_Style,
+    draw_x: f32,
+    item_y: f32,
 }
 
 Matrix_Cell_Resolve :: struct {
@@ -152,10 +154,10 @@ Matrix_Cell_Resolve :: struct {
 
 //   Resolved script font and offsets for one script-attach item.
 Script_Attach_Style :: struct {
-    font : font.Font_Face,
-    style : dyncore.Dynview_Text_Style,
-    ascent : f32,
-    font_size : f32,
+    font: font.Font_Face,
+    style: dyncore.Dynview_Text_Style,
+    ascent: f32,
+    font_size: f32,
 }
 
 Script_Child_Draw :: struct {
@@ -166,59 +168,63 @@ Script_Child_Draw :: struct {
 
 //   Resolved numerator and denominator programs for one fraction item.
 Fraction_Programs :: struct {
-    numerator : ^dynviewmodel.Dynview_Math_Program,
-    denominator : ^dynviewmodel.Dynview_Math_Program,
+    numerator: ^dynviewmodel.Dynview_Math_Program,
+    denominator: ^dynviewmodel.Dynview_Math_Program,
 }
 
 //   Shared inputs describing one radical item's placement and child content.
 Radical_Layout :: struct {
-    ctx : Layout_Draw_Context,
-    item : dynviewmodel.Dynview_Layout_Item,
-    draw_x : f32,
-    baseline_y : f32,
-    child_program : ^dynviewmodel.Dynview_Math_Program,
-    front_padding : f32,
-    back_padding : f32,
-    lead_width : f32,
+    ctx: Layout_Draw_Context,
+    item: dynviewmodel.Dynview_Layout_Item,
+    draw_x: f32,
+    baseline_y: f32,
+    child_program: ^dynviewmodel.Dynview_Math_Program,
+    front_padding: f32,
+    back_padding: f32,
+    lead_width: f32,
 }
 
 //   Measured position and font size for one optional radical index.
 Radical_Index_Layout :: struct {
-    position : geometry.Vector2,
-    font_size : f32,
+    position: geometry.Vector2,
+    font_size: f32,
 }
 
 //   Shared placement and style state for attached script limits.
 Script_Limits_Draw :: struct {
-    ctx : Layout_Draw_Context,
-    item : dynviewmodel.Dynview_Layout_Item,
-    script : Script_Attach_Style,
-    offsets : dynmath.Script_Draw_Offsets,
-    font : viewtext.Ui_Text_Font,
-    script_x : f32,
-    baseline_y : f32,
+    ctx: Layout_Draw_Context,
+    item: dynviewmodel.Dynview_Layout_Item,
+    script: Script_Attach_Style,
+    offsets: dynmath.Script_Draw_Offsets,
+    font: viewtext.Ui_Text_Font,
+    script_x: f32,
+    baseline_y: f32,
 }
 
 //   Grouped inputs for one structured math item draw variant.
 Math_Item_Draw :: struct {
-    ctx : Layout_Draw_Context,
-    style : dyncore.Dynview_Text_Style,
-    item : dynviewmodel.Dynview_Layout_Item,
-    resolved_font : font.Font_Face,
-    text : string,
-    draw_x : f32,
-    item_y : f32,
+    ctx: Layout_Draw_Context,
+    style: dyncore.Dynview_Text_Style,
+    item: dynviewmodel.Dynview_Layout_Item,
+    resolved_font: font.Font_Face,
+    text: string,
+    draw_x: f32,
+    item_y: f32,
 }
 
 //   Shared draw environment passed to cached layout item renderers so the
 //   state/runtime/panel/font tuple travels as one coherent value.
 Layout_Draw_Context :: struct {
     encoder: ^native.Draw_Encoder,
-    state : ^core.Euclid_General_State,
-    runtime : ^dynviewmodel.Dynview_System,
-    panel : geometry.Rectangle,
-    font : font.Font_Face,
-    font_size : f32,
+    state: ^core.Euclid_General_State,
+    runtime: ^dynviewmodel.Dynview_System,
+    panel: geometry.Rectangle,
+    font: font.Font_Face,
+    font_size: f32,
+    selected_text: bool,
+    selection_clip: geometry.Rectangle,
+    authored_ink: dynviewmodel.Color,
+    has_authored_ink: bool,
 }
 
 //   Complete inputs for emitting one selected horizontal glyph-accent run.
@@ -255,44 +261,43 @@ Cached_Math_Site_Draw :: struct {
 //   Groups layout metrics, style/font state, and delimiter identity into one argument.
 Stretch_Delimiter_Glyph_Params :: struct {
     encoder: ^native.Draw_Encoder,
-    state : ^core.Euclid_General_State,
-    style : dyncore.Dynview_Text_Style,
-    fallback_font : font.Font_Face,
-    wrap_advance : f32,
-    font_size : f32,
-    content_height : f32,
-    content_ascent : f32,
-    content_descent : f32,
-    delimiter_kind : i32,
-    draw_x : f32,
-    baseline_y : f32,
+    state: ^core.Euclid_General_State,
+    style: dyncore.Dynview_Text_Style,
+    fallback_font: font.Font_Face,
+    wrap_advance: f32,
+    font_size: f32,
+    content_height: f32,
+    content_ascent: f32,
+    content_descent: f32,
+    delimiter_kind: i32,
+    draw_x: f32,
+    baseline_y: f32,
 }
 
 //   Pixel-space geometry derived from baseline/ascent/descent for one delimiter glyph.
 //   The geometry is normalized so family renderers can share the same frame of reference.
 Stretch_Delimiter_Glyph_Geometry :: struct {
-    draw_x : f32,
-    baseline_y : f32,
-    top_y : f32,
-    bottom_y : f32,
-    center_y : f32,
-    width : f32,
-    height : f32,
-    thickness : f32,
-    right_side : bool,
+    draw_x: f32,
+    baseline_y: f32,
+    top_y: f32,
+    bottom_y: f32,
+    center_y: f32,
+    width: f32,
+    height: f32,
+    thickness: f32,
+    right_side: bool,
 }
 
 //   Uniform handler shape for line-only delimiter family renderers.
 Delimiter_Line_Handler :: #type proc(
     encoder: ^native.Draw_Encoder,
-    style : dyncore.Dynview_Text_Style,
-    geom : Stretch_Delimiter_Glyph_Geometry,
+    style: dyncore.Dynview_Text_Style,
+    geom: Stretch_Delimiter_Glyph_Geometry,
     family: dynmath.Dynview_Delimiter_Family)
 
 //   Line-renderers indexed by delimiter family; nil means the family needs a
 //   curved renderer or the text fallback instead of a line fast path.
-DELIMITER_LINE_HANDLERS ::
-    [dynmath.Dynview_Delimiter_Family]Delimiter_Line_Handler{
+DELIMITER_LINE_HANDLERS :: [dynmath.Dynview_Delimiter_Family]Delimiter_Line_Handler{
     .None = nil,
     .Paren = nil,
     .Bracket = draw_delimiter_bracket,
@@ -308,16 +313,16 @@ DELIMITER_LINE_HANDLERS ::
 //   colors, and draw position, grouped so the renderer passes one coherent value.
 Text_Run_Draw_Params :: struct {
     encoder: ^native.Draw_Encoder,
-    state : ^core.Euclid_General_State,
-    runtime : ^dynviewmodel.Dynview_System,
-    font_size : f32,
-    style : dyncore.Dynview_Text_Style,
-    item : dynviewmodel.Dynview_Layout_Item,
-    text : string,
-    resolved_font : font.Font_Face,
-    text_color : dynviewmodel.Color,
-    draw_x : f32,
-    item_y : f32,
+    state: ^core.Euclid_General_State,
+    runtime: ^dynviewmodel.Dynview_System,
+    font_size: f32,
+    style: dyncore.Dynview_Text_Style,
+    item: dynviewmodel.Dynview_Layout_Item,
+    text: string,
+    resolved_font: font.Font_Face,
+    text_color: dynviewmodel.Color,
+    draw_x: f32,
+    item_y: f32,
 }
 
 // Retain one resolved draw kind and its effective outline policy.
@@ -337,16 +342,69 @@ Document_Prose_Content :: struct {
 
 DOCUMENT_SHAPE_DRAW_KINDS ::
     [dynviewmodel.Dynview_Document_Shape_Kind]dynviewmodel.Dynview_Layout_Item_Kind {
-    .None = {},
-    .Point = .Inline_Filled_Circle,
-    .Line = .Inline_Line,
-    .Circle = .Inline_Circle,
-    .Box = .Inline_Box,
-    .Angle = .Inline_Pie_Section,
-    .Semicircle = .Inline_Pie_Section,
-    .Perpendicular = .Inline_Perpendicular,
-    .Triangle = .Inline_Triangle,
-    .Pentagon = .Inline_Pentagon,
+        .None = {},
+        .Point = .Inline_Filled_Circle,
+        .Line = .Inline_Line,
+        .Circle = .Inline_Circle,
+        .Box = .Inline_Box,
+        .Angle = .Inline_Pie_Section,
+        .Semicircle = .Inline_Pie_Section,
+        .Perpendicular = .Inline_Perpendicular,
+        .Triangle = .Inline_Triangle,
+        .Pentagon = .Inline_Pentagon,
+    }
+
+// layout_draw_style brightens stock text during selected repaint without changing cached styles.
+layout_draw_style :: proc(
+    ctx: Layout_Draw_Context, style_id: i32) -> dyncore.Dynview_Text_Style {
+    style := dyncore.style_by_id(style_id)
+    if ctx.encoder != nil && len(ctx.encoder^.semantic_colors) > 0 {
+        role: theme.Color_Role = .Text
+        switch style_id {
+        case dyncore.DYNVIEW_STYLE_PROMPT:
+            role = .Prompt_Text
+        case dyncore.DYNVIEW_STYLE_ERROR:
+            role = .Error_Text
+        case dyncore.DYNVIEW_STYLE_INLINE_ATOM:
+            role = .Inline_Text
+        }
+        style.color = theme.draw_color(ctx.encoder, role)
+    }
+    if ctx.selected_text {
+        style.color = theme.draw_color(ctx.encoder, .Text_Selection_Foreground)
+    }
+    if ctx.has_authored_ink {
+        style.color = resolve_dynview_authored_ink(ctx, ctx.authored_ink)
+    }
+    return style
+}
+
+// resolve_dynview_authored_ink applies live content preferences to explicit ink.
+resolve_dynview_authored_ink :: proc(
+    ctx: Layout_Draw_Context,
+    original: dynviewmodel.Color) -> dynviewmodel.Color {
+    if ctx.state == nil {
+        return original
+    }
+    preferences := ctx.state^.ui_runtime.preferences.values
+    effective_contrast := theme.increased_contrast(
+        preferences.interface.increased_contrast,
+        ctx.state^.ui_runtime.platform_increased_contrast)
+    return authoredink.resolve_content_ink(
+        original, preferences.animation.monochrome, effective_contrast)
+}
+
+// dynview_ink_source scopes original color provenance without changing native paint policy.
+dynview_ink_source :: proc(
+    encoder: ^native.Draw_Encoder, original: dynviewmodel.Color,
+    authored: bool) -> native.Draw_Ink_Sink {
+    if encoder == nil {
+        return {}
+    }
+    previous := encoder^.ink_sink
+    encoder^.ink_sink.source_color = original
+    encoder^.ink_sink.authored = authored
+    return previous
 }
 
 //   Draw math text without shaping while allowing any cmap-supported glyph.
@@ -542,7 +600,7 @@ draw_recursive_accent_item :: proc(
             draw_x+item.accent_child_x,
             baseline_y + item.accent_child_baseline, 0, {}, 0})
 
-    accent_style := dyncore.style_by_id(item.accent_style_id)
+    accent_style := layout_draw_style(ctx, item.accent_style_id)
     if item.accent_mode > 2 {
         _ = draw_glyph_accent_construction(
             ctx, item, draw_x, baseline_y, accent_style.color)
@@ -559,7 +617,7 @@ draw_recursive_accent_item :: proc(
 
 //   Derive the bar/hook geometry for one radical item.
 radical_bar_geometry :: proc(layout: Radical_Layout) -> Radical_Bar_Geometry {
-    g := Radical_Bar_Geometry{}
+    g: Radical_Bar_Geometry = {}
     item := layout.item
     g.bar_thickness = max(1.0, item.accent_thickness * layout.ctx.font_size)
     bar_offset := max(0.0, item.accent_offset * layout.ctx.font_size)
@@ -665,7 +723,7 @@ radical_layout_for_child :: proc(
     draw_x, item_y: f32) -> Radical_Layout {
 
     baseline_y := item_y + item.ascent
-    style := dyncore.style_by_id(item.style_id)
+    style := layout_draw_style(ctx, item.style_id)
     base_advance :=
         dyncore.effective_advance(style, ctx.runtime^.compile_cache.last_cell_width)
     lead_width := dynmath.radical_lead_width(ctx.font_size, base_advance)
@@ -675,17 +733,24 @@ radical_layout_for_child :: proc(
     if item.radical_geometry_valid {
         content_x = draw_x + item.math_stretch_content_x
     }
-    math_style := dynmath.Math_Style{
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
+    math_style: dynmath.Math_Style = {
+        dynmath.Math_Style_Level(item.math_style_level),
+        item.math_style_cramped,
+    }
     radicand_style, radicand_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size,
         math_style, .Radical_Radicand)
     draw_math_program_at(ctx, child_program^, Program_Draw_Position{
         content_x, baseline_y, radicand_size, radicand_style, 0})
     return {
-        ctx = ctx, item = item, draw_x = draw_x, baseline_y = baseline_y,
-        child_program = child_program, front_padding = front_padding,
-        back_padding = back_padding, lead_width = lead_width,
+        ctx = ctx,
+        item = item,
+        draw_x = draw_x,
+        baseline_y = baseline_y,
+        child_program = child_program,
+        front_padding = front_padding,
+        back_padding = back_padding,
+        lead_width = lead_width,
     }
 }
 
@@ -722,12 +787,12 @@ draw_radical_degree :: proc(layout: Radical_Layout, sealed: bool) -> bool {
     if !found {
         return false
     }
-    math_style := dynmath.Math_Style{
+    math_style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
     degree_style, degree_size := dynmath.math_child_font_size(
         &layout.ctx.runtime^.compile_cache, item.math_font_size,
         math_style, .Radical_Degree)
-    position := Program_Draw_Position{
+    position: Program_Draw_Position = {
         layout.draw_x+item.radical_degree_x,
         layout.baseline_y+item.radical_degree_baseline,
         degree_size, degree_style, 0}
@@ -790,18 +855,18 @@ draw_recursive_radical_item :: proc(
     item: dynviewmodel.Dynview_Layout_Item,
     draw_x, item_y: f32) {
 
-    layout := Radical_Layout{}
+    layout: Radical_Layout = {}
     if !radical_make_layout(ctx, item, draw_x, item_y, &layout) {
         return
     }
 
-    script_style := dyncore.style_by_id(item.script_style_id)
+    script_style := layout_draw_style(ctx, item.script_style_id)
     script_font := resolve_font_for_style(ctx.state, script_style, ctx.font)
     index_text := dyncore.text_span_from_buffer(
         &ctx.runtime^.command_buffer,
         item.radical_index_text_offset,
         item.radical_index_text_len)
-    radical_style := dyncore.style_by_id(item.accent_style_id)
+    radical_style := layout_draw_style(ctx, item.accent_style_id)
 
     if draw_sealed_radical(layout, radical_style) {
         return
@@ -849,8 +914,8 @@ script_attach_style :: proc(
     ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Layout_Item) -> Script_Attach_Style {
 
-    out := Script_Attach_Style{}
-    out.style = dyncore.style_by_id(item.script_style_id)
+    out: Script_Attach_Style = {}
+    out.style = layout_draw_style(ctx, item.script_style_id)
     out.font = resolve_font_for_style(ctx.state, out.style, ctx.font)
     script_scale := max(0.2, item.script_scale)
     offsets := dynmath.script_draw_offsets(
@@ -879,14 +944,23 @@ draw_script_limit :: proc(
     }
     top := draw.baseline_y - ascent +
         (superscript ? -draw.offsets.sup_raise_px : draw.offsets.sub_drop_px)
-    if len(text) > 0 && !draw_cached_math_site({
-        ctx = draw.ctx, item = draw.item, site = site,
-        position = {draw.script_x, top}, font_size = draw.script.font_size,
-        color = draw.script.style.color}) {
+    if len(text) > 0 &&
+        !draw_cached_math_site({
+            ctx = draw.ctx,
+            item = draw.item,
+            site = site,
+            position = {draw.script_x, top},
+            font_size = draw.script.font_size,
+            color = draw.script.style.color,
+        }) {
         draw_optional_math_text({
             encoder = draw.ctx.encoder,
-            state = draw.ctx.state, style = draw.script.style, text = text,
-            position = {draw.script_x, top}, font = draw.font})
+            state = draw.ctx.state,
+            style = draw.script.style,
+            text = text,
+            position = {draw.script_x, top},
+            font = draw.font,
+        })
     }
 }
 
@@ -902,7 +976,7 @@ draw_script_attach_scripts :: proc(
         item.script_sup_raise, item.script_sub_drop)
     script_x := position.draw_x + child_width +
         max(1.0, item.script_gap * ctx.font_size)
-    draw := Script_Limits_Draw{ctx, item, script, offsets,
+    draw: Script_Limits_Draw = {ctx, item, script, offsets,
         {script.font, script.font_size}, script_x, position.baseline_y}
     if item.secondary_math_program_id <= 0 {
         draw_script_limit(draw, .Superscript)
@@ -946,7 +1020,7 @@ draw_recursive_script_attach_item :: #force_inline proc(
     }
 
     baseline_y := item_y + item.ascent
-    math_style := dynmath.Math_Style{
+    math_style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
     draw_math_program_at(ctx,
         child_program^, Program_Draw_Position{
@@ -974,7 +1048,7 @@ fraction_resolve_programs :: proc(
     ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Layout_Item) -> (Fraction_Programs, bool) {
 
-    out := Fraction_Programs{}
+    out: Fraction_Programs = {}
     numerator, ok := dynmath.math_program_from_id(
         &ctx.runtime^.compile_cache, item.math_program_id)
     if !ok {
@@ -992,29 +1066,30 @@ fraction_resolve_programs :: proc(
 
 //   Resolve the fraction divider color, honoring an accent-style override.
 fraction_divider_color :: #force_inline proc(
+    ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Layout_Item,
     style: dyncore.Dynview_Text_Style) -> dynviewmodel.Color {
 
     if item.accent_style_id > 0 {
-        return dyncore.style_by_id(item.accent_style_id).color
+        return layout_draw_style(ctx, item.accent_style_id).color
     }
     return style.color
 }
 
 //   Draw the centered divider rule for one recursive fraction.
 draw_fraction_divider :: proc(
-    encoder: ^native.Draw_Encoder,
+    ctx: Layout_Draw_Context,
     style: dyncore.Dynview_Text_Style,
     item: dynviewmodel.Dynview_Layout_Item,
     draw_x, baseline_y: f32) {
 
-    _ = native.draw_encoder_line(encoder,
+    _ = native.draw_encoder_line(ctx.encoder,
         {draw_x + item.fraction_rule_left,
             baseline_y + item.fraction_rule_center},
         {draw_x + item.fraction_rule_right,
             baseline_y + item.fraction_rule_center},
         max(1, item.fraction_rule_thickness),
-        fraction_divider_color(item, style))
+        fraction_divider_color(ctx, item, style))
 }
 
 //   Draw one recursive fraction with centered numerator/denominator and center divider.
@@ -1032,7 +1107,7 @@ draw_recursive_fraction_item :: #force_inline proc(
     denominator_program := programs.denominator
 
     baseline_y := item_y + item.ascent
-    math_style := dynmath.Math_Style{
+    math_style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
     numerator_style, numerator_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size,
@@ -1050,7 +1125,7 @@ draw_recursive_fraction_item :: #force_inline proc(
         Program_Draw_Position{draw_x + item.fraction_denominator_x,
             baseline_y + item.fraction_denominator_baseline,
             denominator_size, denominator_style, 0})
-    draw_fraction_divider(ctx.encoder, style, item, draw_x, baseline_y)
+    draw_fraction_divider(ctx, style, item, draw_x, baseline_y)
 }
 
 //   Draw one normalized cubic Bezier segment as line samples in pixel space.
@@ -1068,7 +1143,7 @@ draw_normalized_cubic_segment :: #force_inline proc(
     if geom.right_side {
         x0_norm = 1.0 - x0_norm
     }
-    prev := geometry.Vector2{geom.draw_x + geom.width * x0_norm,
+    prev: geometry.Vector2 = {geom.draw_x + geom.width * x0_norm,
         geom.top_y + geom.height * seg.p0.y}
 
     for i in 1..=seg.segment_count {
@@ -1082,7 +1157,7 @@ draw_normalized_cubic_segment :: #force_inline proc(
             x_norm = 1.0 - x_norm
         }
 
-        current := geometry.Vector2{geom.draw_x + geom.width * x_norm,
+        current: geometry.Vector2 = {geom.draw_x + geom.width * x_norm,
             geom.top_y + geom.height * y_norm}
         _ = native.draw_encoder_line(seg.encoder, {prev.x, prev.y},
             {current.x, current.y}, seg.thickness,
@@ -1322,7 +1397,7 @@ draw_stretch_delimiter_brace :: #force_inline proc(
     radius_px := min(max(2.0, font_size * 0.24), half_height * 0.5)
     stem_len := max(0.0, half_height - 2.0 * radius_px)
 
-    cg := Brace_Control_Geometry{
+    cg: Brace_Control_Geometry = {
         r_norm = radius_px / geom.height,
         tip_x = f32(0.88),
         stem_x = f32(0.45),
@@ -1336,14 +1411,20 @@ draw_stretch_delimiter_brace :: #force_inline proc(
         segment_count = segment_count,
     })
 
-    draw_brace_stem(geom, cg.stem_x, stem_len,
-        Brace_Stem{encoder = encoder, y0 = geom.top_y + radius_px,
-            y1 = geom.center_y - radius_px, thickness = brace_thickness,
-            color = style.color})
-    draw_brace_stem(geom, cg.stem_x, stem_len,
-        Brace_Stem{encoder = encoder, y0 = geom.center_y + radius_px,
-            y1 = geom.bottom_y - radius_px, thickness = brace_thickness,
-            color = style.color})
+    draw_brace_stem(geom, cg.stem_x, stem_len, Brace_Stem{
+        encoder = encoder,
+        y0 = geom.top_y + radius_px,
+        y1 = geom.center_y - radius_px,
+        thickness = brace_thickness,
+        color = style.color,
+    })
+    draw_brace_stem(geom, cg.stem_x, stem_len, Brace_Stem{
+        encoder = encoder,
+        y0 = geom.center_y + radius_px,
+        y1 = geom.bottom_y - radius_px,
+        thickness = brace_thickness,
+        color = style.color,
+    })
 }
 
 //   Draw a font glyph fallback when no procedural family renderer is used.
@@ -1666,7 +1747,7 @@ matrix_draw_geometry :: proc(
 
     base_advance :=
         dyncore.effective_advance(style, ctx.runtime^.compile_cache.last_cell_width)
-    geometry := Matrix_Draw_Geometry{
+    geometry: Matrix_Draw_Geometry = {
         alignments = descriptor^.column_alignments,
         vertical_rule_counts = descriptor^.vertical_rule_counts,
         horizontal_rule_counts = descriptor^.horizontal_rule_counts,
@@ -1696,9 +1777,9 @@ matrix_cell_draw_context :: proc(
     item: dynviewmodel.Dynview_Layout_Item,
     descriptor: ^dynviewmodel.Dynview_Math_Table_Descriptor) ->
     (Layout_Draw_Context, dynmath.Math_Style) {
-    parent_style := dynmath.Math_Style{
+    parent_style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
-    cell_style := dynmath.Math_Style{
+    cell_style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(descriptor^.cell_style), false}
     cell_ctx := ctx
     cell_ctx.font_size = dynmath.math_target_font_size(
@@ -1725,7 +1806,7 @@ draw_recursive_matrix_item :: #force_inline proc(
     cols := descriptor^.columns
     cell_ctx, cell_style := matrix_cell_draw_context(ctx, item, descriptor)
 
-    cells := Matrix_Draw_Cells{}
+    cells: Matrix_Draw_Cells = {}
     cell_program, cells_ok := matrix_resolve_cells({
         cell_ctx, item, rows, cols, cell_style, descriptor, &cells})
     if !cells_ok {
@@ -1754,7 +1835,7 @@ draw_matrix_cell :: #force_inline proc(
     position: Program_Draw_Position) {
 
     command_start := cell_program^.command_start + cell_index
-    cell_single_program := dynviewmodel.Dynview_Math_Program{
+    cell_single_program: dynviewmodel.Dynview_Math_Program = {
         valid = true,
         command_start = command_start,
         command_count = 1,
@@ -1783,7 +1864,8 @@ draw_matrix_row :: proc(
         cell_item, ok := dynmath.math_program_item({
             cache = &ctx.runtime^.compile_cache,
             buffer = &ctx.runtime^.command_buffer,
-            cmd = command, font_size = ctx.font_size,
+            cmd = command,
+            font_size = ctx.font_size,
             command_index = command_index,
             math_style = d.math_style,
         })
@@ -1993,7 +2075,7 @@ draw_recursive_stack_item :: proc(
         return
     }
     baseline_y := item_y + item.ascent
-    style := dynmath.Math_Style{
+    style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
     top_style, top_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size,
@@ -2028,9 +2110,9 @@ draw_recursive_style_override_item :: proc(
     if !ok {
         return
     }
-    parent := dynmath.Math_Style{
+    parent: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
-    target := dynmath.Math_Style{
+    target: dynmath.Math_Style = {
         dynmath.Math_Style_Level(item.radical_mode), false}
     target_size := dynmath.math_target_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size, parent, target)
@@ -2104,7 +2186,7 @@ large_op_apply_program_limit :: proc(
 large_op_measure_limits :: proc(d: Math_Item_Draw, m: ^Large_Op_Metrics) {
     ctx := d.ctx
     item := d.item
-    m^.script_style = dyncore.style_by_id(item.script_style_id)
+    m^.script_style = layout_draw_style(ctx, item.script_style_id)
     m^.script_font = resolve_font_for_style(ctx.state, m^.script_style, d.resolved_font)
     limit_scale := max(0.2, item.script_scale)
     m^.limit_font_size = max(1.0, ctx.font_size * limit_scale)
@@ -2136,7 +2218,7 @@ large_op_metrics :: proc(d: Math_Item_Draw) -> Large_Op_Metrics {
     style := d.style
     item := d.item
     text := d.text
-    m := Large_Op_Metrics{}
+    m: Large_Op_Metrics = {}
 
     glyph_scale := dynmath.large_op_glyph_scale(item.large_op_kind)
     m.glyph_font_size = max(1.0, ctx.font_size * glyph_scale)
@@ -2178,7 +2260,7 @@ large_op_limit_position :: proc(
     if site == .Subscript {
         width = m.sub_width
     }
-    position := Large_Op_Limit_Position{
+    position: Large_Op_Limit_Position = {
         d.draw_x + (d.item.draw_width-width)*0.5,
         large_op_limit_top(m, d.item_y, site)}
     if !d.item.script_geometry_valid {
@@ -2211,7 +2293,7 @@ large_op_draw_program_limit :: proc(
     if !found {
         return true
     }
-    math_style := dynmath.Math_Style{
+    math_style: dynmath.Math_Style = {
         dynmath.Math_Style_Level(d.item.math_style_level),
         d.item.math_style_cramped}
     child_style, child_size := dynmath.math_child_font_size(
@@ -2238,10 +2320,15 @@ large_op_draw_limit :: #force_inline proc(
     if large_op_draw_program_limit(d, position, program_id, role) {
         return
     }
-    if draw_cached_math_site({
-        ctx = d.ctx, item = d.item, site = site,
-        position = {position.x, position.top}, font_size = m.limit_font_size,
-        color = m.script_style.color}) {
+    if draw_cached_math_site(
+        {
+            ctx = d.ctx,
+            item = d.item,
+            site = site,
+            position = {position.x, position.top},
+            font_size = m.limit_font_size,
+            color = m.script_style.color,
+        }) {
         return
     }
     draw_math_text({
@@ -2263,7 +2350,9 @@ draw_large_op_variant :: proc(d: Math_Item_Draw) -> bool {
         item.operator_glyph_font_size <= 0 || cache^.math_constants.base_pixel_size <= 0 {
         return false
     }
-    glyphs := [1]fontmodel.Shaped_Glyph{{glyph_id = item.operator_glyph_id}}
+    glyphs: [1]fontmodel.Shaped_Glyph = {{
+        glyph_id = item.operator_glyph_id,
+    }}
     resolver := font.cache_terminal_resolver(&d.ctx.state^.font_cache)
     return viewtext.ui_text_cached_shaped_run({
         encoder = d.ctx.encoder,
@@ -2289,15 +2378,23 @@ draw_large_op_recursive_item :: #force_inline proc(d: Math_Item_Draw) {
         glyph_top += m.sup_height + m.limit_gap
     }
     glyph_x := d.draw_x + (d.item.draw_width - m.glyph_width) * 0.5
-    if !draw_large_op_variant(d) && !draw_cached_math_site({
-        ctx = d.ctx, item = d.item, site = .Primary,
-        position = {glyph_x, glyph_top}, font_size = m.glyph_font_size,
-        color = d.style.color}) {
+    if !draw_large_op_variant(d) &&
+        !draw_cached_math_site({
+            ctx = d.ctx,
+            item = d.item,
+            site = .Primary,
+            position = {glyph_x, glyph_top},
+            font_size = m.glyph_font_size,
+            color = d.style.color,
+        }) {
         draw_math_text({
             encoder = d.ctx.encoder,
-            state = d.ctx.state, style = d.style, text = d.text,
+            state = d.ctx.state,
+            style = d.style,
+            text = d.text,
             position = {glyph_x, glyph_top},
-            font = {d.resolved_font, m.glyph_font_size}})
+            font = {d.resolved_font, m.glyph_font_size},
+        })
     }
 
     if m.sup_cols > 0 {
@@ -2319,7 +2416,7 @@ cached_item_resolve_text :: proc(
     item: dynviewmodel.Dynview_Layout_Item,
     item_x: f32) -> (Cached_Item_Text, bool) {
 
-    out := Cached_Item_Text{}
+    out: Cached_Item_Text = {}
     runtime := ctx.runtime
     text_end := item.text_offset + item.text_len
     if item.text_offset < 0 || item.text_len < 0 {
@@ -2344,7 +2441,8 @@ text_run_draw_params :: #force_inline proc(
     resolved: Cached_Item_Text,
     item_y: f32) -> Text_Run_Draw_Params {
 
-    text_color := item.has_brush_color ? item.brush_color : style.color
+    text_color := resolve_dynview_authored_ink(ctx, item.brush_color) if
+        item.has_brush_color else style.color
     return Text_Run_Draw_Params{
         encoder = ctx.encoder,
         state = ctx.state,
@@ -2399,11 +2497,21 @@ draw_cached_text_item :: proc(
     item: dynviewmodel.Dynview_Layout_Item,
     item_x, item_y: f32) {
 
-    resolved, text_ok := cached_item_resolve_text(ctx, style, item, item_x)
+    use_style := style
+    draw_ctx := ctx
+    if item.has_brush_color {
+        draw_ctx.authored_ink = item.brush_color
+        draw_ctx.has_authored_ink = true
+        use_style = layout_draw_style(draw_ctx, item.style_id)
+    }
+    previous := dynview_ink_source(
+        ctx.encoder, draw_ctx.authored_ink, draw_ctx.has_authored_ink)
+    defer native.draw_encoder_set_ink_sink(ctx.encoder, previous)
+    resolved, text_ok := cached_item_resolve_text(draw_ctx, use_style, item, item_x)
     if !text_ok {
         return
     }
-    draw_cached_text_item_dispatch(ctx, style, item, resolved, item_y)
+    draw_cached_text_item_dispatch(draw_ctx, use_style, item, resolved, item_y)
 }
 
 // draw_regular_text_run draws one ordinary cached shaped text run.
@@ -2478,24 +2586,37 @@ draw_text_run_underline :: proc(params: Text_Run_Draw_Params) {
 
 //   Draw one cached text-run item with optional underline.
 draw_text_run_item :: proc(params: Text_Run_Draw_Params) {
-    text_font := viewtext.Ui_Text_Font{params.resolved_font, params.font_size}
+    text_font: viewtext.Ui_Text_Font = {params.resolved_font, params.font_size}
     draw_text_run_content(params, text_font)
     draw_text_run_underline(params)
 }
 
-//   Draw one cached inline shape item.
+// draw_cached_inline_item resolves authored colors before encoding its cached shape.
 draw_cached_inline_item :: proc(
-    encoder: ^native.Draw_Encoder,
+    ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Layout_Item,
-    item_x, item_y: f32) {
+    item_x,     item_y: f32) {
 
-    encode_inline_item(encoder, item, item_x, item_y)
+    encode_inline_item(ctx.encoder, item, item_x, item_y, ctx)
 }
 
 // Resolve one semantic color against the standard Dynview foreground.
 document_draw_color :: #force_inline proc(
     color: dynviewmodel.Dynview_Document_Color) -> dynviewmodel.Color {
     return color.value if color.present else dyncore.UI_TEXT_COLOR
+}
+
+// document_selected_draw_color preserves explicit colors, even when equal to the stock text color.
+document_selected_draw_color :: proc(
+    ctx: Layout_Draw_Context,
+    authored: dynviewmodel.Dynview_Document_Color) -> dynviewmodel.Color {
+    if authored.present {
+        return resolve_dynview_authored_ink(ctx, authored.value)
+    }
+    if ctx.selected_text && !authored.present {
+        return theme.draw_color(ctx.encoder, .Text_Selection_Foreground)
+    }
+    return theme.draw_color(ctx.encoder, .Text)
 }
 
 // Preserve an optional semantic color as the transparent-zero shape sentinel.
@@ -2525,8 +2646,9 @@ document_shape_draw_item :: proc(
     if !geometry_ok {
         return {}, false
     }
-    result := dynviewmodel.Dynview_Layout_Item{
-        draw_width = geometry.draw_width, draw_height = geometry.draw_height,
+    result: dynviewmodel.Dynview_Layout_Item = {
+        draw_width = geometry.draw_width,
+        draw_height = geometry.draw_height,
         inline_atom_stroke = shape.thickness,
         inline_outline_stroke = shape.thickness,
         shape_is_filled = shape.filled,
@@ -2552,6 +2674,75 @@ document_shape_draw_item :: proc(
     return result, true
 }
 
+// document_shape_resolve_ink maps explicit shape colors and keeps absent sentinels.
+document_shape_resolve_ink :: proc(
+    ctx: Layout_Draw_Context,
+    item: dynviewmodel.Dynview_Layout_Item,
+    shape: dynviewmodel.Dynview_Document_Shape,
+    inherited: dynviewmodel.Dynview_Document_Color) -> dynviewmodel.Dynview_Layout_Item {
+    result := item
+    document_shape_resolve_primary_inks(ctx, &result, shape, inherited)
+    document_shape_resolve_edges(ctx, &result, shape)
+    return result
+}
+
+// document_shape_resolve_primary_inks resolves the fill and outline color inheritance.
+document_shape_resolve_primary_inks :: proc(
+    ctx: Layout_Draw_Context,
+    result: ^dynviewmodel.Dynview_Layout_Item,
+    shape: dynviewmodel.Dynview_Document_Shape,
+    inherited: dynviewmodel.Dynview_Document_Color) {
+    fill := shape.fill_color
+    if !fill.present {
+        fill = shape.color
+    }
+    if fill.present {
+        result^.has_brush_color = true
+        result^.brush_color = resolve_dynview_authored_ink(ctx, fill.value)
+    } else if inherited.present {
+        result^.has_brush_color = true
+        result^.brush_color = resolve_dynview_authored_ink(ctx, inherited.value)
+    }
+    outline := shape.arc_color
+    if !outline.present {
+        outline = shape.color
+    }
+    if outline.present {
+        result^.has_outline_color = true
+        result^.outline_color = resolve_dynview_authored_ink(ctx, outline.value)
+    } else if inherited.present {
+        result^.has_outline_color = true
+        result^.outline_color = resolve_dynview_authored_ink(ctx, inherited.value)
+    }
+}
+
+// document_shape_resolve_edges resolves every explicitly authored polygon edge.
+document_shape_resolve_edges :: proc(
+    ctx: Layout_Draw_Context,
+    result: ^dynviewmodel.Dynview_Layout_Item,
+    shape: dynviewmodel.Dynview_Document_Shape) {
+    result^.shape_edge_color_1 =
+        document_resolve_optional_color(ctx, shape.edge_colors[0])
+    result^.shape_edge_color_2 =
+        document_resolve_optional_color(ctx, shape.edge_colors[1])
+    result^.shape_edge_color_3 =
+        document_resolve_optional_color(ctx, shape.edge_colors[2])
+    result^.shape_edge_color_4 =
+        document_resolve_optional_color(ctx, shape.edge_colors[3])
+    result^.shape_edge_color_5 =
+        document_resolve_optional_color(ctx, shape.edge_colors[4])
+}
+
+// document_resolve_optional_color maps present ink and preserves absent-color sentinels.
+document_resolve_optional_color :: #force_inline proc(
+    ctx: Layout_Draw_Context,
+    authored: dynviewmodel.Dynview_Document_Color) -> dynviewmodel.Color {
+    if authored.present {
+        return resolve_dynview_authored_ink(ctx, authored.value)
+    }
+    return {}
+}
+
 // Map one semantic shape kind to its draw kind and outline policy.
 document_shape_draw_kind :: proc(
     shape: dynviewmodel.Dynview_Document_Shape,
@@ -2567,8 +2758,10 @@ document_shape_draw_kind :: proc(
     }
     if shape.filled {
         #partial switch shape.kind {
-        case .Circle: kind = .Inline_Filled_Circle
-        case .Box: kind = .Inline_Filled_Box
+        case .Circle:
+            kind = .Inline_Filled_Circle
+        case .Box:
+            kind = .Inline_Filled_Box
         }
     }
     return {kind, outline_stroke, true}
@@ -2599,7 +2792,7 @@ document_prose_content :: proc(
     ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Document_Layout_Item) -> Document_Prose_Content {
     run, run_valid := document_prose_shaped_run(ctx, item)
-    if !run_valid {
+    if !run_valid || run.base_pixel_size <= 0 || run.column_advance <= 0 {
         return {}
     }
     if run.text_offset < 0 || run.text_count <= 0 ||
@@ -2608,12 +2801,7 @@ document_prose_content :: proc(
     }
     text := string(ctx.runtime^.content.document_text[
         run.text_offset:run.text_offset+run.text_count])
-    column_advance, advance_valid := viewtext.ui_text_column_advance(
-        font.cache_borrow(&ctx.state^.font_cache, run.effective_font_key),
-        ctx.font_size)
-    if !advance_valid {
-        return {}
-    }
+    column_advance := run.column_advance*ctx.font_size/run.base_pixel_size
     return {run, text, column_advance, true}
 }
 
@@ -2627,6 +2815,9 @@ draw_document_prose_item :: proc(
     if !content.ok {
         return false
     }
+    previous := dynview_ink_source(
+        ctx.encoder, semantic_inline.color.value, semantic_inline.color.present)
+    defer native.draw_encoder_set_ink_sink(ctx.encoder, previous)
     cache := &ctx.runtime^.compile_cache
     run := content.run
     line_top := viewtext.ui_text_cached_run_line_top(
@@ -2640,12 +2831,50 @@ draw_document_prose_item :: proc(
             glyphs = cache^.document_shaped_glyphs[
                 run.glyph_start:run.glyph_start+run.glyph_count],
             position = {position.x, line_top},
-            color = document_draw_color(semantic_inline.color),
-            font_size = ctx.font_size, base_pixel_size = run.base_pixel_size,
+            color = document_selected_draw_color(ctx, semantic_inline.color),
+            font_size = ctx.font_size,
+            base_pixel_size = run.base_pixel_size,
         },
         text = content.text,
         column_advance = content.column_advance,
     })
+}
+
+// draw_document_math_item draws one semantic math inline with its authored color.
+draw_document_math_item :: proc(
+    ctx: Layout_Draw_Context,
+    semantic_inline: dynviewmodel.Dynview_Document_Inline,
+    position: geometry.Vector2,
+    baseline: f32) {
+    if semantic_inline.math_program_id < 0 ||
+        semantic_inline.math_program_id >= ctx.runtime^.compile_cache.math_program_count {
+        return
+    }
+    program := ctx.runtime^.compile_cache.math_programs[semantic_inline.math_program_id]
+    math_ctx := ctx
+    if semantic_inline.color.present {
+        math_ctx.authored_ink = semantic_inline.color.value
+        math_ctx.has_authored_ink = true
+    }
+    draw_math_program_at(math_ctx, program, {
+        position.x, baseline, 0,
+        {dynmath.Math_Style_Level(semantic_inline.root_style), false}, 0})
+}
+
+// draw_document_shape_item maps authored fills and edges before encoding one shape.
+draw_document_shape_item :: proc(
+    ctx: Layout_Draw_Context,
+    item: dynviewmodel.Dynview_Document_Layout_Item,
+    semantic_inline: dynviewmodel.Dynview_Document_Inline,
+    position: geometry.Vector2) {
+    shape_item, ok := document_shape_draw_item(
+        item, semantic_inline.shape, ctx.runtime^.compile_cache.last_cell_width)
+    if !ok {
+        return
+    }
+    original := document_shape_resolve_ink(
+        {}, shape_item, semantic_inline.shape, semantic_inline.color)
+    encode_inline_item(ctx.encoder, original, position.x, position.y, ctx)
 }
 
 // Draw one semantic layout item at its exact sealed document-space position.
@@ -2653,34 +2882,58 @@ draw_document_item :: proc(
     ctx: Layout_Draw_Context,
     item: dynviewmodel.Dynview_Document_Layout_Item,
     origin: geometry.Vector2) {
-
     content := &ctx.runtime^.content
     if item.inline_index < 0 || item.inline_index >= len(content^.document_inlines) {
         return
     }
     semantic_inline := content^.document_inlines[item.inline_index]
-    position := geometry.Vector2{origin.x+item.x, origin.y+item.top}
+    position: geometry.Vector2 = {origin.x+item.x, origin.y+item.top}
     switch item.box_kind {
     case .Prose:
         _ = draw_document_prose_item(ctx, item, semantic_inline, position)
     case .Math:
-        if semantic_inline.math_program_id >= 0 && semantic_inline.math_program_id <
-            ctx.runtime^.compile_cache.math_program_count {
-            program := ctx.runtime^.compile_cache.math_programs[
-                semantic_inline.math_program_id]
-            draw_math_program_at(ctx, program, {
-                position.x, origin.y+item.baseline, 0,
-                {dynmath.Math_Style_Level(semantic_inline.root_style), false}, 0})
-        }
+        draw_document_math_item(
+            ctx, semantic_inline, position, origin.y+item.baseline)
     case .Shape:
-        shape_item, ok := document_shape_draw_item(
-            item, semantic_inline.shape, ctx.runtime^.compile_cache.last_cell_width)
-        if ok {
-            style := dyncore.style_by_id(dyncore.DYNVIEW_STYLE_DEFAULT)
-            style.color = document_draw_color(semantic_inline.color)
-            encode_inline_item(ctx.encoder, shape_item, position.x, position.y)
-        }
+        draw_document_shape_item(ctx, item, semantic_inline, position)
     case .None:
+    }
+    draw_document_link_decoration(ctx, item, position)
+}
+
+// Underline a link while hovered or keyboard-focused, using its measured item box.
+draw_document_link_decoration :: proc(
+    ctx: Layout_Draw_Context,
+    item: dynviewmodel.Dynview_Document_Layout_Item,
+    position: geometry.Vector2) {
+    if item.link_id == 0 {
+        return
+    }
+    interaction := ctx.state^.ui_runtime.presentation
+    semantic := ctx.state^.ui_runtime.semantic_focus
+    hovered := interaction.has_hovered_link &&
+        interaction.hovered_link_target_offset == item.link_target_offset
+    focused := semantic != nil && semantic^.window_focused &&
+        semantic^.focus_origin == .Keyboard &&
+        semantic^.logical_focus.domain == .Presentation &&
+        semantic^.logical_focus.generation ==
+            ctx.runtime^.compile_cache.compiled_revision &&
+        semantic^.logical_focus.local_id == u64(item.link_target_offset)+1
+    active := hovered || focused
+    rect: geometry.Rectangle = {
+        position.x,
+        position.y+item.ascent+item.descent-1,
+        item.width,
+        2 if active else 1,
+    }
+    clip := ctx.selection_clip if ctx.selected_text else ctx.panel
+    left, top := max(rect.x, clip.x), max(rect.y, clip.y)
+    right := min(rect.x+rect.width, clip.x+clip.width)
+    bottom := min(rect.y+rect.height, clip.y+clip.height)
+    if right > left && bottom > top {
+        _ = native.draw_encoder_rectangle(
+            ctx.encoder, {left, top, right-left, bottom-top},
+            theme.UI_LINK_HOVER_COLOR if active else theme.UI_LINK_COLOR)
     }
 }
 
@@ -2693,9 +2946,9 @@ draw_document_display_number :: proc(
     if line.display_number <= 0 {
         return
     }
-    style := dyncore.style_by_id(dyncore.DYNVIEW_STYLE_DEFAULT)
+    style := layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT)
     baseline := origin.y+line.baseline+line.display_number_baseline_offset
-    position := geometry.Vector2{origin.x+line.display_number_x,
+    position: geometry.Vector2 = {origin.x+line.display_number_x,
         baseline-ctx.font_size*0.8}
     resolver := font.cache_terminal_resolver(&ctx.state^.font_cache)
     _ = viewtext.ui_text_unshaped_paged({
@@ -2718,12 +2971,13 @@ draw_document_layout :: proc(
     if !cache^.document_layout_is_valid {
         return
     }
-    origin := geometry.Vector2{
+    origin: geometry.Vector2 = {
         ctx.panel.x+text_padding,
         ctx.panel.y+text_padding-scroll_y,
     }
-    panel_top := ctx.panel.y
-    panel_bottom := ctx.panel.y+ctx.panel.height
+    clip := ctx.selection_clip if ctx.selected_text else ctx.panel
+    panel_top := clip.y
+    panel_bottom := clip.y+clip.height
     for line in cache^.document_layout_lines {
         if layout_line_outside_panel(
             origin.y+line.top, origin.y+line.bottom, panel_top, panel_bottom) {
@@ -2749,7 +3003,7 @@ draw_cached_line :: proc(
     item_end := line.item_start + line.item_count
     for item_index in line.item_start..<item_end {
         item := runtime^.compile_cache.layout_items[item_index]
-        style := dyncore.style_by_id(item.style_id)
+        style := layout_draw_style(ctx, item.style_id)
         item_x := ctx.panel.x + text_padding +
             f32(item.col_start) * cache^.last_cell_width + item.content_offset_x
         item_y := line_top + f32(item.row_offset) * cache^.last_cell_height +
@@ -2767,7 +3021,7 @@ draw_cached_line :: proc(
             continue
         }
 
-        draw_cached_inline_item(ctx.encoder, item, item_x, item_y)
+        draw_cached_inline_item(ctx, item, item_x, item_y)
     }
 }
 
@@ -2787,8 +3041,9 @@ draw_cached_layout :: proc(
     }
 
     panel := ctx.panel
-    panel_top := panel.y
-    panel_bottom := panel.y + panel.height
+    clip := ctx.selection_clip if ctx.selected_text else panel
+    panel_top := clip.y
+    panel_bottom := clip.y + clip.height
     for line_index in 0..<cache^.layout_line_count {
         line := cache^.layout_lines[line_index]
         line_top := panel.y + text_padding +
@@ -2805,4 +3060,3 @@ draw_cached_layout :: proc(
         draw_cached_line(ctx, line, line_top, text_padding)
     }
 }
-

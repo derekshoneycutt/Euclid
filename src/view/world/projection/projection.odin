@@ -124,6 +124,26 @@ screenshake_update :: proc(scale: ^worldmodel.Iso_Scale, dt: f32) {
     screenshake_set_offsets_from_trauma(scale)
 }
 
+// Shift the projection origin by the current viewport-fitted shake and return the
+// unshaken origin, which the caller must pass to screenshake_restore_origin.
+screenshake_apply_origin :: proc(
+    scale: ^worldmodel.Iso_Scale, enabled: bool) -> geometry.Vector2 {
+    base: geometry.Vector2 = {scale^.x_offset, scale^.y_offset}
+    if enabled {
+        fit := viewport_scale_factor(scale^)
+        scale^.x_offset += scale^.screenshake_offset_x * fit
+        scale^.y_offset += scale^.screenshake_offset_y * fit
+    }
+    return base
+}
+
+// Restore the projection origin captured by screenshake_apply_origin.
+screenshake_restore_origin :: proc(
+    scale: ^worldmodel.Iso_Scale, base: geometry.Vector2) {
+    scale^.x_offset = base.x
+    scale^.y_offset = base.y
+}
+
 //   Recompute cached scalar coefficients used by isometric projection.
 //
 // Parameters:
@@ -148,6 +168,19 @@ fit_iso_scale_to_viewport :: proc(
     scale^.y_offset = viewport_height *
         f32(worldmodel.ISO_Y_OFFSET) / f32(worldmodel.VIEW_HEIGHT)
     recompute_iso_scale_precompute(scale)
+}
+
+// viewport_scale_factor reports the uniform fit relative to the reference view.
+viewport_scale_factor :: #force_inline proc(scale: worldmodel.Iso_Scale) -> f32 {
+    return scale.scale / f32(worldmodel.ISO_SCALE_VALUE)
+}
+
+// effective_ink_size applies viewport fit and the saved animation scale to ink.
+effective_ink_size :: #force_inline proc(
+    authored_size: f32, scale: worldmodel.Iso_Scale,
+    user_scale_percent := 100) -> f32 {
+    return authored_size * viewport_scale_factor(scale) *
+        f32(user_scale_percent) * 0.01
 }
 
 //   Fast force-inlined projection helper using precomputed coefficients.
@@ -234,19 +267,21 @@ iso_to_cartesian_components_batch_simd :: proc(
         count = len(out)
     }
 
-    half_scale := simd.f32x4{
+    half_scale: simd.f32x4 = {
         scale.half_scale, scale.half_scale, scale.half_scale, scale.half_scale}
-    quarter_scale := simd.f32x4{
+    quarter_scale: simd.f32x4 = {
         scale.quarter_scale, scale.quarter_scale,
         scale.quarter_scale, scale.quarter_scale}
-    x_offset := simd.f32x4{scale.x_offset, scale.x_offset, scale.x_offset, scale.x_offset}
-    y_offset := simd.f32x4{scale.y_offset, scale.y_offset, scale.y_offset, scale.y_offset}
+    x_offset: simd.f32x4 = {
+        scale.x_offset, scale.x_offset, scale.x_offset, scale.x_offset}
+    y_offset: simd.f32x4 = {
+        scale.y_offset, scale.y_offset, scale.y_offset, scale.y_offset}
 
     i := 0
     for i + 3 < count {
-        xv := simd.f32x4{xs[i], xs[i + 1], xs[i + 2], xs[i + 3]}
-        yv := simd.f32x4{ys[i], ys[i + 1], ys[i + 2], ys[i + 3]}
-        zv := simd.f32x4{zs[i], zs[i + 1], zs[i + 2], zs[i + 3]}
+        xv: simd.f32x4 = {xs[i], xs[i + 1], xs[i + 2], xs[i + 3]}
+        yv: simd.f32x4 = {ys[i], ys[i + 1], ys[i + 2], ys[i + 3]}
+        zv: simd.f32x4 = {zs[i], zs[i + 1], zs[i + 2], zs[i + 3]}
 
         screen_x := (xv - yv) * half_scale + x_offset
         screen_y := -((xv + yv) * quarter_scale) + y_offset - (zv * half_scale)
@@ -289,6 +324,38 @@ iso_to_cartesian_inline :: #force_inline proc(
     return iso_to_cartesian_components_inline(coord.x, coord.y, coord.z, scale)
 }
 
+// Invert the board-plane projection for one screen-space sample.
+cartesian_to_iso_board :: proc(
+    screen: geometry.Vector2,
+    scale: worldmodel.Iso_Scale,
+    shake_enabled := false) -> (geometry.Vector3, bool) {
+    if scale.half_scale <= 0 || scale.quarter_scale <= 0 ||
+       math.is_nan(screen.x) || math.is_inf(screen.x) ||
+       math.is_nan(screen.y) || math.is_inf(screen.y) ||
+       math.is_nan(scale.x_offset) || math.is_inf(scale.x_offset) ||
+       math.is_nan(scale.y_offset) || math.is_inf(scale.y_offset) ||
+       (shake_enabled &&
+           (math.is_nan(scale.screenshake_offset_x) ||
+               math.is_inf(scale.screenshake_offset_x) ||
+               math.is_nan(scale.screenshake_offset_y) ||
+               math.is_inf(scale.screenshake_offset_y))) {
+        return {}, false
+    }
+    unshaken_screen := screen
+    if shake_enabled {
+        fit := viewport_scale_factor(scale)
+        unshaken_screen.x -= scale.screenshake_offset_x * fit
+        unshaken_screen.y -= scale.screenshake_offset_y * fit
+    }
+    difference := (unshaken_screen.x - scale.x_offset) / scale.half_scale
+    sum := (scale.y_offset - unshaken_screen.y) / scale.quarter_scale
+    return {
+        (sum + difference) * 0.5,
+        (sum - difference) * 0.5,
+        0,
+    }, true
+}
+
 //   Project an isometric 3D coordinate into 2D screen space.
 //
 // Parameters:
@@ -298,7 +365,7 @@ iso_to_cartesian_inline :: #force_inline proc(
 // Returns:
 //   - screen: 2D screen coordinate.
 iso_to_cartesian :: proc(
-    coord : geometry.Vector3,
-    scale : worldmodel.Iso_Scale) -> geometry.Vector2 {
+    coord: geometry.Vector3,
+    scale: worldmodel.Iso_Scale) -> geometry.Vector2 {
     return iso_to_cartesian_inline(coord, scale)
 }
