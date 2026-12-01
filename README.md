@@ -61,12 +61,14 @@ library and matching headers; a separate FreeType installation is not required.
 
 On Linux and macOS, builds require SDL3 and SDL_image 3.4 development files
 discoverable through `pkg-config`, and `glslc` from shaderc.
+
 Linux x86-64 builds use the checked-in, checksum-validated shadercross and SPIR-V
 Tools payload under `libs/sdl_shadercross/bin/linux64`. It requires glibc 2.35+
 and libstdc++ with GLIBCXX_3.4.29+ (Ubuntu 22.04 or newer), does not require the
 shadercross submodule, and never falls back to building it. Other Linux
 architectures are not supported by this provider. See its
 [maintenance guide](libs/sdl_shadercross/bin/linux64/README.md).
+
 Apple Silicon macOS uses the matching checked-in, checksum-validated tools under
 `libs/sdl_shadercross/bin/macos_arm64`, including SPIR-V Tools and the DXC library
 closure. No platform requires the shadercross source submodule or builds it during
@@ -74,15 +76,6 @@ ordinary application builds. [Source pin](libs/sdl_shadercross/source-pin.toml)
 records the upstream commit shared by all three providers; each binary manifest
 records dependency commits, licenses, and hashes. See the
 [macOS maintenance guide](libs/sdl_shadercross/bin/macos_arm64/README.md).
-
-GitHub Actions uses Node 24-based actions; Node is not an application build
-dependency. The Linux CI job installs shaderc and builds checksum-verified
-SDL3 3.4.16 and SDL_image 3.4.6 development libraries from their release archives,
-matching the versions recorded in the Windows SDL manifest.
-Its native package setup follows SDL's
-[Ubuntu build dependencies](https://wiki.libsdl.org/SDL3/README-linux#build-dependencies),
-including `libxss-dev` for X11 screensaver support, rather than disabling
-backends to bypass missing development packages.
 
 On Apple Silicon macOS, install the Xcode command-line tools and the Homebrew packages
 `sdl3`, `sdl3_image`, `pkg-config`, and `shaderc`. Intel and universal
@@ -179,11 +172,10 @@ be thoroughly explained and followed up on by a human coder. I do read and work 
 line of code in this project myself, regardless of where that code has come from--be it
 the old depths of stack overflow, my brain, someone else's brain, some AI tool or another,
 or some other tool. As for content that is included in the app (including animation text
-primarily), I am on Zero AI here. The current development state already has some of these
-hardly more than temporary notes at the moment, but since so much of it is given by formal
-translations and existing tech, there should be no reason to need AI for this content.
-All animation content is to be either from one of these sources or hand written by
-a human.
+primarily), we have Zero AI as the policy here. Since so much of the textual content is
+given by formal texts and translations, there should be no reason to need AI for this
+content. All animation content is to be either from one of these sources or hand written
+by a human (which the original sources also were).
 
 If I accept contributions in the future, the expectation is that you release the code into
 the public domain and take ownership of the request. I expect to be able to understand the
@@ -193,18 +185,20 @@ you must include a declaration your right to release it into public domain and a
 declaration that you are doing so for this project.
 
 I do see this as an educational project. I am certainly expanding my understanding of
-geometry as I explore it, and I am learning a lot about graphics programming. Sometimes my
-code sucks, and even AI will gladly point it out the second someone points a code review
-agent at it. The code suggested by AI is quite often absolute shit without modification.
-The danger here is that AI code makes it easy to not think yourself about the code, on top
-of any other ethical concerns, and that would be counter to this project entirely. As
+geometry as I explore it, and I am learning a lot about graphics programming. The danger
+here is that AI code makes it easy to not think for yourself about the code, and that
+would be counter to this project entirely, on top of any other ethical concerns. As
 such, human involvement through-and-through is an **absolute requirement**.
 
-I have added a comprehensive, opinionated static analysis engine for this project; I did
-this *even moreso* because I forget things and do embarrassingly stupid things even when I
-am coding by hand, but it helps against bad AI code, too. If an AI driver cannot explain
-how they have gotten code through this static analysis in this project, I'm not really
-interested in their code. I think that is a strong enough stance.
+Being an unemployed software engineer in 2026 has meant figuring out how to demonstrate to
+potential employers that I can utilize AI in my coding practices. In particular,
+evaluating the use of several different "AI" strategies to provide additional analysis of
+the code has been enlightening on what the reality of the hype is. Some code, especially
+unit tests, has developed from some initial code generation with AI. In these cases, the
+design was entirely my own, and I continue to work on the code by hand, typically starting
+as soon as the code is first created. This is not permission to generate a ton of slop and
+try adding it to the project. Quite the opposite. I would rather not have any AI generated
+code than poorly understood slop anywhere in this project.
 
 ### Q: Why 2 languages?
 
