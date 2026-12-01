@@ -384,26 +384,23 @@ userdata_commit_load_and_reset_use_atomic_known_key_batches :: proc(t: ^testing.
     store: Store
     testing.expect_value(
         t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
-    changes: settings.Change_Set
-    testing.expect(t, settings.change_set_set(
-        &changes, .Window_Width, settings.integer_value(1440)))
-    testing.expect(t, settings.change_set_set(
-        &changes, .Rendering_Vsync, settings.boolean_value(false)))
-    testing.expect(t, settings.change_set_set(
-        &changes, .Window_Mode, settings.window_mode_value(.Resizable)))
-    testing.expect_value(t, store_commit_batch(&store, changes).outcome,
-        Commit_Outcome.Committed)
+    userdata_commit_known_key_test_batch(t, &store)
 
     preferences := settings.default_preferences()
     loaded := store_load_settings(&store, &preferences)
     testing.expect_value(t, loaded.failure.kind, Store_Error_Kind.None)
     testing.expect_value(t, preferences.window.width, 1440)
     testing.expect_value(t, preferences.window.mode, settings.Window_Mode.Resizable)
+    testing.expect_value(t, preferences.interface.exercise_link_destination,
+        settings.Exercise_Link_Destination.Builder)
     testing.expect(t, !preferences.rendering.vsync && preferences.present ==
-        settings.Setting_Set{.Window_Width, .Window_Mode, .Rendering_Vsync})
+        settings.Setting_Set{.Window_Width, .Window_Mode, .Rendering_Vsync,
+            .Interface_Exercise_Link_Destination})
 
     reset: settings.Change_Set
     testing.expect(t, settings.change_set_reset(&reset, .Rendering_Vsync))
+    testing.expect(t,
+        settings.change_set_reset(&reset, .Interface_Exercise_Link_Destination))
     testing.expect_value(t, store_commit_batch(&store, reset).outcome,
         Commit_Outcome.Committed)
     preferences = settings.default_preferences()
@@ -411,7 +408,26 @@ userdata_commit_load_and_reset_use_atomic_known_key_batches :: proc(t: ^testing.
     testing.expect_value(t, loaded.failure.kind, Store_Error_Kind.None)
     testing.expect(t, preferences.rendering.vsync)
     testing.expect(t, .Rendering_Vsync not_in preferences.present)
+    testing.expect(t, .Interface_Exercise_Link_Destination not_in preferences.present)
+    testing.expect_value(t, preferences.interface.exercise_link_destination,
+        settings.Exercise_Link_Destination.Ask)
     testing.expect_value(t, store_close(&store).kind, Store_Error_Kind.None)
+}
+
+// Seed one committed batch spanning the durable scalar types.
+userdata_commit_known_key_test_batch :: proc(t: ^testing.T, store: ^Store) {
+    changes: settings.Change_Set
+    testing.expect(t, settings.change_set_set(
+        &changes, .Window_Width, settings.integer_value(1440)))
+    testing.expect(t, settings.change_set_set(
+        &changes, .Rendering_Vsync, settings.boolean_value(false)))
+    testing.expect(t, settings.change_set_set(
+        &changes, .Window_Mode, settings.window_mode_value(.Resizable)))
+    testing.expect(t, settings.change_set_set(
+        &changes, .Interface_Exercise_Link_Destination,
+        settings.integer_value(int(settings.Exercise_Link_Destination.Builder))))
+    testing.expect_value(t, store_commit_batch(store, changes).outcome,
+        Commit_Outcome.Committed)
 }
 
 // Persist animation style settings through the existing keyed setting store.

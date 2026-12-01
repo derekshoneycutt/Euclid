@@ -5,11 +5,13 @@ import viewmodel "model"
 import geometry "../../core/geometry"
 import core "../../core"
 import bridgemodel "../../bridge/model"
+import dynviewmodel "../../dynview/model"
 import input "../input"
 import testing "core:testing"
 import uisemantics "semantics"
 import uipresentation "presentation"
 import uioverlay "overlay"
+import ui_dynview "dynview"
 import uiterminal "terminal"
 import uiwidgets "widgets"
 import native "../native"
@@ -97,6 +99,139 @@ context_menu_opens_exact_surface_commands :: proc(t: ^testing.T) {
     testing.expect_value(t, menu^.items[1].command, viewmodel.Ui_Context_Command.Paste)
     testing.expect_value(t,
         string(menu^.items[1].label[:menu^.items[1].label_length]), "Paste")
+}
+
+// A measured link receives exercise commands in direct mode and expires on recompile.
+@(test)
+context_menu_targets_visible_exercise_link_in_direct_mode :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    runtime := &state^.ui_runtime
+    runtime^.context_menu.active = false
+    runtime^.preferences.values.interface.exercise_link_destination = .Builder
+    runtime^.preferences.values.interface.text_size_percent = 175
+    runtime^.layout.window = {320, 400}
+    state^.julia_interface = &state^.julia_interface_slots[0]
+    documents: [1]dynviewmodel.Dynview_Document
+    state^.dynview.content.documents = documents[:]
+    inlines := [?]dynviewmodel.Dynview_Document_Inline{
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+        },
+    }
+    state^.dynview.content.document_inlines = inlines[:]
+    cache := &state^.dynview.compile_cache
+    cache^.document_layout_is_valid = true
+    cache^.compiled_revision = 7
+    targets := [?]dynviewmodel.Dynview_Document_Layout_Copy_Target{
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+            width = 60,
+            height = 30,
+        },
+    }
+    cache^.document_layout_copy_targets = targets[:]
+    context_menu_assert_exercise_pointer(t, state)
+    testing.expect(t, runtime^.context_menu.row_height >=
+        2*theme.ui_font_size(175)+2*uioverlay.CONTEXT_MENU_PADDING)
+    cache^.compiled_revision += 1
+    testing.expect(t, !uioverlay.context_menu_target_valid(state))
+}
+
+// A primary click on the visible exercise chevron opens the destination menu.
+@(test)
+context_menu_opens_from_exercise_chevron_click :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    runtime := &state^.ui_runtime
+    runtime^.context_menu.active = false
+    runtime^.preferences.values.interface.exercise_link_destination = .Ask
+    state^.julia_interface = &state^.julia_interface_slots[0]
+    documents: [1]dynviewmodel.Dynview_Document
+    inlines: [1]dynviewmodel.Dynview_Document_Inline = {
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+        },
+    }
+    targets: [1]dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+            width = 32,
+            height = 16,
+        },
+    }
+    state^.dynview.content.documents = documents[:]
+    state^.dynview.content.document_inlines = inlines[:]
+    cache := &state^.dynview.compile_cache
+    cache^.document_layout_is_valid = true
+    cache^.compiled_revision = 7
+    cache^.document_layout_copy_targets = targets[:]
+    visual := uipresentation.prepare_presentation_visual(
+        state, runtime^.layout.ui_regions.text_rect)
+    indicator := uipresentation.presentation_link_indicator(
+        state, visual.selection_view, visual.text_panel, 0)
+    point: input.Input_Position = {
+        indicator.x + indicator.width * 0.5,
+        indicator.y + indicator.height * 0.5,
+    }
+    content: ui_dynview.Dynview_Selection_Content = {
+        mode = .Semantic_Document,
+        revision = 7,
+        unit_count = 1,
+    }
+    request: uipresentation.Presentation_Content_Interaction = {
+        selection_view = visual.selection_view,
+        original_screen = visual.text_panel,
+        mouse_input = {
+            mouse_position = point,
+            mouse_pressed = {.Left},
+            mouse_down = {.Left},
+        },
+    }
+    uipresentation.presentation_update_selection_mouse(state, request, content)
+    request.mouse_input = {
+        mouse_position = point,
+        mouse_released = {.Left},
+    }
+    uipresentation.presentation_update_selection_mouse(state, request, content)
+    uioverlay.context_menu_prepare(state)
+    testing.expect(t, runtime^.context_menu.active)
+    testing.expect_value(t, runtime^.context_menu.target,
+        uipresentation.presentation_link_semantic_id(state, 12))
+    testing.expect_value(t, runtime^.context_menu.items[0].command,
+        viewmodel.Ui_Context_Command.Open_In_Builder)
+    testing.expect_value(t, runtime^.context_menu.items[1].command,
+        viewmodel.Ui_Context_Command.Open_In_Terminal)
+}
+
+// Verify the real right-click opening path selects the link rather than the pane.
+context_menu_assert_exercise_pointer :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) {
+    panel := uiwidgets.text_content_panel(state^.ui_runtime.layout.ui_regions.text_rect)
+    frame: input.Input_Frame = {
+        window_focused = true,
+        mouse_position = {panel.x+15, panel.y+15},
+        mouse_pressed = {.Right},
+        mouse_down = {.Right},
+    }
+    routed := uioverlay.context_menu_route_pointer(state, frame, false)
+    menu := &state^.ui_runtime.context_menu
+    testing.expect(t, routed.mouse_pressed == {} && menu^.active)
+    testing.expect_value(t,
+        menu^.target, uipresentation.presentation_link_semantic_id(state, 12))
+    testing.expect_value(t,
+        menu^.items[0].command, viewmodel.Ui_Context_Command.Open_In_Builder)
+    testing.expect_value(t,
+        menu^.items[1].command, viewmodel.Ui_Context_Command.Open_In_Terminal)
+    testing.expect(t, uioverlay.context_menu_target_valid(state))
 }
 
 // Verify navigation skips disabled rows and remains safe when every row is disabled.

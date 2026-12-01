@@ -33,6 +33,14 @@ SETTINGS_HOVER_FOCUS_CHECKBOX_ID :: 4010
 SETTINGS_CONTROL_SIZE_SLIDER_ID :: 6107
 SETTINGS_SHOW_MAGNIFIER_CHECKBOX_ID :: 4011
 SETTINGS_MAGNIFIER_INPUT_LOCK_CHECKBOX_ID :: 4012
+SETTINGS_EXERCISE_LINK_FIRST_ID :: 6110
+SETTINGS_EXERCISE_LINK_GROUP_ID :: 6113
+SETTINGS_EXERCISE_LINK_CHOICES ::
+    [setting_model.Exercise_Link_Destination]contentdata.Content_Message_Id{
+        .Ask = .Settings_Exercise_Links_Ask,
+        .Builder = .Settings_Exercise_Links_Builder,
+        .Terminal = .Settings_Exercise_Links_Terminal,
+    }
 SETTINGS_HISTORY_DELETE_TIMEOUT_SECONDS :: 5
 SETTINGS_HISTORY_DELETE_SHAKE_SECONDS :: 0.3
 
@@ -120,6 +128,9 @@ Settings_View_Rows :: struct {
     control_size_y: f32,
     animation_scale_y: f32,
     text_size_y: f32,
+    exercise_links_y: f32,
+    exercise_link_choices_y: f32,
+    exercise_link_choice_height: f32,
     save_status_y: f32,
 }
 
@@ -161,6 +172,8 @@ Settings_View_Preparation :: struct {
     magnifier_input_lock: uiwidgets.Checkbox_Result,
     persist_history: uiwidgets.Checkbox_Result,
     monochrome: uiwidgets.Checkbox_Result,
+    exercise_links: [setting_model.Exercise_Link_Destination]uiwidgets.Text_Button_Result,
+    exercise_link_destination: setting_model.Exercise_Link_Destination,
     delete_history: uiwidgets.Text_Button_Result,
     history_delete_status: viewmodel.Ui_History_Delete_Status,
     history_delete_armed: bool,
@@ -530,7 +543,24 @@ draw_encoded_settings_geometry :: proc(
     draw_encoded_slider_geometry(encoder, prepared.text_size)
     draw_encoded_settings_checkboxes(encoder, prepared)
     draw_encoded_settings_history_button_geometry(encoder, prepared)
+    draw_settings_exercise_link_buttons(encoder, prepared)
     uiwidgets.draw_encoded_scrollbar(encoder, prepared.scroll.scrollbar)
+}
+
+// Show the single selected destination independently of the current keyboard focus.
+draw_settings_exercise_link_buttons :: proc(
+    encoder: ^native.Draw_Encoder, prepared: Settings_View_Preparation) {
+    for button, option in prepared.exercise_links {
+        bounds := button.control_geometry.bounds
+        fill := theme.UI_COMPONENT_BACKGROUND_COLOR
+        if option == prepared.exercise_link_destination {
+            fill = worldmodel.BACKGROUND_COLOR
+        }
+        _ = native.draw_encoder_rectangle(encoder, bounds, fill)
+        thickness := f32(2) if option == prepared.exercise_link_destination else f32(1)
+        _ = native.draw_encoder_rectangle_outline(encoder, bounds, thickness,
+            theme.draw_color(encoder, .Control_Border))
+    }
 }
 
 // Draw labels attached to the prepared settings checkboxes.
@@ -619,7 +649,24 @@ draw_encoded_settings_text :: proc(
     draw_settings_animation_count(text_ctx, rows.animation_entries_y)
     draw_encoded_settings_check_labels(state, encoder, x, rows, prepared)
     draw_encoded_settings_history_controls(state, encoder, prepared)
+    draw_settings_exercise_link_labels(state, encoder, x, prepared)
     draw_encoded_settings_save_status(state, encoder, x, rows.save_status_y)
+}
+
+// Draw the group heading and the translated labels inside the prepared choice buttons.
+draw_settings_exercise_link_labels :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder, x: f32,
+    prepared: Settings_View_Preparation) {
+    viewtext.draw_encoded_label(&state^.font_cache, encoder,
+        viewmessages.shell_message(state, .Settings_Exercise_Links),
+        x, prepared.rows.exercise_links_y)
+    font_size := theme.ui_font_size(prepared.text_size_percent)
+    for message, option in SETTINGS_EXERCISE_LINK_CHOICES {
+        bounds := prepared.exercise_links[option].control_geometry.bounds
+        viewtext.draw_encoded_label(&state^.font_cache, encoder,
+            viewmessages.shell_message(state, message),
+            bounds.x+8, bounds.y+(bounds.height-font_size)*0.5)
+    }
 }
 
 // Draw the four section headings using the prepared Settings row positions.
@@ -1380,7 +1427,20 @@ settings_layout_other_section :: proc(layout: ^Settings_View_Layout_State) {
     layout^.cursor.offset += layout^.row_gap
     rows^.simd_y = rect.y + layout^.cursor.offset
     layout^.cursor.offset += layout^.row_gap
+    settings_layout_exercise_links(layout)
     rows^.save_status_y = rect.y + layout^.cursor.offset
+}
+
+// Give the group and each choice a full-width row even at large text scales.
+settings_layout_exercise_links :: proc(layout: ^Settings_View_Layout_State) {
+    rows := &layout^.rows
+    rows^.exercise_links_y = layout^.stack_rect.y+layout^.cursor.offset
+    layout^.cursor.offset += layout^.row_gap
+    rows^.exercise_link_choices_y = layout^.stack_rect.y+layout^.cursor.offset
+    rows^.exercise_link_choice_height = layout^.action_height
+    layout^.cursor.offset +=
+        f32(len(SETTINGS_EXERCISE_LINK_CHOICES)) * layout^.action_height
+    layout^.cursor.offset += layout^.action_status_gap
 }
 
 //   Update every settings control and report optional feature availability.
@@ -1406,6 +1466,7 @@ update_settings_controls :: proc(
         ctx.preferences.drawing.sound_enabled, true, 15}),
         ctx.press_owner, interactive)
     prepare_settings_optional_controls(ctx, rows, interactive, &result)
+    settings_prepare_exercise_links(ctx, rows, interactive, &result)
     settings_offer_checkbox_help(ctx, result.hover_focus, interactive,
         SETTINGS_HOVER_FOCUS_CHECKBOX_ID, ctx.labels.hover_focus_tooltip)
     settings_offer_checkbox_help(ctx, result.enable_particle_effects, interactive,
@@ -1416,20 +1477,95 @@ update_settings_controls :: proc(
     settings_offer_magnifier_input_lock_tooltip(
         ctx, result.magnifier_input_lock, interactive)
     settings_offer_control_size_tooltip(ctx, result.control_size, interactive)
-    result.delete_history = uiwidgets.prepare_text_button(
+    settings_prepare_history_delete_control(ctx, rows, interactive, &result)
+    return {result, result.simd_available, result.gpu_available}
+}
+
+// Prepare history deletion and publish its status after processing activation.
+settings_prepare_history_delete_control :: proc(
+    ctx: Settings_View_Context, rows: Settings_View_Rows, interactive: bool,
+    result: ^Settings_View_Preparation) {
+    result^.delete_history = uiwidgets.prepare_text_button(
         settings_history_delete_button_params(ctx, rows),
         ctx.press_owner, interactive)
-    if result.delete_history.action.activated {
+    if result^.delete_history.action.activated {
         settings_history_delete_activate(
             ctx.state, ctx.mouse_input.sample_time_seconds)
     }
-    result.history_delete_status = ctx.settings_panel^.history_delete_status
-    result.history_delete_armed =
-        result.history_delete_status == .Armed
+    result^.history_delete_status = ctx.settings_panel^.history_delete_status
+    result^.history_delete_armed = result^.history_delete_status == .Armed
     if interactive {
         settings_publish_history_delete_status(ctx, rows)
     }
-    return {result, result.simd_available, result.gpu_available}
+}
+
+// Prepare all destinations as mutually exclusive choices with explicit selected state.
+settings_prepare_exercise_links :: proc(
+    ctx: Settings_View_Context, rows: Settings_View_Rows, interactive: bool,
+    result: ^Settings_View_Preparation) {
+    result^.exercise_link_destination =
+        ctx.preferences.interface.exercise_link_destination
+    inset := theme.ui_control_size_metric(
+        theme.SETTINGS_PANEL_INSET, ctx.preferences.interface.control_size_percent)
+    parent := uisemantics.semantic_control_id(
+        .Settings_Control, SETTINGS_EXERCISE_LINK_GROUP_ID)
+    if interactive {
+        settings_publish_exercise_link_group(ctx, rows, parent)
+    }
+    for message, option in SETTINGS_EXERCISE_LINK_CHOICES {
+        index := int(option)
+        id := SETTINGS_EXERCISE_LINK_FIRST_ID+index
+        label := viewmessages.shell_message(ctx.state, message)
+        bounds: geometry.Rectangle = {ctx.panel.x+inset,
+            rows.exercise_link_choices_y+f32(index)*rows.exercise_link_choice_height,
+            max(f32(0), ctx.panel.width-2*inset), rows.exercise_link_choice_height}
+        visible := geometry.rectangles_intersect(bounds, ctx.panel)
+        states := uiwidgets.button_semantic_states(visible)
+        if option == result^.exercise_link_destination {
+            states += {.Selected}
+        }
+        result^.exercise_links[option] = uiwidgets.prepare_text_button({
+            id = id,
+            rect = bounds,
+            label = label,
+            enabled = visible,
+            mouse = ctx.mouse_input,
+            interaction_space_rect = ctx.panel,
+            interaction_enabled = true,
+            semantics = {
+                publish = visible,
+                focus = ctx.semantic_focus,
+                id = uisemantics.semantic_control_id(.Settings_Control, id),
+                parent = parent,
+                role = .Button,
+                states = states,
+                region = .Accordion_Content,
+                traversal_order = u32(18+index),
+                clip_bounds = ctx.panel,
+                label = label,
+            },
+        }, ctx.press_owner, interactive)
+    }
+}
+
+// Name the choice group once for assistive technology without adding a tab stop.
+settings_publish_exercise_link_group :: proc(
+    ctx: Settings_View_Context, rows: Settings_View_Rows, id: viewmodel.Ui_Node_Id) {
+    bottom := rows.exercise_link_choices_y +
+        f32(len(SETTINGS_EXERCISE_LINK_CHOICES))*rows.exercise_link_choice_height
+    bounds: geometry.Rectangle = {ctx.panel.x, rows.exercise_links_y,
+        ctx.panel.width, bottom-rows.exercise_links_y}
+    if geometry.rectangles_intersect(bounds, ctx.panel) {
+        _ = uisemantics.semantic_register_control(ctx.semantic_focus, {
+            id = id,
+            role = .Panel,
+            states = {.Visible, .Enabled},
+            region = .Accordion_Content,
+            bounds = bounds,
+            clip_bounds = ctx.panel,
+            label = viewmessages.shell_message(ctx.state, .Settings_Exercise_Links),
+        })
+    }
 }
 
 // Prepare Settings sliders and offer the animation-scale tooltip when eligible.
@@ -1733,8 +1869,22 @@ apply_settings_preparation :: proc(
     simd_available: bool,
     gpu_available: bool) {
     apply_settings_primary_preparation(state, prepared)
+    apply_settings_exercise_link_preparation(state, prepared)
     apply_settings_optional_preparation(
         state, prepared, simd_available, gpu_available)
+}
+
+// Persist only an explicit selection different from the current preference.
+apply_settings_exercise_link_preparation :: proc(
+    state: ^core.Euclid_General_State, prepared: Settings_View_Preparation) {
+    current := state^.ui_runtime.preferences.values.interface.exercise_link_destination
+    for button, option in prepared.exercise_links {
+        if button.action.activated && option != current {
+            settings_record_preference_edit(state, .Interface_Exercise_Link_Destination,
+                setting_model.integer_value(int(option)))
+            return
+        }
+    }
 }
 
 // Commit dust, display, and drawing controls from the prepared frame.
@@ -1924,6 +2074,9 @@ settings_control_edit_preparation :: proc(
     case .Interface_Control_Size:
         prepared.control_size.changed = true
         prepared.control_size.value = int(value.integer)
+    case .Interface_Exercise_Link_Destination:
+        destination := setting_model.Exercise_Link_Destination(value.integer)
+        prepared.exercise_links[destination].action.activated = true
     case .Interface_Display_Fps, .Interface_Reduce_Motion,
         .Interface_Increased_Contrast, .Rendering_Limit_Fps,
         .Drawing_Sound_Enabled, .Rendering_Simd,

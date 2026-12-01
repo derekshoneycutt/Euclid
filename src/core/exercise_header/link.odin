@@ -9,14 +9,23 @@ Link_Phase :: enum u8 {
     Reading,
 }
 
-// Link_State retains only the request and resolved identity across Terminal reset.
+// Link_Destination identifies the owner of the fresh exercise attempt.
+Link_Destination :: enum u8 {
+    Terminal,
+    Builder,
+}
+
+// Link_State retains the request and resolved identity across destination reset.
 Link_State :: struct {
     phase: Link_Phase,
+    destination: Link_Destination,
+    dynview_origin: bool,
     user_namespace: bool,
     token: u64,
+    source_runtime_generation: u64,
     source_animation_generation: u64,
     source_animation_id: [36]u8,
-    terminal_generation: u64,
+    destination_generation: u64,
     header_request_id: u64,
     identity: [36]u8,
 }

@@ -143,7 +143,9 @@ activation. The label remains ordinary semantic prose, so selection and copied t
 include the label but never the target. Each parsed document admits at most 64 links;
 the composed document reserves at most 128 link identities. Layout derives visible
 link regions from measured glyph geometry, so wrapping, scrolling, and clipping use
-the same positions as drawing.
+the same positions as drawing. Dynview asks where to open an exercise by default;
+Settings can make primary activation open Builder or Terminal directly. The link's
+context menu still offers both destinations.
 
 ### Prose Style And Alignment Matrix
 

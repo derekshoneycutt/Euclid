@@ -1,12 +1,12 @@
 # Euclid
 
-Euclid is a desktop visualization application for viewing geometric constructions based on
-pen, compass, and plane constructions. We focus on Euclid's Elements, and we also include
-sections such as Proclus's Commentaries, Hilbert's Foundations of Geometry, and algebraic
-demonstrations.
+Euclid is a geometric visualization and sandbox for viewing geometric constructions based
+on pen, compass, and plane constructions. We focus on Euclid's Elements, and we also
+include sections such as Proclus's Commentaries, Hilbert's Foundations of Geometry, and
+algebraic demonstrations.
 
-This is primarily a Julia-focused application, utilizing the interactive nature of the
-langauge for animations and a REPL-like Terminal. Featuring the
+This is primarily a Julia-focused application at the surface, utilizing the interactive
+nature of the langauge for animations and a REPL-like Terminal. Featuring the
 [JuliaMono](https://juliamono.netlify.app/) font, available under the OFL/SIL license.
 
 The code and documentation of this project is under The Unlicense, being public domain.

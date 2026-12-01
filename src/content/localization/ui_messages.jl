@@ -1,5 +1,35 @@
 const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1562), "ui.context.open_exercise_builder",
+            "Open the exercise using the visual construction tools.",
+            LocalizedContent.MessageArgument[]),
+        "Open in Builder — Draw with visual tools"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1563), "ui.context.open_exercise_terminal",
+            "Open the exercise using the Julia prompt.", LocalizedContent.MessageArgument[]),
+        "Open in Terminal — Construct with Julia commands"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1564), "ui.settings.exercise_links",
+            "Heading for the default Dynview exercise link action.",
+            LocalizedContent.MessageArgument[]),
+        "Open exercise links"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1565), "ui.settings.exercise_links.ask",
+            "Show the exercise destination menu on activation.", LocalizedContent.MessageArgument[]),
+        "Ask each time"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1566), "ui.settings.exercise_links.builder",
+            "Open Dynview exercises directly in Builder.", LocalizedContent.MessageArgument[]),
+        "In Builder"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1567), "ui.settings.exercise_links.terminal",
+            "Open Dynview exercises directly in Terminal.", LocalizedContent.MessageArgument[]),
+        "In Terminal"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1568), "ui.exercise_link.open_failed",
+            "An exercise link could not be opened.", LocalizedContent.MessageArgument[]),
+        "Could not open exercise."),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1501), "ui.navigation.sharing",
             "Sharing accordion heading.", LocalizedContent.MessageArgument[]),
         "Sharing"),

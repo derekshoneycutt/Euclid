@@ -12,6 +12,28 @@ import uiwidgets "../widgets"
 import native "../../native"
 import "core:testing"
 
+// Activating a destination updates the interface policy and stages exactly one edit.
+@(test)
+exercise_link_choice_stages_only_an_explicit_change :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.ui_runtime.preferences.values = setting_model.default_preferences()
+    prepared: Settings_View_Preparation
+    prepared.exercise_links[.Ask].action.activated = true
+    apply_settings_exercise_link_preparation(state, prepared)
+    changes := &state^.preferences_runtime.settings_pending
+    testing.expect_value(t, changes^.count, 0)
+    prepared.exercise_links[.Ask].action.activated = false
+    prepared.exercise_links[.Builder].action.activated = true
+    apply_settings_exercise_link_preparation(state, prepared)
+    testing.expect_value(t,
+        state^.ui_runtime.preferences.values.interface.exercise_link_destination,
+        setting_model.Exercise_Link_Destination.Builder)
+    testing.expect_value(t, changes^.count, 1)
+    testing.expect_value(t, changes^.changes[0].id,
+        setting_model.Setting_Id.Interface_Exercise_Link_Destination)
+}
+
 // Both keyboard and accessibility toggle commands reach the enabled localized checkbox.
 @(test)
 increased_contrast_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {

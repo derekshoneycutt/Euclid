@@ -3,6 +3,7 @@ package uioverlay
 import core "../../../core"
 import contentdata "../../../core/content"
 import geometry "../../../core/geometry"
+import dyncore "../../../dynview/core"
 import view_font "../../font"
 import input "../../input"
 import native "../../native"
@@ -140,6 +141,10 @@ context_menu_target_valid :: proc(state: ^core.Euclid_General_State) -> bool {
             menu^.process_id == u64(state^.shell.operation_id.slot) &&
             menu^.process_generation == state^.shell.operation_id.generation
     }
+    if context_menu_is_exercise_target(menu^.target) {
+        _, visible := uipresentation.presentation_current_link(state, menu^.target)
+        return visible && menu^.content_revision == state^.dynview.content.revision
+    }
     return !uiterminal.is_terminal_selected(state) &&
         menu^.content_revision == state^.dynview.content.revision &&
         menu^.target == uipresentation.presentation_semantic_id(state)
@@ -148,6 +153,11 @@ context_menu_target_valid :: proc(state: ^core.Euclid_General_State) -> bool {
 // context_menu_refresh derives availability without reading clipboard content.
 context_menu_refresh :: proc(state: ^core.Euclid_General_State) {
     menu := &state^.ui_runtime.context_menu
+    if context_menu_is_exercise_target(menu^.target) {
+        menu^.items[0].enabled = true
+        menu^.items[1].enabled = true
+        return
+    }
     if menu^.target.domain == .Terminal {
         term := &state^.terminal
         start, end := terminalview.terminal_selection_ordered(
@@ -166,6 +176,12 @@ context_menu_refresh :: proc(state: ^core.Euclid_General_State) {
     if menu^.focused >= 0 && !menu^.items[menu^.focused].enabled {
         context_menu_move(menu, 1)
     }
+}
+
+// Distinguish the document node from its generation-qualified exercise controls.
+context_menu_is_exercise_target :: #force_inline proc(
+    target: viewmodel.Ui_Node_Id) -> bool {
+    return target.domain == .Presentation && target.local_id != 0
 }
 
 // Admit one command and copy its label into bounded popup-owned storage.
@@ -196,22 +212,61 @@ context_menu_size :: proc(state: ^core.Euclid_General_State) -> geometry.Vector2
     menu := &state^.ui_runtime.context_menu
     width := f32(140)
     padding := context_menu_padding(menu)
-    row_height := context_menu_row_height(menu)
     face := view_font.cache_borrow(&state^.font_cache, .Regular)
+    font_size := theme.ui_font_size(menu^.text_size_percent)
+    if context_menu_is_exercise_target(menu^.target) {
+        return context_menu_exercise_size(menu, face, font_size)
+    }
     for &item in menu^.items[:menu^.count] {
         measured_width, measured := viewtext.ui_text_measure_monospace(
-            string(item.label[:item.label_length]), face,
-            theme.ui_font_size(
-                state^.ui_runtime.preferences.values.interface.text_size_percent), 0)
+            string(item.label[:item.label_length]), face, font_size, 0)
         if measured {
             width = max(width, measured_width + 2*padding)
         }
     }
-    return {width, 2*padding + f32(menu^.count)*row_height}
+    return {width, 2*padding + f32(menu^.count)*context_menu_row_height(menu)}
+}
+
+// Use the drawing font's column advance for wrapping, even before glyphs are ready.
+context_menu_wrap_advance :: proc(face: view_font.Font_Face, percent: int) -> f32 {
+    advance, valid := viewtext.ui_text_column_advance(face, theme.ui_font_size(percent))
+    return advance if valid else theme.ui_scaled_metric(theme.TEXT_WRAP_ADVANCE, percent)
+}
+
+// Fit both exercise commands into the window without cutting off descriptions.
+context_menu_exercise_size :: proc(
+    menu: ^viewmodel.Ui_Context_Menu_State, face: view_font.Font_Face,
+    font_size: f32) -> geometry.Vector2 {
+    padding := context_menu_padding(menu)
+    advance := context_menu_wrap_advance(face, menu^.text_size_percent)
+    width := f32(140)
+    for &item in menu^.items[:menu^.count] {
+        label := string(item.label[:item.label_length])
+        measured, valid := viewtext.ui_text_measure_monospace(label, face, font_size, 0)
+        if !valid {
+            measured = f32(len(label))*advance
+        }
+        width = max(width, measured+2*padding)
+    }
+    width = min(width, f32(menu^.window.width))
+    chars := dyncore.chars_per_text_row(width-2*padding, advance)
+    lines := 1
+    for &item in menu^.items[:menu^.count] {
+        lines = max(lines, dyncore.count_wrapped_text_rows(
+            string(item.label[:item.label_length]), chars))
+    }
+    menu^.row_height = max(menu^.row_height, f32(lines)*font_size+2*padding)
+    return {width, 2*padding + f32(menu^.count)*menu^.row_height}
 }
 
 // Supply surface commands independently of popup navigation and rendering.
 context_menu_surface_items :: proc(state: ^core.Euclid_General_State) -> bool {
+    if context_menu_is_exercise_target(state^.ui_runtime.context_menu.target) {
+        return context_menu_append_item(
+            state, .Open_In_Builder, .Context_Open_Exercise_Builder) &&
+            context_menu_append_item(
+                state, .Open_In_Terminal, .Context_Open_Exercise_Terminal)
+    }
     if !context_menu_append_item(state, .Copy, .Context_Copy) {
         return false
     }
@@ -344,6 +399,11 @@ context_menu_pointer_target :: proc(
         }
         return uiterminal.terminal_semantic_id(state)
     }
+    link := uipresentation.presentation_link_at_pointer(
+        state, uiwidgets.input_frame_mouse_position(frame))
+    if link != (viewmodel.Ui_Node_Id{}) {
+        return link
+    }
     return uipresentation.presentation_semantic_id(state)
 }
 
@@ -438,8 +498,7 @@ context_menu_route_keyboard :: proc(
         }
         if !owned && frame.window_focused && context_menu_opening_key(event) {
             target := state^.ui_runtime.semantic_focus^.logical_focus
-            if target.domain == .Presentation || target.domain == .Terminal {
-                context_menu_open(state, target, context_menu_keyboard_anchor(state))
+            if context_menu_open_at_focus(state, target) {
                 owned = true
             }
         } else if menu^.active {
@@ -449,6 +508,28 @@ context_menu_route_keyboard :: proc(
             _ = input.input_event_claim(frame, index, claims)
         }
     }
+}
+
+// Anchor keyboard and accessibility popup requests to their actual link or pane.
+context_menu_open_at_focus :: proc(
+    state: ^core.Euclid_General_State, target: viewmodel.Ui_Node_Id) -> bool {
+    if context_menu_is_exercise_target(target) {
+        link, visible := uipresentation.presentation_current_link(state, target)
+        if !visible {
+            return false
+        }
+        bounds := link.bounds
+        context_menu_open(state, target, {bounds.x, bounds.y+bounds.height})
+        return state^.ui_runtime.context_menu.active
+    }
+    if target == uipresentation.presentation_semantic_id(state) &&
+        !uiterminal.is_terminal_selected(state) ||
+        target == uiterminal.terminal_semantic_id(state) &&
+        uiterminal.is_terminal_selected(state) {
+        context_menu_open(state, target, context_menu_keyboard_anchor(state))
+        return state^.ui_runtime.context_menu.active
+    }
+    return false
 }
 
 // Retain all popup presses, activating only a matching left-button release.
@@ -575,14 +656,16 @@ context_menu_prepare :: proc(state: ^core.Euclid_General_State) {
     if menu^.active && !context_menu_target_valid(state) {
         context_menu_close(menu, runtime^.semantic_focus, false)
     }
+    requested := menu^.requested_link
+    menu^.requested_link = {}
+    if !menu^.active && menu^.pending == .None &&
+       context_menu_is_exercise_target(requested) {
+        _ = context_menu_open_at_focus(state, requested)
+    }
     commands := runtime^.semantic_focus^.commands[:runtime^.semantic_focus^.command_count]
     for command in commands {
-        if command.kind == .Show_Context_Menu &&
-            (command.target == uipresentation.presentation_semantic_id(state) &&
-             !uiterminal.is_terminal_selected(state) ||
-             command.target == uiterminal.terminal_semantic_id(state) &&
-             uiterminal.is_terminal_selected(state)) {
-            context_menu_open(state, command.target, context_menu_keyboard_anchor(state))
+        if command.kind == .Show_Context_Menu && menu^.pending == .None {
+            _ = context_menu_open_at_focus(state, command.target)
         }
         if menu^.active &&
             command.target == context_menu_id(menu, int(command.target.local_id)) &&
@@ -640,10 +723,36 @@ draw_encoded_context_menu :: proc(
                 theme.ui_control_size_scale(menu^.control_size_percent))
         }
         label := string(item.label[:item.label_length])
-        context_menu_draw_label(state, encoder, label, row, item.enabled)
+        if context_menu_is_exercise_target(menu^.target) {
+            context_menu_draw_exercise_label(state, encoder, label, row, item.enabled)
+        } else {
+            context_menu_draw_label(state, encoder, label, row, item.enabled)
+        }
     }
 
     _ = native.draw_encoder_pop_scissor(encoder)
+}
+
+// Wrap the exercise descriptions without shrinking the user's selected text size.
+context_menu_draw_exercise_label :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    label: string, row: geometry.Rectangle, enabled: bool) {
+    menu := &state^.ui_runtime.context_menu
+    face := view_font.cache_borrow(&state^.font_cache, .Regular)
+    font_size := theme.ui_font_size(menu^.text_size_percent)
+    inset := context_menu_padding(menu)
+    panel: geometry.Rectangle = {row.x, row.y+inset, row.width, row.height-2*inset}
+    viewtext.draw_wrapped_text_content(label, {
+        encoder = encoder,
+        panel = panel,
+        font = face,
+        text_row_height = font_size,
+        text_color = theme.draw_color(encoder, .Text if enabled else .Disabled_Text),
+        wrap_advance = context_menu_wrap_advance(face, menu^.text_size_percent),
+        font_size = font_size,
+        font_cache = &state^.font_cache,
+        font_key = .Regular,
+    })
 }
 
 // context_menu_draw_label distinguishes disabled commands without hiding their names.

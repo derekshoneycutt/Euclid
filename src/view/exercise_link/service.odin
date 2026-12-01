@@ -6,6 +6,7 @@ import bridge "../../bridge/host"
 import bridgemodel "../../bridge/model"
 import core "../../core"
 import contentdata "../../core/content"
+import exerciseheader "../../core/exercise_header"
 import userdata "../../persistence/userdata"
 import termhyperlink "../../terminal/hyperlink"
 import terminalview "../terminal"
@@ -14,35 +15,45 @@ import "core:encoding/uuid"
 import "core:log"
 import "core:sync"
 
-// Accept an internal OSC 8 target and resolve it through its owning database.
+// Resolve an internal link through its owning database before changing the attempt.
 exercise_link_activate :: proc(
-    state: ^core.Euclid_General_State, uri: string) -> bool {
+    state: ^core.Euclid_General_State, uri: string,
+    destination := exerciseheader.Link_Destination.Terminal,
+    dynview_origin := false) -> bool {
     target, valid := termhyperlink.hyperlink_exercise_target_parse(uri)
-    if !valid || state == nil || state^.julia_runtime_service == nil ||
-        state^.julia_interface == nil ||
-        state^.julia_interface^.current_animation !=
-            state^.julia_interface^.selected_animation ||
-        state^.julia_interface^.selected_animation == nil {
+    if !valid ||
+        (destination != .Terminal && destination != .Builder) ||
+        !exercise_link_source_is_current(state) {
+        if dynview_origin {
+            terminal_exercise_link_report(state, "Exercise link is not current.", true)
+        }
         return false
     }
     source_animation := state^.julia_interface^.selected_animation
     exercise_link_cancel(state, "")
+    state^.ui_runtime.exercise_link_failure_generation = 0
     request_id := bridgemodel.exercise_header_request_next(
         &state^.julia_runtime_service.exercise_header_request_sequence)
     bridgemodel.exercise_header_invalidate_requests(
         &state^.julia_runtime_service.exercise_header_request_sequence,
         &state^.exercise_header.last_request_id)
-    token, queued := terminal_exercise_link_queue_resolution(state, target)
+    generation := state^.julia_runtime_service.animation_generation if
+        dynview_origin else u64(0)
+    token, queued := terminal_exercise_link_queue_resolution(state, target, generation)
     if !queued {
-        terminal_exercise_link_report(state, "Exercise link could not be resolved.")
+        terminal_exercise_link_report(
+            state, "Exercise link could not be resolved.", dynview_origin)
         return false
     }
     source_id: [36]u8
     _ = uuid.to_string(source_animation^.stable_id, source_id[:])
     state^.exercise_link = {
         phase = .Resolving,
+        destination = destination,
+        dynview_origin = dynview_origin,
         user_namespace = target.user_namespace,
         token = token,
+        source_runtime_generation = state^.julia_runtime_service.runtime_generation,
         source_animation_generation = state^.julia_runtime_service.animation_generation,
         source_animation_id = source_id,
         header_request_id = request_id,
@@ -50,16 +61,27 @@ exercise_link_activate :: proc(
     return true
 }
 
+// Require a live runtime whose loaded animation matches the current selection.
+exercise_link_source_is_current :: proc(state: ^core.Euclid_General_State) -> bool {
+    if state == nil || state^.julia_runtime_service == nil ||
+        state^.julia_interface == nil {
+        return false
+    }
+    interface := state^.julia_interface
+    return interface^.selected_animation != nil &&
+        interface^.current_animation == interface^.selected_animation
+}
+
 // Queue one alias or UUID resolution using the selected namespace's existing owner.
 terminal_exercise_link_queue_resolution :: proc(
     state: ^core.Euclid_General_State,
-    target: termhyperlink.Exercise_Link_Target) -> (u64, bool) {
+    target: termhyperlink.Exercise_Link_Target, generation: u64) -> (u64, bool) {
     target_identity := target.identity
     identity := string(target_identity[:target.identity_byte_count])
     if target.user_namespace {
         return terminal_exercise_link_queue_user(
             state, target, userdata.User_Exercise_Operation.Read_Reference,
-            userdata.User_Exercise_Operation.Read_Identity)
+            userdata.User_Exercise_Operation.Read_Identity, generation)
     }
     kind := contentdata.Exercise_Query_Kind.Resolve_Alias
     if target.uuid_identity {
@@ -71,8 +93,8 @@ terminal_exercise_link_queue_resolution :: proc(
         return 0, false
     }
     token: u64
-    accepted := bridge_exercise.enqueue_exercise_query(state, query, false, &token) ==
-        bridgemodel.BRIDGE_STATUS_OK
+    accepted := bridge_exercise.enqueue_exercise_query(
+        state, query, false, &token, generation) == bridgemodel.BRIDGE_STATUS_OK
     return token, accepted
 }
 
@@ -80,7 +102,8 @@ terminal_exercise_link_queue_resolution :: proc(
 terminal_exercise_link_queue_user :: proc(
     state: ^core.Euclid_General_State, target: termhyperlink.Exercise_Link_Target,
     reference_operation: userdata.User_Exercise_Operation,
-    identity_operation: userdata.User_Exercise_Operation) -> (u64, bool) {
+    identity_operation: userdata.User_Exercise_Operation,
+    generation: u64) -> (u64, bool) {
     target_identity := target.identity
     task: userdata.User_Exercise_Task = {}
     if target.uuid_identity {
@@ -98,11 +121,11 @@ terminal_exercise_link_queue_user :: proc(
     }
     token: u64
     accepted := bridge_exercise.enqueue_user_exercise_operation(
-        state, task, false, &token) == bridgemodel.BRIDGE_STATUS_OK
+        state, task, false, &token, generation) == bridgemodel.BRIDGE_STATUS_OK
     return token, accepted
 }
 
-// Advance resolution and fresh-session loading without borrowing Terminal storage.
+// Advance resolution and fresh-session loading without borrowing destination storage.
 exercise_link_service :: proc(state: ^core.Euclid_General_State) {
     link := &state^.exercise_link
     if link^.phase == .Idle {
@@ -132,6 +155,7 @@ terminal_exercise_link_intent_is_current :: proc(
     link := &state^.exercise_link
     service := state^.julia_runtime_service
     if service == nil || state^.julia_interface == nil ||
+        service^.runtime_generation != link^.source_runtime_generation ||
         bridgemodel.exercise_header_request_latest(
         &service^.exercise_header_request_sequence) != link^.header_request_id {
         return false
@@ -146,10 +170,18 @@ terminal_exercise_link_intent_is_current :: proc(
         return source_id == link^.source_animation_id &&
             service^.animation_generation == link^.source_animation_generation
     }
-    return selected != nil && selected^.name == bridge.TERMINAL_ANIMATION_NAME
+    if selected == nil {
+        return false
+    }
+    if link^.destination == .Builder {
+        return selected^.node_kind == .Builder &&
+            (link^.phase == .Awaiting_Reset ||
+             service^.animation_generation == link^.destination_generation)
+    }
+    return selected^.name == bridge.TERMINAL_ANIMATION_NAME
 }
 
-// Consume the completed namespace resolution and request the ordinary Terminal reset.
+// Consume the completed namespace resolution and request the chosen destination.
 terminal_exercise_link_service_resolution :: proc(
     state: ^core.Euclid_General_State) {
     link := &state^.exercise_link
@@ -162,26 +194,31 @@ terminal_exercise_link_service_resolution :: proc(
         return
     }
     link^.identity = identity
-    terminal := terminal_exercise_link_find_terminal(state)
-    if terminal == nil || !bridge.select_animation_programmatically(state, terminal) {
-        exercise_link_cancel(state, "Terminal is unavailable.")
+    destination := terminal_exercise_link_find_destination(state, link^.destination)
+    if destination == nil ||
+       !bridge.select_animation_programmatically(state, destination) {
+        exercise_link_cancel(state, "Exercise destination is unavailable.")
         return
     }
     link^.phase = .Awaiting_Reset
-    if terminal == state^.julia_interface^.current_animation {
+    if destination == state^.julia_interface^.current_animation {
         state^.julia_interface^.pending_animation_reset = true
     }
 }
 
-// Find the registered Terminal animation without matching a display label elsewhere.
-terminal_exercise_link_find_terminal :: proc(
-    state: ^core.Euclid_General_State) -> ^bridgemodel.Euclid_Julia_Animation_Interface {
+// Find a registered destination using its internal identity.
+terminal_exercise_link_find_destination :: proc(
+    state: ^core.Euclid_General_State,
+    destination: exerciseheader.Link_Destination) ->
+        ^bridgemodel.Euclid_Julia_Animation_Interface {
     if state == nil || state^.julia_interface == nil {
         return nil
     }
     for animation := state^.julia_interface^.animation_head; animation != nil;
         animation = animation^.next_in_registry {
-        if animation^.name == bridge.TERMINAL_ANIMATION_NAME {
+        if destination == .Terminal &&
+           animation^.name == bridge.TERMINAL_ANIMATION_NAME ||
+           destination == .Builder && animation^.node_kind == .Builder {
             return animation
         }
     }
@@ -192,20 +229,44 @@ terminal_exercise_link_find_terminal :: proc(
 terminal_exercise_link_observe_reset :: proc(
     state: ^core.Euclid_General_State) {
     link := &state^.exercise_link
+    if link^.destination == .Builder {
+        terminal_exercise_link_observe_builder(state)
+        return
+    }
     if !state^.terminal.initialized ||
         state^.terminal.animation_generation == link^.source_animation_generation {
         return
     }
-    link^.terminal_generation = state^.terminal.animation_generation
+    link^.destination_generation = state^.terminal.animation_generation
     link^.phase = .Awaiting_Ready
 }
 
-// Start the second identity read only after the new Terminal session is ready.
+// Wait for Builder's committed native generation before loading its instructions.
+terminal_exercise_link_observe_builder :: proc(state: ^core.Euclid_General_State) {
+    link := &state^.exercise_link
+    service := state^.julia_runtime_service
+    if state^.julia_interface^.current_animation !=
+        state^.julia_interface^.selected_animation ||
+        service^.animation_generation == link^.source_animation_generation ||
+        state^.builder.generation == 0 {
+        return
+    }
+    link^.destination_generation = service^.animation_generation
+    link^.phase = .Awaiting_Ready
+}
+
+// Start the second identity read after the destination is ready.
 terminal_exercise_link_observe_ready :: proc(
     state: ^core.Euclid_General_State) {
     link := &state^.exercise_link
+    if link^.destination == .Builder {
+        if !terminal_exercise_link_queue_read(state) {
+            exercise_link_cancel(state, "Exercise link could not be loaded.")
+        }
+        return
+    }
     term := &state^.terminal
-    if !term^.initialized || term^.animation_generation != link^.terminal_generation {
+    if !term^.initialized || term^.animation_generation != link^.destination_generation {
         return
     }
     if !term^.julia_session_ready {
@@ -230,7 +291,8 @@ terminal_exercise_link_queue_read :: proc(
         return false
     }
     token: u64
-    if bridge_exercise.enqueue_exercise_query(state, query, true, &token) !=
+    if bridge_exercise.enqueue_exercise_query(
+        state, query, true, &token, link^.destination_generation) !=
         bridgemodel.BRIDGE_STATUS_OK {
         return false
     }
@@ -256,7 +318,8 @@ terminal_exercise_link_queue_user_read :: proc(
         identity = identity,
     }
     token: u64
-    if bridge_exercise.enqueue_user_exercise_operation(state, task, true, &token) !=
+    if bridge_exercise.enqueue_user_exercise_operation(
+        state, task, true, &token, link^.destination_generation) !=
         bridgemodel.BRIDGE_STATUS_OK {
         return false
     }
@@ -279,7 +342,7 @@ terminal_exercise_link_service_read :: proc(
     }
     if !succeeded {
         terminal_exercise_link_report(
-            state, "Exercise link target is no longer available.")
+            state, "Exercise link target is no longer available.", link^.dynview_origin)
     }
     link^ = {}
 }
@@ -373,22 +436,30 @@ exercise_link_cancel :: proc(
             bridge_exercise.cancel_exercise_query(state, link^.token)
         }
     }
-    _ = bridgemodel.exercise_header_request_next(
-        &state^.julia_runtime_service.exercise_header_request_sequence)
-    bridgemodel.exercise_header_invalidate_requests(
-        &state^.julia_runtime_service.exercise_header_request_sequence,
-        &state^.exercise_header.last_request_id)
+    sequence := &state^.julia_runtime_service.exercise_header_request_sequence
+    if bridgemodel.exercise_header_request_latest(sequence) == link^.header_request_id {
+        _ = bridgemodel.exercise_header_request_next(sequence)
+        bridgemodel.exercise_header_invalidate_requests(
+            sequence, &state^.exercise_header.last_request_id)
+    }
+    dynview_origin := link^.dynview_origin
     link^ = {}
     if len(message) > 0 {
-        terminal_exercise_link_report(state, message)
+        terminal_exercise_link_report(state, message, dynview_origin)
     }
 }
 
 // Report rejected link operations both visibly and in diagnostics.
 terminal_exercise_link_report :: proc(
-    state: ^core.Euclid_General_State, message: string) {
+    state: ^core.Euclid_General_State, message: string, dynview_origin: bool) {
     log.warnf("%s", message)
-    if state != nil && state^.terminal.initialized {
+    if state == nil {
+        return
+    }
+    if dynview_origin && state^.julia_runtime_service != nil {
+        state^.ui_runtime.exercise_link_failure_generation =
+            state^.julia_runtime_service.animation_generation
+    } else if !dynview_origin && state^.terminal.initialized {
         terminalview.terminal_append_output_line(&state^.terminal, message)
     }
 }

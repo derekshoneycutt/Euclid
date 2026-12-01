@@ -21,6 +21,7 @@ import worldmodel "world/model"
 import viewmodel "ui/model"
 import viewcapture "capture"
 import viewmessages "messages"
+import viewtext "ui/text"
 import world "world"
 import projection "world/projection"
 import uisemantics "ui/semantics"
@@ -1045,9 +1046,35 @@ encode_sdl_ui_geometry :: proc(
         ui.draw_encoded_view_content(state, encoder, view_content)
     }
     ui.draw_encoded_focus_outline(&state^.ui_runtime, encoder)
+    draw_exercise_link_notice(state, encoder)
     uioverlay.draw_encoded_tooltip(state, encoder)
     uioverlay.draw_encoded_context_menu(state, encoder)
     uioverlay.draw_encoded_membership(state, encoder)
+}
+
+// Keep link failure feedback visible even when the destination has no Terminal output.
+draw_exercise_link_notice :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder) {
+    generation := state^.ui_runtime.exercise_link_failure_generation
+    if generation == 0 || state^.julia_runtime_service == nil ||
+        generation != state^.julia_runtime_service.animation_generation {
+        return
+    }
+    panel := state^.ui_runtime.layout.ui_regions.world_rect
+    line_height := uitheme.ui_font_size(encoder^.ui_text_size_percent)
+    bounds: geometry.Rectangle = {
+        panel.x+8, max(panel.y, panel.y+panel.height-line_height-20),
+        max(f32(0), panel.width-16), line_height+12,
+    }
+    _ = native.draw_encoder_push_scissor(encoder, bounds)
+    _ = native.draw_encoder_rectangle(
+        encoder, bounds, uitheme.UI_COMPONENT_BACKGROUND_COLOR)
+    _ = native.draw_encoder_rectangle_outline(
+        encoder, bounds, 1, uitheme.UI_BORDER_COLOR)
+    viewtext.draw_encoded_colored_label(&state^.font_cache, encoder,
+        viewmessages.shell_message(state, .Exercise_Link_Open_Failed),
+        {bounds.x+8, bounds.y+6}, uitheme.draw_color(encoder, .Error_Text))
+    _ = native.draw_encoder_pop_scissor(encoder)
 }
 
 // encode_sdl_geometry_frame builds and submits one bounded geometry frame.

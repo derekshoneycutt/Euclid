@@ -7,6 +7,8 @@ import termemulator "../terminal/emulator"
 import log "core:log"
 import viewmodel "ui/model"
 import uioverlay "ui/overlay"
+import uipresentation "ui/presentation"
+import exerciseheader "../core/exercise_header"
 
 // execute_context_menu_paste uses the same bounded owner paths as keyboard paste.
 execute_context_menu_paste :: proc(
@@ -50,9 +52,10 @@ execute_context_menu_command :: proc(
         return
     }
     if menu^.target.domain == .Presentation {
-        uioverlay.context_menu_execute_presentation(state, command)
+        execute_context_menu_presentation(state, menu^.target, command)
         return
     }
+
     if command == viewmodel.Ui_Context_Command.Paste {
         execute_context_menu_paste(state, runtime)
     } else if command == .Copy {
@@ -60,4 +63,23 @@ execute_context_menu_command :: proc(
             log.warn("context_menu_copy_rejected")
         }
     }
+
+}
+
+// Exercise commands bypass the primary-link preference without changing it.
+execute_context_menu_presentation :: proc(
+    state: ^core.Euclid_General_State, id: viewmodel.Ui_Node_Id,
+    command: viewmodel.Ui_Context_Command) {
+    if command != .Open_In_Builder && command != .Open_In_Terminal {
+        uioverlay.context_menu_execute_presentation(state, command)
+        return
+    }
+    link, visible := uipresentation.presentation_current_link(state, id)
+    if !visible {
+        log.warn("context_menu_command_rejected reason=stale_target")
+        return
+    }
+    destination := exerciseheader.Link_Destination.Builder if
+        command == .Open_In_Builder else exerciseheader.Link_Destination.Terminal
+    uipresentation.presentation_launch_link(state, link.target, destination)
 }

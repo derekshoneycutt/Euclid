@@ -61,6 +61,41 @@ exercise_query_commits_only_current_instruction_reads :: proc(t: ^testing.T) {
     testing.expect_value(t, fixture.state.terminal.animation_generation, u64(4))
 }
 
+// A Builder link can publish only to its committed, still-selected generation.
+@(test)
+exercise_query_builder_link_requires_current_destination :: proc(t: ^testing.T) {
+    fixture := julia_egress_router_test_context_create()
+    defer julia_egress_router_test_context_destroy(fixture)
+    builder: bridgemodel.Euclid_Julia_Animation_Interface = {
+        node_kind = .Builder,
+    }
+    interface: bridgemodel.Euclid_Julia_Interface = {
+        selected_animation = &builder,
+        current_animation = &builder,
+    }
+    fixture.state.julia_interface = &interface
+    fixture.state.terminal.initialized = false
+    fixture.state.builder.generation = 1
+    fixture.state.exercise_link = {
+        phase = .Reading,
+        destination = .Builder,
+        header_request_id = 1,
+        destination_generation = 4,
+    }
+    operation := exercise_query_test_pending(fixture)
+    testing.expect(t, exercise_query_intent_current(fixture.state, operation))
+    interface.current_animation = nil
+    testing.expect(t, !exercise_query_intent_current(fixture.state, operation))
+    interface.current_animation = &builder
+    fixture.state.builder.generation = 0
+    testing.expect(t, !exercise_query_intent_current(fixture.state, operation))
+    fixture.state.builder.generation = 1
+    result := exercise_query_test_read(1)
+    accept_exercise_query_result(fixture.state, operation, &result)
+    testing.expect(t, fixture.state.exercise_header.visible)
+    testing.expect_value(t, string(fixture.state.exercise_header.text[:5]), "Task!")
+}
+
 // Preserve the visible instruction snapshot when its persisted record is edited or deleted.
 @(test)
 user_exercise_edit_and_delete_keep_displayed_snapshot :: proc(t: ^testing.T) {

@@ -49,6 +49,7 @@ dynview-dust-reduced-motion-acceptance = "presentation/effects/dynview-dust-redu
 dynview-dust-refresh-acceptance = "presentation/effects/dynview-dust-refresh-acceptance.jsonl"
 dynview-dust-supersession-acceptance = "presentation/effects/dynview-dust-supersession-acceptance.jsonl"
 dynview-exercise-links-acceptance = "presentation/dynview-exercise-links-acceptance.jsonl"
+dynview-exercise-builder-acceptance = "presentation/dynview-exercise-builder-acceptance.jsonl"
 dynview-scroll-and-splitters = "presentation/dynview-scroll-and-splitters.jsonl"
 dynview-selection-acceptance = "presentation/dynview-selection-acceptance.jsonl"
 elements-tex-document-corpus = "presentation/tex/elements-tex-document-corpus.jsonl"

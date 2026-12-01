@@ -76,6 +76,17 @@ semantic_focus_matches_name :: proc(
             node.parent.domain == .Presentation && node.parent.local_id == 0 &&
             node.role == .Button && .Activate in node.actions
     }
+    if name == "exercise_menu_builder" || name == "exercise_menu_terminal" {
+        row := u64(1) if name == "exercise_menu_builder" else u64(2)
+        menu := uisemantics.semantic_node_index(snapshot, node.parent)
+        if menu < 0 {
+            return false
+        }
+        target := snapshot^.nodes[menu].parent
+        return id.domain == .Context_Menu && id.local_id == row &&
+            node.role == .Menu_Item && target.domain == .Presentation &&
+            target.local_id != 0
+    }
     for entry in SCENARIO_FOCUS_NAMES {
         if entry.name == name {
             return id.domain == entry.domain && id.local_id == entry.local_id

@@ -84,19 +84,23 @@ begin_exercise_query :: proc "c" (
 // Reserve the sole reply slot and copy a small intent into the display-owned inbox.
 enqueue_exercise_query :: proc(
     state: ^core.Euclid_General_State, query: contentdata.Exercise_Query_Request,
-    load: bool, token: ^u64) -> i32 {
+    load: bool, token: ^u64, animation_generation: u64 = 0) -> i32 {
     service := state.julia_runtime_service
     operation := &service.exercise_operation
     sync.mutex_lock(&operation.mutex)
     defer sync.mutex_unlock(&operation.mutex)
+    generation := animation_generation
+    if generation == 0 {
+        generation = service.host_exercise_header_animation_generation
+    }
     if (operation.state != .Idle && !load) ||
-       service.host_exercise_header_animation_generation == 0 {
+       generation == 0 {
         return bridgemodel.BRIDGE_STATUS_ILLEGAL_STATE
     }
     operation.next_token += 1
     intent: bridgemodel.Exercise_Query_Intent = {
         token = operation.next_token,
-        animation_generation = service.host_exercise_header_animation_generation,
+        animation_generation = generation,
         load = load,
         query = query,
     }

@@ -54,6 +54,30 @@ accessibility_defaults_match_existing_behavior :: proc(t: ^testing.T) {
     testing.expect(t, !setting_value(preferences, .Animation_Open_Completed).boolean)
 }
 
+// Exercise destinations default to asking and reject values outside the supported choices.
+@(test)
+exercise_link_destination_preference_validates_choices :: proc(t: ^testing.T) {
+    preferences := default_preferences()
+    testing.expect_value(t, preferences.interface.exercise_link_destination,
+        Exercise_Link_Destination.Ask)
+    for destination in ([?]Exercise_Link_Destination{.Ask, .Builder, .Terminal}) {
+        value := integer_value(int(destination))
+        testing.expect(t, apply_setting_value(
+            &preferences, .Interface_Exercise_Link_Destination, value, .Saved))
+        testing.expect_value(t,
+            preferences.interface.exercise_link_destination, destination)
+        testing.expect_value(t,
+            setting_value(preferences, .Interface_Exercise_Link_Destination).integer,
+            int(destination))
+    }
+    testing.expect(t, !apply_setting_value(&preferences,
+        .Interface_Exercise_Link_Destination, integer_value(-1), .Saved))
+    testing.expect(t, !apply_setting_value(&preferences,
+        .Interface_Exercise_Link_Destination, integer_value(3), .Saved))
+    testing.expect_value(t, preferences.interface.exercise_link_destination,
+        Exercise_Link_Destination.Terminal)
+}
+
 // Keep particle, reduced-motion, capacity and completed-first intent independent.
 @(test)
 completed_and_particle_preferences_are_independent :: proc(t: ^testing.T) {

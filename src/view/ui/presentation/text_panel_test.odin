@@ -158,6 +158,119 @@ presentation_link_hit_testing_respects_viewport_clipping :: proc(t: ^testing.T) 
     testing.expect(t, !scrolled_away.hit)
 }
 
+// Only the final fragment owns the indicator, and direct mode removes its hit area.
+@(test)
+presentation_exercise_indicator_shares_link_hit_area :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    documents: [1]dynviewmodel.Dynview_Document
+    state^.dynview.content.documents = documents[:]
+    cache := &state^.dynview.compile_cache
+    cache^.document_layout_is_valid = true
+    targets: [2]dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+            width = 24,
+            height = 12,
+        },
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+            line_index = 1,
+            y = 16,
+            width = 24,
+            height = 12,
+        },
+    }
+    cache^.document_layout_copy_targets = targets[:]
+    view: ui_dynview.Dynview_Selection_View = {
+        panel = {10, 10, 100, 60},
+    }
+    clip := view.panel
+    testing.expect_value(t,
+        presentation_link_indicator(state, view, clip, 0).width, f32(0))
+    indicator := presentation_link_indicator(state, view, clip, 1)
+    testing.expect(t, indicator.width >= 10 && indicator.height >= 5)
+    vertices: [8]native.Draw_Vertex
+    indices: [12]u32
+    batches: [1]native.Draw_Batch
+    commands: [1]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder,
+        {vertices[:], indices[:], batches[:], commands[:], nil},
+        {200, 100}, {200, 100}))
+    presentation_draw_link_indicators(state, &encoder, {
+        text_panel = clip,
+        selection_view = view,
+        note_layout = {
+            original_panel = clip,
+        },
+    })
+    testing.expect_value(t, encoder.vertex_count, 8)
+    testing.expect_value(t, encoder.index_count, 12)
+    point: geometry.Vector2 = {indicator.x+1, indicator.y+1}
+    hit := presentation_link_hit_target(state, view, clip, point)
+    testing.expect(t, hit.hit && hit.offset == 12 && hit.count == 32)
+    state^.ui_runtime.preferences.values.interface.exercise_link_destination = .Builder
+    testing.expect(t, !presentation_link_hit_target(state, view, clip, point).hit)
+}
+
+// A small movement across a glyph boundary still activates the chevron, not selection.
+@(test)
+presentation_exercise_indicator_click_opens_menu :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    documents: [1]dynviewmodel.Dynview_Document
+    state^.dynview.content.documents = documents[:]
+    cache := &state^.dynview.compile_cache
+    cache^.document_layout_is_valid = true
+    cache^.compiled_revision = 7
+    targets: [2]dynviewmodel.Dynview_Document_Layout_Copy_Target = {
+        {
+            link_id = 1,
+            link_target_offset = 12,
+            link_target_count = 32,
+            width = 8,
+            height = 12,
+        },
+        {
+            x = 10,
+            width = 8,
+            height = 12,
+        },
+    }
+    cache^.document_layout_copy_targets = targets[:]
+    view: ui_dynview.Dynview_Selection_View = {
+        panel = {10, 10, 100, 30},
+    }
+    content: ui_dynview.Dynview_Selection_Content = {
+        mode = .Semantic_Document,
+        revision = 7,
+        unit_count = len(targets),
+    }
+    request: Presentation_Content_Interaction = {
+        selection_view = view,
+        original_screen = view.panel,
+        mouse_input = {
+            mouse_position = {13, 19},
+            mouse_pressed = {.Left},
+            mouse_down = {.Left},
+        },
+    }
+    presentation_update_selection_mouse(state, request, content)
+    request.mouse_input = {
+        mouse_position = {15, 19},
+        mouse_released = {.Left},
+    }
+    presentation_update_selection_mouse(state, request, content)
+    testing.expect_value(t, state^.ui_runtime.context_menu.requested_link,
+        presentation_link_semantic_id(state, 12))
+    testing.expect(t, !state^.ui_runtime.presentation.selection.active)
+}
+
 // The internal splitter's idle chrome has no accent; hover paints only its narrow line.
 @(test)
 presentation_note_splitter_only_paints_accent_on_interaction :: proc(t: ^testing.T) {

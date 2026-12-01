@@ -195,13 +195,16 @@ user_exercise_input_is_well_formed :: proc(input: User_Exercise_Input) -> bool {
 // Reserve the Julia-owned reply slot before transferring a copied task to display.
 enqueue_user_exercise_operation :: proc(
     state: ^core.Euclid_General_State, task: userdata.User_Exercise_Task,
-    load: bool, token: ^u64) -> i32 {
+    load: bool, token: ^u64, animation_generation: u64 = 0) -> i32 {
     service := state.julia_runtime_service
     operation := &service.user_exercise_operation
     sync.mutex_lock(&operation.mutex)
     defer sync.mutex_unlock(&operation.mutex)
-    if operation.state != .Idle ||
-       service.host_exercise_header_animation_generation == 0 {
+    generation := animation_generation
+    if generation == 0 {
+        generation = service.host_exercise_header_animation_generation
+    }
+    if operation.state != .Idle || generation == 0 {
         return bridgemodel.BRIDGE_STATUS_ILLEGAL_STATE
     }
     operation.next_request_id += 1
@@ -209,7 +212,7 @@ enqueue_user_exercise_operation :: proc(
     copied_task.request_id = operation.next_request_id
     intent: bridgemodel.User_Exercise_Intent = {
         request_id = operation.next_request_id,
-        animation_generation = service.host_exercise_header_animation_generation,
+        animation_generation = generation,
         load = load,
     }
     if load {

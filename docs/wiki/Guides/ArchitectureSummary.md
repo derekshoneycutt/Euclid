@@ -131,8 +131,9 @@ display-owned snapshot, independent of later record edits.
 Collection notes belong to individual placements. Save barriers preserve their
 animation-generation storage until pending writes finish. The native presentation
 owner combines notes with retained animation content, so note edits do not require
-Julia to republish. Dynview and Terminal exercise links use the same activation
-lifecycle. See [SQLite Storage](Sqlite3.md) for schema and persistence details.
+Julia to republish. Dynview exercise links can open Builder or Terminal through the
+shared exercise-link lifecycle. See [SQLite Storage](Sqlite3.md) for schema and
+persistence details.
 
 Runtime queries, bindings, and row decoding have two discoverable homes:
 content reading in `src/persistence/content/` and user data in

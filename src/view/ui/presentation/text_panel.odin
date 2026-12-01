@@ -22,6 +22,7 @@ import uiaccordion "../layout/accordion"
 import uilibrary "../library"
 import uisplitter "../layout/splitter"
 import exercise_link "../../exercise_link"
+import exerciseheader "../../../core/exercise_header"
 import log "core:log"
 
 // Presentation_Link_Target identifies one unique link in the compiled document.
@@ -29,6 +30,12 @@ Presentation_Link_Target :: struct {
     offset: int,
     count: int,
     index: int,
+}
+
+// A resolved target and its clipped bounds in the current presentation layout.
+Presentation_Visible_Link :: struct {
+    target: Presentation_Link_Target,
+    bounds: geometry.Rectangle,
 }
 
 // Presentation_Link_Activation_Check captures one measured pointer click.
@@ -246,7 +253,7 @@ presentation_register_document_link :: proc(
         parent = presentation_semantic_id(state),
         role = .Button,
         states = {.Visible, .Enabled, .Focusable, .Tab_Stop},
-        actions = {.Focus, .Activate},
+        actions = {.Focus, .Activate, .Show_Context_Menu},
         region = .Presentation,
         traversal_order = u32(64+target.index),
         bounds = bounds,
@@ -274,6 +281,56 @@ presentation_link_semantic_id :: #force_inline proc(
     }
 }
 
+// Resolve a visible, revision-qualified link against the current note-aware layout.
+presentation_current_link :: proc(
+    state: ^core.Euclid_General_State,
+    id: viewmodel.Ui_Node_Id) -> (Presentation_Visible_Link, bool) {
+    if id.domain != .Presentation || id.local_id == 0 ||
+        id.generation != state^.dynview.compile_cache.compiled_revision ||
+        !dynlayout.document_layout_is_authoritative(&state^.dynview) {
+        return {}, false
+    }
+    panel := state^.ui_runtime.layout.ui_regions.text_rect
+    visual := prepare_presentation_visual(state, panel)
+    if !visual.active {
+        return {}, false
+    }
+    for item in state^.dynview.content.document_inlines {
+        if item.link_id == 0 || u64(item.link_target_offset)+1 != id.local_id {
+            continue
+        }
+        clip := presentation_intersection(
+            visual.note_layout.original_panel, visual.text_panel)
+        bounds, visible := presentation_link_bounds(state, visual.selection_view, clip,
+            item.link_target_offset, item.link_target_count)
+        return {
+            target = {
+                offset = item.link_target_offset,
+                count = item.link_target_count,
+            },
+            bounds = bounds,
+        }, visible
+    }
+    return {}, false
+}
+
+// Use the same clipped glyph hit-test for the popup and ordinary activation.
+presentation_link_at_pointer :: proc(
+    state: ^core.Euclid_General_State,
+    point: geometry.Vector2) -> viewmodel.Ui_Node_Id {
+    visual := prepare_presentation_visual(
+        state, state^.ui_runtime.layout.ui_regions.text_rect)
+    if visual.active {
+        clip := presentation_intersection(
+            visual.note_layout.original_panel, visual.text_panel)
+        hit := presentation_link_hit_target(state, visual.selection_view, clip, point)
+        if hit.hit {
+            return presentation_link_semantic_id(state, hit.offset)
+        }
+    }
+    return {}
+}
+
 // Return whether an equal target has already been registered this frame.
 presentation_link_already_registered :: proc(
     offsets, counts: []int, target_offset, target_count: int) -> bool {
@@ -293,12 +350,17 @@ presentation_link_bounds :: proc(
     target_offset, target_count: int) -> (geometry.Rectangle, bool) {
     result: geometry.Rectangle
     found := false
-    for target in state^.dynview.compile_cache.document_layout_copy_targets {
-        if target.link_target_offset != target_offset ||
+    targets := state^.dynview.compile_cache.document_layout_copy_targets
+    for target, index in targets {
+        if target.link_id == 0 || target.link_target_offset != target_offset ||
             target.link_target_count != target_count {
             continue
         }
         rect := ui_dynview.dynview_document_target_rect(target, view)
+        arrow := presentation_link_indicator(state, view, clip, index)
+        if arrow.width > 0 {
+            rect = presentation_rect_union(rect, arrow)
+        }
         rect = presentation_intersection(rect, clip)
         if rect.width <= 0 || rect.height <= 0 {
             continue
@@ -307,6 +369,63 @@ presentation_link_bounds :: proc(
         found = true
     }
     return result, found
+}
+
+// Fit one decoration at the end of the label without covering the next inline item.
+presentation_link_indicator :: proc(
+    state: ^core.Euclid_General_State, view: ui_dynview.Dynview_Selection_View,
+    clip: geometry.Rectangle, index: int) -> geometry.Rectangle {
+    if state^.ui_runtime.preferences.values.interface.exercise_link_destination != .Ask {
+        return {}
+    }
+    targets := state^.dynview.compile_cache.document_layout_copy_targets
+    target := targets[index]
+    if target.link_id == 0 ||
+        (index+1 < len(targets) && targets[index+1].link_id == target.link_id) {
+        return {}
+    }
+    rect := ui_dynview.dynview_document_target_rect(target, view)
+    width := max(f32(10), min(f32(16), rect.height*0.7))
+    height := width*0.55
+    right := clip.x+clip.width
+    if index+1 < len(targets) && targets[index+1].line_index == target.line_index {
+        next := ui_dynview.dynview_document_target_rect(targets[index+1], view)
+        right = min(right, next.x)
+    }
+    x := rect.x+rect.width+2
+    y := rect.y+(rect.height-height)*0.5
+    if x+width > right {
+        x = min(rect.x+rect.width-width, right-width)
+        y = rect.y+rect.height-height
+    }
+    return presentation_intersection({x, y, width, height}, clip)
+}
+
+// Draw a non-document adornment; copy and semantic text remain unchanged.
+presentation_draw_link_indicators :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    presentation: Presentation_Preparation) {
+    if state^.ui_runtime.preferences.values.interface.exercise_link_destination != .Ask ||
+        !dynlayout.document_layout_is_authoritative(&state^.dynview) {
+        return
+    }
+    clip := presentation_intersection(presentation.note_layout.original_panel,
+        presentation.text_panel)
+    for _, index in state^.dynview.compile_cache.document_layout_copy_targets {
+        rect := presentation_link_indicator(
+            state, presentation.selection_view, clip, index)
+        if rect.width > 0 && rect.height > 0 {
+            thickness := max(f32(1.5), rect.width*0.15)
+            inset := thickness*0.5
+            first: geometry.Vector2 = {rect.x+inset, rect.y+inset}
+            middle: geometry.Vector2 = {
+                rect.x+rect.width*0.5, rect.y+rect.height-inset}
+            last: geometry.Vector2 = {rect.x+rect.width-inset, rect.y+inset}
+            tint := theme.draw_color(encoder, .Text)
+            _ = native.draw_encoder_line(encoder, first, middle, thickness, tint)
+            _ = native.draw_encoder_line(encoder, middle, last, thickness, tint)
+        }
+    }
 }
 
 // Copy the ordinary semantic label into bounded stack storage for accessibility.
@@ -608,6 +727,7 @@ draw_encoded_presentation_text :: proc(
         selection = state^.ui_runtime.presentation.selection,
         view = presentation.selection_view,
     })
+    presentation_draw_link_indicators(state, encoder, presentation)
     _ = native.draw_encoder_pop_scissor(encoder)
     if presentation.note_layout.editing {
         presentation_draw_note_editor(state, encoder, presentation)
@@ -1091,6 +1211,11 @@ presentation_finish_link_press :: proc(
     }
     released := presentation_link_hit_target(
         state, request.selection_view, request.original_screen, point)
+    indicator_press := presentation_indicator_hit_target(
+        state, request.selection_view, request.original_screen,
+        {interaction^.link_press_x, interaction^.link_press_y})
+    indicator_click := indicator_press.hit &&
+        indicator_press.offset == target_offset && indicator_press.count == target_count
     check: Presentation_Link_Activation_Check = {
         pressed = pressed,
         press_revision = revision,
@@ -1100,10 +1225,16 @@ presentation_finish_link_press :: proc(
         release_offset = released.offset,
         release_count = released.count,
         distance_squared = dx*dx+dy*dy,
-        selection_active = state^.ui_runtime.presentation.selection.active,
+        selection_active = state^.ui_runtime.presentation.selection.active &&
+            !indicator_click,
     }
     if !released.hit || !presentation_link_press_release_matches(check) {
         return
+    }
+    if indicator_click {
+        selection := &state^.ui_runtime.presentation.selection
+        selection^.head = selection^.anchor
+        selection^.active = false
     }
     presentation_activate_link(state, target_offset, target_count)
 }
@@ -1118,7 +1249,33 @@ presentation_link_press_release_matches :: #force_inline proc(
         check.distance_squared <= 16 && !check.selection_active
 }
 
-// Find one link only inside its measured, clipped glyph geometry.
+// Resolve a chevron before text, including a small vertically expanded hit area.
+presentation_indicator_hit_target :: proc(
+    state: ^core.Euclid_General_State,
+    view: ui_dynview.Dynview_Selection_View,
+    clip: geometry.Rectangle,
+    point: geometry.Vector2) -> Presentation_Link_Hit {
+    if !geometry.rectangle_contains(clip, point) {
+        return {}
+    }
+    for target, index in state^.dynview.compile_cache.document_layout_copy_targets {
+        if target.link_id == 0 || target.link_target_count <= 0 {
+            continue
+        }
+        rect := presentation_link_indicator(state, view, clip, index)
+        if rect.width <= 0 || rect.height <= 0 {
+            continue
+        }
+        rect.y -= 3
+        rect.height += 6
+        if geometry.rectangle_contains(rect, point) {
+            return {target.link_target_offset, target.link_target_count, true}
+        }
+    }
+    return {}
+}
+
+// Find one link only inside its measured, clipped glyph or indicator geometry.
 presentation_link_hit_target :: proc(
     state: ^core.Euclid_General_State,
     view: ui_dynview.Dynview_Selection_View,
@@ -1127,6 +1284,10 @@ presentation_link_hit_target :: proc(
     if !dynlayout.document_layout_is_authoritative(&state^.dynview) ||
         !geometry.rectangle_contains(clip, point) {
         return {}
+    }
+    indicator := presentation_indicator_hit_target(state, view, clip, point)
+    if indicator.hit {
+        return indicator
     }
     for target in state^.dynview.compile_cache.document_layout_copy_targets {
         if target.link_id == 0 || target.link_target_count <= 0 {
@@ -1145,12 +1306,32 @@ presentation_link_hit_target :: proc(
     return {}
 }
 
-// Activate one current target through the established shared exercise-link lifecycle.
+// Primary activation either requests the existing popup or launches the chosen default.
 presentation_activate_link :: proc(
     state: ^core.Euclid_General_State,
     target_offset, target_count: int) {
-    uri := presentation_link_target_uri(state, target_offset, target_count)
-    if len(uri) == 0 || !exercise_link.exercise_link_activate(state, uri) {
+    preference :=
+        state^.ui_runtime.preferences.values.interface.exercise_link_destination
+    if preference == .Ask {
+        state^.ui_runtime.context_menu.requested_link =
+            presentation_link_semantic_id(state, target_offset)
+        return
+    }
+    destination := exerciseheader.Link_Destination.Builder if preference == .Builder else
+        exerciseheader.Link_Destination.Terminal
+    presentation_launch_link(state, {
+        offset = target_offset,
+        count = target_count,
+    }, destination)
+}
+
+// Launch an already validated link without consulting the user's primary-action preference.
+presentation_launch_link :: proc(
+    state: ^core.Euclid_General_State, target: Presentation_Link_Target,
+    destination: exerciseheader.Link_Destination) {
+    uri := presentation_link_target_uri(state, target.offset, target.count)
+    if len(uri) == 0 ||
+       !exercise_link.exercise_link_activate(state, uri, destination, true) {
         log.warn("presentation_exercise_link_activation_rejected")
     }
 }

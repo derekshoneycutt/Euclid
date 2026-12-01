@@ -25,6 +25,14 @@
 {"key":"tab"}
 {"assert_focus":"presentation_link"}
 {"key":"enter"}
+{"assert_focus":"exercise_menu_builder"}
+{"key":"escape"}
+{"assert_focus":"presentation_link"}
+{"key":{"name":"f10","shift":true,"ctrl":false}}
+{"assert_focus":"exercise_menu_builder"}
+{"key":"down"}
+{"assert_focus":"exercise_menu_terminal"}
+{"key":"space"}
 {"wait_state":"terminal_ready","timeout_ms":20000}
 {"wait_state":"exercise_header_visible","timeout_ms":20000}
 {"assert_exercise_header":"Instructions after rename."}

@@ -254,6 +254,13 @@ Content_Message_Id :: enum u16 {
     Builder_Status_Circle_Capacity = 1559,
     Builder_Status_Circle_Queued = 1560,
     Builder_Status_Circle_Infeasible = 1561,
+    Context_Open_Exercise_Builder = 1562,
+    Context_Open_Exercise_Terminal = 1563,
+    Settings_Exercise_Links = 1564,
+    Settings_Exercise_Links_Ask = 1565,
+    Settings_Exercise_Links_Builder = 1566,
+    Settings_Exercise_Links_Terminal = 1567,
+    Exercise_Link_Open_Failed = 1568,
 }
 
 // One native ID/key identity shared by admission and runtime lookup.
@@ -262,7 +269,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 244
+CONTENT_SHIPPED_MESSAGE_COUNT :: 251
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {1001, "ui.navigation.library"},
     {1002, "ui.gif.save"},
@@ -508,6 +515,13 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {1559, "ui.builder.status.circle_capacity"},
     {1560, "ui.builder.status.circle_queued"},
     {1561, "ui.builder.status.circle_infeasible"},
+    {1562, "ui.context.open_exercise_builder"},
+    {1563, "ui.context.open_exercise_terminal"},
+    {1564, "ui.settings.exercise_links"},
+    {1565, "ui.settings.exercise_links.ask"},
+    {1566, "ui.settings.exercise_links.builder"},
+    {1567, "ui.settings.exercise_links.terminal"},
+    {1568, "ui.exercise_link.open_failed"},
 }
 
 // Explicit formatting failure; no error is a successful English fallback.

@@ -462,7 +462,9 @@ Ui_Cursor_Kind :: enum u8 {
 UI_CONTEXT_MENU_CAPACITY :: 8
 
 // Ui_Context_Command identifies an operation executed by the originating surface.
-Ui_Context_Command :: enum u8 {None, Copy, Select_All, Paste}
+Ui_Context_Command :: enum u8 {
+    None, Copy, Select_All, Paste, Open_In_Builder, Open_In_Terminal,
+}
 
 // Ui_Context_Menu_Item owns a bounded localized command label and availability.
 Ui_Context_Menu_Item :: struct {
@@ -493,6 +495,7 @@ Ui_Context_Menu_State :: struct {
     pressed_item: int,
     captured_buttons: u8,
     pending: Ui_Context_Command,
+    requested_link: Ui_Node_Id,
     focus_changed: bool,
     swallowed_activation_keys: u8,
     keyboard_anchor: geometry.Rectangle,
@@ -1071,6 +1074,7 @@ Euclid_Ui_Runtime_State :: struct {
     sharing: Ui_Sharing_State,
     tooltip: Ui_Tooltip_State,
     context_menu: Ui_Context_Menu_State,
+    exercise_link_failure_generation: u64,
     membership: Ui_Collection_Membership_State,
     semantic_focus: ^Ui_Semantic_Focus_State,
 }

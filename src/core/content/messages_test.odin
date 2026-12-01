@@ -121,6 +121,10 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Selected circle", "Constructing circle...", "Circle construction failed.",
     "Circle capacity is full.", "Circle changes queued.",
     "The center is too close to the board edge for a circle.",
+    "Open in Builder — Draw with visual tools",
+    "Open in Terminal — Construct with Julia commands",
+    "Open exercise links", "Ask each time", "In Builder", "In Terminal",
+    "Could not open exercise.",
 }
 
 // Build a complete message fixture with a stable arena owner for consumer tests.

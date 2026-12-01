@@ -135,7 +135,8 @@ user_exercise_load_is_current :: proc(
     state: ^core.Euclid_General_State,
     intent: ^bridgemodel.User_Exercise_Intent) -> bool {
     service := state^.julia_runtime_service
-    return state^.terminal.initialized &&
+    return exercise_load_destination_is_current(
+        state, intent^.animation_generation, intent^.header_request_id) &&
         service^.animation_generation == intent^.animation_generation &&
         intent^.header_request_id > state^.exercise_header.last_request_id &&
         intent^.header_request_id == bridgemodel.exercise_header_request_latest(
@@ -220,7 +221,8 @@ exercise_query_intent_current :: proc(
     if !intent.load {
         return true
     }
-    return state.terminal.initialized &&
+    return exercise_load_destination_is_current(
+        state, intent.animation_generation, intent.header_request_id) &&
         intent.header_request_id > state.exercise_header.last_request_id &&
         intent.header_request_id == bridgemodel.exercise_header_request_latest(
             &service.exercise_header_request_sequence)
@@ -299,7 +301,8 @@ exercise_header_commit_load :: proc(
     state: ^core.Euclid_General_State, animation_generation, header_request_id: u64,
     text: []u8) -> bool {
     service := state^.julia_runtime_service
-    if !state^.terminal.initialized ||
+    if !exercise_load_destination_is_current(
+           state, animation_generation, header_request_id) ||
        service^.animation_generation != animation_generation ||
        header_request_id <= state^.exercise_header.last_request_id ||
        header_request_id != bridgemodel.exercise_header_request_latest(
@@ -309,6 +312,23 @@ exercise_header_commit_load :: proc(
     }
     state^.exercise_header.last_request_id = header_request_id
     return true
+}
+
+// Allow only a correlated Builder link to publish without a Terminal session.
+exercise_load_destination_is_current :: proc(
+    state: ^core.Euclid_General_State, generation, request_id: u64) -> bool {
+    link := &state^.exercise_link
+    if link^.phase != .Reading || link^.destination != .Builder ||
+        link^.header_request_id != request_id {
+        return state^.terminal.initialized
+    }
+    interface := state^.julia_interface
+    return interface != nil && interface^.selected_animation != nil &&
+        interface^.selected_animation == interface^.current_animation &&
+        interface^.selected_animation^.node_kind == .Builder &&
+        state^.builder.generation != 0 &&
+        link^.destination_generation == generation &&
+        state^.julia_runtime_service.animation_generation == generation
 }
 
 // Keep the original load intent while replacing its worker phase with an exact UUID read.
