@@ -8,6 +8,7 @@ builder-line-endpoint-fifo-lifecycle-acceptance = "builder/builder-line-endpoint
 builder-line-drag-acceptance = "builder/builder-line-drag-acceptance.jsonl"
 builder-line-click-placement-acceptance = "builder/builder-line-click-placement-acceptance.jsonl"
 builder-line-placement-inspection-acceptance = "builder/builder-line-placement-inspection-acceptance.jsonl"
+builder-overlapping-placement-acceptance = "builder/builder-overlapping-placement-acceptance.jsonl"
 builder-placement-inspection-acceptance = "builder/builder-placement-inspection-acceptance.jsonl"
 builder-point-drag-acceptance = "builder/builder-point-drag-acceptance.jsonl"
 native-rolling-acceptance = "geometry/native-rolling-acceptance.jsonl"

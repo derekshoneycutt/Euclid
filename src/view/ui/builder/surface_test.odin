@@ -129,6 +129,7 @@ builder_drag_requires_selection_and_tracks_offset :: proc(t: ^testing.T) {
     screen := builder_surface_test_screen(state, origin)
     press := screen + geometry.Vector2{3, 0}
     moved := press + geometry.Vector2{60, 20}
+    state^.builder.tool = .None
     builder_surface_test_select_first(t, state, point, press, moved)
     result: Builder_Surface_Preparation
     builder_prepare_board_gesture(
@@ -159,7 +160,7 @@ builder_drag_cancellation_restores_pending_preview :: proc(t: ^testing.T) {
     state := builder_surface_test_state_create()
     defer builder_surface_test_state_destroy(state)
     point := builder_surface_test_point(state)
-    state^.builder.selected_point = point
+    builder_select_point(&state^.builder, point)
     record := &state^.builder.points[0]
     record^.preview_active = true
     record^.preview_position = {0.4, 0.4, 0}
@@ -215,7 +216,7 @@ builder_drag_cancels_on_interaction_loss :: proc(t: ^testing.T) {
     for mode in 0..<4 {
         state := builder_surface_test_state_create()
         point := builder_surface_test_point(state)
-        state^.builder.selected_point = point
+        builder_select_point(&state^.builder, point)
         press := builder_surface_test_screen(state, state^.builder.points[0].position)
         result: Builder_Surface_Preparation
         builder_prepare_board_gesture(
@@ -852,6 +853,8 @@ builder_waiting_point_completion_preserves_newer_selection :: proc(t: ^testing.T
         visible = true,
     }
     builder_placement_result(&state^.builder, first, .Point_Queued)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.None)
+    testing.expect_value(t, state^.builder.selected_point, first)
     state^.builder.selected_point = newer
     state^.builder.selection = {
         kind = .Point,
@@ -880,6 +883,8 @@ builder_waiting_line_completion_preserves_newer_selection :: proc(t: ^testing.T)
     state^.builder.placement_phase = .Waiting
     builder_line_placement_result(
         &state^.builder, line, .Line_Queued)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.None)
+    testing.expect_value(t, state^.builder.selected_line, line)
     state^.builder.points[0] = {
         identity = point,
         state = .Ready,
@@ -908,6 +913,8 @@ builder_waiting_circle_completion_preserves_newer_selection :: proc(t: ^testing.
     state^.builder.circles[0].state = .Pending
     state^.builder.placement_phase = .Waiting
     builder_circle_placement_result(&state^.builder, circle, .Circle_Queued)
+    testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.None)
+    testing.expect_value(t, state^.builder.selected_circle, circle)
     builder_reconcile_waiting_circle(&state^.builder)
     testing.expect_value(t, state^.builder.waiting_circle, circle)
     point := builder_surface_test_point(state)
@@ -1088,6 +1095,7 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
         line = buildermodel.Line_Identity{6, 2},
     }
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
+    state^.builder.tool = .None
     builder_begin_pointer_gesture(state, mouse, false, nil)
     testing.expect_value(t, state^.builder.selection, expected)
 
@@ -1102,7 +1110,7 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     testing.expect_value(t, builder_hit_test(state, mouse), buildermodel.Selection{})
 }
 
-// A visible circle wins by distance and creation order before new placement.
+// Select mode chooses a visible circle by distance and creation order.
 @(test)
 builder_circle_hit_testing_and_selection_priority :: proc(t: ^testing.T) {
     state := builder_surface_test_state_create()
@@ -1119,7 +1127,7 @@ builder_circle_hit_testing_and_selection_priority :: proc(t: ^testing.T) {
         circle = {1, 2},
     }
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
-    state^.builder.tool = .Circle
+    state^.builder.tool = .None
     result: Builder_Surface_Preparation
     builder_prepare_board_gesture(
         state, builder_surface_test_frame(mouse, {.Left}, {.Left}, {}), &result)
@@ -1130,6 +1138,61 @@ builder_circle_hit_testing_and_selection_priority :: proc(t: ^testing.T) {
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
     state^.builder.circles[0].state = .Constructing
     testing.expect_value(t, builder_hit_test(state, mouse), buildermodel.Selection{})
+}
+
+// Add one visible shape and return a board position on its selectable geometry.
+builder_surface_test_overlap_anchor :: proc(
+    state: ^core.Euclid_General_State, shape: int) -> geometry.Vector3 {
+    anchor: geometry.Vector3
+    switch shape {
+    case 0:
+        _ = builder_surface_test_point(state)
+        anchor = state^.builder.points[0].position
+    case 1:
+        anchor = {0.35, 0.4, 0}
+        _ = builder_surface_test_line(state, anchor, {0.65, 0.4, 0})
+    case 2:
+        _ = builder_surface_test_circle(state)
+        anchor = {0.7, 0.5, 0}
+    }
+    return anchor
+}
+
+// Drawing tools capture and complete placement over every kind of visible shape.
+@(test)
+builder_drawing_tools_place_over_existing_shapes :: proc(t: ^testing.T) {
+    tools := [?]buildermodel.Tool_Mode{.Point, .Line, .Circle}
+    for tool in tools {
+        for shape in 0..<3 {
+            state := builder_surface_test_state_create()
+            anchor := builder_surface_test_overlap_anchor(state, shape)
+            state^.builder.tool = tool
+            press := builder_surface_test_screen(state, anchor)
+            release := builder_surface_test_screen(state, {0.5, 0.55, 0})
+            testing.expect(t, builder_hit_test(state, press).kind != .None)
+            result: Builder_Surface_Preparation
+            builder_prepare_board_gesture(
+                state, builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)
+            testing.expect(t, state^.builder.gesture_active)
+            testing.expect_value(t, state^.builder.tool, tool)
+            testing.expect_value(t, state^.builder.selection.kind,
+                buildermodel.Selection_Kind.None)
+            testing.expect(t, !state^.builder.drag_active &&
+                !state^.builder.line_drag_active &&
+                !state^.builder.line_endpoint_drag_active &&
+                !state^.builder.circle_drag_active)
+            builder_prepare_board_gesture(
+                state, builder_surface_test_frame(release, {}, {}, {.Left}), &result)
+            testing.expect(t, result.placement.active)
+            testing.expect_value(t, result.placement.kind, builder_placement_kind(tool))
+            projected, valid := projection.cartesian_to_iso_board(
+                press, state^.iso_scale, false)
+            testing.expect(t, valid)
+            testing.expect_value(t, result.placement.anchor_position, projected)
+            testing.expect_value(t, state^.builder.tool, tool)
+            builder_surface_test_state_destroy(state)
+        }
+    }
 }
 
 // Circle outline hit testing competes with other shapes using the nearest target.
@@ -1294,6 +1357,7 @@ builder_circle_first_press_selects_before_editing :: proc(t: ^testing.T) {
     defer builder_surface_test_state_destroy(state)
     circle := builder_surface_test_circle(state)
     mouse := builder_surface_test_screen(state, {0.7, 0.5, 0})
+    state^.builder.tool = .None
     result: Builder_Surface_Preparation
     builder_prepare_board_gesture(
         state, builder_surface_test_frame(mouse, {.Left}, {.Left}, {}), &result)
@@ -1599,6 +1663,7 @@ builder_line_endpoint_first_press_selects_before_resize :: proc(
     line := builder_surface_test_line(
         state, {0.35, 0.4, 0}, {0.65, 0.4, 0})
     press := builder_surface_test_screen(state, {0.35, 0.4, 0})
+    state^.builder.tool = .None
     result: Builder_Surface_Preparation
     builder_prepare_board_gesture(state,
         builder_surface_test_frame(press, {.Left}, {.Left}, {}), &result)

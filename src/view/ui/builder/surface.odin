@@ -1598,6 +1598,10 @@ builder_begin_pointer_gesture :: proc(
     if state^.ui_runtime.input.press_owner.active {
         return
     }
+    if state^.builder.tool != .None {
+        builder_begin_ordinary_pointer_gesture(state, mouse, shake_enabled, result)
+        return
+    }
     if builder_try_begin_circle_drag(state, mouse, shake_enabled) {
         return
     }
@@ -1871,18 +1875,19 @@ builder_line_drag_is_valid :: proc(state: ^core.Euclid_General_State) -> bool {
         builder^.selection.line == builder^.line_drag_line
 }
 
-// Select a hit shape or begin placement with the active tool.
+// Select a hit shape in Select mode or begin placement with the active tool.
 builder_begin_ordinary_pointer_gesture :: proc(
     state: ^core.Euclid_General_State, mouse: geometry.Vector2,
     shake_enabled: bool, result: ^Builder_Surface_Preparation) {
     builder := &state^.builder
-    hit := builder_hit_test(state, mouse)
-    if hit.kind != .None {
-        builder_handle_selection_press(state, hit, mouse, shake_enabled, result)
+    if builder^.tool == .None {
+        hit := builder_hit_test(state, mouse)
+        if hit.kind != .None {
+            builder_handle_selection_press(state, hit, mouse, shake_enabled, result)
+        }
         return
     }
-    if builder^.tool == .None || builder^.style_draft_color_dirty ||
-        builder^.style_draft_brush_dirty {
+    if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
         return
     }
     position, valid := projection.cartesian_to_iso_board(
