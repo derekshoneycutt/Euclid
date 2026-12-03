@@ -1,3 +1,4 @@
+#+test
 package dynview_layout
 
 import dynviewmodel "../model"
@@ -311,37 +312,37 @@ document_vertical_shapes_use_stable_content_center :: proc(t: ^testing.T) {
         bottom = 46.5,
     }
 
-    // Inkless space targets retain the containing line's pointer hit height.
-    @(test)
-    document_vertical_inkless_target_uses_line_band :: proc(t: ^testing.T) {
-        items: [1]dynviewmodel.Dynview_Document_Layout_Item = {{
-            box_kind = .Prose,
-        }}
-        targets: [1]dynviewmodel.Dynview_Document_Layout_Copy_Target = {{
-            item_index = 0,
-            width = 8,
-        }}
-        builders: Document_Layout_Builders = {}
-        builders.items.storage = items[:]
-        builders.items.count = len(items)
-        builders.copy_targets.storage = targets[:]
-        builders.copy_targets.count = len(targets)
-        line: dynviewmodel.Dynview_Document_Layout_Line = {
-            item_count = 1,
-            top = 10,
-            baseline = 22,
-            bottom = 26,
-        }
-
-        testing.expect(t, document_place_line_contents(&builders, 0, line))
-        testing.expect_value(t, targets[0].y, f32(10))
-        testing.expect_value(t, targets[0].height, f32(16))
-    }
-
     testing.expect(t, document_place_line_contents(&builders, 0, line))
     testing.expect_value(t, items[0].top, f32(18))
     testing.expect_value(t, items[1].top, f32(23.5))
     testing.expect_value(t, items[2].top, f32(9.5))
+}
+
+// Inkless space targets retain the containing line's pointer hit height.
+@(test)
+document_vertical_inkless_target_uses_line_band :: proc(t: ^testing.T) {
+    items: [1]dynviewmodel.Dynview_Document_Layout_Item = {{
+        box_kind = .Prose,
+    }}
+    targets: [1]dynviewmodel.Dynview_Document_Layout_Copy_Target = {{
+        item_index = 0,
+        width = 8,
+    }}
+    builders: Document_Layout_Builders = {}
+    builders.items.storage = items[:]
+    builders.items.count = len(items)
+    builders.copy_targets.storage = targets[:]
+    builders.copy_targets.count = len(targets)
+    line: dynviewmodel.Dynview_Document_Layout_Line = {
+        item_count = 1,
+        top = 10,
+        baseline = 22,
+        bottom = 26,
+    }
+
+    testing.expect(t, document_place_line_contents(&builders, 0, line))
+    testing.expect_value(t, targets[0].y, f32(10))
+    testing.expect_value(t, targets[0].height, f32(16))
 }
 
 // Verify vertical placement rejects incomplete source and line ranges.

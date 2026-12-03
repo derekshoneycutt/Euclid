@@ -3,10 +3,11 @@
 package native
 
 import "base:intrinsics"
-import objc "core:sys/darwin/Foundation"
+import foundation "core:sys/darwin/Foundation"
+import objc "core:sys/darwin/ObjectiveC"
 
 @(objc_class="NSWorkspace")
-Sdl_Motion_Workspace :: struct {using _: objc.Object}
+Sdl_Motion_Workspace :: struct {using _: foundation.Object}
 
 // sdl_query_reduced_motion reads NSWorkspace accessibility policy on the display owner.
 sdl_query_reduced_motion :: proc() -> (bool, Sdl_Motion_Status) {
@@ -16,8 +17,8 @@ sdl_query_reduced_motion :: proc() -> (bool, Sdl_Motion_Status) {
         return false, .Failed
     }
     selector := objc.sel_registerName("accessibilityDisplayShouldReduceMotion")
-    if !bool(objc.class_respondsToSelector(
-        objc.object_getClass(cast(objc.id)workspace), selector)) {
+    if !objc.class_respondsToSelector(
+        objc.object_getClass(cast(objc.id)workspace), selector) {
         return false, .Unavailable
     }
     requested := intrinsics.objc_send(

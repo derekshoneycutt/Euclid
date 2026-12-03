@@ -182,6 +182,12 @@ consumer_mailbox_try_recv :: proc(
     mailbox: ^bridgemodel.Consumer_Mailbox($T)) -> (^T, bool) {
     sync.mutex_lock(&mailbox.mutex)
     defer sync.mutex_unlock(&mailbox.mutex)
+    return mailbox_borrow_first(mailbox)
+}
+
+// Borrow the front node while holding the mailbox mutex.
+mailbox_borrow_first :: proc(
+    mailbox: ^bridgemodel.Consumer_Mailbox($T)) -> (^T, bool) {
     assert(mailbox.borrowed == nil)
     if mailbox.first == nil {
         return nil, false
@@ -191,23 +197,16 @@ consumer_mailbox_try_recv :: proc(
     return &mailbox.borrowed.value, true
 }
 
-// Wait using queue truth, then pause admission and borrow through the same consumer cursor.
+// Wait for work or closure, draining accepted messages even after admission closes.
 consumer_mailbox_recv :: proc(
     mailbox: ^bridgemodel.Consumer_Mailbox($T)) -> (^T, bool) {
-    for {
-        if value, ok := consumer_mailbox_try_recv(mailbox); ok {
-            return value, true
-        }
-        sync.mutex_lock(&mailbox.mutex)
-        if mailbox.closed {
-            sync.mutex_unlock(&mailbox.mutex)
-            return nil, false
-        }
-        if mailbox.first == nil {
-            sync.cond_wait(&mailbox.changed, &mailbox.mutex)
-        }
-        sync.mutex_unlock(&mailbox.mutex)
+    sync.mutex_lock(&mailbox.mutex)
+    defer sync.mutex_unlock(&mailbox.mutex)
+    assert(mailbox.borrowed == nil)
+    for mailbox.first == nil && !mailbox.closed {
+        sync.cond_wait(&mailbox.changed, &mailbox.mutex)
     }
+    return mailbox_borrow_first(mailbox)
 }
 
 // End one borrow; the final release resets the arena before reopening admission.

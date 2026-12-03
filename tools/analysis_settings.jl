@@ -696,7 +696,7 @@ AnalysisSettings(
                 :context,
                 "The decompressed archive is consumed synchronously and its dynamic buffer is deleted before return.";
                 operation="allocator-pass",
-                target="deflate.inflate_gzip",
+                target="deflate.decompress_gzip_from_bytes",
                 allocator_source="context.allocator",
                 certainty=:definite,
                 response=Ignore,

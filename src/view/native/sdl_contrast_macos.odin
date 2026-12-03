@@ -3,10 +3,11 @@
 package native
 
 import "base:intrinsics"
-import objc "core:sys/darwin/Foundation"
+import foundation "core:sys/darwin/Foundation"
+import objc "core:sys/darwin/ObjectiveC"
 
 @(objc_class="NSWorkspace")
-Sdl_Contrast_Workspace :: struct {using _: objc.Object}
+Sdl_Contrast_Workspace :: struct {using _: foundation.Object}
 
 // sdl_query_system_contrast reads NSWorkspace accessibility display policy.
 sdl_query_system_contrast :: proc(
@@ -24,8 +25,8 @@ sdl_query_system_contrast :: proc(
         }
     }
     selector := objc.sel_registerName("accessibilityDisplayShouldIncreaseContrast")
-    if !bool(objc.class_respondsToSelector(
-        objc.object_getClass(cast(objc.id)workspace), selector)) {
+    if !objc.class_respondsToSelector(
+        objc.object_getClass(cast(objc.id)workspace), selector) {
         return {
             status = .Unavailable,
             complete = true,
