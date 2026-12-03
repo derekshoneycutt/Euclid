@@ -51,7 +51,8 @@ export DEFAULT_POINT_DURATION, DEFAULT_LINE_DURATION, DEFAULT_CIRCLE_DURATION,
     reflect2d_points_y_axis!, reflect2d_points_diag_pos!, reflect2d_points_diag_neg!,
     ACTION_QUEUE_CAPACITY, ACTIVE_OPERATION_OUTCOME_CAPACITY,
     TRANSFORM_POINT_CAPACITY, clear!, ingest_active_operation_outcome!,
-    status, take_active_operation_outcome!
+    status, take_active_operation_outcome!, start_recording!, end_recording!,
+    save_recording!, recording_status, wait!
 
 const ACTION_QUEUE_CAPACITY = 32
 const TRANSFORM_POINT_CAPACITY = 16
@@ -133,6 +134,7 @@ struct CirclePayload <: ReplDrawPayload
     center::Vector{Float32}
     start_pos::Vector{Float32}
     radius::Float32
+    start_theta::Float32
     sweep_theta::Float32
     color
     brush::Float32
@@ -265,6 +267,21 @@ mutable struct VisibilityPayload <: ReplDrawPayload
     next_host::Int
 end
 
+struct WaitPayload <: ReplDrawPayload
+end
+
+"""Native playback request held at the head of the Terminal action FIFO."""
+struct RecordingPlaybackPayload <: ReplDrawPayload
+    request_id::UInt64
+end
+
+"""Typed recording metadata prepared before one Terminal action is admitted."""
+struct RecordingActionDescriptor
+    kind::UInt8
+    identity_count::Int32
+    reference_identity::UInt64
+end
+
 """Start an ordered visibility action at its first copied host."""
 function visibility_payload(host_ids, visible)
     return VisibilityPayload(host_ids, visible, 1)
@@ -314,6 +331,12 @@ mutable struct EuclidReplRuntime
     session_generation::UInt64
     runtime_generation::UInt64
     animation_generation::UInt64
+    recording_generation::UInt64
+    recording_open::Bool
+    recording_save_admitted::Bool
+    recording_save_completed::Bool
+    recording_save_succeeded::Union{Nothing,Bool}
+    recording_playback_request_id::UInt64
 end
 
 """Create empty EuclidRepl state for one Terminal session generation."""
@@ -326,7 +349,8 @@ function create_runtime(
         undef, ACTIVE_OPERATION_OUTCOME_CAPACITY)
     return EuclidReplRuntime(ReplDrawSession(
         nothing, UInt64[], slots, 1, 0, 0, false, false),
-        outcomes, 1, 0, request_ids, session_generation, 0, 0)
+        outcomes, 1, 0, request_ids, session_generation, 0, 0,
+        0, false, false, false, nothing, 0)
 end
 
 """Refresh identities; built-in Terminal ticks use their animation generation as runtime identity."""
@@ -339,6 +363,10 @@ function set_active_operation_context!(
     runtime.animation_generation = animation_generation
     return nothing
 end
+
+"""Advance an explicit wait without blocking Julia evaluation or the host thread."""
+render_payload!(
+    _state_ptr::Ptr{Cvoid}, _start::Real, _dt::Real, _payload::WaitPayload) = nothing
 
 """Retain one correlated operation outcome in the owning Terminal session."""
 function ingest_active_operation_outcome!(
@@ -892,6 +920,7 @@ function install_session_helpers!(
     install_exercise_query_helpers!(context_module)
     install_user_exercise_helpers!(context_module)
     install_active_operation_outcome_helpers!(context_module)
+    install_recording_helpers!(context_module)
     return nothing
 end
 
@@ -902,6 +931,34 @@ function install_active_operation_outcome_helpers!(context_module::Module)::Noth
         take_active_operation_outcome!() =
             EuclidRepl.take_active_operation_outcome!(
                 EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR)
+    end)
+    return nothing
+end
+
+"""Install recording controls bound to one Terminal session generation."""
+function install_recording_helpers!(context_module::Module)::Nothing
+    Core.eval(context_module, quote
+        """Begin a recording and queue an ordered clear of Terminal-managed shapes."""
+        start_recording!() =
+            EuclidRepl.start_recording!(EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR)
+        """Close recording membership immediately without waiting for live actions."""
+        end_recording!() =
+            EuclidRepl.end_recording!(EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR)
+        """Queue a named durable save; poll `recording_status()` for completion."""
+        save_recording!(name::AbstractString) =
+            EuclidRepl.save_recording!(
+                EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR, name)
+        """Queue a named saved construction for native sequential playback."""
+        play_recording!(name::AbstractString) =
+            EuclidRepl.play_recording!(
+                EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR, name)
+        """Return recording, live queue, journal, and save progress without blocking."""
+        recording_status() =
+            EuclidRepl.recording_status(EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR)
+        """Queue a nonblocking delay in the Terminal animation FIFO."""
+        wait!(duration::Real) =
+            EuclidRepl.wait!(
+                EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR, duration)
     end)
     return nothing
 end
@@ -1723,6 +1780,7 @@ finalize_payload!(
 
 """Visibility has already been emitted by its bounded execution frames."""
 finalize_payload!(_::Ptr{Cvoid}, _::VisibilityPayload) = nothing
+finalize_payload!(_::Ptr{Cvoid}, _::WaitPayload) = nothing
 
 """Apply ordered visibility changes in bounded captured batches."""
 function render_payload!(
@@ -1967,6 +2025,7 @@ function run_active_job_frame!(
     finally
         if !succeeded
             session.failed = true
+        @warn "Terminal live action failed; admitted recording actions remain available" action=job.kind
         end
     end
 end
@@ -1995,6 +2054,7 @@ function resolve_native_job_outcome!(
             CycloidPayload,TrochoidPayload,ParabolaPayload,HyperbolaPayload} &&
             retire_job_tool!(state_ptr, job)
         session.failed = true
+        @warn "Terminal native action failed; admitted recording actions remain available" request_id=job.native_request_id
     end
     return nothing
 end
@@ -2243,6 +2303,10 @@ end
 function execute_job_frame!(
     runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
     session::ReplDrawSession, job::ReplDrawJob, dt::Real)
+    if job.payload isa RecordingPlaybackPayload
+        execute_recording_playback_segment!(runtime, state_ptr, session, job)
+        return
+    end
     if !job.activated
         activate_payload!(state_ptr, job.payload)
         job.activated = true
@@ -2265,6 +2329,31 @@ function execute_job_frame!(
     end
 end
 
+"""Wait for the native load, then activate playback at this FIFO boundary."""
+function execute_recording_playback_segment!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    session::ReplDrawSession, job::ReplDrawJob)
+    payload = job.payload::RecordingPlaybackPayload
+    snapshot = OdinJuliaBridge.recording_playback_status(state_ptr)
+    snapshot.request_id == payload.request_id ||
+        error("native recording playback identity changed")
+    if snapshot.status == OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_READY
+        OdinJuliaBridge.activate_recording_playback!(
+            state_ptr, payload.request_id) ||
+            error("native recording playback activation was rejected")
+    elseif snapshot.status == OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_COMPLETED
+        session.completed_count += 1
+        session.active_job = nothing
+        session.awaiting_snapshot = true
+        runtime.recording_playback_request_id = 0
+    elseif snapshot.status == OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_FAILED
+        error("native recording playback failed (failure $(snapshot.failure))")
+    elseif snapshot.status == OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_CANCELLED
+        error("native recording playback was cancelled")
+    end
+    return nothing
+end
+
 """Reject overflow or a failed generation before reserving native identities."""
 function require_action_capacity(session::ReplDrawSession)
     session.failed && error("Terminal action execution failed; reset the Terminal")
@@ -2273,15 +2362,196 @@ function require_action_capacity(session::ReplDrawSession)
         throw(ArgumentError("Terminal action queue is full (capacity $ACTION_QUEUE_CAPACITY)"))
 end
 
+"""Return the supported recording action kind and target for one Terminal job."""
+function recording_action_descriptor(job::ReplDrawJob)
+    if job.payload isa PointPayload
+        return RecordingActionDescriptor(
+            OdinJuliaBridge.RECORDING_ACTION_POINT, Int32(1), UInt64(0))
+    elseif job.payload isa LinePayload
+        return RecordingActionDescriptor(
+            OdinJuliaBridge.RECORDING_ACTION_LINE, Int32(3), UInt64(0))
+    elseif job.payload isa CirclePayload
+        return RecordingActionDescriptor(
+            OdinJuliaBridge.RECORDING_ACTION_CIRCLE, Int32(1), UInt64(0))
+    elseif job.kind === :clear
+        return RecordingActionDescriptor(
+            OdinJuliaBridge.RECORDING_ACTION_CLEAR, Int32(0), UInt64(0))
+    elseif job.payload isa WaitPayload
+        return RecordingActionDescriptor(
+            OdinJuliaBridge.RECORDING_ACTION_WAIT, Int32(0), UInt64(0))
+    elseif job.payload isa VisibilityPayload &&
+        (job.kind === :hide || job.kind === :show)
+        kind = job.kind === :hide ?
+            OdinJuliaBridge.RECORDING_ACTION_HIDE :
+            OdinJuliaBridge.RECORDING_ACTION_SHOW
+        identity = only(job.payload.host_ids)
+        return RecordingActionDescriptor(kind, Int32(0), identity)
+    end
+    return nothing
+end
+
+"""Reserve one recording action before any native identity can be allocated."""
+function prepare_recording_action!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    kind::UInt8, identity_count::Int32=Int32(0),
+    reference_identity::UInt64=UInt64(0))
+    runtime.recording_open || return nothing
+    reservation = OdinJuliaBridge.prepare_recording_action!(
+        state_ptr, runtime.recording_generation, kind,
+        identity_count, reference_identity)
+    reservation.status == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED &&
+        return reservation
+    if reservation.status == OdinJuliaBridge.RECORDING_ADMISSION_NOT_RECORDING &&
+       reference_identity != 0
+        return nothing
+    end
+    if reservation.status == OdinJuliaBridge.RECORDING_ADMISSION_QUEUE_FULL
+        throw(ArgumentError("animation recording journal is full"))
+    end
+    error("animation recording admission failed with status $(reservation.status)")
+end
+
+"""Pack one effective Julia bridge color into the recording action format."""
+function recording_color_packed(color::OdinJuliaBridge.BridgeColor)::UInt32
+    return UInt32(color.r) | (UInt32(color.g) << 8) |
+        (UInt32(color.b) << 16) | (UInt32(color.a) << 24)
+end
+
+"""Copy the complete supported action payload using its reserved sequence."""
+function recording_action_for_job(
+    job::ReplDrawJob, sequence::UInt64)
+    zero_position = (0f0, 0f0, 0f0)
+    shape_action = recording_shape_action(
+        job.payload, job.duration, sequence, zero_position)
+    shape_action === nothing || return shape_action
+    return recording_control_action(job, sequence, zero_position)
+end
+
+"""Copy a point, line, or circle action from its effective live payload."""
+function recording_shape_action(
+    payload::ReplDrawPayload, duration::Float32, sequence::UInt64,
+    zero_position::NTuple{3,Float32})
+    version = UInt16(1)
+    if payload isa PointPayload
+        return OdinJuliaBridge.BridgeRecordingAction(
+            version, OdinJuliaBridge.RECORDING_ACTION_POINT, sequence,
+            payload.point_id, 0, 0,
+            (payload.pos[1], payload.pos[2], payload.pos[3]),
+            zero_position, 0f0, 0f0, 0f0, duration, payload.brush,
+            recording_color_packed(payload.color), false)
+    elseif payload isa LinePayload
+        return OdinJuliaBridge.BridgeRecordingAction(
+            version, OdinJuliaBridge.RECORDING_ACTION_LINE, sequence,
+            payload.host_id, payload.start_id, payload.end_id,
+            (payload.start_pos[1], payload.start_pos[2], payload.start_pos[3]),
+            (payload.end_pos[1], payload.end_pos[2], payload.end_pos[3]),
+            0f0, 0f0, 0f0, duration, payload.brush,
+            recording_color_packed(payload.color), false)
+    elseif payload isa CirclePayload
+        return OdinJuliaBridge.BridgeRecordingAction(
+            version, OdinJuliaBridge.RECORDING_ACTION_CIRCLE, sequence,
+            payload.host_id, 0, 0,
+            (payload.center[1], payload.center[2], payload.center[3]),
+            zero_position, payload.radius, payload.start_theta, payload.sweep_theta,
+            duration, payload.brush, recording_color_packed(payload.color),
+            payload.filled)
+    end
+    return nothing
+end
+
+"""Copy clear, wait, or visibility semantics for a supported Terminal job."""
+function recording_control_action(
+    job::ReplDrawJob, sequence::UInt64, zero_position::NTuple{3,Float32})
+    version = UInt16(1)
+    if job.kind === :clear
+        return OdinJuliaBridge.BridgeRecordingAction(
+            version, OdinJuliaBridge.RECORDING_ACTION_CLEAR, sequence,
+            0, 0, 0, zero_position, zero_position, 0f0, 0f0, 0f0,
+            0f0, 0f0, 0, false)
+    elseif job.payload isa WaitPayload
+        return OdinJuliaBridge.BridgeRecordingAction(
+            version, OdinJuliaBridge.RECORDING_ACTION_WAIT, sequence,
+            0, 0, 0, zero_position, zero_position, 0f0, 0f0, 0f0,
+            job.duration, 0f0, 0, false)
+    elseif job.payload isa VisibilityPayload &&
+        (job.kind === :hide || job.kind === :show)
+        payload = job.payload
+        kind = job.kind === :hide ?
+            OdinJuliaBridge.RECORDING_ACTION_HIDE :
+            OdinJuliaBridge.RECORDING_ACTION_SHOW
+        return OdinJuliaBridge.BridgeRecordingAction(
+            version, kind, sequence, only(payload.host_ids), 0, 0,
+            zero_position, zero_position, 0f0, 0f0, 0f0, 0f0, 0f0, 0,
+            false)
+    end
+    return nothing
+end
+
+"""Cancel a reserved recording slot when a native shape constructor fails."""
+function cancel_recording_reservation!(
+    state_ptr::Ptr{Cvoid}, reservation)::Nothing
+    reservation === nothing && return nothing
+    OdinJuliaBridge.cancel_recording_action!(state_ptr, reservation.token) ||
+        error("animation recording reservation cancellation failed")
+    return nothing
+end
+
+"""Undo one successful shape reservation if its journal commit is rejected."""
+function rollback_recording_job!(
+    state_ptr::Ptr{Cvoid}, job::ReplDrawJob)::Nothing
+    payload = job.payload
+    kind = payload isa PointPayload ?
+        OdinJuliaBridge.RECORDING_ACTION_POINT :
+        payload isa LinePayload ? OdinJuliaBridge.RECORDING_ACTION_LINE :
+        payload isa CirclePayload ? OdinJuliaBridge.RECORDING_ACTION_CIRCLE : nothing
+    kind === nothing && return nothing
+    host = payload isa PointPayload ? payload.point_id :
+        payload isa LinePayload ? payload.host_id : payload.host_id
+    first = payload isa LinePayload ? payload.start_id : UInt64(0)
+    second = payload isa LinePayload ? payload.end_id : UInt64(0)
+    OdinJuliaBridge.rollback_recording_shape!(
+        state_ptr, kind, host, first, second) ||
+        error("native shape rollback failed after recording rejection")
+    return nothing
+end
+
+"""Commit one supported action to the recording before its live FIFO insertion."""
+function admit_recording_job!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid}, job::ReplDrawJob,
+    reservation)
+    runtime.recording_open || return nothing
+    descriptor = recording_action_descriptor(job)
+    if descriptor === nothing
+        @warn "Accepted Terminal action is not recorded" action=job.kind
+        return nothing
+    end
+    admission = reservation === nothing ?
+        prepare_recording_action!(
+            runtime, state_ptr, descriptor.kind, descriptor.identity_count,
+            descriptor.reference_identity) : reservation
+    if admission === nothing
+        @warn "Accepted visibility action targets geometry created before recording" action=job.kind
+        return nothing
+    end
+    action = recording_action_for_job(job, admission.sequence)
+    outcome = OdinJuliaBridge.commit_recording_action!(
+        state_ptr, admission.token, action)
+    if outcome != OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+        _ = OdinJuliaBridge.cancel_recording_action!(state_ptr, admission.token)
+        rollback_recording_job!(state_ptr, job)
+        error("animation recording commit failed with status $outcome")
+    end
+    return nothing
+end
+
 """Append without changing earlier work; the next action starts on a later tick."""
 function start_job!(
-    runtime::EuclidReplRuntime,
-    state_ptr::Ptr{Cvoid},
-    job::ReplDrawJob)
-
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid}, job::ReplDrawJob;
+    reservation=nothing, capture_recording::Bool=true)
     session = ensure_session!(runtime)
-
     require_action_capacity(session)
+    capture_recording &&
+        admit_recording_job!(runtime, state_ptr, job, reservation)
     if session.active_job === nothing && session.pending_count == 0
         session.active_job = job
         session.awaiting_snapshot = true
@@ -2290,11 +2560,27 @@ function start_job!(
         session.pending[index] = job
         session.pending_count += 1
     end
+    return nothing
 end
 
 """Stop animation and clear managed state before a Terminal session closes."""
 function reset_session!(runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})
     session = ensure_session!(runtime)
+    if runtime.recording_playback_request_id != 0
+        OdinJuliaBridge.cancel_recording_playback!(
+            state_ptr, runtime.recording_playback_request_id)
+        runtime.recording_playback_request_id = 0
+    end
+    if runtime.recording_generation != 0
+        outcome = OdinJuliaBridge.retire_recording!(state_ptr)
+        if outcome != OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED &&
+           outcome != OdinJuliaBridge.RECORDING_ADMISSION_NOT_RECORDING &&
+           outcome != OdinJuliaBridge.RECORDING_ADMISSION_CLOSED
+            @warn "Terminal recording retirement was not admitted" status=outcome
+        end
+    end
+    runtime.recording_generation = 0
+    runtime.recording_open = false
     session.active_job === nothing || retire_job_tool!(state_ptr, session.active_job)
     clear_active_job!(runtime, state_ptr, session)
     fill!(session.pending, nothing)
@@ -2304,6 +2590,174 @@ function reset_session!(runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})
     session.failed = false
     session.awaiting_snapshot = false
     clear_managed_geometry!(state_ptr, session)
+    return nothing
+end
+
+"""Begin a recording and queue a clear at the current Terminal FIFO boundary."""
+function start_recording!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})::Nothing
+    session = ensure_session!(runtime)
+    require_action_capacity(session)
+    runtime.recording_generation == 0 ||
+        throw(ArgumentError("a Terminal recording is already active or saving"))
+    generation = next_operation_request_id!(runtime.operation_request_ids)
+    zero_position = (0f0, 0f0, 0f0)
+    clear_action = OdinJuliaBridge.BridgeRecordingAction(
+        UInt16(1), OdinJuliaBridge.RECORDING_ACTION_CLEAR, UInt64(1),
+        0, 0, 0, zero_position, zero_position, 0f0, 0f0, 0f0,
+        0f0, 0f0, 0, false)
+    outcome = OdinJuliaBridge.begin_recording!(
+        state_ptr, generation, clear_action)
+    outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
+        error("Terminal recording start failed with status $outcome")
+    runtime.recording_generation = generation
+    runtime.recording_open = true
+    runtime.recording_save_admitted = false
+    runtime.recording_save_completed = false
+    runtime.recording_save_succeeded = nothing
+    payload = visibility_payload(copy(session.managed_host_ids), false)
+    start_job!(runtime, state_ptr,
+        ReplDrawJob(:clear, eps(Float32), 0f0, payload);
+        capture_recording=false)
+    return nothing
+end
+
+"""Close recording membership immediately without waiting for queued live work."""
+function end_recording!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})::Nothing
+    runtime.recording_open ||
+        throw(ArgumentError("there is no open Terminal recording"))
+    outcome = OdinJuliaBridge.close_recording!(
+        state_ptr, runtime.recording_generation)
+    outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
+        error("Terminal recording close failed with status $outcome")
+    runtime.recording_open = false
+    return nothing
+end
+
+"""Queue a named durable save; completion is reported later by `recording_status`."""
+function save_recording!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    name::AbstractString)::Nothing
+    runtime.recording_open &&
+        throw(ArgumentError("end the Terminal recording before saving it"))
+    runtime.recording_generation != 0 ||
+        throw(ArgumentError("there is no Terminal recording to save"))
+    copied_name = validated_recording_name(name)
+    outcome = OdinJuliaBridge.save_recording!(
+        state_ptr, runtime.recording_generation, copied_name)
+    outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
+        error("Terminal recording save admission failed with status $outcome")
+    runtime.recording_save_admitted = true
+    runtime.recording_save_completed = false
+    runtime.recording_save_succeeded = nothing
+    return nothing
+end
+
+"""Copy and validate an exact recording name for the native byte-oriented API."""
+function validated_recording_name(name::AbstractString)::String
+    copied_name = String(name)
+    isvalid(copied_name) ||
+        throw(ArgumentError("recording name must be valid UTF-8"))
+    ncodeunits(copied_name) in 1:OdinJuliaBridge.RECORDING_NAME_MAX_BYTES ||
+        throw(ArgumentError("recording name must be 1-256 UTF-8 bytes"))
+    isempty(strip(copied_name)) &&
+        throw(ArgumentError("recording name must not be blank"))
+    occursin('\0', copied_name) &&
+        throw(ArgumentError("recording name must not contain NUL"))
+    return copied_name
+end
+
+"""Reject a new play request while the prior native playback is still active."""
+function ensure_recording_playback_inactive!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})::Nothing
+    if runtime.recording_playback_request_id != 0
+        snapshot = OdinJuliaBridge.recording_playback_status(state_ptr)
+        if snapshot.status in (
+            OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_REQUESTED,
+            OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_LOADING,
+            OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_READY,
+            OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_PLAYING)
+            throw(ArgumentError("Terminal recording playback is already active"))
+        end
+        runtime.recording_playback_request_id = 0
+    end
+    return nothing
+end
+
+"""Queue a saved recording as one native-owned, non-interleaving FIFO segment."""
+function play_recording!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    name::AbstractString)::Nothing
+    runtime.recording_open &&
+        throw(ArgumentError("end the Terminal recording before playback"))
+    session = ensure_session!(runtime)
+    require_action_capacity(session)
+    ensure_recording_playback_inactive!(runtime, state_ptr)
+    runtime.session_generation > 0 && runtime.runtime_generation > 0 &&
+        runtime.animation_generation > 0 ||
+        error("native recording playback has no active generation context")
+    copied_name = validated_recording_name(name)
+    request_id = next_operation_request_id!(runtime.operation_request_ids)
+    outcome = OdinJuliaBridge.request_recording_playback!(
+        state_ptr, request_id, runtime.session_generation,
+        runtime.runtime_generation, runtime.animation_generation,
+        copied_name, copy(session.managed_host_ids))
+    outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
+        error("native recording playback request failed with status $outcome")
+    runtime.recording_playback_request_id = request_id
+    start_job!(runtime, state_ptr,
+        ReplDrawJob(:recording_playback, eps(Float32), 0f0,
+            RecordingPlaybackPayload(request_id));
+        capture_recording=false)
+    return nothing
+end
+
+"""Consume joined journal results and retain durable save completion in the session."""
+function update_recording_results!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})::Nothing
+    while true
+        result = OdinJuliaBridge.take_recording_result!(state_ptr)
+        result === nothing && break
+        if result.kind == UInt8(4)
+            runtime.recording_save_completed = true
+            runtime.recording_save_succeeded = result.succeeded
+        end
+    end
+    return nothing
+end
+
+"""Return a nonblocking status snapshot after consuming joined journal results."""
+function recording_status(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})
+    update_recording_results!(runtime, state_ptr)
+    snapshot = OdinJuliaBridge.recording_status(state_ptr)
+    return (
+        recording=snapshot.recording,
+        closed=snapshot.closed,
+        journal_failed=snapshot.failed,
+        journal_retiring=snapshot.retiring,
+        pending_requests=Int(snapshot.request_count),
+        pending_results=Int(snapshot.result_count),
+        worker_active=snapshot.request_active,
+        live_failed=runtime.session.failed,
+        save_admitted=runtime.recording_save_admitted,
+        save_completed=runtime.recording_save_completed,
+        save_succeeded=runtime.recording_save_succeeded,
+        playback_request_id=runtime.recording_playback_request_id,
+        playback=runtime.recording_playback_request_id == 0 ? nothing :
+            OdinJuliaBridge.recording_playback_status(state_ptr),)
+end
+
+"""Queue an explicit nonblocking delay in the Terminal FIFO."""
+function wait!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    duration::Real)::Nothing
+    wait_duration = validated_duration(duration)
+    session = ensure_session!(runtime)
+    require_action_capacity(session)
+    start_job!(runtime, state_ptr,
+        ReplDrawJob(:wait, wait_duration, 0f0, WaitPayload()))
     return nothing
 end
 
@@ -2518,15 +2972,28 @@ function point!(
     draw_duration = validated_duration(duration)
 
     color = OdinJuliaBridge._shape_color(color)
-    require_action_capacity(ensure_session!(host_runtime))
-    point = OdinJuliaBridge.create_new_point(state_ptr, pos3, color, brush_value)
+    session = ensure_session!(host_runtime)
+    require_action_capacity(session)
+    reservation = prepare_recording_action!(
+        host_runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_POINT,
+        Int32(1))
+    point = try
+        OdinJuliaBridge.create_new_point(state_ptr, pos3, color, brush_value)
+    catch exception
+        cancel_recording_reservation!(state_ptr, reservation)
+        @debug "Terminal point reservation was cancelled after construction threw" exception
+        rethrow()
+    end
+    if point.status != OdinJuliaBridge.BRIDGE_STATUS_OK
+        cancel_recording_reservation!(state_ptr, reservation)
+    end
     point.status == OdinJuliaBridge.BRIDGE_STATUS_OK ||
         error("Terminal point reservation failed with status $(point.status)")
     payload = PointPayload(point.index, pos3, color, brush_value)
     job = ReplDrawJob(:point, draw_duration, Float32(0f0), payload)
 
-    start_job!(host_runtime, state_ptr, job)
-    track_managed_host!(ensure_session!(host_runtime), point.index)
+    start_job!(host_runtime, state_ptr, job; reservation)
+    track_managed_host!(session, point.index)
     return point
 end
 
@@ -2551,12 +3018,22 @@ function line!(
     draw_duration = validated_duration(duration)
 
     color = OdinJuliaBridge._shape_color(color)
-    require_action_capacity(ensure_session!(host_runtime))
-    line_shape = OdinJuliaBridge.create_new_line(
-        state_ptr,
-        start_pos3,
-        start_pos3,
-        color, brush_value)
+    session = ensure_session!(host_runtime)
+    require_action_capacity(session)
+    reservation = prepare_recording_action!(
+        host_runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_LINE,
+        Int32(3))
+    line_shape = try
+        OdinJuliaBridge.create_new_line(
+            state_ptr, start_pos3, end_pos3, color, brush_value)
+    catch exception
+        cancel_recording_reservation!(state_ptr, reservation)
+        @debug "Terminal line reservation was cancelled after construction threw" exception
+        rethrow()
+    end
+    if line_shape.status != OdinJuliaBridge.BRIDGE_STATUS_OK
+        cancel_recording_reservation!(state_ptr, reservation)
+    end
     line_shape.status == OdinJuliaBridge.BRIDGE_STATUS_OK ||
         error("Terminal line reservation failed with status $(line_shape.status)")
 
@@ -2570,9 +3047,22 @@ function line!(
         brush_value)
 
     job = ReplDrawJob(:line, draw_duration, Float32(0f0), payload)
-    start_job!(host_runtime, state_ptr, job)
-    track_managed_host!(ensure_session!(host_runtime), line_shape.host_id)
+    start_job!(host_runtime, state_ptr, job; reservation)
+    track_managed_host!(session, line_shape.host_id)
     return line_shape
+end
+
+"""Reserve the undrawn native circle or filled-circle host for a Terminal job."""
+function create_terminal_circle!(
+    state_ptr::Ptr{Cvoid}, center::Vector{Float32}, radius::Float32,
+    start_theta::Float32, filled::Bool,
+    color::OdinJuliaBridge.BridgeColor, brush::Float32)
+    if filled
+        return OdinJuliaBridge.create_new_filledcircle(
+            state_ptr, center, radius, start_theta, 0f0, color, brush)
+    end
+    return OdinJuliaBridge.create_new_circle(
+        state_ptr, center, radius, start_theta, 0f0, color, brush)
 end
 
 """
@@ -2607,24 +3097,33 @@ function circle!(
     start_pos = point_on_circle(center3, radius_valid, start_theta_valid)
 
     color = OdinJuliaBridge._shape_color(color)
-    require_action_capacity(ensure_session!(host_runtime))
-    shape = if filled
-        OdinJuliaBridge.create_new_filledcircle(state_ptr, center3, radius_valid,
-            start_theta_valid, 0f0, color, brush_value)
-    else
-        OdinJuliaBridge.create_new_circle(state_ptr, center3, radius_valid,
-            start_theta_valid, 0f0, color, brush_value)
+    session = ensure_session!(host_runtime)
+    require_action_capacity(session)
+    reservation = prepare_recording_action!(
+        host_runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_CIRCLE,
+        Int32(1))
+    shape = try
+        create_terminal_circle!(
+            state_ptr, center3, radius_valid, start_theta_valid,
+            filled, color, brush_value)
+    catch exception
+        cancel_recording_reservation!(state_ptr, reservation)
+        @debug "Terminal circle reservation was cancelled after construction threw" exception
+        rethrow()
     end
 
+    if shape.status != OdinJuliaBridge.BRIDGE_STATUS_OK
+        cancel_recording_reservation!(state_ptr, reservation)
+    end
     shape.status == OdinJuliaBridge.BRIDGE_STATUS_OK ||
         error("Terminal circle reservation failed with status $(shape.status)")
     payload = CirclePayload(filled, shape.host_id, center3, start_pos,
-        radius_valid, sweep_theta_valid,
+        radius_valid, start_theta_valid, sweep_theta_valid,
         color, brush_value)
 
     job = ReplDrawJob(:circle, draw_duration, Float32(0.0), payload)
-    start_job!(host_runtime, state_ptr, job)
-    track_managed_host!(ensure_session!(host_runtime), shape.host_id)
+    start_job!(host_runtime, state_ptr, job; reservation)
+    track_managed_host!(session, shape.host_id)
     return shape
 end
 

@@ -148,6 +148,63 @@ function euclid_sqlite_userdata_case()
     return SQLiteValidationCase("user-settings-and-collections"; steps)
 end
 
+"""Exercise connection-local journal DDL and every named journal statement."""
+function euclid_sqlite_recording_journal_case()
+    payload = SQLiteBlob(fill(UInt8(0), 88))
+    steps = SQLiteValidationStep[
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_schema.sql"; role=:setup),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_begin.sql";
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1), SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_definition.sql";
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_append.sql";
+            bindings=euclid_sqlite_bindings(
+                SQLiteInteger(1), SQLiteInteger(1), SQLiteInteger(1), payload)),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_read_actions.sql";
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_close.sql";
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1), SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/recording_journal_discard.sql";
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1))),
+    ]
+    append!(steps, euclid_sqlite_named_recording_steps())
+    return SQLiteValidationCase("animation-recording-journal"; steps)
+end
+
+"""Exercise durable recording DDL and every named-recording statement."""
+function euclid_sqlite_named_recording_steps()
+    payload = SQLiteBlob(fill(UInt8(0), 88))
+    return SQLiteValidationStep[
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_schema.sql"; role=:setup),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_insert.sql";
+            bindings=euclid_sqlite_bindings(
+                SQLiteText("Journal validation"), SQLiteInteger(1), SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_action_insert.sql";
+            bindings=euclid_sqlite_bindings(
+                SQLiteText("Journal validation"), SQLiteInteger(1),
+                SQLiteInteger(1), payload)),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_by_name.sql";
+            bindings=euclid_sqlite_bindings(SQLiteText("Journal validation"))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_action_rows.sql";
+            bindings=euclid_sqlite_bindings(SQLiteText("Journal validation"))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_delete.sql";
+            bindings=euclid_sqlite_bindings(SQLiteText("Journal validation"))),
+    ]
+end
+
 """Combine the user-data schema and exercise fixture steps."""
 function euclid_sqlite_userdata_setup_steps()
     animation_id = SQLiteBlob(fill(UInt8(0x33), 16))
@@ -420,6 +477,7 @@ function euclid_sqlite_validation_cases()
     return SQLiteValidationCase[
         euclid_sqlite_history_case(),
         euclid_sqlite_userdata_case(),
+        euclid_sqlite_recording_journal_case(),
         euclid_sqlite_content_case(),
     ]
 end

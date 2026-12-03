@@ -12,6 +12,7 @@ USER_SETTING_SCHEMA_SQL :: #load("sql/user_setting.sql", string)
 USER_COLLECTION_SCHEMA_SQL :: #load("sql/user_collection_schema.sql", string)
 USER_COLLECTION_NOTE_SCHEMA_SQL :: #load("sql/user_collection_note_schema.sql", string)
 USER_EXERCISES_SCHEMA_SQL :: #load("sql/user_exercises.sql", string)
+USER_RECORDINGS_SCHEMA_SQL :: #load("sql/user_recording_schema.sql", string)
 USER_TERMINAL_HISTORY_SCHEMA_SQL :: #load("history/sql/user_terminal_history.sql", string)
 
 // Open or safely admit one database at an explicit durable path.
@@ -109,6 +110,11 @@ store_can_open :: proc(store: ^Store) -> bool {
         store^.exercise_delete.handle == nil &&
         store^.exercise_retire_alias.handle == nil &&
         store^.exercise_retire_identity.handle == nil &&
+        store^.user_recording_by_name.handle == nil &&
+        store^.user_recording_delete.handle == nil &&
+        store^.user_recording_insert.handle == nil &&
+        store^.user_recording_action_insert.handle == nil &&
+        store^.user_recording_action_rows.handle == nil &&
         !store^.collection_replay_workspace.initialized
 }
 
@@ -402,11 +408,12 @@ store_initialize_schema :: proc(
 
 // Create the complete current schema in one initialization transaction.
 store_create_schema_tables :: proc(store: ^Store) -> sqlite.Error {
-    statements: [5]string = {
+    statements: [6]string = {
         USER_SETTING_SCHEMA_SQL,
         USER_COLLECTION_SCHEMA_SQL,
         USER_COLLECTION_NOTE_SCHEMA_SQL,
         USER_EXERCISES_SCHEMA_SQL,
+        USER_RECORDINGS_SCHEMA_SQL,
         USER_TERMINAL_HISTORY_SCHEMA_SQL,
     }
     for sql in statements {
@@ -454,6 +461,7 @@ store_close :: proc(store: ^Store) -> Store_Error {
     failure: Store_Error
     store_finalize_owned(store, &store^.delete_collections, &failure)
     store_finalize_exercise_statements(store, &failure)
+    store_finalize_recording_statements(store, &failure)
     store_finalize_owned(store, &store^.delete_orphan_collection_notes, &failure)
     store_finalize_owned(store, &store^.upsert_collection_note, &failure)
     store_finalize_owned(store, &store^.read_collection_note, &failure)
@@ -481,6 +489,16 @@ store_close :: proc(store: ^Store) -> Store_Error {
     }
     collections.destroy(&store^.collection_replay_workspace)
     return failure
+}
+
+// Finalize every recording statement while preserving the first teardown failure.
+store_finalize_recording_statements :: proc(
+    store: ^Store, failure: ^Store_Error) {
+    store_finalize_owned(store, &store^.user_recording_action_rows, failure)
+    store_finalize_owned(store, &store^.user_recording_by_name, failure)
+    store_finalize_owned(store, &store^.user_recording_action_insert, failure)
+    store_finalize_owned(store, &store^.user_recording_insert, failure)
+    store_finalize_owned(store, &store^.user_recording_delete, failure)
 }
 
 // Finalize every exercise statement while preserving the first cleanup failure.

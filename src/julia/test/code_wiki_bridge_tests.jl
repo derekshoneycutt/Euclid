@@ -117,8 +117,8 @@ end
     packages = CodeWiki.extract_default_wiki_packages(repository_root)
     pairs = extract_bridge_pairs(packages, repository_root)
 
-    @test length(pairs) == 117
-    @test sum(length(pair.julia_calls) for pair in pairs) == 128
+    @test length(pairs) == 131
+    @test sum(length(pair.julia_calls) for pair in pairs) == 142
     @test all(name -> any(pair -> pair.abi_name == name, pairs),
         ("shape_create_parabola", "shape_create_hyperbola",
             "set_parabola_tool_geometry", "set_hyperbola_tool_geometry",
@@ -128,7 +128,15 @@ end
             "begin_user_exercise_operation", "poll_user_exercise_operation",
             "cancel_user_exercise_operation",
             "acknowledge_active_operation_outcome",
-            "submit_active_polygon_trace"))
+            "submit_active_polygon_trace", "animation_recording_begin",
+            "animation_recording_prepare", "animation_recording_commit",
+            "animation_recording_cancel", "animation_recording_rollback_shape",
+            "animation_recording_close", "animation_recording_save",
+            "animation_recording_status", "animation_recording_take_result",
+            "animation_recording_retire", "animation_recording_playback_request",
+            "animation_recording_playback_status",
+            "animation_recording_playback_activate",
+            "animation_recording_playback_cancel"))
     @test first(pairs).abi_name < last(pairs).abi_name
     @test all(pair -> !isempty(pair.odin_export.doc_markdown), pairs)
     @test all(pair -> all(call -> !isempty(call.doc_markdown), pair.julia_calls), pairs)

@@ -5,6 +5,7 @@ import preferencesmodel "preferences/model"
 import app_core "../core"
 import protocol "../core/protocol"
 import animation_model "../core/animation"
+import recording "../animation/recording"
 import setting_model "../settings"
 import taskpool "../taskpool"
 import user_data "../persistence/userdata"
@@ -867,6 +868,137 @@ settings_save_coalesces_and_commits_worker_batch :: proc(t: ^testing.T) {
     taskpool.task_pool_destroy(&pool)
     testing.expect_value(t, user_data.store_close(&store).kind,
         user_data.Store_Error_Kind.None)
+}
+
+// Queue one closed Point take through the real journal admission API.
+settings_save_test_queue_point_recording_save :: proc(
+    t: ^testing.T,
+    state: ^app_core.Euclid_General_State) -> (recording.Journal_Admission_Result, u64) {
+    journal := &state^.animation_recording_journal
+    status, _ := recording.journal_begin(journal, 601)
+    testing.expect_value(t, status, recording.Journal_Admission_Result.Accepted)
+    action: recording.Recording_Action = {
+        format_version = recording.RECORDING_FORMAT_VERSION,
+        kind = .Point,
+        sequence = 1,
+        identity = 602,
+        position = {0.25, 0.5, 0},
+        duration = 1,
+        brush = 5,
+        color_packed = 0xff102030,
+    }
+    status, _ = recording.journal_append(journal, 601, action)
+    testing.expect_value(t, status, recording.Journal_Admission_Result.Accepted)
+    status, _ = recording.journal_close(journal, 601)
+    testing.expect_value(t, status, recording.Journal_Admission_Result.Accepted)
+    return viewpreferences.settings_save_recording_named_save(
+        state, 601, "Worker save")
+}
+
+// Verify the joined request results and saved readback while retaining its TEMP source.
+settings_save_test_expect_recording_saved :: proc(
+    t: ^testing.T,
+    state: ^app_core.Euclid_General_State,
+    store: ^user_data.Store,
+    save_request_id: u64) {
+    journal := &state^.animation_recording_journal
+    journal_actions: [2]recording.Recording_Action
+    journal_read := user_data.store_recording_journal_read(
+        store, 601, journal_actions[:])
+    testing.expect_value(t, journal_read.failure.kind,
+        user_data.Store_Error_Kind.None)
+    testing.expect_value(t, journal_read.action_count, 1)
+
+    save_result: recording.Journal_Result
+    for _ in 0..<4 {
+        result, available := recording.journal_take_result(journal)
+        testing.expect(t, available)
+        if result.kind == .Save {
+            save_result = result
+        }
+        testing.expect(t, result.succeeded)
+    }
+    testing.expect_value(t, save_result.request_id, save_request_id)
+    testing.expect_value(t, save_result.kind, recording.Journal_Request_Kind.Save)
+    actions: [2]recording.Recording_Action
+    read := user_data.store_user_recording_read(store, "Worker save", actions[:])
+    testing.expect_value(t, read.failure.kind, user_data.Store_Error_Kind.None)
+    testing.expect(t, read.found)
+    testing.expect_value(t, actions[0].identity, 602)
+    testing.expect(t, viewuserdata.connection_admission_is_idle(
+        &state^.user_data_admission))
+}
+
+// Route queued end and named-save work through the joined userdata worker lane.
+@(test)
+settings_save_recording_reports_durable_completion_after_admission :: proc(
+    t: ^testing.T) {
+    path := settings_save_test_path(t)
+    defer settings_save_test_path_destroy(path)
+    testing.expect(t, path.valid)
+    if !path.valid {
+        return
+    }
+    store: user_data.Store
+    testing.expect_value(t, user_data.store_open(&store, path.filename).kind,
+        user_data.Store_Error_Kind.None)
+    defer user_data.store_close(&store)
+    pool: taskpool.Task_Pool
+    testing.expect(t, taskpool.task_pool_init(&pool, 1, 3))
+    defer taskpool.task_pool_destroy(&pool)
+    state := settings_save_test_state()
+    defer settings_save_test_destroy_state(state)
+    state^.preferences_runtime.settings_store = &store
+    state^.ui_runtime.preferences.save_status = .Saved
+
+    save_status, save_request_id :=
+        settings_save_test_queue_point_recording_save(t, state)
+    testing.expect_value(t, save_status,
+        recording.Journal_Admission_Result.Accepted)
+    testing.expect_value(t, state^.animation_recording_journal.result_count, 0)
+    testing.expect(t, settings_save_test_wait_terminal(state, &pool))
+    settings_save_test_expect_recording_saved(
+        t, state, &store, save_request_id)
+}
+
+// Load a committed action snapshot through the serialized worker lane.
+@(test)
+settings_save_recording_playback_loads_a_committed_snapshot :: proc(
+    t: ^testing.T) {
+    path := settings_save_test_path(t)
+    defer settings_save_test_path_destroy(path)
+    testing.expect(t, path.valid)
+    if !path.valid {
+        return
+    }
+    store: user_data.Store
+    testing.expect_value(t, user_data.store_open(&store, path.filename).kind,
+        user_data.Store_Error_Kind.None)
+    defer user_data.store_close(&store)
+    pool: taskpool.Task_Pool
+    testing.expect(t, taskpool.task_pool_init(&pool, 1, 3))
+    defer taskpool.task_pool_destroy(&pool)
+    state := settings_save_test_state()
+    defer settings_save_test_destroy_state(state)
+    state^.preferences_runtime.settings_store = &store
+    state^.ui_runtime.preferences.save_status = .Saved
+    save_status, _ := settings_save_test_queue_point_recording_save(t, state)
+    testing.expect_value(t, save_status,
+        recording.Journal_Admission_Result.Accepted)
+    testing.expect(t, settings_save_test_wait_terminal(state, &pool))
+
+    testing.expect_value(t,
+        recording.playback_request_load(
+            &state^.animation_recording_playback,
+            {710, 711, 712, 713}, "Worker save", nil),
+        recording.Playback_Admission_Result.Accepted)
+    testing.expect(t, settings_save_test_wait_terminal(state, &pool))
+    snapshot := recording.playback_status(
+        &state^.animation_recording_playback)
+    testing.expect_value(t, snapshot.status, recording.Playback_Status.Ready)
+    testing.expect_value(t, snapshot.request_id, u64(710))
+    testing.expect_value(t, snapshot.action_count, u32(1))
+    testing.expect_value(t, snapshot.cursor, u32(0))
 }
 
 // Verify pool saturation retains the coalesced batch until worker capacity frees.

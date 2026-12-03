@@ -30,6 +30,7 @@ import historyruntime "../terminal/history/runtime"
 import exerciseheader "exercise_header"
 import operations "../animation/operations"
 import buildermodel "../animation/builder"
+import recording "../animation/recording"
 
 // Defines the core structures used in the Euclid application.
 // Euclid_General_State owns its same-lifetime runtime values directly.
@@ -123,6 +124,8 @@ Euclid_General_State :: struct {
     preferences_runtime: preferencesmodel.Settings_Save_Runtime,
     user_data_admission: protocol.User_Data_Connection_Admission,
     terminal_history_runtime: historyruntime.History_Runtime,
+    animation_recording_journal: recording.Journal,
+    animation_recording_playback: recording.Playback,
     telemetry: telemetrymodel.Runtime,
     message_labels: messagesmodel.Label_Cache,
     gif_capture: capturemodel.Gif_Capture_Session,

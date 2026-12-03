@@ -13,6 +13,8 @@ The code and documentation of this project is under The Unlicense, being public 
 
 The core application is coded in Odin, with SDL3 and SDL_GPU used for rendering.
 
+See [Roadmap](Roadmap.md) for the current roadmap on the current version.
+
 1. [Building from Source](#building-from-source)
 1. [Questions?](#questions)
     1. [Q: Why?](#q-why)
@@ -21,6 +23,7 @@ The core application is coded in Odin, with SDL3 and SDL_GPU used for rendering.
     1. [Q: Why 2 languages?](#q-why-2-languages)
     1. [Q: Are there any more build and verification options?](#q-are-there-any-more-build-and-verification-options)
     1. [Q: Where should I start if I want in the code?](#q-where-should-i-start-if-i-want-in-the-code)
+    1. [Q: What is the accessibilty?](#q-what-is-the-accessibility)
 
 ![Screenshot](./screen.gif)
 
@@ -61,12 +64,14 @@ library and matching headers; a separate FreeType installation is not required.
 
 On Linux and macOS, builds require SDL3 and SDL_image 3.4 development files
 discoverable through `pkg-config`, and `glslc` from shaderc.
+
 Linux x86-64 builds use the checked-in, checksum-validated shadercross and SPIR-V
 Tools payload under `libs/sdl_shadercross/bin/linux64`. It requires glibc 2.35+
 and libstdc++ with GLIBCXX_3.4.29+ (Ubuntu 22.04 or newer), does not require the
 shadercross submodule, and never falls back to building it. Other Linux
 architectures are not supported by this provider. See its
 [maintenance guide](libs/sdl_shadercross/bin/linux64/README.md).
+
 Apple Silicon macOS uses the matching checked-in, checksum-validated tools under
 `libs/sdl_shadercross/bin/macos_arm64`, including SPIR-V Tools and the DXC library
 closure. No platform requires the shadercross source submodule or builds it during
@@ -74,15 +79,6 @@ ordinary application builds. [Source pin](libs/sdl_shadercross/source-pin.toml)
 records the upstream commit shared by all three providers; each binary manifest
 records dependency commits, licenses, and hashes. See the
 [macOS maintenance guide](libs/sdl_shadercross/bin/macos_arm64/README.md).
-
-GitHub Actions uses Node 24-based actions; Node is not an application build
-dependency. The Linux CI job installs shaderc and builds checksum-verified
-SDL3 3.4.16 and SDL_image 3.4.6 development libraries from their release archives,
-matching the versions recorded in the Windows SDL manifest.
-Its native package setup follows SDL's
-[Ubuntu build dependencies](https://wiki.libsdl.org/SDL3/README-linux#build-dependencies),
-including `libxss-dev` for X11 screensaver support, rather than disabling
-backends to bypass missing development packages.
 
 On Apple Silicon macOS, install the Xcode command-line tools and the Homebrew packages
 `sdl3`, `sdl3_image`, `pkg-config`, and `shaderc`. Intel and universal
@@ -179,11 +175,10 @@ be thoroughly explained and followed up on by a human coder. I do read and work 
 line of code in this project myself, regardless of where that code has come from--be it
 the old depths of stack overflow, my brain, someone else's brain, some AI tool or another,
 or some other tool. As for content that is included in the app (including animation text
-primarily), I am on Zero AI here. The current development state already has some of these
-hardly more than temporary notes at the moment, but since so much of it is given by formal
-translations and existing tech, there should be no reason to need AI for this content.
-All animation content is to be either from one of these sources or hand written by
-a human.
+primarily), we have Zero AI as the policy here. Since so much of the textual content is
+given by formal texts and translations, there should be no reason to need AI for this
+content. All animation content is to be either from one of these sources or hand written
+by a human (which the original sources also were).
 
 If I accept contributions in the future, the expectation is that you release the code into
 the public domain and take ownership of the request. I expect to be able to understand the
@@ -193,18 +188,22 @@ you must include a declaration your right to release it into public domain and a
 declaration that you are doing so for this project.
 
 I do see this as an educational project. I am certainly expanding my understanding of
-geometry as I explore it, and I am learning a lot about graphics programming. Sometimes my
-code sucks, and even AI will gladly point it out the second someone points a code review
-agent at it. The code suggested by AI is quite often absolute shit without modification.
-The danger here is that AI code makes it easy to not think yourself about the code, on top
-of any other ethical concerns, and that would be counter to this project entirely. As
+geometry as I explore it, and I am learning a lot about graphics programming. The danger
+here is that AI code makes it easy to not think for yourself about the code, and that
+would be counter to this project entirely, on top of any other ethical concerns. As
 such, human involvement through-and-through is an **absolute requirement**.
 
-I have added a comprehensive, opinionated static analysis engine for this project; I did
-this *even moreso* because I forget things and do embarrassingly stupid things even when I
-am coding by hand, but it helps against bad AI code, too. If an AI driver cannot explain
-how they have gotten code through this static analysis in this project, I'm not really
-interested in their code. I think that is a strong enough stance.
+Being an unemployed software engineer in 2026 has meant figuring out how to demonstrate to
+potential employers that I can utilize AI in my coding practices. It is worth disclosing
+that I have practiced the employer required AI-assisted coding in this project.
+In particular, evaluating the use of several different "AI" strategies to provide
+additional analysis of the code has been enlightening on what the reality of the hype is.
+Some code, especially all unit tests, has been developed from some initial code
+generation with AI. In these cases, the design was entirely my own, and I continue to
+actively work on the code the old way, regardless of where it came from.
+This is not permission to generate a ton of slop code and try adding it to the project.
+Quite the opposite. The above requirement of human ownership is one I continue to take
+seriously regardless of where any of the code first originated.
 
 ### Q: Why 2 languages?
 
@@ -240,25 +239,44 @@ targets above are not enough.
 Usage: julia tools/make.jl COMMAND [ARGUMENTS]
 
 Commands:
-  help                         Show this help text.
-  build [--debug] [--strict]   Build the application and assets.
-  run [--debug] [--strict] [-- APP_ARGS]
-                 Build and run the application.
-  run-only [--debug] [-- APP_ARGS]
-                 Run an existing application binary.
-  assets                       Build assets.pkg only.
-  sysimage [--debug] [--strict]
-                 Force rebuilding the Julia sysimage, application, and assets.
-  harness                      Build and run the deterministic headless harness.
-  unit [julia|odin] [OPTS]     Run all application tests or one language suite.
-  vet [OPTS]                   Build and analyze the repository.
-  test [OPTS]                  Run the complete verification gate.
-  check [PATH] [OPTS]          Analyze PATH; defaults to the repository.
-  stats FILE [OPTS]            Show targeted source statistics.
-  analyzer-test                Run the analyzer's own test suite.
-  wiki                         Generate the publishable Wiki artifact.
-  check-wiki                   Verify that the Wiki artifact is current.
-  clean                        Delete generated build artifacts.
+    help                         Show this help text.
+    build [--debug] [--strict]   Build the application and assets.
+    run [--debug] [--strict] [-- APP_ARGS]
+                                 Build and run the application.
+    run-only [--debug] [-- APP_ARGS]
+                                 Run an existing application binary.
+    assets                       Build assets.pkg only.
+    sysimage [--debug] [--strict]
+                                 Force rebuilding the Julia sysimage, application, and assets.
+    harness                      Build and run the deterministic headless harness.
+    unit [julia|odin] [OPTS]     Run all application tests or one language suite.
+    vet [OPTS]                   Build and analyze the repository.
+    test [OPTS]                  Run the complete verification gate.
+    check [PATH] [OPTS]          Analyze PATH; defaults to the repository.
+    stats FILE [OPTS]            Show targeted source statistics.
+    evidence COMMAND [ARGS]      Inspect canonical scenario evidence bundles.
+    scenario NAME [--format=text|json]
+                                 Build debug and run one named scenario.
+    scenario --all [--format=text|json]
+                                 Build debug and run the scenario corpus.
+    scenario --list [--format=text|json]
+                                 List public names, categories, and workflows without building.
+    accesskit-abi                Validate the pinned AccessKit C host ABI.
+    accessibility-tree           Validate Linux AT-SPI controls and interfaces.
+    accessibility-macos          Validate macOS Phase 3 AX controls.
+    accessibility-windows        Validate Windows Phase 1 UIA root and button.
+    analyzer-test                Run the analyzer's own test suite.
+    sqlite-runner                Build/reuse the strict exact-provider SQLite runner;
+                                 print its cached executable path.
+    sqlite-runner-test           Build and test the disposable SQLite protocol runner.
+    sqlite-adoption-test         Validate first-party SQL cases, coverage and policy.
+    wiki                         Generate the publishable Wiki artifact.
+    check-wiki                   Verify that the Wiki artifact is current.
+    clean                        Delete generated build artifacts.
+
+Build options:
+    --debug             Build with -debug -o:none under .build/debug.
+    --strict            Build with strict Odin validation flags.
 
 Verification options (forwarded by vet and test):
     --verbosity=0|1|2   Summary, details, or complete trace output.
@@ -268,6 +286,10 @@ Verification options (forwarded by vet and test):
     --settings=PATH     Load analyzer settings from PATH.
     --report=PATH       Write the compact Markdown analysis report.
     --full-report=PATH  Write the comprehensive Markdown analysis report.
+
+Targeted statistics examples:
+    julia tools/make.jl stats src/view/view.odin
+    julia tools/make.jl stats tools/make.jl --function=run_plan_build
 ```
 
 The harness target is intended for semantic trace and deterministic scenario work. Its
@@ -311,3 +333,27 @@ Generate the complete publishable Wiki artifact locally with
 `julia tools/make.jl wiki`. The artifact is written to ignored `bin/wiki/`. Run
 `julia tools/make.jl check-wiki` to compare it against a fresh generation without
 modifying the retained artifact.
+
+### Q: What is the accessibilty?
+
+I aim to have a significant focus on accessibility in this project. This initiative is a
+work in progress. As the main developer, I have a long professional history tieing into
+voice recognition and other accessibility tooling for applications, and I wish to
+challenge myself to do the best accessibility I can in this application.
+
+That said, it **is** a work in progress.
+
+For basic accessibility like contrast, magnification, motion reduction, etc. a long set
+of custom accessibility features have already been added to a complete level and can be
+enabled or disabled in the Settings pane.
+
+There are currently several initial AccessKit based bindings for screen readers. This is
+ultimately less than ideal, as the UI utilized in this application passes the support of
+AccessKit, and in some platforms, like Linux, is difficult to explore with standard
+accessibility tooling still. I have been planning a pure Odin bindings instead of going
+to AccessKit through an Odin bindings to a C library with bindings to the Rust library.
+This is a work in progress and will hopefully come forward in future updates as one of the
+major missing features now. I am excited to update this with what my own framework for
+screen reader support looks like in the future. In the meantime, minimal AccessKit support
+and other accessibility features that are already native Odin (sometimes with some Julia)
+is the foundation we have today.

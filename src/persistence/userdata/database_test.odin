@@ -146,13 +146,22 @@ userdata_expect_database_identity :: proc(
             connection,
             "SELECT COUNT(*) FROM sqlite_schema "+
             "WHERE name='user_exercise_retired_reference'")
+    recording_table_count, recording_table_valid := userdata_test_integer_query(
+        connection, "SELECT COUNT(*) FROM sqlite_schema WHERE name='user_recording'")
+    recording_action_table_count, recording_action_table_valid :=
+        userdata_test_integer_query(
+            connection,
+            "SELECT COUNT(*) FROM sqlite_schema WHERE name='user_recording_action'")
     testing.expect(t, app_valid && version_valid && history_table_valid &&
-        exercise_table_valid && retired_reference_table_valid)
+        exercise_table_valid && retired_reference_table_valid &&
+        recording_table_valid && recording_action_table_valid)
     testing.expect_value(t, application_id, i64(DATABASE_APPLICATION_ID))
     testing.expect_value(t, schema_version, i64(DATABASE_SCHEMA_VERSION))
     testing.expect_value(t, history_table_count, i64(1))
     testing.expect_value(t, exercise_table_count, i64(1))
     testing.expect_value(t, retired_reference_table_count, i64(1))
+    testing.expect_value(t, recording_table_count, i64(1))
+    testing.expect_value(t, recording_action_table_count, i64(1))
 }
 
 // Resolve stable default and explicit paths without creating database files.
@@ -1274,6 +1283,55 @@ userdata_initial_schema_creation_failure_leaves_empty_database :: proc(t: ^testi
     testing.expect_value(t, objects, i64(0))
     testing.expect_value(t, sqlite.connection_close(&inspect).result,
         raw.Result.Ok)
+}
+
+// Remove only the new recording tables to form a pre-Phase-2 v2 fixture.
+userdata_test_drop_recording_tables :: proc(t: ^testing.T, path: string) {
+    legacy: sqlite.Connection
+    testing.expect_value(t, sqlite.connection_open(
+        &legacy, path, .Readwrite, context.temp_allocator).result,
+        raw.Result.Ok)
+    testing.expect_value(t, sqlite.connection_exec(&legacy,
+        "DROP TABLE user_recording_action; DROP TABLE user_recording").result,
+        raw.Result.Ok)
+    testing.expect_value(t, sqlite.connection_close(&legacy).result,
+        raw.Result.Ok)
+}
+
+// Reject older v2 stores without changing their schema or stored data.
+@(test)
+userdata_legacy_v2_missing_recording_schema_is_rejected :: proc(
+    t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+
+    initial: Store
+    testing.expect_value(t, store_open(&initial, fixture.path).kind,
+        Store_Error_Kind.None)
+    testing.expect_value(t, store_close(&initial).kind, Store_Error_Kind.None)
+    userdata_test_drop_recording_tables(t, fixture.path)
+
+    rejected: Store
+    testing.expect_value(t, store_open(&rejected, fixture.path).kind,
+        Store_Error_Kind.Invalid_Schema)
+    inspect: sqlite.Connection
+    testing.expect_value(t, sqlite.connection_open(
+        &inspect, fixture.path, .Readonly, context.temp_allocator).result,
+        raw.Result.Ok)
+    schema_version, valid := userdata_test_integer_query(
+        &inspect, "PRAGMA user_version")
+    recording_table_count, table_valid := userdata_test_integer_query(
+        &inspect,
+        "SELECT COUNT(*) FROM sqlite_schema "+
+        "WHERE name IN ('user_recording', 'user_recording_action')")
+    testing.expect(t, valid && table_valid)
+    testing.expect_value(t, schema_version, i64(DATABASE_SCHEMA_VERSION))
+    testing.expect_value(t, recording_table_count, i64(0))
+    testing.expect_value(t, sqlite.connection_close(&inspect).result, raw.Result.Ok)
 }
 
 // Admit valid databases read-only and reject writes without changing saved rows.

@@ -192,6 +192,10 @@ Kind :: enum u16 {
     Settings_Save_Submitted = 560,
     Settings_Save_Committed = 561,
     Settings_Save_Failed = 562,
+
+    // Native saved Terminal animation execution (580-599).
+    Recording_Playback_Action_Completed = 580,
+    Recording_Playback_Completed = 581,
 }
 
 // Orthogonal event properties that do not change the event kind.

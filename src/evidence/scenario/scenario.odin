@@ -52,6 +52,8 @@ EVENT_KINDS :: [?]Event_Kind_Entry {
     {"animation_playback_completed", .Animation_Playback_Completed},
     {"dust_emission_committed", .Dust_Emission_Committed},
     {"scene_batch_committed", .Scene_Batch_Committed},
+    {"recording_playback_action_completed", .Recording_Playback_Action_Completed},
+    {"recording_playback_completed", .Recording_Playback_Completed},
     {"constraint_solve_completed", .Constraint_Solve_Completed},
     {"arc_geometry_committed", .Arc_Geometry_Committed},
     {"trochoid_frontier_committed", .Trochoid_Frontier_Committed},

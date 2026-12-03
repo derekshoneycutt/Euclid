@@ -573,6 +573,19 @@ AnalysisSettings(
         ],
         ReviewedAllocationPolicy[
             ReviewedAllocationPolicy(
+                "userdata-recording-save-action-scratch",
+                "src/persistence/userdata/recordings.odin",
+                "store_user_recording_load_source",
+                :temporary,
+                "The validated take is bounded by RECORDING_MAX_ACTIONS, consumed synchronously by the save transaction, and released before the worker task returns.";
+                operation="make",
+                target="[]recording.Recording_Action",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
                 "bridge-active-operation-scene-batch",
                 "src/bridge/host/active_operations.odin",
                 "commit_active_operation_sample",

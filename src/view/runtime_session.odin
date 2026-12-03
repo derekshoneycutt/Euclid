@@ -867,6 +867,7 @@ shutdown_shared_user_data :: proc(
 // Drain note, settings, and history ownership before the shutdown join loop.
 shutdown_shared_user_data_prepare :: proc(
     state: ^core.Euclid_General_State, close_history: bool) {
+    viewpreferences.settings_save_recording_retire(state)
     if close_history {
         note := &state^.ui_runtime.library.collection_note
         if note^.dirty {
