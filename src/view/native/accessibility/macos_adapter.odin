@@ -4,7 +4,8 @@ package native_accessibility
 
 import accesskit "../../../../libs/accesskit"
 
-import objc "core:sys/darwin/Foundation"
+import objc "core:sys/darwin/ObjectiveC"
+import appkit "vendor:darwin/AppKit"
 
 MACOS_ADAPTER_OPERATIONS :: Macos_Adapter_Operations{
     content_view = macos_native_content_view,
@@ -19,7 +20,7 @@ MACOS_ADAPTER_OPERATIONS :: Macos_Adapter_Operations{
 
 // macos_native_content_view returns one borrowed NSView for admission checks.
 macos_native_content_view :: proc(_: rawptr, window: rawptr) -> rawptr {
-    return rawptr(objc.Window_contentView(cast(^objc.Window)window))
+    return rawptr(appkit.Window_contentView(cast(^appkit.Window)window))
 }
 
 // macos_native_window_class discovers one Objective-C runtime class and name.
