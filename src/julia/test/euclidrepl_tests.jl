@@ -43,6 +43,8 @@ const REPL_TEST_HIDDEN = UInt64[]
 const REPL_TEST_SHOWN = UInt64[]
 const REPL_TEST_FRONTIERS = Dict{UInt64,Float32}()
 const REPL_TEST_ARCS = Tuple{Bool,Float32,Float32,Float32}[]
+const REPL_TEST_LINE_POSITIONS =
+    Tuple{NTuple{3,Float32},NTuple{3,Float32}}[]
 const REPL_TEST_CURVE_DOMAINS = Tuple{Float32,Float32,Float32}[]
 const REPL_TEST_NATIVE_REQUESTS = OdinJuliaBridge.BridgeNativeModifierRequest[]
 const REPL_TEST_ACTIVE_SUBMISSIONS =
@@ -51,6 +53,305 @@ const REPL_TEST_GROUP_SUBMISSIONS =
     Tuple{UInt64,OdinJuliaBridge.BridgeActiveGroupTransformRequest}[]
 const REPL_TEST_POLYGON_SUBMISSIONS =
     Tuple{UInt64,OdinJuliaBridge.BridgeActivePolygonTraceRequest}[]
+
+mutable struct ReplRecordingFixture
+    generation::UInt64
+    next_sequence::UInt64
+    next_token::UInt64
+    next_entity::UInt64
+    open::Bool
+    save_admitted::Bool
+    fail_prepare::Bool
+    fail_commit::Bool
+    fail_point::Bool
+    prepared::Dict{UInt64,UInt64}
+    actions::Vector{OdinJuliaBridge.BridgeRecordingAction}
+    events::Vector{Any}
+    host_ids::Set{UInt64}
+    created_ids::Vector{UInt64}
+    rolled_back_ids::Vector{UInt64}
+    results::Vector{OdinJuliaBridge.BridgeRecordingResult}
+    prepare_count::Int
+end
+
+const REPL_TEST_RECORDING = ReplRecordingFixture(
+    0, 0, 1, 20000, false, false, false, false, false,
+    Dict{UInt64,UInt64}(), OdinJuliaBridge.BridgeRecordingAction[],
+    Any[], Set{UInt64}(), UInt64[], UInt64[],
+    OdinJuliaBridge.BridgeRecordingResult[], 0)
+
+mutable struct ReplPlaybackFixture
+    status::OdinJuliaBridge.BridgeRecordingPlaybackStatus
+    name::String
+    clear_host_ids::Vector{UInt64}
+    request_count::Int
+    activation_count::Int
+    cancellation_count::Int
+end
+
+const REPL_TEST_PLAYBACK = ReplPlaybackFixture(
+    OdinJuliaBridge.BridgeRecordingPlaybackStatus(0, 0, 0, 0, 0),
+    "", UInt64[], 0, 0, 0)
+
+"""Reset copied playback request and native status observations for tests."""
+function reset_playback_fixture!()
+    fixture = REPL_TEST_PLAYBACK
+    fixture.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(0, 0, 0, 0, 0)
+    fixture.name = ""
+    empty!(fixture.clear_host_ids)
+    fixture.request_count = 0
+    fixture.activation_count = 0
+    fixture.cancellation_count = 0
+    return nothing
+end
+
+"""Reset the bounded recording bridge fixture between Terminal scenarios."""
+function reset_recording_fixture!()
+    fixture = REPL_TEST_RECORDING
+    fixture.generation = 0
+    fixture.next_sequence = 0
+    fixture.next_token = 1
+    fixture.next_entity = 20000
+    fixture.open = false
+    fixture.save_admitted = false
+    fixture.fail_prepare = false
+    fixture.fail_commit = false
+    fixture.fail_point = false
+    empty!(fixture.prepared)
+    empty!(fixture.actions)
+    empty!(fixture.events)
+    empty!(fixture.host_ids)
+    empty!(fixture.created_ids)
+    empty!(fixture.rolled_back_ids)
+    empty!(fixture.results)
+    fixture.prepare_count = 0
+    return nothing
+end
+
+"""Capture copied native-playback requests from the null-state test bridge."""
+function OdinJuliaBridge.request_recording_playback!(
+    state::Ptr{Cvoid}, request_id::UInt64, session_generation::UInt64,
+    runtime_generation::UInt64, animation_generation::UInt64,
+    name::String, clear_host_ids::Vector{UInt64})::Int32
+    state == C_NULL || error("playback fixture requires a null state")
+    fixture = REPL_TEST_PLAYBACK
+    fixture.request_count += 1
+    fixture.name = name
+    fixture.clear_host_ids = copy(clear_host_ids)
+    fixture.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(
+        request_id, 0, 0,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_LOADING, UInt8(0))
+    return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+end
+
+"""Return the copied playback status supplied by the test fixture."""
+function OdinJuliaBridge.recording_playback_status(
+    state::Ptr{Cvoid})::OdinJuliaBridge.BridgeRecordingPlaybackStatus
+    state == C_NULL || error("playback fixture requires a null state")
+    return REPL_TEST_PLAYBACK.status
+end
+
+"""Admit playback only after the ordered Terminal marker reaches its head."""
+function OdinJuliaBridge.activate_recording_playback!(
+    state::Ptr{Cvoid}, request_id::UInt64)::Bool
+    state == C_NULL || error("playback fixture requires a null state")
+    fixture = REPL_TEST_PLAYBACK
+    fixture.status.request_id == request_id || return false
+    fixture.activation_count += 1
+    status = fixture.status
+    fixture.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(
+        status.request_id, status.action_count, status.cursor,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_PLAYING, status.failure)
+    return true
+end
+
+"""Record cancellation of the generation-qualified playback fixture."""
+function OdinJuliaBridge.cancel_recording_playback!(
+    state::Ptr{Cvoid}, request_id::UInt64)::Bool
+    state == C_NULL || error("playback fixture requires a null state")
+    fixture = REPL_TEST_PLAYBACK
+    fixture.status.request_id == request_id || return false
+    fixture.status.status in (
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_COMPLETED,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_FAILED,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_CANCELLED) && return false
+    fixture.cancellation_count += 1
+    status = fixture.status
+    fixture.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(
+        status.request_id, status.action_count, status.cursor,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_CANCELLED, status.failure)
+    return true
+end
+
+"""Model an atomic start and its ordered initial clear."""
+function OdinJuliaBridge.begin_recording!(
+    state::Ptr{Cvoid}, generation::UInt64,
+    action::OdinJuliaBridge.BridgeRecordingAction)::Int32
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    fixture.generation == 0 || return Int32(3)
+    fixture.generation = generation
+    fixture.next_sequence = UInt64(2)
+    fixture.open = true
+    push!(fixture.actions, action)
+    push!(fixture.events, (:begin, generation))
+    push!(fixture.events, (:append, action))
+    return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+end
+
+"""Model journal preflight and preserve its sequence until commit or cancellation."""
+function OdinJuliaBridge.prepare_recording_action!(
+    state::Ptr{Cvoid}, generation::UInt64, kind::UInt8,
+    identity_count::Int32, reference_identity::UInt64)
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    fixture.prepare_count += 1
+    if fixture.fail_prepare
+        return OdinJuliaBridge.BridgeRecordingReservation(
+            UInt8(4), 0, 0)
+    end
+    if fixture.generation != generation || generation == 0 || !fixture.open
+        return OdinJuliaBridge.BridgeRecordingReservation(
+            UInt8(2), 0, 0)
+    end
+    if reference_identity != 0 && !(reference_identity in fixture.host_ids)
+        return OdinJuliaBridge.BridgeRecordingReservation(
+            UInt8(2), 0, 0)
+    end
+    token = fixture.next_token
+    fixture.next_token += UInt64(1)
+    fixture.prepared[token] = fixture.next_sequence
+    push!(fixture.events, (:prepare, kind, identity_count, reference_identity))
+    return OdinJuliaBridge.BridgeRecordingReservation(
+        UInt8(0), token, fixture.next_sequence)
+end
+
+"""Model copied append admission and local host-identity membership."""
+function OdinJuliaBridge.commit_recording_action!(
+    state::Ptr{Cvoid}, token::UInt64,
+    action::OdinJuliaBridge.BridgeRecordingAction)::Int32
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    fixture.fail_commit && return Int32(5)
+    haskey(fixture.prepared, token) || return Int32(1)
+    fixture.prepared[token] == action.sequence || return Int32(6)
+    delete!(fixture.prepared, token)
+    push!(fixture.actions, action)
+    push!(fixture.events, (:append, action))
+    if action.kind in (
+        OdinJuliaBridge.RECORDING_ACTION_POINT,
+        OdinJuliaBridge.RECORDING_ACTION_LINE,
+        OdinJuliaBridge.RECORDING_ACTION_CIRCLE)
+        push!(fixture.host_ids, action.identity)
+    end
+    fixture.next_sequence += UInt64(1)
+    return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+end
+
+"""Model cancellation of an unused journal slot."""
+function OdinJuliaBridge.cancel_recording_action!(
+    state::Ptr{Cvoid}, token::UInt64)::Bool
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    push!(fixture.events, (:cancel, token))
+    return pop!(fixture.prepared, token, nothing) !== nothing
+end
+
+"""Model rollback of a shape whose journal commit was rejected."""
+function OdinJuliaBridge.rollback_recording_shape!(
+    state::Ptr{Cvoid}, kind::UInt8, host::UInt64,
+    first::UInt64, second::UInt64)::Bool
+    state == C_NULL || error("recording fixture requires a null state")
+    push!(REPL_TEST_RECORDING.rolled_back_ids, host)
+    return true
+end
+
+"""Model ordered close admission independently of live FIFO completion."""
+function OdinJuliaBridge.close_recording!(
+    state::Ptr{Cvoid}, generation::UInt64)::Int32
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    fixture.generation == generation || return Int32(2)
+    fixture.open || return Int32(3)
+    fixture.open = false
+    push!(fixture.events, (:close, generation))
+    return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+end
+
+"""Model copied named-save admission after the close request."""
+function OdinJuliaBridge.save_recording!(
+    state::Ptr{Cvoid}, generation::UInt64, name::String)::Int32
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    fixture.generation == generation && !fixture.open ||
+        return Int32(3)
+    fixture.save_admitted = true
+    push!(fixture.events, (:save, name))
+    return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+end
+
+"""Return a copied status snapshot from the test bridge."""
+function OdinJuliaBridge.recording_status(
+    state::Ptr{Cvoid})::OdinJuliaBridge.BridgeRecordingStatus
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    return OdinJuliaBridge.BridgeRecordingStatus(
+        fixture.generation, fixture.next_sequence, 0, 0,
+        fixture.open, fixture.generation != 0 && !fixture.open,
+        false, false, fixture.save_admitted, false)
+end
+
+"""Return joined worker results supplied by the recording fixture."""
+function OdinJuliaBridge.take_recording_result!(
+    state::Ptr{Cvoid})::Union{Nothing,OdinJuliaBridge.BridgeRecordingResult}
+    state == C_NULL || error("recording fixture requires a null state")
+    results = REPL_TEST_RECORDING.results
+    return isempty(results) ? nothing : popfirst!(results)
+end
+
+"""Model take retirement during Terminal teardown."""
+function OdinJuliaBridge.retire_recording!(state::Ptr{Cvoid})::Int32
+    state == C_NULL || error("recording fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    fixture.generation == 0 &&
+        return OdinJuliaBridge.RECORDING_ADMISSION_NOT_RECORDING
+    push!(fixture.events, (:retire, fixture.generation))
+    fixture.generation = 0
+    fixture.open = false
+    empty!(fixture.prepared)
+    return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
+end
+
+"""Reserve deterministic point identities for Terminal recording tests."""
+function OdinJuliaBridge.create_new_point(
+    state::Ptr{Cvoid}, position::Vector{Float32},
+    color::OdinJuliaBridge.BridgeColor, brush::Real)
+    state == C_NULL || error("point fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    id = fixture.next_entity
+    fixture.next_entity += UInt64(1)
+    push!(fixture.created_ids, id)
+    status = fixture.fail_point ?
+        OdinJuliaBridge.BRIDGE_STATUS_OUT_OF_CAPACITY :
+        OdinJuliaBridge.BRIDGE_STATUS_OK
+    status == OdinJuliaBridge.BRIDGE_STATUS_OK &&
+        (REPL_TEST_POSITIONS[id] = Tuple(position))
+    return OdinJuliaBridge.BridgeShapeEntityResult(status, id)
+end
+
+"""Reserve deterministic line identities for Terminal recording tests."""
+function OdinJuliaBridge.create_new_line(
+    state::Ptr{Cvoid}, first::Vector{Float32}, second::Vector{Float32},
+    color::OdinJuliaBridge.BridgeColor, brush::Real)
+    state == C_NULL || error("line fixture requires a null state")
+    fixture = REPL_TEST_RECORDING
+    push!(REPL_TEST_LINE_POSITIONS, (Tuple(first), Tuple(second)))
+    id = fixture.next_entity
+    fixture.next_entity += UInt64(3)
+    append!(fixture.created_ids, (id, id + 1, id + 2))
+    return OdinJuliaBridge.BridgeShapeLine(
+        OdinJuliaBridge.BRIDGE_STATUS_OK, id, id + 1, id + 2)
+end
 
 """Record construction submissions made by the null-state native fixture."""
 function OdinJuliaBridge.submit_active_modifier!(
@@ -761,6 +1062,113 @@ end
     @test runtime.session.active_job.payload.visible
 end
 
+@testset "EuclidRepl installs Terminal recording helpers" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    context_module = Module(:EuclidReplRecordingHelperTest)
+    EuclidRepl.install_session_helpers!(
+        context_module, runtime, TEST_STATE_PTR)
+
+    @test isdefined(context_module, :start_recording!)
+    @test isdefined(context_module, :end_recording!)
+    @test isdefined(context_module, :save_recording!)
+    @test isdefined(context_module, :play_recording!)
+    @test isdefined(context_module, :recording_status)
+    @test isdefined(context_module, :wait!)
+    getfield(context_module, :start_recording!)()
+    @test isnothing(getfield(context_module, :wait!)(0.25f0))
+    getfield(context_module, :end_recording!)()
+    getfield(context_module, :save_recording!)("Helper Take")
+    @test getfield(context_module, :recording_status)().save_admitted
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal playback is an ordered native-owned segment" begin
+    reset_playback_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.set_active_operation_context!(
+        runtime, UInt64(2), UInt64(3), UInt64(4))
+    runtime.session.managed_host_ids = UInt64[501, 502]
+    @test_throws ArgumentError EuclidRepl.play_recording!(
+        runtime, TEST_STATE_PTR, "")
+    @test REPL_TEST_PLAYBACK.request_count == 0
+    runtime.recording_open = true
+    @test_throws ArgumentError EuclidRepl.play_recording!(
+        runtime, TEST_STATE_PTR, "Saved")
+    @test REPL_TEST_PLAYBACK.request_count == 0
+    runtime.recording_open = false
+
+    EuclidRepl.wait!(runtime, TEST_STATE_PTR, 0.1f0)
+    EuclidRepl.play_recording!(runtime, TEST_STATE_PTR, "Saved")
+    EuclidRepl.wait!(runtime, TEST_STATE_PTR, 0.1f0)
+    @test REPL_TEST_PLAYBACK.request_count == 1
+    @test REPL_TEST_PLAYBACK.name == "Saved"
+    @test REPL_TEST_PLAYBACK.clear_host_ids == UInt64[501, 502]
+    @test runtime.session.pending_count == 2
+    @test runtime.session.pending[1].payload isa
+        EuclidRepl.RecordingPlaybackPayload
+    later_live_job = runtime.session.pending[2]
+
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    @test REPL_TEST_PLAYBACK.activation_count == 0
+    REPL_TEST_PLAYBACK.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(
+        REPL_TEST_PLAYBACK.status.request_id, 2, 0,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_READY, UInt8(0))
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    @test REPL_TEST_PLAYBACK.activation_count == 1
+    @test REPL_TEST_PLAYBACK.status.status ==
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_PLAYING
+    REPL_TEST_PLAYBACK.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(
+        REPL_TEST_PLAYBACK.status.request_id, 2, 2,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_COMPLETED, UInt8(0))
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    @test runtime.recording_playback_request_id == 0
+    @test runtime.session.awaiting_snapshot
+    @test runtime.session.pending[runtime.session.pending_head] === later_live_job
+end
+
+@testset "Terminal playback load failure is surfaced and reset safely" begin
+    reset_playback_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.set_active_operation_context!(
+        runtime, UInt64(2), UInt64(3), UInt64(4))
+    EuclidRepl.play_recording!(runtime, TEST_STATE_PTR, "Missing")
+    request_id = runtime.recording_playback_request_id
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    REPL_TEST_PLAYBACK.status = OdinJuliaBridge.BridgeRecordingPlaybackStatus(
+        request_id, 0, 0,
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_FAILED, UInt8(1))
+
+    @test_throws ErrorException EuclidRepl.run_active_job_frame!(
+        runtime, TEST_STATE_PTR, 1f0)
+    @test runtime.session.failed
+    @test runtime.recording_playback_request_id == request_id
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+    @test runtime.recording_playback_request_id == 0
+    @test runtime.session.active_job === nothing
+    @test runtime.session.pending_count == 0
+    @test REPL_TEST_PLAYBACK.cancellation_count == 0
+end
+
+@testset "Terminal reset cancels an active native recording playback" begin
+    reset_playback_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.set_active_operation_context!(
+        runtime, UInt64(2), UInt64(3), UInt64(4))
+    EuclidRepl.play_recording!(runtime, TEST_STATE_PTR, "Saved")
+    request_id = runtime.recording_playback_request_id
+
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+    @test REPL_TEST_PLAYBACK.cancellation_count == 1
+    @test REPL_TEST_PLAYBACK.status.status ==
+        OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_CANCELLED
+    @test runtime.recording_playback_request_id == 0
+    @test runtime.session.active_job === nothing
+    @test runtime.session.pending_count == 0
+    @test request_id != 0
+end
+
 @testset "EuclidRepl typed shape identities and admissions" begin
     runtime = EuclidRepl.create_runtime()
     vertices = [[0, 0, 0], [2, 0, 0], [0, 2, 0]]
@@ -813,6 +1221,185 @@ end
         @test job.payload.start_pos ≈ Float32[
             0.5 + 0.25cos(0.75f0), 0.5 + 0.25sin(0.75f0), 0]
     end
+end
+
+@testset "Terminal recording captures admitted action values and order" begin
+    @test sizeof(OdinJuliaBridge.BridgeRecordingAction) == 96
+    @test sizeof(OdinJuliaBridge.BridgeRecordingPlaybackStatus) == 24
+    @test sizeof(OdinJuliaBridge.BridgeRecordingPlaybackIdentity) == 32
+    @test sizeof(OdinJuliaBridge.BridgeRecordingReservation) == 24
+    @test sizeof(OdinJuliaBridge.BridgeRecordingStatus) == 32
+    @test sizeof(OdinJuliaBridge.BridgeRecordingResult) == 32
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    old_point = EuclidRepl.point!(
+        runtime, TEST_STATE_PTR, [0.1, 0.1, 0])
+
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    fixture = REPL_TEST_RECORDING
+    @test fixture.actions[1].kind == OdinJuliaBridge.RECORDING_ACTION_CLEAR
+    @test runtime.session.active_job.kind == :point
+    @test runtime.session.pending[1].kind == :clear
+
+    color = OdinJuliaBridge.BridgeColor(0x10, 0x20, 0x30, 0xff)
+    point = EuclidRepl.point!(
+        runtime, TEST_STATE_PTR, [0.25, 0.4, 0];
+        color, brush=3f0, duration=1f0)
+    empty!(REPL_TEST_LINE_POSITIONS)
+    line = EuclidRepl.line!(
+        runtime, TEST_STATE_PTR, [0.25, 0.4, 0], [0.75, 0.4, 0];
+        color, brush=4f0, duration=2f0)
+    @test last(REPL_TEST_LINE_POSITIONS) ==
+        ((0.25f0, 0.4f0, 0f0), (0.75f0, 0.4f0, 0f0))
+    circle = EuclidRepl.circle!(
+        runtime, TEST_STATE_PTR, [0.5, 0.55, 0], 0.2;
+        start_theta=0.25f0, sweep_theta=-1.5f0,
+        filled=true, color, brush=5f0, duration=3f0)
+    EuclidRepl.wait!(runtime, TEST_STATE_PTR, 0.5f0)
+    @test_logs (:warn, r"created before recording") EuclidRepl.hide!(
+        runtime, TEST_STATE_PTR, old_point)
+    EuclidRepl.hide!(runtime, TEST_STATE_PTR, point)
+    EuclidRepl.show!(runtime, TEST_STATE_PTR, point)
+    EuclidRepl.clear!(runtime, TEST_STATE_PTR)
+    @test_logs (:warn, r"not recorded") EuclidRepl.highlight_pen!(
+        runtime, TEST_STATE_PTR, [0, 0, 0], [1, 0, 0])
+
+    actions = fixture.actions
+    @test length(actions) == 8
+    @test getfield.(actions, :sequence) == UInt64.(1:8)
+    @test actions[2].kind == OdinJuliaBridge.RECORDING_ACTION_POINT
+    @test actions[2].position == (0.25f0, 0.4f0, 0f0)
+    @test actions[2].duration == 1f0
+    @test actions[2].brush == 3f0
+    @test actions[2].color_packed == 0xff302010
+    @test actions[3].kind == OdinJuliaBridge.RECORDING_ACTION_LINE
+    @test actions[3].identity == line.host_id
+    @test actions[3].first_identity == line.joint1_id
+    @test actions[3].second_identity == line.joint2_id
+    @test actions[3].position == (0.25f0, 0.4f0, 0f0)
+    @test actions[3].second_position == (0.75f0, 0.4f0, 0f0)
+    @test actions[4].kind == OdinJuliaBridge.RECORDING_ACTION_CIRCLE
+    @test actions[4].identity == circle.host_id
+    @test actions[4].radius == 0.2f0
+    @test actions[4].start_theta == 0.25f0
+    @test actions[4].sweep_theta == -1.5f0
+    @test actions[4].filled
+    @test actions[5].kind == OdinJuliaBridge.RECORDING_ACTION_WAIT
+    @test actions[5].duration == 0.5f0
+    @test actions[6].kind == OdinJuliaBridge.RECORDING_ACTION_HIDE
+    @test actions[6].identity == point.index
+    @test actions[7].kind == OdinJuliaBridge.RECORDING_ACTION_SHOW
+    @test actions[7].identity == point.index
+    @test actions[8].kind == OdinJuliaBridge.RECORDING_ACTION_CLEAR
+
+    EuclidRepl.end_recording!(runtime, TEST_STATE_PTR)
+    EuclidRepl.save_recording!(runtime, TEST_STATE_PTR, "Exact Name")
+    status = EuclidRepl.recording_status(runtime, TEST_STATE_PTR)
+    @test !status.recording
+    @test status.closed
+    @test !status.journal_failed
+    @test status.save_admitted
+    @test !status.save_completed
+    push!(fixture.results, OdinJuliaBridge.BridgeRecordingResult(
+        1, fixture.generation, 0, UInt8(4), true))
+    status = EuclidRepl.recording_status(runtime, TEST_STATE_PTR)
+    @test status.save_completed
+    @test status.save_succeeded === true
+    @test isempty(fixture.results)
+    @test EuclidRepl.recording_status(
+        runtime, TEST_STATE_PTR).save_succeeded === true
+    admitted = filter(event -> event[1] in (:begin, :append, :close, :save),
+        fixture.events)
+    @test first.(admitted)[end-1:end] == [:close, :save]
+    @test last(admitted) == (:save, "Exact Name")
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal recording preflight rejects without leaking reservations" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    session = runtime.session
+    fixture = REPL_TEST_RECORDING
+    runtime.recording_open = false
+    for index in 1:(EuclidRepl.ACTION_QUEUE_CAPACITY - 1)
+        EuclidRepl.start_job!(
+            runtime, TEST_STATE_PTR, queue_fixture_job(index, Tuple{Int,Float32}[]))
+    end
+    runtime.recording_open = true
+    prepare_count = fixture.prepare_count
+    created_count = length(fixture.created_ids)
+    @test_throws ArgumentError EuclidRepl.point!(
+        runtime, TEST_STATE_PTR, [0.2, 0.3, 0])
+    @test fixture.prepare_count == prepare_count
+    @test length(fixture.created_ids) == created_count
+    @test session.pending_count == EuclidRepl.ACTION_QUEUE_CAPACITY - 1
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    fixture = REPL_TEST_RECORDING
+    fixture.fail_prepare = true
+    @test_throws ArgumentError EuclidRepl.point!(
+        runtime, TEST_STATE_PTR, [0.2, 0.3, 0])
+    @test isempty(fixture.created_ids)
+    @test length(fixture.actions) == 1
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    fixture = REPL_TEST_RECORDING
+    fixture.fail_point = true
+    @test_throws ErrorException EuclidRepl.point!(
+        runtime, TEST_STATE_PTR, [0.2, 0.3, 0])
+    @test isempty(fixture.prepared)
+    @test length(fixture.actions) == 1
+    @test any(event -> event[1] === :cancel, fixture.events)
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    fixture = REPL_TEST_RECORDING
+    fixture.fail_commit = true
+    @test_throws ErrorException EuclidRepl.point!(
+        runtime, TEST_STATE_PTR, [0.2, 0.3, 0])
+    @test isempty(fixture.prepared)
+    @test length(fixture.actions) == 1
+    @test fixture.rolled_back_ids == fixture.created_ids
+    @test runtime.session.pending_count == 0
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal live execution failure remains separate from recording failure" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.set_active_operation_context!(
+        runtime, UInt64(2), UInt64(3), UInt64(4))
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    EuclidRepl.point!(runtime, TEST_STATE_PTR, [0.2, 0.3, 0])
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    job = runtime.session.active_job
+    @test job.payload isa EuclidRepl.PointPayload
+    @test job.native_submitted
+    rejected = OdinJuliaBridge.NativeActiveOperationOutcome(
+        job.native_request_id, UInt64(2), UInt64(3), UInt64(4), UInt64(1),
+        OdinJuliaBridge.NATIVE_OPERATION_OUTCOME_REJECTED)
+    @test EuclidRepl.ingest_active_operation_outcome!(runtime, rejected)
+    @test_logs (:warn, r"admitted recording actions remain available") begin
+        EuclidRepl.run_active_job_frame!(runtime, TEST_STATE_PTR, 1f0)
+    end
+    status = EuclidRepl.recording_status(runtime, TEST_STATE_PTR)
+    @test status.live_failed
+    @test !status.journal_failed
+    EuclidRepl.end_recording!(runtime, TEST_STATE_PTR)
+    @test isnothing(EuclidRepl.save_recording!(
+        runtime, TEST_STATE_PTR, "After Failure"))
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
 end
 
 @testset "EuclidRepl curves reserve undrawn interpolation geometry" begin

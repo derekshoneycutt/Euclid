@@ -79,10 +79,14 @@ end
     manifest_paths = [replace(normpath(step.path), '\\' => '/') for step in file_steps]
 
     search_paths = Set(step.path for step in euclid_history_search_steps())
-    @test length(paths) == 90
+    additional_duplicates = Set((
+        "src/persistence/userdata/sql/exercise_list_count.sql",
+        "src/persistence/userdata/sql/exercise_list_rows.sql",))
+    expected_duplicates = union(search_paths, additional_duplicates)
+    @test length(paths) == 105
     @test length(search_paths) == 4
     @test all(path -> count(==(path), manifest_paths) ==
-        (path in search_paths ? 2 : 1), paths)
+        (path in expected_duplicates ? 2 : 1), paths)
     @test Set(manifest_paths) == Set(paths)
     @test all(case -> all(requirement -> requirement in
         ("fts5", "spellfix1", "history_matches"),

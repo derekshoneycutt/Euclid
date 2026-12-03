@@ -77,22 +77,20 @@ run_deterministic_fixed_step :: proc(
        uilibrary.library_collection_note_prepare_retirement(state) {
         julia.schedule_animation_tick(state, dt)
     }
-    if !state^.ui_runtime.playback.construction_paused &&
-        !state^.ui_runtime.playback.animation_policy_paused {
+    playback_allowed := !state^.ui_runtime.playback.construction_paused &&
+        !state^.ui_runtime.playback.animation_policy_paused
+    operation_dt := dt
+    if playback_allowed {
         rate := capturemodel.gif_capture_playback_rate(
             state^.ui_runtime.playback.rate,
             state^.gif_capture_status.gif_capture_phase,
             state^.gif_capture_status.save_gif_requested)
-        operation_dt := dt * animationmodel.playback_rate_multiplier(rate)
+        operation_dt = dt * animationmodel.playback_rate_multiplier(rate)
         julia.advance_active_operations(state, operation_dt)
     }
-    selected_builder := state^.julia_interface != nil &&
-        state^.julia_interface^.selected_animation != nil &&
-        state^.julia_interface^.selected_animation^.node_kind == .Builder
-    _ = julia.builder_fixed_step(state,
-        selected_builder && !julia.animation_lifecycle_update_needed(state) &&
-        !state^.ui_runtime.playback.construction_paused &&
-        !state^.ui_runtime.playback.animation_policy_paused)
+    julia.animation_recording_playback_fixed_step(
+        state, operation_dt, playback_allowed)
+    run_selected_builder_fixed_step(state)
     run_parallel_simulation_step(state^.simulation_executor, dt)
     state^.fixed_step += 1
     terminalservice.terminal_tick_record_step(
@@ -101,6 +99,19 @@ run_deterministic_fixed_step :: proc(
     viewevidence.record_constraint_trace_summary(state)
     _ = viewevidence.record_evidence_checkpoint(state, false)
     return true
+}
+
+// Advance native builder construction only when policy and pause state permit it.
+run_selected_builder_fixed_step :: proc(
+    state: ^core.Euclid_General_State) {
+    selected_builder := state^.julia_interface != nil &&
+        state^.julia_interface^.selected_animation != nil &&
+        state^.julia_interface^.selected_animation^.node_kind == .Builder
+    allow_builder := selected_builder &&
+        !julia.animation_lifecycle_update_needed(state) &&
+        !state^.ui_runtime.playback.construction_paused &&
+        !state^.ui_runtime.playback.animation_policy_paused
+    _ = julia.builder_fixed_step(state, allow_builder)
 }
 
 //   Run one fixed step and apply windowed presentation side effects after the worker join.

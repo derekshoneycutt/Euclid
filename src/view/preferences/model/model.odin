@@ -10,6 +10,8 @@ Settings_Save_Task_Kind :: enum u8 {
     Collection_Note_Read,
     Collection_Note_Write,
     User_Exercise,
+    Animation_Recording,
+    Animation_Recording_Load,
 }
 
 Collection_Note_Request_Kind :: enum u8 {
@@ -52,6 +54,8 @@ Settings_Save_Task_Payload :: struct {
     note_read_result: user_data.Collection_Note_Read_Result,
     note_failure: user_data.Store_Error,
     user_exercise: user_data.User_Exercise_Task,
+    recording_task: user_data.User_Recording_Journal_Task,
+    recording_load_task: user_data.User_Recording_Load_Task,
     result: user_data.Commit_Result,
     owner_thread_id: int,
     worker_thread_id: int,

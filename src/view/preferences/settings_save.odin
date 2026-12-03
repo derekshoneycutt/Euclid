@@ -14,6 +14,7 @@ import collections "../../collections"
 import viewmodel "../ui/model"
 import viewuserdata "../userdata"
 import animation_model "../../core/animation"
+import recording "../../animation/recording"
 
 SETTINGS_SAVE_MAX_ATTEMPTS :: 3
 SETTINGS_SAVE_RETRY_DELAY_FRAMES :: 60
@@ -39,7 +40,25 @@ settings_save_worker :: proc(
             task^.note_notes_on_top)
     case .User_Exercise:
         return settings_save_worker_user_exercise(task)
+    case .Animation_Recording:
+        task^.recording_task.failure =
+            user_data.store_recording_journal_task_execute(
+                task^.store, &task^.recording_task)
+        return .Succeeded if
+            user_data.store_error_is_clear(task^.recording_task.failure) else .Failed
+    case .Animation_Recording_Load:
+        task^.recording_load_task.failure =
+            user_data.store_user_recording_load_task_execute(
+                task^.store, &task^.recording_load_task)
+        return .Succeeded if user_data.store_error_is_clear(
+            task^.recording_load_task.failure) else .Failed
     }
+    return settings_save_worker_note_result(task)
+}
+
+// Convert note-task failures into the shared worker's bounded result shape.
+settings_save_worker_note_result :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) -> taskpool.Task_Result {
     if task^.kind != .User_Data_Batch {
         outcome := user_data.Commit_Outcome.Not_Committed
         if user_data.store_error_is_clear(task^.note_failure) {
@@ -51,6 +70,42 @@ settings_save_worker :: proc(
         }
     }
     return .Succeeded if task^.result.outcome == .Committed else .Failed
+}
+
+// Match a joined journal result to its take before publishing or discarding it.
+settings_save_apply_recording_result :: proc(
+    state: ^core.Euclid_General_State,
+    task_result: taskpool.Task_Result) {
+    task := state^.preferences_runtime.settings_save_payload.recording_task
+    succeeded := task_result == .Succeeded &&
+        user_data.store_error_is_clear(task.failure)
+    if !recording.journal_complete(
+        &state^.animation_recording_journal,
+        task.request_id, task.take_generation, succeeded) {
+        if !recording.journal_is_retiring(
+            &state^.animation_recording_journal) {
+            log.error("recording_journal_completion_identity_mismatch")
+        }
+    }
+    if !succeeded {
+        if task.operation == .Save {
+            log.errorf(
+                "recording_journal_save_failed generation=%d request_id=%d error=%d sqlite_operation=%d sqlite_result=%d sqlite_extended=%d sqlite_validation=%d",
+                task.take_generation, task.request_id, int(task.failure.kind),
+                int(task.failure.sqlite_error.operation),
+                int(task.failure.sqlite_error.result),
+                task.failure.sqlite_error.extended_result,
+                int(task.failure.sqlite_error.validation))
+        } else {
+            log.errorf(
+                "recording_journal_write_failed generation=%d request_id=%d error=%d sqlite_operation=%d sqlite_result=%d sqlite_extended=%d sqlite_validation=%d",
+                task.take_generation, task.request_id, int(task.failure.kind),
+                int(task.failure.sqlite_error.operation),
+                int(task.failure.sqlite_error.result),
+                task.failure.sqlite_error.extended_result,
+                int(task.failure.sqlite_error.validation))
+        }
+    }
 }
 
 // Run an exercise operation through the existing joined user-store worker lane.
@@ -126,6 +181,10 @@ settings_save_ready :: proc(state: ^core.Euclid_General_State) -> bool {
         runtime^.user_exercise_request_state == .Pending &&
         user_data.store_user_exercise_task_is_read_only(
             runtime^.user_exercise_request)
+    if recording.journal_has_pending(&state^.animation_recording_journal) {
+        return runtime^.settings_store != nil && !runtime^.settings_save_active &&
+            !sharing.exchange_task_active && !sharing.collection_edit_locked
+    }
     return runtime^.settings_store != nil && !runtime^.settings_save_active &&
         !sharing.exchange_task_active && !sharing.collection_edit_locked &&
         settings_save_has_pending(runtime) && runtime^.settings_retry_frames == 0 &&
@@ -542,11 +601,51 @@ settings_save_poll :: proc(
     }
 }
 
+// Publish only a fully joined and validated saved-action snapshot.
+settings_save_apply_recording_load_result :: proc(
+    state: ^core.Euclid_General_State,
+    task_result: taskpool.Task_Result) {
+    task := &state^.preferences_runtime.settings_save_payload.recording_load_task
+    succeeded := task_result == .Succeeded &&
+        task^.found &&
+        user_data.store_error_is_clear(task^.failure)
+    if task^.action_count < 0 ||
+       task^.action_count > recording.RECORDING_MAX_ACTIONS {
+        succeeded = false
+    }
+    actions := task^.actions[:0]
+    if task^.action_count >= 0 &&
+       task^.action_count <= recording.RECORDING_MAX_ACTIONS {
+        actions = task^.actions[:task^.action_count]
+    }
+    if !recording.playback_complete_load(
+        &state^.animation_recording_playback,
+        task^.request_id,
+        actions,
+        succeeded) {
+        log.error("recording_playback_load_completion_identity_mismatch")
+        return
+    }
+    if !succeeded {
+        log.errorf(
+            "recording_playback_load_failed request_id=%d generation=%d error=%d",
+            task^.request_id, task^.session_generation, int(task^.failure.kind))
+    }
+}
+
 // Update visible status and bounded retry state for one joined result.
 settings_save_apply_result :: proc(
     state: ^core.Euclid_General_State,
     task_result: taskpool.Task_Result) {
     runtime := &state^.preferences_runtime
+    if runtime^.settings_save_payload.kind == .Animation_Recording {
+        settings_save_apply_recording_result(state, task_result)
+        return
+    }
+    if runtime^.settings_save_payload.kind == .Animation_Recording_Load {
+        settings_save_apply_recording_load_result(state, task_result)
+        return
+    }
     if runtime^.settings_save_payload.kind == .User_Exercise {
         settings_save_apply_user_exercise_result(state, task_result)
         return
@@ -841,6 +940,25 @@ settings_save_service :: proc(
         state^.ui_runtime.preferences.save_status = .Unavailable
         return
     }
+    settings_save_service_pending(state, pool, history_ready)
+}
+
+// Choose and submit one ready settings, recording, or playback request.
+settings_save_service_pending :: proc(
+    state: ^core.Euclid_General_State,
+    pool: ^taskpool.Task_Pool,
+    history_ready: bool) {
+    runtime := &state^.preferences_runtime
+    if recording.journal_has_pending(&state^.animation_recording_journal) {
+        settings_save_submit_recording(state, pool, false, history_ready)
+        return
+    }
+    _, playback_load_pending := recording.playback_pending_load(
+        &state^.animation_recording_playback)
+    if playback_load_pending {
+        settings_save_submit_recording_playback(state, pool, history_ready)
+        return
+    }
     if state^.ui_runtime.preferences.save_status == .Unavailable ||
         state^.ui_runtime.preferences.save_status == .Failed {
         return
@@ -857,6 +975,152 @@ settings_save_service :: proc(
         return
     }
     settings_save_submit(state, pool, false, history_ready)
+}
+
+// Submit one copied saved-playback load through the serialized userdata lane.
+settings_save_submit_recording_playback :: proc(
+    state: ^core.Euclid_General_State,
+    pool: ^taskpool.Task_Pool,
+    history_ready: bool) {
+    runtime := &state^.preferences_runtime
+    if runtime^.settings_store == nil || runtime^.settings_save_active {
+        return
+    }
+    sharing := &state^.ui_runtime.sharing
+    if sharing.exchange_task_active || sharing.collection_edit_locked {
+        return
+    }
+    admission := &state^.user_data_admission
+    if !viewuserdata.connection_admission_claim(
+        admission, .Settings_Save, history_ready, false) {
+        return
+    }
+    request, available := recording.playback_pending_load(
+        &state^.animation_recording_playback)
+    if !available {
+        if !viewuserdata.connection_admission_release_rejected(
+            admission, .Settings_Save) {
+            log.error("recording_playback_empty_claim_release_failed")
+        }
+        return
+    }
+    payload := &runtime^.settings_save_payload
+    payload^.kind = .Animation_Recording_Load
+    payload^.store = runtime^.settings_store
+    payload^.owner_thread_id = sync.current_thread_id()
+    settings_save_recording_load_task(&request, &payload^.recording_load_task)
+    settings_save_submit_claimed(state, pool)
+}
+
+// Copy a pending native playback request into the joined worker payload.
+settings_save_recording_load_task :: proc(
+    request: ^recording.Playback_Load_Request,
+    task: ^user_data.User_Recording_Load_Task) {
+    task^.request_id = request^.request_id
+    task^.session_generation = request^.session_generation
+    task^.runtime_generation = request^.runtime_generation
+    task^.animation_generation = request^.animation_generation
+    task^.name_length = request^.name_length
+    copy(task^.name[:], request^.name[:])
+}
+
+// Submit one bounded journal request through the shared userdata connection lane.
+settings_save_submit_recording :: proc(
+    state: ^core.Euclid_General_State,
+    pool: ^taskpool.Task_Pool,
+    drain_work, history_ready: bool) {
+    if state == nil || pool == nil {
+        return
+    }
+    runtime := &state^.preferences_runtime
+    if runtime^.settings_store == nil || runtime^.settings_save_active {
+        return
+    }
+    sharing := &state^.ui_runtime.sharing
+    if sharing.exchange_task_active || sharing.collection_edit_locked {
+        return
+    }
+    admission := &state^.user_data_admission
+    if !viewuserdata.connection_admission_claim(
+        admission, .Settings_Save, history_ready, drain_work) {
+        return
+    }
+    request, available := recording.journal_peek_request(
+        &state^.animation_recording_journal)
+    if !available {
+        if !viewuserdata.connection_admission_release_rejected(
+            admission, .Settings_Save) {
+            log.error("recording_journal_empty_claim_release_failed")
+        }
+        return
+    }
+    runtime^.settings_save_payload = {
+        kind = .Animation_Recording,
+        store = runtime^.settings_store,
+        recording_task = settings_save_recording_task(request),
+        owner_thread_id = sync.current_thread_id(),
+    }
+    settings_save_submit_claimed(state, pool)
+}
+
+// Convert one animation-owned request into the userdata worker's copied task.
+settings_save_recording_task :: proc(
+    request: recording.Journal_Request) -> user_data.User_Recording_Journal_Task {
+    operation := user_data.User_Recording_Journal_Operation.Begin
+    switch request.kind {
+    case .Begin:
+        operation = .Begin
+    case .Append:
+        operation = .Append
+    case .Close:
+        operation = .Close
+    case .Discard:
+        operation = .Discard
+    case .Save:
+        operation = .Save
+    }
+    return {
+        request_id = request.request_id,
+        take_generation = request.take_generation,
+        sequence = request.sequence,
+        operation = operation,
+        format_version = request.format_version,
+        action_bytes = request.action_bytes,
+        name = request.name,
+        name_length = request.name_length,
+    }
+}
+
+// Admit a named save independently from its later durable completion result.
+settings_save_recording_named_save :: proc(
+    state: ^core.Euclid_General_State,
+    take_generation: u64,
+    name: string) -> (recording.Journal_Admission_Result, u64) {
+    if state == nil {
+        return .Invalid_Request, 0
+    }
+    if !recording.recording_name_is_valid(name) {
+        return .Invalid_Request, 0
+    }
+    store := state^.preferences_runtime.settings_store
+    if store == nil || store^.status != .Ready {
+        return .Unavailable, 0
+    }
+    return recording.journal_save(
+        &state^.animation_recording_journal, take_generation, name)
+}
+
+// Retire an unsaved take and preserve an ordered cleanup request for shutdown.
+settings_save_recording_retire :: proc(state: ^core.Euclid_General_State) {
+    if state == nil {
+        return
+    }
+    outcome, _ := recording.journal_retire_current(
+        &state^.animation_recording_journal)
+    if outcome != .Accepted && outcome != .Not_Recording &&
+       outcome != .Closed {
+        log.errorf("recording_journal_retire_failed outcome=%d", int(outcome))
+    }
 }
 
 // Preserve pending edits when the shared pool cannot admit save work.
@@ -981,10 +1245,31 @@ settings_save_submit_claimed :: proc(
     }
     runtime^.settings_save_handle = handle
     runtime^.settings_save_active = true
+    settings_save_mark_payload_submitted(state)
+    settings_save_publish_submission(state)
+}
+
+// Advance the owner record matching the immutable payload that was submitted.
+settings_save_mark_payload_submitted :: proc(
+    state: ^core.Euclid_General_State) {
+    runtime := &state^.preferences_runtime
     if runtime^.settings_save_payload.kind == .User_Exercise {
         settings_save_mark_user_exercise_submitted(state)
+    } else if runtime^.settings_save_payload.kind == .Animation_Recording {
+        request := runtime^.settings_save_payload.recording_task
+        if !recording.journal_mark_submitted(
+            &state^.animation_recording_journal,
+            request.request_id, request.take_generation) {
+            log.error("recording_journal_submit_transition_failed")
+        }
+    } else if runtime^.settings_save_payload.kind == .Animation_Recording_Load {
+        request_id :=
+            runtime^.settings_save_payload.recording_load_task.request_id
+        if !recording.playback_mark_loading(
+            &state^.animation_recording_playback, request_id) {
+            log.error("recording_playback_load_submit_transition_failed")
+        }
     }
-    settings_save_publish_submission(state)
 }
 
 // Retain the single request until its task result is consumed or shutdown ends.
@@ -1003,6 +1288,10 @@ settings_save_mark_user_exercise_submitted :: proc(
 // Publish the accepted immutable batch and its existing durable-save status.
 settings_save_publish_submission :: proc(state: ^core.Euclid_General_State) {
     runtime := &state^.preferences_runtime
+    if runtime^.settings_save_payload.kind == .Animation_Recording ||
+       runtime^.settings_save_payload.kind == .Animation_Recording_Load {
+        return
+    }
     if runtime^.settings_save_payload.kind == .User_Data_Batch {
         runtime^.settings_failure_count += 1
         runtime^.settings_pending = {}
@@ -1078,10 +1367,25 @@ settings_save_shutdown :: proc(
         runtime^.note_request_kind = .None
     }
     _ = settings_save_collection_note_queue_write(state)
+    settings_save_shutdown_drain(state, pool)
+}
+
+// Drain recording and durable work after shutdown has joined any active task.
+settings_save_shutdown_drain :: proc(
+    state: ^core.Euclid_General_State, pool: ^taskpool.Task_Pool) {
+    runtime := &state^.preferences_runtime
     for {
         if runtime^.settings_save_active &&
            !settings_save_shutdown_join_active(state, pool) {
             return
+        }
+        if recording.journal_has_pending(&state^.animation_recording_journal) {
+            settings_save_submit_recording(state, pool, true, false)
+            if !runtime^.settings_save_active {
+                log.error("recording_journal_shutdown_admission_failed")
+                return
+            }
+            continue
         }
         if !settings_save_has_pending(runtime) {
             return
@@ -1116,6 +1420,10 @@ settings_save_shutdown_step :: proc(
         if !settings_save_shutdown_join_active(state, pool) {
             return false
         }
+    }
+    if recording.journal_has_pending(&state^.animation_recording_journal) {
+        settings_save_submit_recording(state, pool, true, history_ready)
+        return false
     }
     if !settings_save_has_pending(runtime) ||
        !settings_save_shutdown_can_retry(state, runtime) {

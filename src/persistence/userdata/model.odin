@@ -48,6 +48,8 @@ Store_Error_Kind :: enum u8 {
     Identity_Retired,
     Not_Found,
     Identity_Collision,
+    Invalid_Recording,
+    Recording_Not_Found,
 }
 
 Store_Error :: struct {
@@ -87,6 +89,11 @@ Store :: struct {
     exercise_delete: sqlite.Statement,
     exercise_retire_alias: sqlite.Statement,
     exercise_retire_identity: sqlite.Statement,
+    user_recording_by_name: sqlite.Statement,
+    user_recording_delete: sqlite.Statement,
+    user_recording_insert: sqlite.Statement,
+    user_recording_action_insert: sqlite.Statement,
+    user_recording_action_rows: sqlite.Statement,
     status: Store_Status,
     path: [DATABASE_PATH_MAX_BYTES]u8,
     path_length: int,
@@ -179,6 +186,7 @@ Collection_Note_Read_Result :: struct {
 USER_EXERCISE_REFERENCE_MAX_BYTES :: 16
 USER_EXERCISE_TITLE_MAX_BYTES :: 256
 USER_EXERCISE_INSTRUCTIONS_MAX_BYTES :: 32 * 1024
+USER_RECORDING_NAME_MAX_BYTES :: 256
 USER_EXERCISE_LIST_PAGE_CAPACITY :: 16
 USER_EXERCISE_ID_GENERATION_ATTEMPTS :: 8
 

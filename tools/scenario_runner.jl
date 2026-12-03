@@ -552,6 +552,120 @@ function run_terminal_history_acceptance(binary::String)
     return records
 end
 
+"""Record a named take, reopen its database in a new process, and replay it."""
+function run_terminal_recording_acceptance(binary::String)
+    root = fresh_artifact_path("terminal-recording")
+    mkpath(root)
+    database = joinpath(root, "user.sqlite3")
+    fake_home = joinpath(root, "data-home")
+    environment = ["XDG_DATA_HOME" => fake_home,
+        "LOCALAPPDATA" => fake_home, "APPDATA" => fake_home]
+    records = NamedTuple[]
+    save = launch_terminal_recording_phase(binary, root, database, environment,
+        "save", scenario_source("terminal-recording-acceptance"))
+    push!(records, save)
+    validate_terminal_recording_rows(database)
+    playback_source = joinpath("tools", "scenarios", "terminal", "recording",
+        "playback-after-restart.jsonl")
+    playback = launch_terminal_recording_phase(binary, root, database, environment,
+        "playback", playback_source)
+    push!(records, playback)
+    validate_terminal_recording_trace(playback)
+    ispath(fake_home) && error("Custom database acceptance touched the default data home")
+    return records
+end
+
+"""Launch one isolated Terminal recording phase and require clean allocation evidence."""
+function launch_terminal_recording_phase(
+    binary::String, root::String, database::String, environment, phase::String,
+    source::String)
+    record = run_scenario_launch(binary, "terminal-recording-$phase", source,
+        joinpath(root, phase), ["--user-db=$database"];
+        environment, diagnostics=true)
+    scenario_passed(record) ||
+        error("Terminal recording phase failed: $(record.name)")
+    artifact_path = joinpath(REPOSITORY_ROOT, record.artifacts)
+    bundle = EuclidEvidence.inspect_bundle(artifact_path)
+    bundle.allocations.bad_frees == 0 ||
+        error("Terminal recording phase reported bad frees: $(record.name)")
+    validate_settings_process(read(joinpath(artifact_path, "process.stdout.log"), String))
+    return record
+end
+
+"""Read a recording query from the acceptance-only database through SQLite JSON."""
+function terminal_recording_query(database::String, query::String)
+    sqlite = Sys.which("sqlite3")
+    sqlite === nothing && error("Terminal recording acceptance requires sqlite3")
+    process = capture_process(Cmd([sqlite, "-readonly", "-json", database, query]))
+    process.exit_code == 0 ||
+        error("Terminal recording database query failed: $(process.stderr)")
+    return isempty(strip(process.stdout)) ? Any[] : JSON.parse(process.stdout)
+end
+
+"""Require complete saved metadata and ordered fixed-width action rows."""
+function validate_terminal_recording_rows(database::String)
+    definitions = terminal_recording_query(database,
+        "SELECT name,format_version,action_count FROM user_recording " *
+        "WHERE name='Phase 5 Take'")
+    length(definitions) == 1 || error("Saved Terminal recording is missing")
+    definition = only(definitions)
+    definition["format_version"] == 1 && definition["action_count"] == 9 ||
+        error("Saved Terminal recording metadata changed")
+    actions = terminal_recording_query(database,
+        "SELECT sequence,format_version,length(payload) AS payload_bytes " *
+        "FROM user_recording_action WHERE name='Phase 5 Take' ORDER BY sequence")
+    [row["sequence"] for row in actions] == collect(1:9) ||
+        error("Saved Terminal recording action order is incomplete")
+    all(row -> row["format_version"] == 1 && row["payload_bytes"] == 88, actions) ||
+        error("Saved Terminal recording action encoding is invalid")
+    return actions
+end
+
+"""Require correlated action events in sequence followed by terminal completion."""
+function validate_terminal_recording_trace(record)
+    trace_path = joinpath(REPOSITORY_ROOT, record.artifacts, "evidence.bin")
+    actions = EuclidEvidence.query_trace(trace_path;
+        kind="recording_playback_action_completed", limit=32)
+    completions = EuclidEvidence.query_trace(trace_path;
+        kind="recording_playback_completed", limit=4)
+    expected_kinds = UInt32[5, 0, 1, 2, 6, 3, 4, 5, 0]
+    identity = validate_terminal_recording_actions(actions, expected_kinds)
+    validate_terminal_recording_completion(completions, identity, actions)
+    return nothing
+end
+
+"""Check every completed action's sequence, kind, cursor, and shared identity."""
+function validate_terminal_recording_actions(actions, expected_kinds)
+    length(actions) == length(expected_kinds) ||
+        error("Playback did not emit one completion event per saved action")
+    identity = first(actions)
+    identity.correlation != 0 && identity.generation != 0 ||
+        error("Playback action evidence lacks request identity")
+    [event.revision for event in actions] == UInt64.(1:9) ||
+        error("Playback action evidence is out of order")
+    [event.payload.first for event in actions] == expected_kinds ||
+        error("Playback action evidence changed action kinds")
+    for (index, event) in enumerate(actions)
+        event.correlation == identity.correlation &&
+            event.generation == identity.generation &&
+            event.payload.second == UInt32(index) ||
+            error("Playback action evidence changed request or cursor identity")
+    end
+    return identity
+end
+
+"""Require one terminal event for the same run after its last action."""
+function validate_terminal_recording_completion(completions, identity, actions)
+    length(completions) == 1 || error("Playback completion evidence is missing")
+    completed = only(completions)
+    completed.correlation == identity.correlation &&
+        completed.generation == identity.generation &&
+        completed.payload.first == 9 && completed.payload.second == 9 &&
+        completed.sequence > last(actions).sequence ||
+        error("Playback completion does not follow the complete ordered take")
+    return nothing
+end
+
 """Prove all-scope clear succeeds off-preference and failed clear retains both scopes."""
 function run_terminal_history_delete_phases(binary, root, database, fake_home, records)
     clear_source = joinpath("tools", "scenarios", "terminal", "history",
@@ -671,6 +785,7 @@ function scenario_workflows()
         "terminal-history-explorer-acceptance" =>
             run_terminal_history_explorer_acceptance,
         "terminal-history-persistence-acceptance" => run_terminal_history_acceptance,
+        "terminal-recording-acceptance" => run_terminal_recording_acceptance,
         "user-exercise-persistence-acceptance" =>
             run_user_exercise_persistence_acceptance,
         "dynview-exercise-links-acceptance" =>

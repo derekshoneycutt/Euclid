@@ -7,8 +7,13 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Terminal animation recording
-- Accessibility completion work
+- Full Terminal animation recorder method support
+- Full Builder shape and transformation suite
+- Builder recording support
+- Improved accessibility system : Library, Sharing, Settings
+- Additional accessibility support : Dynview
+- Additional accessibility support : Builder
+- Additional accessibility support : Terminal
 
 -----------------
 
@@ -235,8 +240,11 @@ General features:
   - [X] Complete Terminal shape suite
   - [X] REPL-focused exercises
   - [X] Initial Builder interface (point, line, circle drawing)
-  - [ ] Terminal animation recorder w/ playback & save (e.g. start_recording! ...
+  - [X] Initial Terminal animation recorder w/ playback & save (e.g. start_recording! ...
      end_recording! ... replay_recording!)
+  - [ ] Full Terminal animation recorder method support
+  - [ ] Full Builder shape and transformation suite
+  - [ ] Builder recording support
 - [ ] Accessibility Support
   - [X] Basic initial accesibility support
   - [X] Reduced motion support
@@ -248,7 +256,7 @@ General features:
   - [X] Mouse/cursor -following magnifier
   - [X] Independent particle-effects switch
   - [X] Open subsequent animations at their completed figure
-  - [ ] Improved accessibility system
+  - [ ] Improved accessibility system : Library, Sharing, Settings
   - [ ] Additional accessibility support : Dynview
   - [ ] Additional accessibility support : Builder
   - [ ] Additional accessibility support : Terminal

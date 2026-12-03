@@ -12,6 +12,7 @@ reveal its parts. These commands are available at the **Julia prompt** when you 
 - [Move whole shapes or defining points](#move-whole-shapes-or-defining-points)
 - [Highlights](#highlights)
 - [Visibility and queue status](#visibility-and-queue-status)
+- [Terminal recording and playback](#terminal-recording-and-playback)
 - [Exercise instructions](#exercise-instructions)
 
 ## Draw Your First Design
@@ -343,8 +344,7 @@ highlight_compass!([0.6, 0.5, 0], [0.75, 0.5, 0], pi/2, 0.15; filled=true)
 `clear!()` does not erase the Terminal, cancel earlier actions, delete handles, or affect
 shapes admitted after it. A cleared shape can be shown again in the same session.
 Restarting Terminal is different: it discards the current drawing, pending commands, and
-Julia bindings. Save any Julia source you want to reuse separately; recording, saving, and
-replaying a Terminal animation are not part of this command API.
+Julia bindings. Named saved recordings remain available after a restart.
 
 The queue runs one action at a time and holds up to **32 outstanding actions**, including
 the active one. An invalid command or a full queue can reject a submission immediately. If
@@ -363,6 +363,44 @@ queue.
 When checking a sequence, look for `drained` **or** `failed`, not just `!active`: there
 can be a gap between actions. A drained queue does not mean that particles have settled or
 that a frame has already been presented.
+
+## Terminal Recording and Playback
+
+Record admitted construction instructions, save them by name, and play a committed take:
+
+```julia
+start_recording!()
+p = point!([0.25, 0.4, 0]; duration=1)
+edge = line!([0.25, 0.4, 0], [0.75, 0.4, 0]; duration=2)
+rim = circle!([0.5, 0.55, 0], 0.15; sweep_theta=-pi, filled=true, duration=3)
+wait!(0.5)
+hide!(edge)
+show!(edge)
+end_recording!()
+save_recording!("Example")
+recording_status()
+play_recording!("Example")
+```
+
+The supported recorded actions are `point!`, `line!`, `circle!`, `hide!`, `show!`,
+`clear!`, and `wait!`. Recording stores each accepted action's effective values and
+recording-local identities, not the Julia source or calculations that produced them.
+Other Terminal commands still run normally but are not saved; each accepted unrecorded
+operation warns. Calculations that are not animation operations do not warn. Visibility
+changes to shapes created before recording also run normally but are not part of the take.
+
+`start_recording!()` opens a take and queues the usual clear at its FIFO boundary.
+`clear!()` still hides all Terminal-managed shapes live; its recorded effect applies only
+to hosts introduced earlier in the take. Hosts created after that clear remain eligible.
+End the take before saving. Save and playback are asynchronous: `recording_status()`
+reports save admission and completion, plus playback status, cursor, and action count.
+Playback requires a committed saved take, clears the Terminal-managed scene, and runs its
+actions through native operations. It uses fresh shape identities and respects the
+ordinary simulation pause and cancellation behavior.
+
+Names are matched exactly and case-sensitively. Saving under an existing name atomically
+replaces that saved take; `"Example"` and `"example"` are separate names. An unsaved take
+belongs to the current Terminal session and is discarded when that session ends.
 
 ## Exercise Instructions
 

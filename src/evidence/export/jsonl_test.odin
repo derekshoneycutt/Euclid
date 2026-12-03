@@ -16,6 +16,10 @@ jsonl_test_highlight_event_names :: proc(t: ^testing.T) {
         "terminal.highlight_discarded")
     testing.expect_value(t, event_kind_name(.Terminal_Highlight_Failed),
         "terminal.highlight_failed")
+    testing.expect_value(t, event_kind_name(.Recording_Playback_Action_Completed),
+        "recording.playback_action_completed")
+    testing.expect_value(t, event_kind_name(.Recording_Playback_Completed),
+        "recording.playback_completed")
 }
 
 // Verify the exact version-one typed JSONL envelope and stable event spelling.

@@ -1,0 +1,20 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"select_animation":"Terminal","as":"terminal"}
+{"wait_event":"animation_selected","correlation":"terminal","timeout_ms":10000}
+{"wait_state":"terminal_ready","timeout_ms":10000}
+{"type":"wait_journal! = () -> begin; deadline=time()+5; while true; s=recording_status(); s.pending_requests==0 && !s."}
+{"type":"worker_active && break; time()<deadline || error(\"journal timeout\"); sleep(0.01); end; nothing; end; start_rec"}
+{"type":"ording!(); wait_journal!(); p=point!([0.25,0.35,0];duration=0.1); wait_journal!(); edge=line!([0.25,0.35,0],[0"}
+{"type":".65,0.35,0];duration=0.1); wait_journal!(); arc=circle!([0.5,0.55,0],0.14;sweep_theta=-1.2,filled=true,duratio"}
+{"type":"n=0.1); wait_journal!(); wait!(0.05); wait_journal!(); hide!(edge); wait_journal!(); show!(edge); wait_journal"}
+{"type":"!(); clear!(); wait_journal!(); tail=point!([0.75,0.65,0];duration=0.1); wait_journal!(); end_recording!(); wa"}
+{"type":"it_journal!(); save_recording!(\"Phase 5 Take\"); \"recording-save-admitted\""}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-save-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"deadline=time()+30; while !recording_status().save_completed && time()<deadline; sleep(0.01); end; saved=recording_status(); @assert saved.save_completed && saved.save_succeeded===true && !saved.journal_failed; \"recording-save-verified\""}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-save-verified","timeout_ms":40000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

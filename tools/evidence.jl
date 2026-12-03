@@ -85,7 +85,9 @@ const EVENT_NAMES = Dict{UInt16,String}(
     521 => "allocation_baseline_matched", 522 => "allocation_baseline_mismatched",
     523 => "allocation_bad_free",
     560 => "settings_save_submitted", 561 => "settings_save_committed",
-    562 => "settings_save_failed")
+    562 => "settings_save_failed",
+    580 => "recording_playback_action_completed",
+    581 => "recording_playback_completed")
 
 const POINT_EVENT_KINDS = Set(UInt16[180, 181, 182, 190, 191, 192, 193,
     270, 271, 272, 273])

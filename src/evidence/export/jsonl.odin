@@ -119,6 +119,9 @@ EVENT_KIND_NAMES :: #sparse [trace.Kind]string{
     .Settings_Save_Submitted = "settings.save_submitted",
     .Settings_Save_Committed = "settings.save_committed",
     .Settings_Save_Failed = "settings.save_failed",
+    .Recording_Playback_Action_Completed =
+        "recording.playback_action_completed",
+    .Recording_Playback_Completed = "recording.playback_completed",
 }
 
 //   Return the stable serialized name of one typed event kind.

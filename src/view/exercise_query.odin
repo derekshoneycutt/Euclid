@@ -168,11 +168,11 @@ user_exercise_status_from_store_error :: proc(
     switch failure.kind {
     case .None:
         return .Ready
-    case .Not_Found, .Identity_Retired:
+    case .Not_Found, .Recording_Not_Found, .Identity_Retired:
         return .Not_Found
     case .Reference_Retired:
         return .Retired
-    case .Invalid_Exercise, .Invalid_Reference, .Invalid_State:
+    case .Invalid_Exercise, .Invalid_Reference, .Invalid_Recording, .Invalid_State:
         return .Invalid_Request
     case .Reference_Collision:
         return .Reference_Collision

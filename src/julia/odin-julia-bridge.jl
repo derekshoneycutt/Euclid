@@ -100,6 +100,25 @@ export BridgeColor, BridgePointView, BridgeSolveResult,
     get_point, get_arc_geometry, get_trochoid_geometry, get_cycloid_geometry, show_point,
     get_shape_orientation, set_shape_orientation,
     hide_point, hide_point_batch, reveal_label!, reveal_region!, reveal_sweep!,
+    BridgeRecordingAction, BridgeRecordingReservation, BridgeRecordingStatus,
+    BridgeRecordingResult, BridgeRecordingPlaybackStatus,
+    RECORDING_ACTION_POINT, RECORDING_ACTION_LINE, RECORDING_ACTION_CIRCLE,
+    RECORDING_ACTION_HIDE, RECORDING_ACTION_SHOW, RECORDING_ACTION_CLEAR,
+    RECORDING_ACTION_WAIT,
+    RECORDING_ADMISSION_ACCEPTED, RECORDING_ADMISSION_NOT_RECORDING,
+    RECORDING_ADMISSION_CLOSED, RECORDING_ADMISSION_QUEUE_FULL,
+    RECORDING_NAME_MAX_BYTES,
+    RECORDING_PLAYBACK_STATUS_REQUESTED, RECORDING_PLAYBACK_STATUS_LOADING,
+    RECORDING_PLAYBACK_STATUS_READY, RECORDING_PLAYBACK_STATUS_COMPLETED,
+    RECORDING_PLAYBACK_STATUS_PLAYING,
+    RECORDING_PLAYBACK_STATUS_FAILED, RECORDING_PLAYBACK_STATUS_CANCELLED,
+    RECORDING_PLAYBACK_CLEAR_CAPACITY,
+    begin_recording!, prepare_recording_action!, commit_recording_action!,
+    cancel_recording_action!, rollback_recording_shape!,
+    close_recording!, save_recording!,
+    recording_status, take_recording_result!, retire_recording!,
+    request_recording_playback!, recording_playback_status,
+    activate_recording_playback!, cancel_recording_playback!,
     apply_native_identity, apply_native_set_point_position,
     apply_native_modifier_request, submit_active_modifier!, native_modifier_request,
     submit_active_polygon_trace!,
@@ -140,6 +159,7 @@ export BridgeColor, BridgePointView, BridgeSolveResult,
     emit_trailing_particle
 
 include("bridge/common.jl")
+include("bridge/recording.jl")
 include("bridge/points.jl")
 include("bridge/constraints.jl")
 include("bridge/tools.jl")

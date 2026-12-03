@@ -30,6 +30,11 @@ EXERCISE_UPDATE_SQL :: #load("sql/exercise_update.sql", string)
 EXERCISE_DELETE_SQL :: #load("sql/exercise_delete.sql", string)
 EXERCISE_RETIRE_ALIAS_SQL :: #load("sql/exercise_retire_alias.sql", string)
 EXERCISE_RETIRE_IDENTITY_SQL :: #load("sql/exercise_retire_identity.sql", string)
+USER_RECORDING_BY_NAME_SQL :: #load("sql/user_recording_by_name.sql", string)
+USER_RECORDING_DELETE_SQL :: #load("sql/user_recording_delete.sql", string)
+USER_RECORDING_INSERT_SQL :: #load("sql/user_recording_insert.sql", string)
+USER_RECORDING_ACTION_INSERT_SQL :: #load("sql/user_recording_action_insert.sql", string)
+USER_RECORDING_ACTION_ROWS_SQL :: #load("sql/user_recording_action_rows.sql", string)
 
 // Prepare only the known-key statements needed by admitted stores.
 store_prepare_statements :: proc(
@@ -66,7 +71,7 @@ store_prepare_read_statements :: proc(store: ^Store) -> Store_Error {
     if !store_error_is_clear(failure) {
         return failure
     }
-    return {}
+    return store_prepare_user_recording_read_statements(store)
 }
 
 // Prepare all mutation statements for a writable admitted connection.
@@ -83,7 +88,53 @@ store_prepare_write_statements :: proc(store: ^Store) -> Store_Error {
     if !store_error_is_clear(failure) {
         return failure
     }
-    return store_prepare_user_exercise_write_statements(store)
+    failure = store_prepare_user_exercise_write_statements(store)
+    if !store_error_is_clear(failure) {
+        return failure
+    }
+    return store_prepare_user_recording_write_statements(store)
+}
+
+// Prepare saved-recording reads on writable and read-only connections.
+store_prepare_user_recording_read_statements :: proc(
+    store: ^Store) -> Store_Error {
+    statements: [2]^sqlite.Statement = {
+        &store^.user_recording_by_name,
+        &store^.user_recording_action_rows,
+    }
+    queries: [2]string = {
+        USER_RECORDING_BY_NAME_SQL,
+        USER_RECORDING_ACTION_ROWS_SQL,
+    }
+    for index in 0..<len(statements) {
+        failure := store_prepare_statement(store, statements[index], queries[index])
+        if !store_error_is_clear(failure) {
+            return failure
+        }
+    }
+    return {}
+}
+
+// Prepare transactional saved-recording replacement statements on writable stores.
+store_prepare_user_recording_write_statements :: proc(
+    store: ^Store) -> Store_Error {
+    statements: [3]^sqlite.Statement = {
+        &store^.user_recording_delete,
+        &store^.user_recording_insert,
+        &store^.user_recording_action_insert,
+    }
+    queries: [3]string = {
+        USER_RECORDING_DELETE_SQL,
+        USER_RECORDING_INSERT_SQL,
+        USER_RECORDING_ACTION_INSERT_SQL,
+    }
+    for index in 0..<len(statements) {
+        failure := store_prepare_statement(store, statements[index], queries[index])
+        if !store_error_is_clear(failure) {
+            return failure
+        }
+    }
+    return {}
 }
 
 // Prepare exercise lookup and schema-admission statements on either connection.

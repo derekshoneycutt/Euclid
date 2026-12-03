@@ -61,20 +61,23 @@ const ScenarioRunner = EuclidScenarioRunner
     end
 
     sources = ScenarioRunner.scenario_sources()
-    @test length(sources) == 128
+    @test length(sources) == 129
     @test all(source -> occursin('/', source), values(sources))
     @test isempty(filter(endswith(".jsonl"), readdir(ScenarioRunner.SCENARIO_ROOT)))
     workflows = first.(ScenarioRunner.scenario_workflows())
-    @test length(workflows) == 12
+    @test length(workflows) == 13
     @test all(name -> haskey(sources, name), workflows)
     @test ScenarioRunner.scenario_source("keyboard-focus-acceptance") ==
         joinpath("tools", "scenarios", "ui", "keyboard-focus-acceptance.jsonl")
     @test ScenarioRunner.scenario_source("native-basic-acceptance") ==
         joinpath("tools", "scenarios", "geometry", "native-basic-acceptance.jsonl")
+    @test ScenarioRunner.scenario_source("terminal-recording-acceptance") ==
+        joinpath("tools", "scenarios", "terminal", "recording",
+            "terminal-recording-acceptance.jsonl")
     listing = IOBuffer()
     ScenarioRunner.write_scenario_listing(listing, :json)
     records = ScenarioRunner.JSON.parse(String(take!(listing))).scenarios
-    @test count(record -> record.kind == "workflow", records) == 12
+    @test count(record -> record.kind == "workflow", records) == 13
     @test only(filter(record -> record.name == "settings-persistence-acceptance",
         records)).kind == "workflow"
     @test all(record -> isfile(joinpath(ScenarioRunner.SCENARIO_ROOT,
