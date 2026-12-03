@@ -593,7 +593,7 @@ animation_tick_coalescing_caps_backlog_without_queue_growth :: proc(t: ^testing.
     testing.expect_value(t, service^.animation_ticks_coalesced, u64(100))
 }
 
-//   Verify a runtime failure event records the request identity.
+// Verify only a matching runtime failure records the request identity.
 @(test)
 julia_runtime_failure_event_records_request_identity :: proc(t: ^testing.T) {
     path := ".build/test-artifacts/runtime-failure.log"
@@ -615,10 +615,16 @@ julia_runtime_failure_event_records_request_identity :: proc(t: ^testing.T) {
 
     app_bridge.accept_julia_event(service, event)
 
+    testing.expect_value(t, service^.failed_request_count, u64(0))
+    testing.expect_value(t, service^.active_request_id, u64(8))
+    service^.active_request_id = event.request_id
+    service^.active_request_kind = event.request_kind
+    app_bridge.accept_julia_event(service, event)
+
     testing.expect_value(t, service^.failed_request_count, u64(1))
     testing.expect_value(t, service^.last_failed_request_id, u64(7))
     testing.expect(t, service^.last_failed_request_kind == .Invoke)
-    testing.expect_value(t, service^.active_request_id, u64(8))
+    testing.expect_value(t, service^.active_request_id, u64(0))
     context.logger = log.nil_logger()
     diagnostics.logging_stop(&logging_state)
     content_bytes, read_error := os.read_entire_file(path, context.allocator)
@@ -642,6 +648,8 @@ julia_runtime_terminal_failure_does_not_report_stopped :: proc(t: ^testing.T) {
         request_id = 4,
         succeeded = false,
     }
+    service^.active_request_id = event.request_id
+    service^.active_request_kind = event.request_kind
 
     app_bridge.accept_julia_event(service, event)
 

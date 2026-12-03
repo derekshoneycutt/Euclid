@@ -497,11 +497,12 @@ animation_completed_publication_is_transactional_and_not_elapsed_time :: proc(
         interface.current_animation = &interface.null_animation
         interface.selected_animation = interface.current_animation
         service^.animation_generation = 7
+        particles.formation_reset_generation(
+            &state^.particle_system, service^.animation_generation)
         service^.animation_progress = 0.25
         state^.ui_runtime.playback.construction_paused = true
         state^.ui_runtime.playback.completion_requested = true
-        slot := &service^.animation_tick_slots[0]
-        slot^ = {
+        service^.animation_tick_slots[0] = {
             state = .Accepted,
             generation = 7,
             sequence = 1,
@@ -516,8 +517,7 @@ animation_completed_publication_is_transactional_and_not_elapsed_time :: proc(
                 overflowed = rejected,
             },
         }
-        committed := publish_available_animation_tick(state)
-        testing.expect_value(t, committed, !rejected)
+        testing.expect_value(t, publish_available_animation_tick(state), !rejected)
         testing.expect_value(t, service^.animation_progress, 0.25)
         testing.expect_value(t, state^.ui_runtime.playback.completed, !rejected)
         testing.expect_value(t, state^.ui_runtime.playback.completion_failed, rejected)

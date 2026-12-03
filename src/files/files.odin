@@ -1150,8 +1150,8 @@ decode_and_extract_archive_payload :: proc(archive_path, unpack_dir: string) -> 
 
     decompressed: [dynamic]u8
     defer delete(decompressed)
-    gzip_err := deflate.inflate_gzip(
-        &decompressed, compressed, allocator = context.allocator)
+    gzip_err := deflate.decompress_gzip_from_bytes(
+        output = &decompressed, input = compressed, allocator = context.allocator)
     if gzip_err != nil {
         fmt.eprintln(
             "asset unpack failed: gzip decode failed for ", archive_path, ": ", gzip_err)

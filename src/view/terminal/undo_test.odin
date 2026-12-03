@@ -291,8 +291,9 @@ terminal_test_undo_failure_is_reported :: proc(t: ^testing.T) {
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
     termhist.termhist_destroy(term.history)
+    // The draft fits the live buffer after growth but not the initial undo buffer.
     testing.expect(t, termhist.termhist_init_with_allocator(
-        term.history, 8, context.allocator))
+        term.history, len("draft") - 1, context.allocator))
     testing.expect(t, termhist.termhist_insert_text(term.history, "draft"))
     term.banner_ready = true
     storage: [1]u8
@@ -326,7 +327,7 @@ terminal_test_undo_continuation_failure_recovers :: proc(t: ^testing.T) {
     defer terminal_destroy(&term, context.allocator)
     termhist.termhist_destroy(term.history)
     testing.expect(t, termhist.termhist_init_with_allocator(
-        term.history, 32, context.allocator))
+        term.history, len("begin"), context.allocator))
     testing.expect(t, termhist.termhist_insert_text(term.history, "begin"))
     testing.expect(t, terminal_begin_eval(&term, terminal_submit(&term)))
     storage: [1]u8

@@ -39,22 +39,7 @@ jobs:
         uses: laytan/setup-odin@v2
         with:
           token: ${{ github.token }}
-          release: dev-2026-11a
-
-      - name: Patch Odin 2026.11a test runner
-        run: |
-          python3 - "$(odin root)/core/testing/runner.odin" <<'PY'
-          import pathlib
-          import sys
-
-          path = pathlib.Path(sys.argv[1])
-          source = path.read_text()
-          old = "json.marshal_to_writer(os.to_stream(json_fd), json_report, &{ pretty = true })"
-          new = "json.marshal_to_writer(os.to_stream(json_fd), json_report, { pretty = true })"
-          if source.count(old) != 1:
-              raise SystemExit(f"Expected exactly one unpatched call in {path}")
-          path.write_text(source.replace(old, new))
-          PY
+          release: dev-2026-12
 
       - name: Install native dependencies
         run: |

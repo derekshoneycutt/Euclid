@@ -1,33 +1,104 @@
+
+<a id="readme-top"></a>
+<!--
+*** README format from https://github.com/othneildrew/Best-README-Template
+-->
+
+<!-- PROJECT LOGO -->
+<br />
+<div align="center">
+  <a href="https://github.com/derekshoneycutt/Euclid">
+    <img src="assets/compass_icon.png" alt="Logo" width="80" height="80">
+  </a>
+
 # Euclid
 
-Euclid is a geometric visualization and sandbox for viewing geometric constructions based
-on pen, compass, and plane constructions. We focus on Euclid's Elements, and we also
-include sections such as Proclus's Commentaries, Hilbert's Foundations of Geometry, and
-algebraic demonstrations.
+  <p align="center">
+    Euclid is a geometric visualization and sandbox for viewing geometric constructions
+based on pen, compass, and other tool constructions. We focus on Euclid's Elements, and we
+also include sections such as Proclus's Commentaries, Hilbert's Foundations of Geometry,
+and much more.
+    <br />
+    <a href="https://github.com/derekshoneycutt/Euclid/wiki/Guides">
+        <strong>Explore the docs »</strong></a>
+    <br />
+    <br />
+    <a href="https://github.com/derekshoneycutt/Euclid/issues/new?labels=bug&template=bug-report---.md">
+        Report Bug</a>
+    &middot;
+    <a href="https://github.com/derekshoneycutt/Euclid/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
+  </p>
+</div>
 
-This is primarily a Julia-focused application at the surface, utilizing the interactive
-nature of the langauge for animations and a REPL-like Terminal. Featuring the
-[JuliaMono](https://juliamono.netlify.app/) font, available under the OFL/SIL license.
 
-The code and documentation of this project is under The Unlicense, being public domain.
+
+<!-- TABLE OF CONTENTS -->
+<details>
+  <summary>Table of Contents</summary>
+  <ol>
+    <li>
+      <a href="#about-the-project">About The Project</a>
+    </li>
+    <li>
+      <a href="#getting-started">Getting Started</a>
+      <ul>
+        <li><a href="#configure-and-build">Configure and build</a></li>
+        <li><a href="#unix-linuxmacos-requirements">
+            Unix (Linux/macOS) requirements</a></li>
+        <li><a href="#windows-requirements">Windows requirements</a></li>
+        <li><a href="#presets">Presets</a></li>
+        <li><a href="#build-and-test-targets">Build and test targets</a></li>
+        <li><a href="#parameterized-commands">Parameterized Commands</a></li>
+      </ul>
+    </li>
+    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#license">License</a></li>
+    <li><a href="#contact">Contact</a></li>
+    <li>
+        <a href="#questions">Questions?</a>
+        <ul>
+            <li><a href="#q-why">Q: Why?</a></li>
+            <li><a href="#q-whats-the-utility">Q: What's the utility?</a></li>
+            <li><a href="#q-what-about-ai">Q: What about AI?</a></li>
+            <li><a href="#q-why-2-languages">Q: Why 2 languages?</a></li>
+            <li><a href="#q-are-there-any-more-build-and-verification-options">
+                Q: Are there any more build and verification options?</a></li>
+            <li><a href="#q-where-should-i-start-if-i-want-in-the-code">
+                Q: Where should I start if I want in the code?</a></li>
+            <li><a href="#q-what-is-the-accessibility">
+                Q: What is the accessibilty?</a></li>
+            <li><a href="#q-what-about-localization">Q: What about localization?</a></li>
+        </ul>
+    </li>
+  </ol>
+</details>
+
+
+
+<!-- ABOUT THE PROJECT -->
+## About The Project
+
+![Euclid Screen Shot](./screen.gif)
 
 The core application is coded in Odin, with SDL3 and SDL_GPU used for rendering.
 
-See [Roadmap](Roadmap.md) for the current roadmap on the current version.
+From a user perspective, this is primarily a Julia-focused application at the surface,
+utilizing the interactive nature of the langauge for animations and a REPL-like Terminal.
 
-1. [Building from Source](#building-from-source)
-1. [Questions?](#questions)
-    1. [Q: Why?](#q-why)
-    1. [Q: What's the utility?](#q-whats-the-utility)
-    1. [Q: What about AI?](#q-what-about-ai)
-    1. [Q: Why 2 languages?](#q-why-2-languages)
-    1. [Q: Are there any more build and verification options?](#q-are-there-any-more-build-and-verification-options)
-    1. [Q: Where should I start if I want in the code?](#q-where-should-i-start-if-i-want-in-the-code)
-    1. [Q: What is the accessibilty?](#q-what-is-the-accessibility)
+Featuring the [JuliaMono](https://juliamono.netlify.app/) font, available under the
+OFL/SIL license.
 
-![Screenshot](./screen.gif)
+Drawing sound drawing-looped.wav derived from a sound effect by darrenpasemko --
+[https://freesound.org/s/437315/](https://freesound.org/s/437315/) --
+License: Creative Commons 0
 
-## Building from Source
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+
+
+<!-- GETTING STARTED -->
+## Getting Started
 
 Clone the repository, configure one preset, then build it. CMake configuration
 verifies the toolchain; build targets bootstrap the required Julia environments
@@ -59,6 +130,8 @@ JLL linkage supplies both the artifact library and its linker search directory
 so Odin's named HarfBuzz import resolves without a system development package.
 Linux, macOS, and Windows font rasterization uses the pinned `FreeType2_jll`
 library and matching headers; a separate FreeType installation is not required.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ### Unix (Linux/macOS) requirements
 
@@ -104,6 +177,8 @@ closure are under `libs/sdl_shadercross/bin/win64`; ordinary Windows builds do n
 require an external SDL3 development package or a local shadercross source build.
 Windows supports only the default `HarfBuzz_jll` provider.
 
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ### Presets
 
 ```bash
@@ -116,6 +191,8 @@ cmake --preset system-harfbuzz  # Unix only
 Build the matching configuration with `cmake --build --preset PRESET`. The debug
 preset retains synchronized diagnostics and `.build/debug/` outputs. The strict
 preset enables Odin vet, strict style, disallowed `do`, and warnings-as-errors.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ### Build and test targets
 
@@ -142,6 +219,8 @@ The generator-owned `clean` target removes CMake-known outputs. The `clean-all`
 target invokes Euclid's comprehensive generated-artifact cleanup without deleting
 the active `.build/cmake/` trees.
 
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ### Parameterized commands
 
 Keep using the Julia driver directly when an operation takes paths or frequently
@@ -155,6 +234,62 @@ julia tools/make.jl unit odin
 julia tools/make.jl run --debug -- --diagnostics=.build/debug/euclid.log
 ```
 
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+
+<!-- ROADMAP -->
+## Roadmap
+
+See [Roadmap](Roadmap.md) for the current roadmap on the current version.
+
+<!--See the [open issues](https://github.com/derekshoneycutt/Euclid/issues) for a
+full list of proposed features (and known issues). -->
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+
+
+<!-- CONTRIBUTING -->
+## Contributing
+
+If I accept contributions in the future, the expectation is that you release the code into
+the public domain and take ownership of the request. I expect to be able to understand the
+code change in review, and I expect a human to interact with. I will just reject anything
+that becomes clear it is just a robot pointed at me. Since this is a public domain project
+you must include a declaration your right to release it into public domain and a
+declaration that you are doing so for this project.
+
+1. Fork the Project
+2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
+3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
+4. Push to the Branch (`git push origin feature/AmazingFeature`)
+5. Open a Pull Request
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+
+
+<!-- LICENSE -->
+## License
+
+Distributed under The Unlicense. See `LICENSE` for more information.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+
+
+<!-- CONTACT -->
+## Contact
+
+Project Link:
+[https://github.com/derekshoneycutt/Euclid](https://github.com/derekshoneycutt/Euclid)
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+
+
+<!-- Questions and Answers -->
+
 ## Questions?
 
 ### Q: Why?
@@ -162,11 +297,15 @@ julia tools/make.jl run --debug -- --diagnostics=.build/debug/euclid.log
 Because Euclid is *fun*, and rendering fun drawings of Elements is *fun*. It is also quite
 educational and works out the brain a bit. You should try such things sometimes.
 
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ### Q: What's the utility?
 
 Well, it is educational!
 
 It's also seriously just *fun*.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ### Q: What about AI?
 
@@ -205,6 +344,8 @@ This is not permission to generate a ton of slop code and try adding it to the p
 Quite the opposite. The above requirement of human ownership is one I continue to take
 seriously regardless of where any of the code first originated.
 
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ### Q: Why 2 languages?
 
 Because saying "Odin-Julia Bridge" is *fun*.
@@ -229,6 +370,8 @@ advantages. I probably would not actually choose this without the unique history
 project, but it is actually quite an enjoyable programming experience between the two.
 They are different languages, but both offer language-level tools for the kind of maths
 used in this project that just make it an enjoyable experience!
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ### Q: Are there any more build and verification options?
 
@@ -312,6 +455,8 @@ julia tools/make.jl evidence query .build/scenarios/SCENARIO-RUN --failures
 Application `--semantic-trace-output=PATH` remains the explicit JSONL export for
 human-readable traces.
 
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ### Q: Where should I start if I want in the code?
 
 I have added an initial architecture summary and coding standards that can be your guides.
@@ -334,7 +479,9 @@ Generate the complete publishable Wiki artifact locally with
 `julia tools/make.jl check-wiki` to compare it against a fresh generation without
 modifying the retained artifact.
 
-### Q: What is the accessibilty?
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Q: What is the accessibility?
 
 I aim to have a significant focus on accessibility in this project. This initiative is a
 work in progress. As the main developer, I have a long professional history tieing into
@@ -357,3 +504,28 @@ major missing features now. I am excited to update this with what my own framewo
 screen reader support looks like in the future. In the meantime, minimal AccessKit support
 and other accessibility features that are already native Odin (sometimes with some Julia)
 is the foundation we have today.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Q: What about localization?
+
+Well, there is a basic localization system that all text in the application goes through,
+stored in a static SQLite database, where the full-text search and similar features also
+come from. This includes potential support for multiple textual editions of the texts
+included in the application, potentially providing multiple texts for a single local, as
+well as enabling multiple locales supported.
+
+Unfortunately, there is currently no text for any language other than English. By default,
+this is my own American English, but the public domain texts utilized are closer to the
+English of the author or translator. Myself, I am unfortunately not multilingual and
+cannot be very helpful in bringing the theoretical localization support into reality.
+
+Following my above AI policy, I will not accept AI based translations.
+
+All this said, the UI or even just platform support for localization selection has not
+been implemented yet. The ideal would be to have this quite simple in settings and/or even
+automatic OS based selection. If anyone wishes to find and/or provide adequate
+translations without the use of AI, this would be a very valuable avenue to pursue in the
+future. This will have to await popularity, I suppose.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>

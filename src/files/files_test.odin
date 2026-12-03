@@ -440,7 +440,8 @@ test_gzip_asset_archive :: proc() -> (archive: [dynamic]u8, ok: bool) {
     tar[154] = 0
     tar[155] = ' '
     copy(tar[512:517], "hello")
-    err := deflate.deflate_gzip(&archive, tar[:], allocator = context.allocator)
+    err := deflate.compress_gzip_to_dynamic(
+        output = &archive, input = tar[:], allocator = context.allocator)
     return archive, err == nil
 }
 
