@@ -193,6 +193,10 @@ Content_Message_Id :: enum u16 {
     Animation_Completed = 1414,
     Animation_Play_From_Beginning = 1415,
     Animation_Completion_Failed = 1416,
+    Animation_Inspection_View_Top = 1417,
+    Animation_Inspection_View_Isometric = 1418,
+    Animation_Inspection_View_Returning = 1419,
+    Animation_Inspection_View_Capture_Locked = 1420,
     Navigation_Sharing = 1501,
     Png_Save = 1502,
     Png_Description = 1503,
@@ -269,7 +273,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 251
+CONTENT_SHIPPED_MESSAGE_COUNT :: 255
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {1001, "ui.navigation.library"},
     {1002, "ui.gif.save"},
@@ -454,6 +458,10 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {1414, "ui.animation.completed"},
     {1415, "ui.animation.play_from_beginning"},
     {1416, "ui.animation.completion_failed"},
+    {1417, "ui.animation.inspection_view.top"},
+    {1418, "ui.animation.inspection_view.isometric"},
+    {1419, "ui.animation.inspection_view.returning"},
+    {1420, "ui.animation.inspection_view.capture_locked"},
     {1501, "ui.navigation.sharing"},
     {1502, "ui.png.save"},
     {1503, "ui.png.description"},

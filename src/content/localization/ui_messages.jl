@@ -384,6 +384,30 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "Could not show completed figure"),
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1417),
+            "ui.animation.inspection_view.top",
+            "Action label for changing a completed figure to top view.",
+            LocalizedContent.MessageArgument[]),
+        "Switch to top view"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1418),
+            "ui.animation.inspection_view.isometric",
+            "Action label for returning a completed figure to isometric view.",
+            LocalizedContent.MessageArgument[]),
+        "Return to isometric view"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1419),
+            "ui.animation.inspection_view.returning",
+            "Status label while the completed figure returns to isometric view.",
+            LocalizedContent.MessageArgument[]),
+        "Returning to isometric view"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1420),
+            "ui.animation.inspection_view.capture_locked",
+            "Status label while capture prevents inspection-view changes.",
+            LocalizedContent.MessageArgument[]),
+        "View locked during capture"),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1001), "ui.navigation.library",
             "Portrait and landscape accordion header.",
             LocalizedContent.MessageArgument[]),

@@ -14,6 +14,26 @@ import evidence_trace "../evidence/trace"
 import app_files "../files"
 import contentdata "../core/content"
 
+// Pending PNG and all active GIF phases hold the inspection pose stable.
+@(test)
+inspection_view_capture_lock_tracks_pending_and_active_capture :: proc(t: ^testing.T) {
+    png: capturemodel.Png_Capture_Status
+    gif: capturemodel.Gif_Capture_Status
+    testing.expect(t, !capturemodel.inspection_view_change_locked(&png, &gif))
+    png.phase = .Pending
+    testing.expect(t, capturemodel.inspection_view_change_locked(&png, &gif))
+    png.phase = .Idle
+    gif.save_gif_requested = true
+    testing.expect(t, capturemodel.inspection_view_change_locked(&png, &gif))
+    gif.save_gif_requested = false
+    for phase in ([]capturemodel.Gif_Capture_Phase{.Armed, .Recording, .Finalizing}) {
+        gif.gif_capture_phase = phase
+        testing.expect(t, capturemodel.inspection_view_change_locked(&png, &gif))
+    }
+    gif.gif_capture_phase = .Saved
+    testing.expect(t, !capturemodel.inspection_view_change_locked(&png, &gif))
+}
+
 // Verify routing receives copied facts rather than borrowing capture policy storage.
 @(test)
 gif_capture_view_is_an_independent_snapshot :: proc(t: ^testing.T) {
@@ -233,6 +253,26 @@ gif_capture_abort_session_is_safe_when_inactive :: proc(t: ^testing.T) {
     testing.expect_value(t, session.source_height, 0)
     testing.expect_value(t, session.output_width, 0)
     testing.expect_value(t, session.output_height, 0)
+}
+
+// Keep a pending GIF arm intact until the completed figure is isometric.
+@(test)
+gif_capture_arm_waits_for_inspection_return :: proc(t: ^testing.T) {
+    state := new(app_core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.iso_scale.view_progress = 1
+    state^.iso_scale.view_target_progress = 1
+    state^.gif_capture_status.save_gif_requested = true
+
+    viewcapture.gif_capture_update_fixed_step(state, {})
+    testing.expect(t, state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Idle)
+
+    state^.iso_scale.view_progress = 0
+    state^.iso_scale.view_target_progress = 0
+    viewcapture.gif_capture_update_fixed_step(state, {})
+    testing.expect(t, !state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Armed)
 }
 
 //   Verify GIF lifecycle transitions retain required typed display evidence.

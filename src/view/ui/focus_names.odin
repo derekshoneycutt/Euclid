@@ -6,6 +6,7 @@ import uianimation "animation"
 import uilibrary "library"
 import uisettings "settings"
 import uisharing "sharing"
+import uigif "gif"
 
 // Scenario_Focus_Name maps stable test vocabulary to generation-free identity.
 Scenario_Focus_Name :: struct {
@@ -25,6 +26,8 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
     {"animation_speed", .Animation_Control, uianimation.ANIMATION_SPEED_BUTTON_ID},
     {"animation_visibility", .Animation_Control,
         uianimation.ANIMATION_VISIBILITY_BUTTON_ID},
+    {"animation_inspection_view", .Animation_Control,
+        uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID},
     {"animation_favorite", .Animation_Control, uianimation.ANIMATION_FAVORITE_BUTTON_ID},
     {"accordion_view", .Accordion, u64(viewmodel.Ui_Accordion_Section.View) + 1},
     {"accordion_library", .Accordion,
@@ -34,6 +37,7 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
     {"accordion_sharing", .Accordion,
         u64(viewmodel.Ui_Accordion_Section.Save_Gif) + 1},
     {"sharing_save_png", .Gif_Control, uisharing.PNG_SAVE_BUTTON_ID},
+    {"sharing_start_gif", .Gif_Control, uigif.GIF_SAVE_BUTTON_ID},
     {"sharing_png_path", .Gif_Control, uisharing.PNG_PATH_INPUT_ID},
     {"sharing_scroll", .Gif_Control, uisharing.SHARING_SCROLL_ID},
     {"share_collections_list", .Sharing_Control,

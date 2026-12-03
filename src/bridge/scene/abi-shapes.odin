@@ -1376,7 +1376,8 @@ bridge_resample_label_ink :: proc(
     anchor: Vector3,
     scale: worldmodel.Iso_Scale,
     output: []particles.Departure_Material_Sample) -> int {
-    if len(ink) == 0 || scale.half_scale <= 0 || scale.quarter_scale <= 0 {
+    _, valid_projection := projection.cartesian_delta_to_iso_board({}, scale)
+    if len(ink) == 0 || !valid_projection {
         return 0
     }
     total_weight: u64
@@ -1391,9 +1392,13 @@ bridge_resample_label_ink :: proc(
     for output_index in 0..<count {
         target := (u64(output_index)*2+1)*total_weight/u64(count*2)
         sample := bridge_label_ink_at_weight(ink, target)
+        position, valid := bridge_label_ink_world_position(
+            sample.position, anchor, anchor_screen, scale)
+        if !valid {
+            return 0
+        }
         output[output_index] = {
-            position = bridge_label_ink_world_position(sample.position,
-                anchor, anchor_screen, scale),
+            position = position,
             coverage = sample.coverage,
         }
     }
@@ -1418,14 +1423,13 @@ bridge_label_ink_at_weight :: proc(
 bridge_label_ink_world_position :: proc(
     screen: geometry.Vector2, anchor: Vector3,
     anchor_screen: geometry.Vector2,
-    scale: worldmodel.Iso_Scale) -> Vector3 {
-    dx := (screen.x - anchor_screen.x)/scale.half_scale
-    dy := -(screen.y - anchor_screen.y)/scale.quarter_scale
-    return {
-        anchor.x + (dx + dy)*0.5,
-        anchor.y + (dy - dx)*0.5,
-        anchor.z,
+    scale: worldmodel.Iso_Scale) -> (Vector3, bool) {
+    delta := screen - anchor_screen
+    offset, valid := projection.cartesian_delta_to_iso_board(delta, scale)
+    if !valid {
+        return {}, false
     }
+    return {anchor.x + offset.x, anchor.y + offset.y, anchor.z}, true
 }
 
 // Emit one bulk clear from last-presented geometry and freshly copied label ink.

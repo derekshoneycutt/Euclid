@@ -436,6 +436,55 @@ world_render_sorts_nonflat_items_by_visual_depth :: proc(t: ^testing.T) {
     }
 }
 
+// A copied camera basis changes representative ordering for spatial items.
+@(test)
+world_render_sort_uses_view_forward_for_spatial_items :: proc(t: ^testing.T) {
+    world := new(shapemodel.Shape_World, context.allocator)
+    defer free(world, context.allocator)
+    first, _ := world_create_point(world, {1.8, 0, 1}, Shape_Style{})
+    second, _ := world_create_point(world, {0, 0, 0}, Shape_Style{})
+    world_render_test_show(world, first.entity)
+    world_render_test_show(world, second.entity)
+
+    build_shape_world_draw_cache(
+        world, 1, Vector3{-0.57735027, -0.57735027, 0.57735027})
+    item := world.draw_cache.items[0]
+    #partial switch typed in item {
+    case Shapes_Point_Draw:
+        testing.expect_value(t, typed.source_index, int(first.entity.slot)-1)
+    case:
+        testing.expect(t, false, "expected isometric spatial ordering")
+    }
+
+    build_shape_world_draw_cache(world, 1, Vector3{0, 0, 1})
+    item = world.draw_cache.items[0]
+    #partial switch typed in item {
+    case Shapes_Point_Draw:
+        testing.expect_value(t, typed.source_index, int(second.entity.slot)-1)
+    case:
+        testing.expect(t, false, "expected top-view spatial ordering")
+    }
+}
+
+// Two flat items preserve their authored order under a different camera basis.
+@(test)
+world_render_sort_preserves_authored_flat_order :: proc(t: ^testing.T) {
+    flat_world := new(shapemodel.Shape_World, context.allocator)
+    defer free(flat_world, context.allocator)
+    flat_first, _ := world_create_point(flat_world, {0.8, 0.8, 0}, Shape_Style{})
+    flat_second, _ := world_create_point(flat_world, {0.1, 0.1, 0}, Shape_Style{})
+    world_render_test_show(flat_world, flat_first.entity)
+    world_render_test_show(flat_world, flat_second.entity)
+    build_shape_world_draw_cache(flat_world, 1, Vector3{0, 0, 1})
+    item := flat_world.draw_cache.items[0]
+    #partial switch typed in item {
+    case Shapes_Point_Draw:
+        testing.expect_value(t, typed.source_index, int(flat_first.entity.slot)-1)
+    case:
+        testing.expect(t, false, "expected authored order for flat points")
+    }
+}
+
 // Verify canonical suffix rewind invalidates all packet-owned derived state first.
 @(test)
 world_render_packet_does_not_survive_animation_rewind :: proc(t: ^testing.T) {

@@ -5,6 +5,7 @@ import bridge_animation "../animation"
 import bridgemodel "../model"
 import julialib "../../../libs/julia/bindings"
 import core "../../core"
+import viewmodel "../../view/ui/model"
 import uuid "core:encoding/uuid"
 
 when !core.HARNESS_ENABLED {
@@ -14,10 +15,19 @@ when !core.HARNESS_ENABLED {
 //   Synchronize one programmatic animation selection and request its tree reveal.
 select_animation_programmatically :: proc(
     state: ^core.Euclid_General_State,
-    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) -> bool {
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    placement_id: uuid.Identifier = {}) -> bool {
+    result := request_animation_selection(state, selected, placement_id)
+    return result != .Rejected
+}
 
+// Route stable selection through bounded inspection admission before changing display state.
+request_animation_selection :: proc(
+    state: ^core.Euclid_General_State,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    placement_id: uuid.Identifier = {}) -> viewmodel.Ui_Inspection_View_Admission {
     if state == nil || state^.julia_interface == nil || selected == nil {
-        return false
+        return .Rejected
     }
 
     ji := state^.julia_interface
@@ -26,7 +36,18 @@ select_animation_programmatically :: proc(
         found = found || node == selected
     }
     if !found {
-        return false
+        return .Rejected
+    }
+
+    admission := viewmodel.inspection_view_admit_action(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale,
+        &state^.ui_runtime.playback, {
+            kind = .Select_Animation,
+            animation_id = selected^.stable_id,
+            placement_id = placement_id,
+        })
+    if admission != .Apply {
+        return admission
     }
 
     for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
@@ -41,7 +62,7 @@ select_animation_programmatically :: proc(
     state^.ui_runtime.library.tree.reveal_pending = true
     state^.ui_runtime.library.tree.reveal_stable_id = selected^.stable_id
     state^.ui_runtime.library.tree.reveal_reason = .Programmatic
-    return true
+    return .Apply
 }
 
 //   Select the first authored animation as the default selection.

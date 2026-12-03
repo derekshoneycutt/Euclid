@@ -873,7 +873,8 @@ world_cache_push_geometry :: proc(
 // Build one pointer-free render packet from visible world component membership.
 build_shape_world_draw_cache :: proc(
     world: ^shapemodel.Shape_World,
-    alpha: f32) {
+    alpha: f32,
+    view_forward: Vector3 = {-0.57735027, -0.57735027, 0.57735027}) {
     if world == nil {
         return
     }
@@ -898,5 +899,5 @@ build_shape_world_draw_cache :: proc(
             world_cache_push_geometry(world, source, geometry^, alpha)
         }
     }
-    sort_draw_cache_storage(&world.draw_cache)
+    sort_draw_cache_storage(&world.draw_cache, view_forward)
 }

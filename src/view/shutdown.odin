@@ -117,6 +117,8 @@ free_animations_state :: proc(state: ^core.Euclid_General_State) {
     if state == nil {
         return
     }
+    state^.ui_runtime.inspection_view = {}
+    state^.iso_scale.view_transition_active = false
     shutdown_active_operations(state)
     viewcapture.gif_capture_destroy_session(&state^.gif_capture)
     if state.png_capture_status.phase == .Pending {

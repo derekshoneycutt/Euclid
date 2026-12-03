@@ -22,6 +22,7 @@ import evidence_session "../evidence/session"
 import evidence_text "../evidence/text"
 import evidence_trace "../evidence/trace"
 import runtime "base:runtime"
+import geometry "geometry"
 import worldmodel "../view/world/model"
 import viewmodel "../view/ui/model"
 import capturemodel "../view/capture/model"
@@ -62,6 +63,7 @@ Document_Prose_Shaping_Workspace :: struct {
 Frame_Preparation_Task_Data :: struct {
     state: ^Euclid_General_State,
     interpolation_alpha: f32,
+    view_forward: geometry.Vector3,
     evidence_ring: evidence_trace.Ring,
     math_shaping_workspace: ^Math_Shaping_Workspace,
     prose_shaping_workspace: ^Document_Prose_Shaping_Workspace,

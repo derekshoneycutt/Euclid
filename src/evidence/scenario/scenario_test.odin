@@ -34,7 +34,6 @@ scenario_test_scalar_state_dispatch :: proc(t: ^testing.T) {
     display.animation_completed = false
     testing.expect(t, state_matches("construction_playing", display))
     testing.expect(t, state_matches("tooltip_hidden", display))
-    testing.expect(t, state_matches("gif_idle", display))
     testing.expect(t, state_matches("exercise_header_hidden", display))
     testing.expect(t, state_matches("exercise_header_collapsed", display))
     testing.expect(t, state_matches("exercise_header_scroll_clamped", display))
@@ -46,11 +45,36 @@ scenario_test_scalar_state_dispatch :: proc(t: ^testing.T) {
     testing.expect(t, state_matches("exercise_header_expanded", display))
     testing.expect(t, !state_matches("exercise_header_scroll_clamped", display))
     testing.expect(t, state_matches("exercise_header_scroll_at_limit", display))
+    testing.expect(t, state_matches("presentation_effects_settled", display))
+    testing.expect(t, !state_matches("unknown_state", display))
+}
+
+// Armed GIF state remains distinct from an active recording session.
+@(test)
+scenario_test_gif_state_dispatch :: proc(t: ^testing.T) {
+    display: observe.Display
+    testing.expect(t, state_matches("gif_idle", display))
+    testing.expect(t, !state_matches("gif_armed", display))
+    display.gif_capture_phase = .Armed
+    testing.expect(t, state_matches("gif_armed", display))
+    testing.expect(t, state_matches("gif_idle", display))
     display.gif_capture_active = true
     testing.expect(t, state_matches("gif_active", display))
     testing.expect(t, !state_matches("gif_idle", display))
-    testing.expect(t, state_matches("presentation_effects_settled", display))
-    testing.expect(t, !state_matches("unknown_state", display))
+}
+
+// Inspection-view endpoint predicates distinguish motion from settled poses.
+@(test)
+scenario_test_inspection_view_state_predicates :: proc(t: ^testing.T) {
+    display: observe.Display = {
+        inspection_view_progress = 1,
+        inspection_view_moving = true,
+    }
+    testing.expect(t, state_matches("inspection_view_top", display))
+    testing.expect(t, state_matches("inspection_view_moving", display))
+    display.inspection_view_progress = 0
+    display.inspection_view_moving = false
+    testing.expect(t, state_matches("inspection_view_isometric", display))
 }
 
 // Consolidated compound predicates preserve acknowledgement and exact dust thresholds.
@@ -523,6 +547,32 @@ scenario_test_parse_arrival_style_actions :: proc(t: ^testing.T) {
     for source in invalid_sources {
         invalid: Program
         testing.expect_value(t, parse(source, &invalid), Parse_Error.Invalid_Command)
+    }
+}
+
+// Inspection-view scenario actions accept only the two display-owned endpoints.
+@(test)
+scenario_test_parse_inspection_view_actions :: proc(t: ^testing.T) {
+    program: Program
+    testing.expect_value(t, parse(
+        "{\"set_inspection_view\":\"top\"}\n" +
+        "{\"set_inspection_view\":\"isometric\"}\n", &program),
+        Parse_Error.None)
+    testing.expect_value(t, program.count, 2)
+    testing.expect_value(t, program.commands[0].kind, Command_Kind.Set_Inspection_View)
+    testing.expect_value(t, program.commands[0].inspection_view_target,
+        Inspection_View_Target.Top)
+    testing.expect_value(t, program.commands[1].inspection_view_target,
+        Inspection_View_Target.Isometric)
+    testing.expect(t, command_kind_ends_frame(program.commands[0].kind))
+    invalid := [?]string{
+        "{\"set_inspection_view\":\"Top\"}\n",
+        "{\"set_inspection_view\":\"tilted\"}\n",
+        "{\"set_inspection_view\":\"top\",\"shutdown\":true}\n",
+    }
+    for source in invalid {
+        rejected: Program
+        testing.expect_value(t, parse(source, &rejected), Parse_Error.Invalid_Command)
     }
 }
 

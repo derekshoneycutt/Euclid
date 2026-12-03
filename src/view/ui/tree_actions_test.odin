@@ -35,6 +35,43 @@ tree_actions_test_registry :: proc(
     ji^.selected_animation = &nodes[1]
 }
 
+// A failed dirty-note save must block placement selection without dropping the pending target.
+@(test)
+tree_selection_waits_for_failed_dirty_note_save :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    note := &state^.ui_runtime.library.collection_note
+    note^.dirty = true
+    note^.editing = true
+    note^.save_failed = true
+    note^.identity.entry_id[0] = 1
+
+    item: viewmodel.Ui_Tree_Item = {
+        selectable = true,
+    }
+    item.key[0] = 2
+    item.target_animation_id[0] = 3
+
+    admission := uilibrary.tree_request_placement_selection(state, &item)
+    testing.expect_value(t, admission, .Rejected)
+    testing.expect_value(t, note^.pending_selection_entry_id, item.key)
+    testing.expect(t, note^.dirty && note^.save_failed && note^.editing)
+}
+
+// A copied tree selection must not commit after its placement leaves the projection.
+@(test)
+tree_apply_inspection_selection_rejects_stale_placement :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    placement_id: uuid.Identifier
+    placement_id[0] = 1
+    animation_id: uuid.Identifier
+    animation_id[0] = 2
+
+    testing.expect(t, !uilibrary.tree_apply_inspection_selection(
+        state, placement_id, animation_id))
+}
+
 // tree_actions_test_semantic_frame commits one ordinary prepared frame and consumes commands.
 tree_actions_test_semantic_frame :: proc(
     t: ^testing.T,
@@ -97,6 +134,7 @@ tree_actions_test_fixture :: proc(
     nodes: ^[3]bridgemodel.Euclid_Julia_Animation_Interface) ->
         uilibrary.Tree_List_Params {
     tree_actions_test_registry(ji, nodes)
+    state^.julia_interface = ji
     set := &state^.preferences_runtime.collections_state
     collections.initialize(set)
     for index in 0..<len(nodes^) {

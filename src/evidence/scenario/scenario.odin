@@ -99,6 +99,7 @@ Command_Kind :: enum u8 {
     Set_View_Content,
     Set_View_Scroll,
     Set_Splitters,
+    Set_Inspection_View,
     Set_Library_Search,
     Apply_Library_Search_Suggestion,
     Clear_Library_Search,
@@ -342,6 +343,12 @@ View_Content_Mime :: enum u8 {
     Text_Latex,
 }
 
+// Supported endpoints of the debug inspection-view control.
+Inspection_View_Target :: enum u8 {
+    Isometric,
+    Top,
+}
+
 // Deterministic spatial layout used by one scenario dust emission.
 Dust_Distribution :: enum u8 {
     Point,
@@ -398,6 +405,7 @@ Command :: struct {
     kind: Command_Kind,
     text: Text,
     view_content_mime: View_Content_Mime,
+    inspection_view_target: Inspection_View_Target,
 
     // Optional produced alias and alias required by a later event wait.
     alias: Name,
@@ -635,6 +643,7 @@ Raw_Command :: struct {
     screenshot: string,
     start_gif: string,
     set_arrival_style: string,
+    set_inspection_view: string,
     set_exercise_header: string,
     activate_terminal_link: string,
     set_library_search: string,
@@ -1913,7 +1922,7 @@ runner_update_command :: proc(
          .Allocation_Checkpoint, .Shutdown, .Set_Setting,
          .Favorite_Control, .Library_Placement, .Type_Library_Name,
          .Type_Collection_Note,
-         .Set_Arrival_Style, .Set_Exercise_Header,
+         .Set_Arrival_Style, .Set_Inspection_View, .Set_Exercise_Header,
          .Hide_Exercise_Header, .Expand_Exercise_Header,
          .Set_Exercise_Header_Scroll, .Activate_Terminal_Link,
          .Builder_Pointer, .Builder_Control:
@@ -1978,7 +1987,8 @@ command_kind_ends_frame :: proc(kind: Command_Kind) -> bool {
          .Key, .Set_View_Content, .Set_Library_Search,
          .Apply_Library_Search_Suggestion, .Clear_Library_Search, .Emit_Dust,
         .Contact_Dust, .Kick_Dust, .Set_View_Scroll, .Set_Splitters,
-        .Favorite_Control, .Library_Placement, .Set_Arrival_Style, .Set_Setting,
+        .Favorite_Control, .Library_Placement, .Set_Arrival_Style,
+        .Set_Inspection_View, .Set_Setting,
         .Pause_Construction, .Resume_Construction, .Show_Completed,
         .Set_Exercise_Header, .Hide_Exercise_Header,
         .Expand_Exercise_Header, .Builder_Pointer, .Builder_Control:
@@ -2082,6 +2092,8 @@ raw_command_select :: proc(raw: Raw_Command, command: ^Command) -> int {
         raw.screenshot, .Request_Screenshot, command)
     selected += raw_text_command_select(raw.start_gif, .Start_Gif, command)
     selected += raw_arrival_style_command_select(raw.set_arrival_style, command)
+    selected += raw_inspection_view_command_select(
+        raw.set_inspection_view, command)
     selected += raw_text_command_select(
         raw.set_exercise_header, .Set_Exercise_Header, command)
     selected += raw_text_command_select(
@@ -2103,6 +2115,25 @@ raw_command_select :: proc(raw: Raw_Command, command: ^Command) -> int {
         selected += 1
     }
     return selected
+}
+
+// Select one supported inspection-view endpoint and reject unknown spellings.
+raw_inspection_view_command_select :: proc(
+    source: string, command: ^Command) -> int {
+    if len(source) == 0 {
+        return 0
+    }
+    command.kind = .Set_Inspection_View
+    command.text, _ = text_copy(source)
+    switch source {
+    case "isometric":
+        command.inspection_view_target = .Isometric
+    case "top":
+        command.inspection_view_target = .Top
+    case:
+        return 2
+    }
+    return 1
 }
 
 // Select event, predicate, and asynchronous history confirmation waits.
@@ -2377,7 +2408,7 @@ command_kind_allows_empty_text :: proc(kind: Command_Kind) -> bool {
          .Assert_Terminal_Contains, .Assert_Library_Search,
          .Checkpoint, .Allocation_Checkpoint,
          .Assert_Allocation_Baseline, .Favorite_Control, .Library_Placement,
-         .Assert_Favorites, .Set_Arrival_Style:
+         .Assert_Favorites, .Set_Arrival_Style, .Set_Inspection_View:
         return false
     }
     return false
@@ -2540,10 +2571,18 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
     switch name {
     case "dynview_enabled":
         return display.dynview_enabled
+    case "inspection_view_isometric":
+        return inspection_view_at_isometric_endpoint(display)
+    case "inspection_view_top":
+        return inspection_view_at_top_endpoint(display)
+    case "inspection_view_moving":
+        return display.inspection_view_moving
     case "gif_active":
         return display.gif_capture_active
     case "gif_idle":
         return !display.gif_capture_active
+    case "gif_armed":
+        return gif_capture_armed(display)
     case "png_saved":
         return png_capture_saved(display)
     case "png_saved_twice":
@@ -2669,6 +2708,23 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
     case:
         return presentation_effects_state_matches(name, display.presentation_effects)
     }
+}
+
+// Report whether the observed inspection pose has reached the isometric endpoint.
+inspection_view_at_isometric_endpoint :: #force_inline proc(
+    display: observe.Display) -> bool {
+    return display.inspection_view_progress <= 0
+}
+
+// Report whether the observed inspection pose has reached the top endpoint.
+inspection_view_at_top_endpoint :: #force_inline proc(
+    display: observe.Display) -> bool {
+    return display.inspection_view_progress >= 1
+}
+
+// Report whether the current scenario sees a GIF armed but not yet recording.
+gif_capture_armed :: #force_inline proc(display: observe.Display) -> bool {
+    return display.gif_capture_phase == .Armed
 }
 
 // A clean active note is ready, out of edit mode, and fully durable.

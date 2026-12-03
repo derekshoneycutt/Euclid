@@ -669,7 +669,9 @@ trochoid_tool_always_draws_below_compass :: proc(t: ^testing.T) {
 //   Verify the orthonormal view transform maps its basis and preserves length.
 @(test)
 tool_brush_light_to_view_preserves_basis_and_length :: proc(t: ^testing.T) {
-    right_view := tool_brush_light_to_view(STROKE3D_VIEW_RIGHT)
+    right_view := tool_brush_light_to_view(
+        STROKE3D_VIEW_RIGHT, STROKE3D_VIEW_RIGHT,
+        STROKE3D_VIEW_UP, STROKE3D_VIEW_FORWARD)
     testing.expectf(t, math.abs(right_view.x - 1.0) <= TOOL_BRUSH_TEST_EPSILON,
         "view-right x | expected=1 got=%v", right_view.x)
     testing.expectf(t, math.abs(right_view.y) <= TOOL_BRUSH_TEST_EPSILON,
@@ -678,10 +680,20 @@ tool_brush_light_to_view_preserves_basis_and_length :: proc(t: ^testing.T) {
         "view-right z | expected=0 got=%v", right_view.z)
 
     direction := linalg.normalize(geometry.Vector3{1, 2, 3})
-    direction_view := tool_brush_light_to_view(direction)
+    direction_view := tool_brush_light_to_view(
+        direction, STROKE3D_VIEW_RIGHT, STROKE3D_VIEW_UP,
+        STROKE3D_VIEW_FORWARD)
     testing.expectf(t,
         math.abs(linalg.length(direction_view) - 1.0) <= TOOL_BRUSH_TEST_EPSILON,
         "view transform length | expected=1 got=%v", linalg.length(direction_view))
+
+    top_right: geometry.Vector3 = {1, 0, 0}
+    top_up: geometry.Vector3 = {0, 1, 0}
+    top_forward: geometry.Vector3 = {0, 0, 1}
+    top_light := tool_brush_light_to_view(
+        top_forward, top_right, top_up, top_forward)
+    testing.expect_value(t, top_light, geometry.Vector3{0, 0, 1})
+    testing.expect_value(t, tool_brush_view_depth(top_forward, top_forward), f32(1))
 }
 
 
@@ -691,7 +703,9 @@ tool_brush_view_depth_uses_larger_as_closer :: proc(t: ^testing.T) {
     origin: geometry.Vector3 = {}
     closer := STROKE3D_VIEW_FORWARD
 
-    testing.expect(t, tool_brush_view_depth(closer) > tool_brush_view_depth(origin))
+    testing.expect(t,
+        tool_brush_view_depth(closer, STROKE3D_VIEW_FORWARD) >
+            tool_brush_view_depth(origin, STROKE3D_VIEW_FORWARD))
     old_origin_depth := origin.x + origin.y - origin.z
     old_closer_depth := closer.x + closer.y - closer.z
     testing.expect(t, old_closer_depth < old_origin_depth)

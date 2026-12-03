@@ -313,8 +313,9 @@ resolve_animation_authored_ink :: proc(
 
 
 //   Return canonical view depth, with larger values closer to the camera.
-tool_brush_view_depth :: #force_inline proc(point: geometry.Vector3) -> f32 {
-    return linalg.dot(point, STROKE3D_VIEW_FORWARD)
+tool_brush_view_depth :: #force_inline proc(
+    point, view_forward: geometry.Vector3) -> f32 {
+    return linalg.dot(point, view_forward)
 }
 
 //   Build projected and view-space metadata for one world-space tool segment.
@@ -325,14 +326,16 @@ make_tool_brush_occluder :: #force_inline proc(
     direction := p1 - p0
     tangent: geometry.Vector3 = {}
     if linalg.dot(direction, direction) > 0.00000001 {
-        tangent = linalg.normalize(tool_brush_light_to_view(direction))
+        tangent = linalg.normalize(tool_brush_light_to_view(
+            direction, state^.iso_scale.view_right,
+            state^.iso_scale.view_up, state^.iso_scale.view_forward))
     }
     return Tool_Brush_Occluder{
         p0 = projection.iso_to_cartesian(p0, state^.iso_scale),
         p1 = projection.iso_to_cartesian(p1, state^.iso_scale),
         thickness = thickness,
-        depth0 = tool_brush_view_depth(p0),
-        depth1 = tool_brush_view_depth(p1),
+        depth0 = tool_brush_view_depth(p0, state^.iso_scale.view_forward),
+        depth1 = tool_brush_view_depth(p1, state^.iso_scale.view_forward),
         tangent = tangent,
     }
 }
@@ -565,7 +568,9 @@ encoded_stroke_fragment_uniforms :: proc(
     scale_y := f32(encoder^.physical_extent.y) / encoder^.logical_extent.y
     average_scale := (scale_x + scale_y) * 0.5
     light := linalg.normalize(-state^.iso_scale.main_light_dir)
-    light = tool_brush_light_to_view(light)
+    light = tool_brush_light_to_view(
+        light, state^.iso_scale.view_right,
+        state^.iso_scale.view_up, state^.iso_scale.view_forward)
     material := STROKE3D_TITANIUM_MATERIAL
     return {
         light_direction_view = {light.x, light.y, light.z},
@@ -797,11 +802,14 @@ build_trochoid_tool_ring_samples :: proc(
         tangent /= tangent_length
         perpendicular: geometry.Vector2 = {-tangent.y, tangent.x}
         samples^.tangents_view[index] =
-            linalg.normalize(tool_brush_light_to_view(tangent3d))
+            linalg.normalize(tool_brush_light_to_view(
+                tangent3d, state^.iso_scale.view_right,
+                state^.iso_scale.view_up, state^.iso_scale.view_forward))
         samples^.left[index] = projected - perpendicular * coverage_radius
         samples^.right[index] = projected + perpendicular * coverage_radius
         samples^.auxiliary[index] = geometry.Vector2{
-            tool_brush_view_depth(center3d), parameter}
+            tool_brush_view_depth(
+                center3d, state^.iso_scale.view_forward), parameter}
     }
     return true
 }
@@ -812,7 +820,8 @@ build_trochoid_tool_ring_samples :: proc(
 //   - Uses projected hinge winding as primary rule.
 //   - Falls back to world-depth ordering near collinear poses.
 compass_draw_joint1_leg_last :: #force_inline proc(
-    comp: ^shapemodel.Shapes_Compass_Draw, c0, c1, c2: geometry.Vector2) -> bool {
+    comp: ^shapemodel.Shapes_Compass_Draw, c0, c1, c2: geometry.Vector2,
+    view_forward: geometry.Vector3) -> bool {
     v01 := c0 - c1
     v21 := c2 - c1
     hinge_cross := v01.x * v21.y - v01.y * v21.x
@@ -823,8 +832,8 @@ compass_draw_joint1_leg_last :: #force_inline proc(
 
     mid1 := (comp^.joint1 + comp^.pivot) * 0.5
     mid2 := (comp^.joint2 + comp^.pivot) * 0.5
-    depth1 := mid1.x + mid1.y - mid1.z
-    depth2 := mid2.x + mid2.y - mid2.z
+    depth1 := linalg.dot(mid1, view_forward)
+    depth2 := linalg.dot(mid2, view_forward)
 
     if depth1 > depth2 + COMPASS_DEPTH_TIE_EPSILON {
         return true
@@ -842,11 +851,11 @@ compass_draw_joint1_leg_last :: #force_inline proc(
 // Returns:
 //   - direction: Light direction expressed as view right, up, and forward components.
 tool_brush_light_to_view :: #force_inline proc(
-    light: geometry.Vector3) -> geometry.Vector3 {
+    light, view_right, view_up, view_forward: geometry.Vector3) -> geometry.Vector3 {
     return {
-        linalg.dot(light, STROKE3D_VIEW_RIGHT),
-        linalg.dot(light, STROKE3D_VIEW_UP),
-        linalg.dot(light, STROKE3D_VIEW_FORWARD),
+        linalg.dot(light, view_right),
+        linalg.dot(light, view_up),
+        linalg.dot(light, view_forward),
     }
 }
 
@@ -1111,11 +1120,11 @@ build_projected_curve_visible_runs :: proc(input: Curve_Visible_Run_Input,
 
 // curve_reduction_budget selects one stable logical-pixel quality tier.
 curve_reduction_budget :: #force_inline proc(
-    half_scale: f32) -> Curve_Reduction_Budget {
-    if half_scale < 240 {
+    projection_size: f32) -> Curve_Reduction_Budget {
+    if projection_size < 240 {
         return {0.20, 0.12, COLORED_STROKE_MITER_LIMIT}
     }
-    if half_scale < 480 {
+    if projection_size < 480 {
         return {0.30, 0.18, COLORED_STROKE_MITER_LIMIT}
     }
     return {0.40, 0.24, COLORED_STROKE_MITER_LIMIT}
@@ -2032,7 +2041,7 @@ draw_encoded_cached_curve :: proc(
         curve^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
     reduction := reduce_projected_curve_visible_runs(buffers, result, brush_size,
-        curve_reduction_budget(state^.iso_scale.half_scale))
+        curve_reduction_budget(state^.iso_scale.effective_projection_size))
     if !reduction.ok {
         return
     }
@@ -2206,7 +2215,7 @@ draw_encoded_cached_curve_shadow :: proc(
         state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
     reduction := reduce_projected_curve_visible_runs(buffers, result, thickness,
-        curve_reduction_budget(state^.iso_scale.half_scale))
+        curve_reduction_budget(state^.iso_scale.effective_projection_size))
     if !reduction.ok {
         return
     }
@@ -2336,8 +2345,9 @@ compass_top_circle_basis :: proc(
 
 //   Return the normalized arc extent occupied by one welded attachment.
 compass_arc_attachment_extent :: #force_inline proc(
-    brush_size, arc_radius, sweep, half_scale: f32) -> f32 {
-    arc_length_pixels := math.abs(sweep) * arc_radius * math.max(half_scale, 0.0001)
+    brush_size, arc_radius, sweep, projection_size: f32) -> f32 {
+    arc_length_pixels := math.abs(sweep) * arc_radius *
+        math.max(projection_size, 0.0001)
     return math.clamp(brush_size * 1.5 / math.max(arc_length_pixels, brush_size),
         1.0 / f32(COMPASS_TOPCIRCLE_SEGMENTS), 0.18)
 }
@@ -2372,11 +2382,14 @@ build_compass_arc_samples :: proc(
         tangent /= tangent_length
         perpendicular: geometry.Vector2 = {-tangent.y, tangent.x}
         samples^.tangents_view[i] =
-            linalg.normalize(tool_brush_light_to_view(tangent3d))
+            linalg.normalize(tool_brush_light_to_view(
+                tangent3d, draw.state^.iso_scale.view_right,
+                draw.state^.iso_scale.view_up, draw.state^.iso_scale.view_forward))
         samples^.left[i] = projected - perpendicular * coverage_radius
         samples^.right[i] = projected + perpendicular * coverage_radius
         samples^.auxiliary[i] = geometry.Vector2{
-            tool_brush_view_depth(center3d),
+            tool_brush_view_depth(
+                center3d, draw.state^.iso_scale.view_forward),
             parameter,
         }
     }

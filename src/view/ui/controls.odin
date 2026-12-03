@@ -65,6 +65,8 @@ prepare_ui_static_interaction :: proc(
                 state^.julia_interface),
             membership = uianimation.animation_favorite_eligible(
                 state.julia_interface) && uioverlay.membership_available(state),
+            inspection_view =
+                uianimation.animation_inspection_view_status(state).visible,
             exercise_header_visible = header_visible,
             exercise_header = header_layout,
             exercise_header_scroll_dragging =

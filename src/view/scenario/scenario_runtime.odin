@@ -45,6 +45,7 @@ import uianimation "../ui/animation"
 import viewsharing "../sharing"
 import exerciseheader "../../core/exercise_header"
 import math "core:math"
+import inspectionview "../inspection"
 
 // Allow only subpixel-scale float error from board-coordinate projection.
 SCENARIO_BUILDER_POSITION_TOLERANCE :: f32(0.00001)
@@ -475,8 +476,11 @@ scenario_issue_julia_action :: proc(
     state := runtime.state
     #partial switch command.kind {
     case .Reset_Animation:
-        state.julia_interface.pending_animation_reset = true
-        return true, true
+        state.ui_runtime.playback.completion_failed = false
+        uianimation.apply_animation_control_hit(state, {
+            refresh_requested = true,
+        })
+        return true, !state.ui_runtime.playback.completion_failed
     case .Select_Animation:
         return true, scenario_select_animation(state, command, identity)
     case .Reload_Runtime:
@@ -563,11 +567,13 @@ scenario_issue_transport_action :: proc(
     #partial switch command.kind {
     case .Pause_Construction, .Resume_Construction:
         paused := command.kind == .Pause_Construction
+        playback^.completion_failed = false
         if playback^.construction_paused != paused {
             uianimation.apply_animation_control_hit(state, {
                 toggle_pause_requested = true,
             })
         }
+        return true, !playback^.completion_failed
     case .Show_Completed:
         if !playback^.construction_paused || playback^.completed ||
             playback^.completion_requested {
@@ -687,6 +693,9 @@ scenario_issue_owner_action :: proc(
     #partial switch command.kind {
     case .Set_Arrival_Style:
         return true, scenario_issue_arrival_style_action(runtime, command)
+    case .Set_Inspection_View:
+        return true, inspectionview.inspection_view_request(
+            runtime.state, command.inspection_view_target == .Top)
     case .Checkpoint:
         return true, scenario_issue_checkpoint_action(runtime.state, identity)
     case .Shutdown:

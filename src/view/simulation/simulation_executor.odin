@@ -157,7 +157,8 @@ build_shape_cache_task :: proc(
     payload: rawptr, _: taskpool.Task_Cancellation_Token) -> taskpool.Task_Result {
     data := cast(^core.Frame_Preparation_Task_Data)payload
     shapes.build_shape_world_draw_cache(
-        &data^.state^.shape_world, data^.interpolation_alpha)
+        &data^.state^.shape_world, data^.interpolation_alpha,
+        data^.view_forward)
     _ = evidence_session.session_record(
         &data^.state^.evidence_session, &data^.evidence_ring, {
             lane = .Presentation,
@@ -495,6 +496,7 @@ run_parallel_frame_preparation_after_ui :: proc(
     assert(state != nil && state^.simulation_executor != nil)
     executor := state^.simulation_executor
     executor^.shape_cache_task.interpolation_alpha = alpha
+    executor^.shape_cache_task.view_forward = state^.iso_scale.view_forward
     fence, initialized := taskpool.task_fence_begin(&executor^.pool)
     assert(initialized)
     submit_simulation_task(executor, &fence, build_shape_cache_task,

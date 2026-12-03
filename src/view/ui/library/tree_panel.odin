@@ -1,6 +1,7 @@
 package uilibrary
 
 import native "../../native"
+import julia "../../../bridge/host"
 import bridgemodel "../../../bridge/model"
 import core "../../../core"
 import geometry "../../../core/geometry"
@@ -1224,21 +1225,6 @@ tree_placement_press_id :: #force_inline proc(
     return int(uintptr(item) & uintptr(0x7fffffff))
 }
 
-//   Mark one animation selected and clear selection on others.
-set_selected_animation :: proc(
-    ji: ^bridgemodel.Euclid_Julia_Interface,
-    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) {
-
-    if ji == nil || selected == nil {
-        return
-    }
-
-    for node := ji.animation_head; node != nil; node = node.next_in_registry {
-        node.is_selected = (node == selected)
-    }
-    ji.selected_animation = selected
-}
-
 //   Count visible rows recursively with recursion guard limit.
 count_visible_tree_rows_limited :: proc(
     ji: ^bridgemodel.Euclid_Julia_Interface,
@@ -1646,21 +1632,147 @@ tree_apply_structure_command :: proc(
 
 // Select one placement while resolving playback only through its canonical target.
 tree_select_item :: proc(params: Tree_List_Params, item: ^viewmodel.Ui_Tree_Item) {
+    if params.general_state == nil {
+        params.ui_runtime^.library.tree.selected_item_id = item^.key
+        target := tree_find_stable_id(params.ji, item^.target_animation_id)
+        if target != nil {
+            set_selected_animation(params.ji, target)
+            params.ui_runtime^.presentation.text_scroll_y = 0
+        }
+        return
+    }
     draft := &params.ui_runtime^.library.entry_name
     if draft^.active && draft^.entry_id != item^.key &&
         !library_entry_name_flush(params.general_state, draft^.entry_id) {
         return
     }
-    if !tree_collection_note_select(params.general_state, item^.key) {
+    admission := tree_request_placement_selection(params.general_state, item)
+    if admission == .Apply {
+        tree_actions_reconcile(params)
+    }
+}
+
+// Route one placement selection without replacing display state during automatic return.
+tree_request_placement_selection :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item,
+    reconcile_actions := false) -> viewmodel.Ui_Inspection_View_Admission {
+    if state == nil || item == nil {
+        return .Rejected
+    }
+    if item^.target_animation_id == (uuid.Identifier{}) {
+        if !tree_collection_note_select(state, item^.key) {
+            return .Rejected
+        }
+        tree_commit_placement_selection(state, item, reconcile_actions)
+        return .Apply
+    }
+    return tree_request_animation_placement_selection(
+        state, item, reconcile_actions)
+}
+
+// Resolve and admit one animation placement after note and entry-name guards.
+tree_request_animation_placement_selection :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item,
+    reconcile_actions: bool) -> viewmodel.Ui_Inspection_View_Admission {
+    if !item^.selectable {
+        return .Rejected
+    }
+    draft := &state^.ui_runtime.library.entry_name
+    if draft^.active && draft^.entry_id != item^.key &&
+        !library_entry_name_flush(state, draft^.entry_id) {
+        return .Rejected
+    }
+    if !tree_collection_note_prepare_selection(state, item^.key) {
+        return .Rejected
+    }
+    target := tree_find_stable_id(state^.julia_interface, item^.target_animation_id)
+    if target == nil {
+        log.warn("library_tree_selection_destination_stale")
+        return .Rejected
+    }
+    immediate := viewmodel.inspection_view_return_ready(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale)
+    if immediate && !tree_collection_note_select(state, item^.key) {
+        return .Rejected
+    }
+    admission := julia.request_animation_selection(state, target, item^.key)
+    if admission == .Apply {
+        tree_commit_placement_selection(state, item, reconcile_actions)
+    }
+    return admission
+}
+
+// Mark one canonical animation selected and clear selection on other registry nodes.
+set_selected_animation :: proc(
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) {
+    if ji == nil || selected == nil {
         return
     }
-    params.ui_runtime^.library.tree.selected_item_id = item^.key
-    tree_actions_reconcile(params)
-    target := tree_find_stable_id(params.ji, item^.target_animation_id)
-    if target != nil {
-        set_selected_animation(params.ji, target)
-        params.ui_runtime^.presentation.text_scroll_y = 0
+    for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
+        node^.is_selected = node == selected
     }
+    ji^.selected_animation = selected
+}
+
+// Revalidate and commit a placement after its copied continuation returns.
+tree_apply_inspection_selection :: proc(
+    state: ^core.Euclid_General_State,
+    placement_id, animation_id: uuid.Identifier) -> bool {
+    if state == nil {
+        return false
+    }
+    index := tree_projection_find(
+        &state^.ui_runtime.library.tree.projection, placement_id)
+    if index == TREE_NO_ITEM {
+        log.warn("library_tree_inspection_placement_stale")
+        return false
+    }
+    item := state^.ui_runtime.library.tree.projection.items[index]
+    if !item^.selectable || item^.target_animation_id != animation_id {
+        log.warn("library_tree_inspection_destination_changed")
+        return false
+    }
+    return tree_request_placement_selection(state, item, true) == .Apply
+}
+
+// Apply tree-only presentation state after the canonical animation selection commits.
+tree_commit_placement_selection :: proc(
+    state: ^core.Euclid_General_State, item: ^viewmodel.Ui_Tree_Item,
+    reconcile_actions: bool) {
+    runtime := &state^.ui_runtime
+    previous := runtime^.library.tree.selected_item_id
+    runtime^.library.tree.selected_item_id = item^.key
+    if reconcile_actions && previous != item^.key {
+        if runtime^.library.actions.drawer.entry_id != (uuid.Identifier{}) &&
+           runtime^.library.actions.drawer.entry_id != item^.key {
+            _ = tree_actions_close_context(runtime, state)
+        }
+        tree_actions_repair_context_focus(runtime)
+    }
+    runtime^.presentation.text_scroll_y = 0
+    runtime^.presentation.scroll_dragging = false
+    runtime^.presentation.scroll_drag_off = 0
+}
+
+// Check note durability before a placement can replace the selected animation.
+tree_collection_note_prepare_selection :: proc(
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier) -> bool {
+    if state == nil {
+        return true
+    }
+    note := &state^.ui_runtime.library.collection_note
+    if !note^.dirty || note^.identity.entry_id == entry_id {
+        return true
+    }
+    note^.pending_selection_entry_id = entry_id
+    note^.pending_selection_revision = note^.revision
+    note^.leave_editing_after_save = true
+    note^.debounce_remaining_seconds = 0
+    _ = library_collection_note_done(state)
+    return false
 }
 
 // Load only an eligible selected placement and retain a dirty owner on failure.
@@ -1669,13 +1781,7 @@ tree_collection_note_select :: proc(
     if state == nil {
         return true
     }
-    note := &state^.ui_runtime.library.collection_note
-    if note^.dirty && note^.identity.entry_id != entry_id {
-        note^.pending_selection_entry_id = entry_id
-        note^.pending_selection_revision = note^.revision
-        note^.leave_editing_after_save = true
-        note^.debounce_remaining_seconds = 0
-        _ = library_collection_note_done(state)
+    if !tree_collection_note_prepare_selection(state, entry_id) {
         return false
     }
     set := &state^.preferences_runtime.collections_state
@@ -1723,12 +1829,9 @@ tree_collection_note_apply_pending_selection :: proc(
     }
     note^.pending_selection_entry_id = {}
     note^.pending_selection_revision = 0
-    state^.ui_runtime.library.tree.selected_item_id = item^.key
-    state^.ui_runtime.library.actions.drawer = {}
-    tree_actions_repair_context_focus(&state^.ui_runtime)
-    set_selected_animation(state^.julia_interface, target)
-    state^.ui_runtime.presentation.text_scroll_y = 0
-    _ = tree_collection_note_select(state, item^.key)
+    if tree_request_placement_selection(state, item, true) == .Rejected {
+        log.warn("collection_note_deferred_selection_rejected")
+    }
 }
 
 // Apply one addressed command without conflating placement selection and playback.
@@ -1756,7 +1859,7 @@ tree_apply_semantic_command :: proc(
         return active
     }
     if command.kind == .Select && active^.selectable &&
-        !tree_collection_note_select(params.general_state, active^.key) {
+        !tree_collection_note_prepare_selection(params.general_state, active^.key) {
         return active
     }
     target = tree_apply_structure_command(params, target, command.kind)
@@ -2102,24 +2205,20 @@ apply_pending_tree_reveal :: proc(
 
 //   Apply selection/expand hits and sync related UI state.
 apply_tree_hit :: proc(
-    ji: ^bridgemodel.Euclid_Julia_Interface,
-    ui_runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    params: Tree_List_Params,
     hit: Tree_Hit) {
 
     if hit.toggled_node != nil {
         hit.toggled_node.expanded = !hit.toggled_node.expanded
-        tree_set_active_item(ui_runtime, hit.toggled_node, false)
+        tree_set_active_item(params.ui_runtime, hit.toggled_node, false)
     }
     if hit.selected_node != nil {
-        ui_runtime^.library.tree.selected_item_id = hit.selected_node^.key
-        target := tree_find_stable_id(ji, hit.selected_node^.target_animation_id)
-        if target != nil {
-            set_selected_animation(ji, target)
-            ui_runtime^.presentation.text_scroll_y = 0
-            ui_runtime^.presentation.scroll_dragging = false
-            ui_runtime^.presentation.scroll_drag_off = 0
+        admission := tree_request_placement_selection(
+            params.general_state, hit.selected_node)
+        if admission == .Apply {
+            tree_actions_reconcile(params)
         }
-        tree_set_active_item(ui_runtime, hit.selected_node, false)
+        tree_set_active_item(params.ui_runtime, hit.selected_node, false)
     }
 }
 
@@ -2220,14 +2319,15 @@ finish_tree_interaction :: proc(
     gated_hit := hit
     tree_entry_name_gate_hit(params, &gated_hit)
     if gated_hit.selected_node != nil &&
-        !tree_collection_note_select(params.general_state, gated_hit.selected_node^.key) {
+        !tree_collection_note_prepare_selection(
+            params.general_state, gated_hit.selected_node^.key) {
         gated_hit.selected_node = nil
     }
     if gated_hit.toggled_node != nil {
         tree_motion_anchor(params, gated_hit.toggled_node, &prepared^.layout)
     }
 
-    apply_tree_hit(params.ji, params.ui_runtime, gated_hit)
+    apply_tree_hit(params, gated_hit)
     gated_hit = tree_actions_apply_hit(params, gated_hit, prepared)
     tree_refresh_hit_preparation(params, gated_hit, prepared)
     active := tree_resolve_active_node(params)

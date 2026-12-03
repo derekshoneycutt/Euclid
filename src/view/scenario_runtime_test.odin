@@ -28,6 +28,7 @@ import uilibrary "ui/library"
 import uisemantics "ui/semantics"
 import viewscenario "scenario"
 import viewsimulation "simulation"
+import inspectionview "inspection"
 import uiaccordion "ui/layout/accordion"
 
 // Prepare one minimal indexed tree node for scenario rejection fixtures.
@@ -708,6 +709,35 @@ scenario_runtime_animation_pause_uses_display_owned_state :: proc(t: ^testing.T)
         &runtime, &resume, &identity)
     testing.expect(t, handled && accepted)
     testing.expect(t, !state^.ui_runtime.playback.animation_policy_paused)
+}
+
+// Inspection-view scenario requests use the production completion admission gate.
+@(test)
+scenario_runtime_inspection_view_requires_completed_paused_figure :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.ui_runtime.preferences.values.interface.enable_particle_effects = true
+    state^.ui_runtime.playback.construction_paused = true
+    state^.ui_runtime.playback.completed = true
+    runtime: viewscenario.Scenario_Runtime = {
+        state = state,
+    }
+    identity: evidence_trace.Identity
+    request: scenario.Command = {
+        kind = .Set_Inspection_View,
+        inspection_view_target = .Top,
+    }
+    handled, accepted := viewscenario.scenario_issue_display_action(
+        &runtime, &request, &identity)
+    testing.expect(t, handled && accepted)
+    testing.expect(t, state^.ui_runtime.inspection_view.control_request_pending)
+    inspectionview.inspection_view_update(state, 0.05)
+    testing.expect(t, state^.iso_scale.view_transition_active)
+
+    state^.ui_runtime.playback.completed = false
+    _, accepted = viewscenario.scenario_issue_display_action(
+        &runtime, &request, &identity)
+    testing.expect(t, !accepted)
 }
 
 // Verify emit_dust queues one bounded worker request with scenario correlation.

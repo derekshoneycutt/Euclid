@@ -21,6 +21,7 @@ import log "core:log"
 import time "core:time"
 import projection "../../view/world/projection"
 import capturemodel "../../view/capture/model"
+import viewmodel "../../view/ui/model"
 
 Animation_Lifecycle_Transition :: struct {
     selecting: bool,
@@ -40,6 +41,12 @@ Animation_Lifecycle_Transition :: struct {
 //   - Julia exceptions are logged and ignored for this step.
 schedule_animation_tick :: proc(state: ^core.Euclid_General_State, dt: f32) {
     advance_animation_reset_cooldown(state, dt)
+    if viewmodel.inspection_view_construction_blocked(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale) {
+        clear_animation_accumulated_time(state^.julia_runtime_service)
+        audio.set_drawing_activity(&state^.chalk_audio, false)
+        return
+    }
     if state^.julia_interface^.pending_animation_reset &&
         state^.julia_interface^.animation_reset_cooldown_remaining > 0 {
         return
@@ -634,17 +641,33 @@ advance_animation_reset_cooldown :: proc(state: ^core.Euclid_General_State, dt: 
 //   Return whether rare lifecycle work must quiesce asynchronous ticks.
 animation_lifecycle_update_needed :: proc(state: ^core.Euclid_General_State) -> bool {
     ji := state^.julia_interface
+    needed := false
     if ji^.selected_animation != ji^.current_animation {
-        return true
+        needed = true
     }
     if ji^.pending_animation_reset && ji^.animation_reset_cooldown_remaining <= 0 {
-        return true
+        needed = true
     }
     if state^.julia_runtime_service != nil &&
         state^.julia_runtime_service^.reload_requested {
-        return true
+        needed = true
     }
-    return animation_reload_update_needed(state)
+    needed = needed || animation_reload_update_needed(state)
+    return needed && viewmodel.inspection_view_return_ready(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale)
+}
+
+// Report lifecycle intent even when the display pose temporarily gates its commit.
+animation_lifecycle_work_pending :: proc(state: ^core.Euclid_General_State) -> bool {
+    if state == nil || state^.julia_interface == nil {
+        return false
+    }
+    ji := state^.julia_interface
+    return ji^.selected_animation != ji^.current_animation ||
+        ji^.pending_animation_reset ||
+        state^.julia_runtime_service != nil &&
+            state^.julia_runtime_service^.reload_requested ||
+        animation_reload_update_needed(state)
 }
 
 //   Read the current animation generation from the runtime service (0 when absent).

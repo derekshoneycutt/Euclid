@@ -198,6 +198,167 @@ animation_controls_exclude_ineligible_favorite_targets :: proc(t: ^testing.T) {
     testing.expect(t, !uianimation.animation_favorite_eligible(&ji))
 }
 
+// Expose the persistent view action only for a committed, paused completed figure.
+@(test)
+animation_controls_inspection_view_eligibility_and_geometry :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    state^.ui_runtime.playback.construction_paused = true
+    before := uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, !before.inspection_view_status.visible)
+
+    state^.ui_runtime.playback.completed = true
+    prepared := uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, prepared.inspection_view_status.visible)
+    testing.expect(t, prepared.inspection_view_status.enabled)
+    testing.expect_value(t, prepared.slots.inspection_view.x, prepared.slots.eye.x)
+    testing.expect(t,
+        prepared.slots.inspection_view.y > prepared.slots.eye.y +
+            prepared.slots.eye.height)
+    testing.expect_value(t, prepared.inspection_view.control_geometry.bounds,
+        prepared.slots.inspection_view)
+}
+
+// Keyboard activation queues the inspection owner request.
+@(test)
+animation_controls_inspection_view_semantics_and_activation :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    state^.ui_runtime.playback.construction_paused = true
+    state^.ui_runtime.playback.completed = true
+    focus := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(focus, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(focus)
+    state^.ui_runtime.semantic_focus = focus
+    id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID)
+
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    testing.expect_value(t, uisemantics.semantic_publish(focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    index := uisemantics.semantic_node_index(
+        uisemantics.semantic_snapshot(focus), id)
+    testing.expect(t, index >= 0)
+    node := uisemantics.semantic_snapshot(focus)^.nodes[index]
+    testing.expect(t, .Focusable in node.states && .Tab_Stop in node.states)
+    testing.expect(t, .Activate in node.actions)
+    testing.expect_value(t, node.traversal_order, u32(8))
+
+    testing.expect(t, uisemantics.semantic_append_command(focus, {
+        target = id,
+        kind = .Activate,
+    }))
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, state^.ui_runtime.inspection_view.control_request_pending)
+    testing.expect(t, state^.ui_runtime.inspection_view.control_request_top)
+}
+
+// Capture locks keep the control visible but reject activation and tab traversal.
+@(test)
+animation_controls_inspection_view_capture_lock :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    state^.ui_runtime.playback.construction_paused = true
+    state^.ui_runtime.playback.completed = true
+    state^.png_capture_status.phase = .Pending
+    focus := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(focus, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(focus)
+    state^.ui_runtime.semantic_focus = focus
+
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    testing.expect_value(t, uisemantics.semantic_publish(focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID)
+    index := uisemantics.semantic_node_index(
+        uisemantics.semantic_snapshot(focus), id)
+    testing.expect(t, index >= 0)
+    node := uisemantics.semantic_snapshot(focus)^.nodes[index]
+    testing.expect(t, .Visible in node.states && .Focusable in node.states)
+    testing.expect(t, .Enabled not_in node.states && .Tab_Stop in node.states)
+    testing.expect(t, !uisemantics.semantic_node_is_tab_stop(node))
+
+    testing.expect(t, uisemantics.semantic_append_command(focus, {
+        target = id,
+        kind = .Activate,
+    }))
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, !state^.ui_runtime.inspection_view.control_request_pending)
+}
+
+// Eligibility loss releases view-control press, tooltip, and logical focus.
+@(test)
+animation_controls_inspection_view_retires_stale_ownership :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    state^.ui_runtime.playback.construction_paused = true
+    state^.ui_runtime.playback.completed = true
+    focus := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(focus, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(focus)
+    state^.ui_runtime.semantic_focus = focus
+    view_id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID)
+    eye_id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_VISIBILITY_BUTTON_ID)
+    focus.logical_focus = view_id
+    state^.ui_runtime.input.press_owner = {
+        active = true,
+        kind = .Icon_Button,
+        id = uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID,
+    }
+    state^.ui_runtime.tooltip.visible = true
+    state^.ui_runtime.tooltip.shown.owner = view_id
+
+    state^.ui_runtime.playback.completed = false
+    _ = uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, !state^.ui_runtime.input.press_owner.active)
+    testing.expect(t, !state^.ui_runtime.tooltip.visible)
+    testing.expect_value(t, focus.logical_focus, eye_id)
+}
+
+// The control outline interpolates between the isometric diamond and top-view square.
+@(test)
+animation_inspection_view_glyph_morphs_between_projection_endpoints :: proc(
+    t: ^testing.T) {
+    rectangle: geometry.Rectangle = {10, 20, 40, 40}
+    diamond := uianimation.animation_inspection_view_glyph_points(rectangle, 0)
+    square := uianimation.animation_inspection_view_glyph_points(rectangle, 1)
+    testing.expect_value(t, diamond[0].x, f32(30))
+    testing.expect_value(t, diamond[0].y,
+        rectangle.y + rectangle.height * 0.5 - rectangle.height * 0.28)
+    testing.expect_value(t, square[0].x, f32(18.8))
+    testing.expect_value(t, square[0].y,
+        rectangle.y + rectangle.height * 0.5 - rectangle.height * 0.28)
+    testing.expect_value(t, square[2].x, f32(41.2))
+    testing.expect_value(t, square[2].y, f32(51.2))
+}
+
 // Favorites publishes bounds and clipping from its right-side box rather than transport.
 @(test)
 animation_controls_favorite_semantics_use_separate_panel :: proc(t: ^testing.T) {

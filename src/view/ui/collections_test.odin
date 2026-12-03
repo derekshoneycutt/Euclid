@@ -51,6 +51,7 @@ tree_collections_fixture :: proc(
     nodes: ^[3]bridgemodel.Euclid_Julia_Animation_Interface) ->
         uilibrary.Tree_List_Params {
     tree_actions_test_registry(ji, nodes)
+    state^.julia_interface = ji
     testing.expect(t,
         collections.initialize(&state^.preferences_runtime.collections_state))
     state^.ui_runtime.semantic_focus = &state^.semantic_focus

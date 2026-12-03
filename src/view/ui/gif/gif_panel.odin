@@ -2,6 +2,7 @@ package uigif
 
 import uilayout "../layout"
 import native "../../native"
+
 import core "../../../core"
 import contentdata "../../../core/content"
 import geometry "../../../core/geometry"
@@ -17,6 +18,7 @@ import uisemantics "../semantics"
 import uisettings "../settings"
 import sharinglayout "../layout/sharing"
 
+GIF_SAVE_BUTTON_ID :: 3001
 GIF_PATH_INPUT_BOX_ID :: 6205
 GIF_PATH_LABEL_WIDTH :: f32(42)
 GIF_PATH_INPUT_HEIGHT :: f32(24)
@@ -420,7 +422,7 @@ gif_save_button_params :: proc(
     row_y: f32) -> uiwidgets.Text_Button_Params {
     phase := ctx.gif_capture_status.gif_capture_phase
     return {
-        id = 3001,
+        id = GIF_SAVE_BUTTON_ID,
         rect = {
             ctx.panel.x + theme.ui_control_size_metric(
                 theme.SETTINGS_PANEL_INSET,
@@ -443,7 +445,7 @@ gif_save_button_params :: proc(
         semantics = {
             publish = true,
             focus = ctx.ui_runtime.semantic_focus,
-            id = uisemantics.semantic_control_id(.Gif_Control, 3001),
+            id = uisemantics.semantic_control_id(.Gif_Control, GIF_SAVE_BUTTON_ID),
             role = .Button,
             states = uiwidgets.button_semantic_states(
                 gif_capture_button_enabled(phase)),

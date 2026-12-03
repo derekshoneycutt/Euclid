@@ -1581,7 +1581,7 @@ builder_line_body_drag_tracks_offset_and_cancels_invalid_release :: proc(
     testing.expect(t, builder_screen_distance_squared(first_delta, moved - press) < 0.01)
     testing.expect(t,
         builder_screen_distance_squared(second_delta, moved - press) < 0.01)
-    state^.iso_scale.half_scale = 0
+    state^.iso_scale.screen_x_row = {}
     builder_prepare_board_gesture(
         state, builder_surface_test_frame(moved, {}, {}, {.Left}), &result)
     testing.expect(t, !state^.builder.line_drag_active)

@@ -26,6 +26,7 @@ import world "world"
 import projection "world/projection"
 import uisemantics "ui/semantics"
 import viewpresentation "presentation"
+import inspectionview "inspection"
 import uipresentation "ui/presentation"
 import viewscenario "scenario"
 import builderui "ui/builder"
@@ -353,6 +354,7 @@ prepare_sdl_frame :: proc(
     prepared^ = {}
     frame_dt := native.sdl_frame_clock_step(clock)
     service_sdl_frame_runtime(state, ctx, frame_dt, device_frame.sample_time_seconds)
+    inspectionview.inspection_view_update(state, frame_dt)
     popup_event_storage: ^Sdl_Ui_Input_Storage =
         new(Sdl_Ui_Input_Storage, context.temp_allocator)
     input_frame, ui_geometry := prepare_sdl_ui_input(

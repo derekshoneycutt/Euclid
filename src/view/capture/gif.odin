@@ -8,6 +8,7 @@ import capturemodel "model"
 import simulationmodel "../simulation/model"
 import viewmessages "../messages"
 import bridgemodel "../../bridge/model"
+import viewmodel "../ui/model"
 
 // GIFs are captured only from the view area, excluding the UI. The current session for the
 // GIF is always stored on the general state for the application. We need to wait until a
@@ -280,6 +281,9 @@ gif_capture_submit_frame :: proc(
 gif_capture_update_fixed_step :: proc(
     state: ^core.Euclid_General_State, extents: capturemodel.Gif_Capture_Extents) {
     gif_capture_status := &state.gif_capture_status
+    if gif_capture_arm_waits_for_inspection(state) {
+        return
+    }
 
     // A save request either cancels an Armed capture or arms a fresh one.
     if gif_capture_status.save_gif_requested {
@@ -314,6 +318,14 @@ gif_capture_update_fixed_step :: proc(
     case .Recording:
         gif_capture_advance_recording(state, gif_capture_status)
     }
+}
+
+// Hold fresh GIF arming until the inspection pose has returned to isometric.
+gif_capture_arm_waits_for_inspection :: #force_inline proc(
+    state: ^core.Euclid_General_State) -> bool {
+    return capturemodel.gif_capture_request_will_arm(&state^.gif_capture_status) &&
+        !viewmodel.inspection_view_return_ready(
+            &state^.ui_runtime.inspection_view, &state^.iso_scale)
 }
 
 //   Advance the Armed phase: begin a capture session or record the failure.

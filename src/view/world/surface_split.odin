@@ -79,7 +79,7 @@ draw_sampled_surface_curve :: proc(
         params.keep_above, params.shadow}, buffers)
     assert(result.ok)
     reduction := reduce_projected_curve_visible_runs(buffers, result, params.width,
-        curve_reduction_budget(state.iso_scale.half_scale))
+        curve_reduction_budget(state.iso_scale.effective_projection_size))
     assert(reduction.ok)
     result.point_count = reduction.retained_count
     native.draw_encoder_record_curve_reduction(

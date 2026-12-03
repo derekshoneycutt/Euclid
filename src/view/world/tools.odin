@@ -363,11 +363,11 @@ encoded_compass_arc_submit :: proc(
         max(brush_size * 0.5, 0.0001)
     uniforms.arc_intersections_enabled = 1
     uniforms.intersection_depth_width = brush_size /
-        max(state^.iso_scale.half_scale, 0.0001)
+        max(state^.iso_scale.effective_projection_size, 0.0001)
     uniforms.attachment_extent = compass_arc_attachment_extent(
         brush_size, submission.basis.radius,
         submission.basis.theta_out,
-        state^.iso_scale.half_scale)
+        state^.iso_scale.effective_projection_size)
     encoded_strip_color(&uniforms, compass^.color)
     encoded_stroke_pack_occluders(
         &uniforms, encoder, submission.occluders)
@@ -464,7 +464,7 @@ draw_encoded_compass :: proc(
     encoded_compass_active_dot(state, encoder, compass)
     ctx := encoded_compass_context(state, compass, pen_caster)
     joint1_last := compass_draw_joint1_leg_last(
-        compass, ctx.c0, ctx.c1, ctx.c2)
+        compass, ctx.c0, ctx.c1, ctx.c2, state^.iso_scale.view_forward)
     if joint1_last {
         encoded_compass_leg(encoder, &ctx, false, true)
         encoded_compass_leg(encoder, &ctx, true, false)
@@ -734,7 +734,8 @@ draw_encoded_compass_shadow :: proc(
         max(compass^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
         state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    if compass_draw_joint1_leg_last(compass, first, pivot, second) {
+    if compass_draw_joint1_leg_last(
+        compass, first, pivot, second, state^.iso_scale.view_forward) {
         draw_encoded_tool_shadow_line(state, encoder,
             {compass^.pivot, compass^.joint2, thickness, height})
         draw_encoded_tool_shadow_line(state, encoder,

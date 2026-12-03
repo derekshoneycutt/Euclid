@@ -259,8 +259,7 @@ artifact_state_json :: proc(
         "\"animation_last_committed_sequence\":%d," +
         "\"point_count\":%d,\"constraint_count\":%d," +
         "\"particle_count\":%d,%s,\"dynview_enabled\":%v," +
-        "\"view_text_scroll_y\":%g,\"view_text_scroll_max\":%g," +
-        "\"vertical_split_x\":%g,\"horizontal_split_y\":%g," +
+        "%s," +
         "\"gif_capture_active\":%v,\"gif_captured_frames\":%d," +
         "\"png_save_count\":%d,\"png_width\":%d,\"png_height\":%d," +
         "\"evidence_complete\":%v,\"display_event_count\":%d," +
@@ -272,8 +271,8 @@ artifact_state_json :: proc(
         state.animation_last_committed_sequence, state.point_count,
         state.constraint_count, state.particle_count,
         artifact_dust_state_json(state), state.dynview_enabled,
-        state.view_text_scroll_y, state.view_text_scroll_max, state.vertical_split_x,
-        state.horizontal_split_y, state.gif_capture_active, state.gif_captured_frames,
+        artifact_view_state_json(state),
+        state.gif_capture_active, state.gif_captured_frames,
         state.png_save_count, state.png_width, state.png_height,
         state.required_evidence_complete, state.trace.event_count,
         state.trace.pending_drops, artifact_julia_host_state_json(julia_host),
@@ -282,6 +281,18 @@ artifact_state_json :: proc(
         artifact_simulation_state_json(simulation), artifact_settings_state_json(state),
         artifact_accordion_state_json(state), artifact_tree_state_json(state),
         artifact_presentation_effects_state_json(state.presentation_effects))
+}
+
+// Serialize view motion and viewport scalars as one stable JSON fragment.
+artifact_view_state_json :: proc(state: observe.Display) -> string {
+    return fmt.tprintf(
+        "\"inspection_view_progress\":%g,\"inspection_view_target_progress\":%g," +
+        "\"inspection_view_moving\":%v,\"view_text_scroll_y\":%g," +
+        "\"view_text_scroll_max\":%g,\"vertical_split_x\":%g," +
+        "\"horizontal_split_y\":%g",
+        state.inspection_view_progress, state.inspection_view_target_progress,
+        state.inspection_view_moving, state.view_text_scroll_y,
+        state.view_text_scroll_max, state.vertical_split_x, state.horizontal_split_y)
 }
 
 // Serialize pane-local surface identity, dust counts, and arrival styles.

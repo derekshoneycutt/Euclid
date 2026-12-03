@@ -83,9 +83,11 @@ draw_cache_point_is_flat :: #force_inline proc(point: Vector3) -> bool {
     return draw_cache_coord_is_flat(point.z)
 }
 
-//   Compute one visual depth scalar matching the isometric layering heuristic.
-draw_cache_visual_depth :: #force_inline proc(point: Vector3) -> f32 {
-    return point.x + point.y - point.z
+//   Project one world-space point onto the copied camera-forward basis.
+draw_cache_visual_depth :: #force_inline proc(
+    point, view_forward: Vector3) -> f32 {
+    return -(point.x*view_forward.x + point.y*view_forward.y +
+        point.z*view_forward.z) * 1.73205081
 }
 
 //   Compute one polygon centroid and whether all cached polygon vertices are flat.
@@ -133,58 +135,58 @@ draw_cache_curve_centroid_and_flatness :: proc(
 
 //   Return representative depth and flatness for one cached line item.
 draw_cache_line_depth_and_flatness :: #force_inline proc(
-    line: Shapes_Line_Draw) -> (f32, bool) {
+    line: Shapes_Line_Draw, view_forward: Vector3) -> (f32, bool) {
     midpoint := (line.point1 + line.point2) * 0.5
     flat := draw_cache_point_is_flat(line.point1) && draw_cache_point_is_flat(line.point2)
-    return draw_cache_visual_depth(midpoint), flat
+    return draw_cache_visual_depth(midpoint, view_forward), flat
 }
 
 //   Return representative depth and flatness for one cached circle item.
 draw_cache_circle_depth_and_flatness :: #force_inline proc(
-    circle: Shapes_Circle_Draw) -> (f32, bool) {
-    return draw_cache_visual_depth(circle.center),
+    circle: Shapes_Circle_Draw, view_forward: Vector3) -> (f32, bool) {
+    return draw_cache_visual_depth(circle.center, view_forward),
         draw_cache_point_is_flat(circle.center)
 }
 
 //   Return representative depth and flatness for one cached filled-circle item.
 draw_cache_filledcircle_depth_and_flatness :: #force_inline proc(
-    circle: Shapes_Filled_Circle_Draw) -> (f32, bool) {
-    return draw_cache_visual_depth(circle.center),
+    circle: Shapes_Filled_Circle_Draw, view_forward: Vector3) -> (f32, bool) {
+    return draw_cache_visual_depth(circle.center, view_forward),
         draw_cache_point_is_flat(circle.center)
 }
 
 //   Return representative depth and flatness for one cached pen item.
 draw_cache_pen_depth_and_flatness :: #force_inline proc(
-    pen: Shapes_Pen_Draw) -> (f32, bool) {
+    pen: Shapes_Pen_Draw, view_forward: Vector3) -> (f32, bool) {
     midpoint := (pen.joint1 + pen.joint2) * 0.5
     flat := draw_cache_point_is_flat(pen.joint1) && draw_cache_point_is_flat(pen.joint2)
-    return draw_cache_visual_depth(midpoint), flat
+    return draw_cache_visual_depth(midpoint, view_forward), flat
 }
 
 //   Return representative depth and flatness for one cached compass item.
 draw_cache_compass_depth_and_flatness :: #force_inline proc(
-    compass: Shapes_Compass_Draw) -> (f32, bool) {
+    compass: Shapes_Compass_Draw, view_forward: Vector3) -> (f32, bool) {
     centroid := (compass.joint1 + compass.pivot + compass.joint2) / 3.0
     flat := draw_cache_point_is_flat(compass.joint1) &&
         draw_cache_point_is_flat(compass.pivot) &&
         draw_cache_point_is_flat(compass.joint2)
-    return draw_cache_visual_depth(centroid), flat
+    return draw_cache_visual_depth(centroid, view_forward), flat
 }
 
 // Return representative depth and flatness for one planar trochoid guide.
 draw_cache_trochoid_tool_depth_and_flatness :: #force_inline proc(
-    tool: Shapes_Trochoid_Tool_Draw) -> (f32, bool) {
+    tool: Shapes_Trochoid_Tool_Draw, view_forward: Vector3) -> (f32, bool) {
     midpoint := (tool.fixed_center + tool.rolling_center) * 0.5
-    return draw_cache_visual_depth(midpoint),
+    return draw_cache_visual_depth(midpoint, view_forward),
         draw_cache_point_is_flat(tool.fixed_center) &&
         draw_cache_point_is_flat(tool.rolling_center)
 }
 
 // Return representative depth and flatness for one literal-line cycloid guide.
 draw_cache_cycloid_tool_depth_and_flatness :: #force_inline proc(
-    tool: Shapes_Cycloid_Tool_Draw) -> (f32, bool) {
+    tool: Shapes_Cycloid_Tool_Draw, view_forward: Vector3) -> (f32, bool) {
     midpoint := (tool.baseline_start + tool.baseline_finish) * 0.5
-    return draw_cache_visual_depth(midpoint),
+    return draw_cache_visual_depth(midpoint, view_forward),
         draw_cache_point_is_flat(tool.baseline_start) &&
         draw_cache_point_is_flat(tool.baseline_finish) &&
         draw_cache_point_is_flat(tool.rolling_center)
@@ -192,43 +194,48 @@ draw_cache_cycloid_tool_depth_and_flatness :: #force_inline proc(
 
 // Return representative depth for one articulated parabola instrument packet.
 draw_cache_parabola_tool_depth_and_flatness :: #force_inline proc(
-    tool: Shapes_Parabola_Tool_Draw) -> (f32, bool) {
+    tool: Shapes_Parabola_Tool_Draw, view_forward: Vector3) -> (f32, bool) {
     flat := draw_cache_point_is_flat(tool.vertex) &&
         draw_cache_point_is_flat(tool.directrix_contact) &&
         draw_cache_point_is_flat(tool.focus)
-    return draw_cache_visual_depth(tool.vertex), flat
+    return draw_cache_visual_depth(tool.vertex, view_forward), flat
 }
 
 // Return representative depth for one paired hyperbola instrument packet.
 draw_cache_hyperbola_tool_depth_and_flatness :: #force_inline proc(
-    tool: Shapes_Hyperbola_Tool_Draw) -> (f32, bool) {
+    tool: Shapes_Hyperbola_Tool_Draw, view_forward: Vector3) -> (f32, bool) {
     flat := draw_cache_point_is_flat(tool.center) &&
         draw_cache_point_is_flat(tool.carriage_positive) &&
         draw_cache_point_is_flat(tool.carriage_negative)
-    return draw_cache_visual_depth(tool.center), flat
+    return draw_cache_visual_depth(tool.center, view_forward), flat
 }
 
 // Return representative depth and flatness for one cached instrument item.
 draw_cache_instrument_depth_and_flatness :: proc(
-    item: ^Shapes_Draw_Cache_Item) -> Draw_Cache_Depth_Classification {
+    item: ^Shapes_Draw_Cache_Item,
+    view_forward: Vector3) -> Draw_Cache_Depth_Classification {
     switch &typed in item {
     case Shapes_Trochoid_Tool_Draw:
-        depth, flat := draw_cache_trochoid_tool_depth_and_flatness(typed)
+        depth, flat := draw_cache_trochoid_tool_depth_and_flatness(
+            typed, view_forward)
         return {depth, flat, true}
     case Shapes_Cycloid_Tool_Draw:
-        depth, flat := draw_cache_cycloid_tool_depth_and_flatness(typed)
+        depth, flat := draw_cache_cycloid_tool_depth_and_flatness(
+            typed, view_forward)
         return {depth, flat, true}
     case Shapes_Parabola_Tool_Draw:
-        depth, flat := draw_cache_parabola_tool_depth_and_flatness(typed)
+        depth, flat := draw_cache_parabola_tool_depth_and_flatness(
+            typed, view_forward)
         return {depth, flat, true}
     case Shapes_Hyperbola_Tool_Draw:
-        depth, flat := draw_cache_hyperbola_tool_depth_and_flatness(typed)
+        depth, flat := draw_cache_hyperbola_tool_depth_and_flatness(
+            typed, view_forward)
         return {depth, flat, true}
     case Shapes_Pen_Draw:
-        depth, flat := draw_cache_pen_depth_and_flatness(typed)
+        depth, flat := draw_cache_pen_depth_and_flatness(typed, view_forward)
         return {depth, flat, true}
     case Shapes_Compass_Draw:
-        depth, flat := draw_cache_compass_depth_and_flatness(typed)
+        depth, flat := draw_cache_compass_depth_and_flatness(typed, view_forward)
         return {depth, flat, true}
     case Shapes_Label_Draw, Shapes_Point_Draw, Shapes_Line_Draw,
         Shapes_Circle_Draw, Shapes_Filled_Circle_Draw, Shapes_Curve_Draw,
@@ -245,31 +252,31 @@ draw_cache_instrument_depth_and_flatness :: proc(
 //     other flat items.
 draw_cache_item_depth_and_flatness :: proc(
     cache: ^shapemodel.Shapes_Draw_Cache,
-    item: ^Shapes_Draw_Cache_Item) -> (f32, bool) {
+    item: ^Shapes_Draw_Cache_Item, view_forward: Vector3) -> (f32, bool) {
 
-    instrument := draw_cache_instrument_depth_and_flatness(item)
+    instrument := draw_cache_instrument_depth_and_flatness(item, view_forward)
     if instrument.handled {
        return instrument.depth, instrument.flat
     }
     switch &typed in item {
     case Shapes_Label_Draw:
-        return draw_cache_visual_depth(typed.point1),
+        return draw_cache_visual_depth(typed.point1, view_forward),
             draw_cache_point_is_flat(typed.point1)
     case Shapes_Point_Draw:
-        return draw_cache_visual_depth(typed.point1),
+        return draw_cache_visual_depth(typed.point1, view_forward),
             draw_cache_point_is_flat(typed.point1)
     case Shapes_Line_Draw:
-        return draw_cache_line_depth_and_flatness(typed)
+        return draw_cache_line_depth_and_flatness(typed, view_forward)
     case Shapes_Circle_Draw:
-        return draw_cache_circle_depth_and_flatness(typed)
+        return draw_cache_circle_depth_and_flatness(typed, view_forward)
     case Shapes_Filled_Circle_Draw:
-        return draw_cache_filledcircle_depth_and_flatness(typed)
+        return draw_cache_filledcircle_depth_and_flatness(typed, view_forward)
     case Shapes_Curve_Draw:
         centroid, flat := draw_cache_curve_centroid_and_flatness(cache, &typed)
-        return draw_cache_visual_depth(centroid), flat
+        return draw_cache_visual_depth(centroid, view_forward), flat
     case Shapes_Polygon_Draw:
         centroid, flat := draw_cache_polygon_centroid_and_flatness(cache, &typed)
-        return draw_cache_visual_depth(centroid), flat
+        return draw_cache_visual_depth(centroid, view_forward), flat
     case Shapes_Trochoid_Tool_Draw, Shapes_Cycloid_Tool_Draw,
         Shapes_Parabola_Tool_Draw, Shapes_Hyperbola_Tool_Draw,
         Shapes_Pen_Draw, Shapes_Compass_Draw:
@@ -308,7 +315,8 @@ draw_cache_item_should_precede :: #force_inline proc(
 //   - Applies only whole-primitive painter ordering; it does not split
 //     primitives or solve exact visibility.
 //   - Fully flat `z = 0` items keep their authored creation order.
-sort_draw_cache_storage :: proc(cache: ^shapemodel.Shapes_Draw_Cache) {
+sort_draw_cache_storage :: proc(
+    cache: ^shapemodel.Shapes_Draw_Cache, view_forward: Vector3) {
     item_count := cache.item_count
     if item_count <= 1 {
         return
@@ -316,12 +324,8 @@ sort_draw_cache_storage :: proc(cache: ^shapemodel.Shapes_Draw_Cache) {
 
     depths: [MAX_SHAPESPOINTS]f32
     flats: [MAX_SHAPESPOINTS]bool
-
-    for i in 0..<item_count {
-        depths[i], flats[i] = draw_cache_item_depth_and_flatness(
-            cache,
-            &cache.items[i])
-    }
+    draw_cache_prepare_sort_keys(
+        cache, item_count, view_forward, depths[:item_count], flats[:item_count])
 
     for i in 1..<item_count {
         item := cache.items[i]
@@ -348,6 +352,16 @@ sort_draw_cache_storage :: proc(cache: ^shapemodel.Shapes_Draw_Cache) {
         cache.items[j] = item
         depths[j] = item_depth
         flats[j] = item_flat
+    }
+}
+
+// Prepare representative view depths and flat classifications for one stable sort.
+draw_cache_prepare_sort_keys :: proc(
+    cache: ^shapemodel.Shapes_Draw_Cache, item_count: int,
+    view_forward: Vector3, depths: []f32, flats: []bool) {
+    for i in 0..<item_count {
+        depths[i], flats[i] = draw_cache_item_depth_and_flatness(
+            cache, &cache.items[i], view_forward)
     }
 }
 
