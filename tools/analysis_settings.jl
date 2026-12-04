@@ -599,6 +599,32 @@ AnalysisSettings(
                 minimum_matches=1,
                 maximum_matches=1),
             ReviewedAllocationPolicy(
+                "bridge-animation-recording-region-scene-batch",
+                "src/bridge/host/animation_recording_playback.odin",
+                "animation_recording_playback_reveal_region",
+                :temporary,
+                "The region reveal batch is committed synchronously and reclaimed at the temporary allocator reset.";
+                operation="new",
+                target="bridge_scene.Scene_Command_Batch",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "bridge-animation-recording-label-scene-batch",
+                "src/bridge/host/animation_recording_playback.odin",
+                "animation_recording_playback_reveal_label",
+                :temporary,
+                "The label reveal batch is committed synchronously and reclaimed at the temporary allocator reset.";
+                operation="new",
+                target="bridge_scene.Scene_Command_Batch",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
                 "builder-circle-edit-scene-batch",
                 "src/bridge/host/builder_scheduler.odin",
                 "builder_commit_circle_edit",

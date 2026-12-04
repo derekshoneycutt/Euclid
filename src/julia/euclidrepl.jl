@@ -142,13 +142,23 @@ end
 
 struct LabelPayload <: ReplDrawPayload
     host_id::UInt64
+    source::String
+    position::Vector{Float32}
+    color
+    brush::Float32
     reveal_duration::Float32
 end
 
 struct RegionPayload <: ReplDrawPayload
     host_id::UInt64
     center_ids::NTuple{2,UInt64}
+    first_center::Vector{Float32}
+    second_center::Vector{Float32}
+    first_radius::Float32
+    second_radius::Float32
+    kind::Symbol
     reveal_duration::Float32
+    color
 end
 
 struct PolygonPayload <: ReplDrawPayload
@@ -313,6 +323,7 @@ ReplDrawJob(kind, duration, elapsed, payload) =
 mutable struct ReplDrawSession
     active_job::Union{Nothing, ReplDrawJob}
     managed_host_ids::Vector{UInt64}
+    recording_local_ids::Vector{UInt64}
     pending::Vector{Union{Nothing,ReplDrawJob}}
     pending_head::Int
     pending_count::Int
@@ -348,7 +359,7 @@ function create_runtime(
     outcomes = Vector{NativeActiveOperationOutcome}(
         undef, ACTIVE_OPERATION_OUTCOME_CAPACITY)
     return EuclidReplRuntime(ReplDrawSession(
-        nothing, UInt64[], slots, 1, 0, 0, false, false),
+        nothing, UInt64[], UInt64[], slots, 1, 0, 0, false, false),
         outcomes, 1, 0, request_ids, session_generation, 0, 0,
         0, false, false, false, nothing, 0)
 end
@@ -2347,6 +2358,7 @@ function execute_recording_playback_segment!(
         session.awaiting_snapshot = true
         runtime.recording_playback_request_id = 0
     elseif snapshot.status == OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_FAILED
+        @warn "Native recording playback failed" request_id=payload.request_id failure=snapshot.failure
         error("native recording playback failed (failure $(snapshot.failure))")
     elseif snapshot.status == OdinJuliaBridge.RECORDING_PLAYBACK_STATUS_CANCELLED
         error("native recording playback was cancelled")
@@ -2364,21 +2376,11 @@ end
 
 """Return the supported recording action kind and target for one Terminal job."""
 function recording_action_descriptor(job::ReplDrawJob)
-    if job.payload isa PointPayload
-        return RecordingActionDescriptor(
-            OdinJuliaBridge.RECORDING_ACTION_POINT, Int32(1), UInt64(0))
-    elseif job.payload isa LinePayload
-        return RecordingActionDescriptor(
-            OdinJuliaBridge.RECORDING_ACTION_LINE, Int32(3), UInt64(0))
-    elseif job.payload isa CirclePayload
-        return RecordingActionDescriptor(
-            OdinJuliaBridge.RECORDING_ACTION_CIRCLE, Int32(1), UInt64(0))
-    elseif job.kind === :clear
+    descriptor = recording_payload_descriptor(job.payload)
+    descriptor === nothing || return descriptor
+    if job.kind === :clear
         return RecordingActionDescriptor(
             OdinJuliaBridge.RECORDING_ACTION_CLEAR, Int32(0), UInt64(0))
-    elseif job.payload isa WaitPayload
-        return RecordingActionDescriptor(
-            OdinJuliaBridge.RECORDING_ACTION_WAIT, Int32(0), UInt64(0))
     elseif job.payload isa VisibilityPayload &&
         (job.kind === :hide || job.kind === :show)
         kind = job.kind === :hide ?
@@ -2389,6 +2391,67 @@ function recording_action_descriptor(job::ReplDrawJob)
     end
     return nothing
 end
+
+"""Describe the recording identity count and target reference for one payload."""
+recording_payload_descriptor(_payload::ReplDrawPayload) = nothing
+
+"""Describe a point payload's single host identity."""
+recording_payload_descriptor(_payload::PointPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_POINT, Int32(1), UInt64(0))
+
+"""Describe a line payload's host and ordered defining identities."""
+recording_payload_descriptor(_payload::LinePayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_LINE, Int32(3), UInt64(0))
+
+"""Describe a circle payload's host identity."""
+recording_payload_descriptor(_payload::CirclePayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_CIRCLE, Int32(1), UInt64(0))
+
+"""Describe a cycloid payload's host and ordered rail identities."""
+recording_payload_descriptor(_payload::CycloidPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_CYCLOID, Int32(3), UInt64(0))
+
+"""Describe a trochoid payload's single host identity."""
+recording_payload_descriptor(_payload::TrochoidPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_TROCHOID, Int32(1), UInt64(0))
+
+"""Describe a polygon host and its ordered three-to-five vertex identities."""
+recording_payload_descriptor(payload::PolygonPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_POLYGON,
+    Int32(length(payload.vertex_ids) + 1), UInt64(0))
+
+"""Describe a circle-region host and its two ordered center identities."""
+recording_payload_descriptor(_payload::RegionPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION, Int32(3), UInt64(0))
+
+"""Describe a label host whose exact source is copied into the action."""
+recording_payload_descriptor(_payload::LabelPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_LABEL, Int32(1), UInt64(0))
+
+"""Describe one analytic parabola host."""
+recording_payload_descriptor(_payload::ParabolaPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_PARABOLA, Int32(1), UInt64(0))
+
+"""Describe one analytic hyperbola host."""
+recording_payload_descriptor(_payload::HyperbolaPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_HYPERBOLA, Int32(1), UInt64(0))
+
+"""Describe a temporary pen highlight without persistent identities."""
+recording_payload_descriptor(_payload::PenHighlightPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_PEN_HIGHLIGHT, Int32(0), UInt64(0))
+
+"""Describe a temporary compass highlight without persistent identities."""
+recording_payload_descriptor(_payload::CompassHighlightPayload) =
+    RecordingActionDescriptor(
+        OdinJuliaBridge.RECORDING_ACTION_COMPASS_HIGHLIGHT, Int32(0), UInt64(0))
+
+"""Describe a transform payload with its ordered targets captured separately."""
+recording_payload_descriptor(_payload::TransformPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_TRANSFORM, Int32(0), UInt64(0))
+
+"""Describe a wait payload's duration-only action."""
+recording_payload_descriptor(_payload::WaitPayload) = RecordingActionDescriptor(
+    OdinJuliaBridge.RECORDING_ACTION_WAIT, Int32(0), UInt64(0))
 
 """Reserve one recording action before any native identity can be allocated."""
 function prepare_recording_action!(
@@ -2417,72 +2480,303 @@ function recording_color_packed(color::OdinJuliaBridge.BridgeColor)::UInt32
         (UInt32(color.b) << 16) | (UInt32(color.a) << 24)
 end
 
+"""Build the fixed C-transfer value with ordered role-qualified identities."""
+function recording_bridge_action(
+    kind::UInt8, sequence::UInt64;
+    identities::Tuple=(),
+    position::NTuple{3,Float32}=(0f0, 0f0, 0f0),
+    second_position::NTuple{3,Float32}=(0f0, 0f0, 0f0),
+    radius::Float32=0f0,
+    start_theta::Float32=0f0,
+    sweep_theta::Float32=0f0,
+    duration::Float32=0f0,
+    brush::Float32=0f0,
+    color_packed::UInt32=UInt32(0),
+    filled::Bool=false,
+    axis_b::NTuple{3,Float32}=(0f0, 0f0, 0f0),
+    data::NTuple{10,Float32}=ntuple(_ -> 0f0, 10),
+    reference_identity::UInt64=UInt64(0),
+    payload_flags::UInt8=UInt8(0),
+    payload_mode::UInt8=UInt8(0),
+    label_source::String="")
+    count = length(identities)
+    count <= OdinJuliaBridge.RECORDING_MAX_IDENTITIES_PER_ACTION ||
+        throw(ArgumentError("too many recording identities"))
+    label_length = ncodeunits(label_source)
+    label_length <= OdinJuliaBridge.RECORDING_LABEL_SOURCE_MAX_BYTES ||
+        throw(ArgumentError("recording label source is too long"))
+    roles = ntuple(index -> index <= count ?
+        identities[index][1] : UInt8(0),
+        OdinJuliaBridge.RECORDING_MAX_IDENTITIES_PER_ACTION)
+    values = ntuple(index -> index <= count ?
+        identities[index][2] : UInt64(0),
+        OdinJuliaBridge.RECORDING_MAX_IDENTITIES_PER_ACTION)
+    source = ntuple(index -> index <= label_length ?
+        codeunit(label_source, index) : UInt8(0),
+        OdinJuliaBridge.RECORDING_LABEL_SOURCE_MAX_BYTES)
+    return OdinJuliaBridge.BridgeRecordingAction(
+        OdinJuliaBridge.RECORDING_FORMAT_VERSION, kind, UInt8(count), sequence,
+        roles, values, position, second_position, radius, start_theta,
+        sweep_theta, duration, brush, color_packed, filled, axis_b, data,
+        reference_identity, payload_flags, payload_mode, source,
+        UInt16(label_length))
+end
+
 """Copy the complete supported action payload using its reserved sequence."""
 function recording_action_for_job(
     job::ReplDrawJob, sequence::UInt64)
-    zero_position = (0f0, 0f0, 0f0)
     shape_action = recording_shape_action(
-        job.payload, job.duration, sequence, zero_position)
+        job.payload, job.duration, sequence)
     shape_action === nothing || return shape_action
-    return recording_control_action(job, sequence, zero_position)
+    return recording_control_action(job, sequence)
 end
 
-"""Copy a point, line, or circle action from its effective live payload."""
+"""Return no recording action for unsupported live Terminal payloads."""
+recording_shape_action(
+    _payload::ReplDrawPayload, _duration::Float32, _sequence::UInt64) = nothing
+
+"""Copy a point action from its effective live payload."""
+recording_shape_action(
+    payload::PointPayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_POINT, sequence;
+        identities=((OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.point_id),),
+        position=(payload.pos[1], payload.pos[2], payload.pos[3]),
+        duration, brush=payload.brush,
+        color_packed=recording_color_packed(payload.color))
+
+"""Copy a line action with its ordered endpoints and resolved style."""
+recording_shape_action(
+    payload::LinePayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_LINE, sequence;
+        identities=(
+            (OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),
+            (OdinJuliaBridge.RECORDING_IDENTITY_FIRST_DEFINING_POINT, payload.start_id),
+            (OdinJuliaBridge.RECORDING_IDENTITY_SECOND_DEFINING_POINT, payload.end_id)),
+        position=(payload.start_pos[1], payload.start_pos[2], payload.start_pos[3]),
+        second_position=(payload.end_pos[1], payload.end_pos[2], payload.end_pos[3]),
+        duration, brush=payload.brush,
+        color_packed=recording_color_packed(payload.color))
+
+"""Copy a circle action with its effective signed sweep and fill mode."""
+recording_shape_action(
+    payload::CirclePayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_CIRCLE, sequence;
+        identities=((OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),),
+        position=(payload.center[1], payload.center[2], payload.center[3]),
+        radius=payload.radius, start_theta=payload.start_theta,
+        sweep_theta=payload.sweep_theta, duration, brush=payload.brush,
+        color_packed=recording_color_packed(payload.color), filled=payload.filled)
+
+"""Copy a cycloid action with its complete resolved rail and domain."""
+recording_shape_action(
+    payload::CycloidPayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_CYCLOID, sequence;
+        identities=(
+            (OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),
+            (OdinJuliaBridge.RECORDING_IDENTITY_FIRST_DEFINING_POINT,
+                payload.endpoint_ids[1]),
+            (OdinJuliaBridge.RECORDING_IDENTITY_SECOND_DEFINING_POINT,
+                payload.endpoint_ids[2])),
+        position=(payload.first[1], payload.first[2], payload.first[3]),
+        second_position=(payload.second[1], payload.second[2], payload.second[3]),
+        data=(payload.rolling_radius, payload.tracer_distance,
+            payload.tracer_phase, payload.parameter_start,
+            payload.parameter_finish, payload.draw_parameter, duration,
+            payload.brush, 0f0, 0f0),
+        color_packed=recording_color_packed(payload.color))
+
+"""Copy a trochoid action with its exact mode, geometry, and directed domain."""
 function recording_shape_action(
-    payload::ReplDrawPayload, duration::Float32, sequence::UInt64,
-    zero_position::NTuple{3,Float32})
-    version = UInt16(1)
-    if payload isa PointPayload
-        return OdinJuliaBridge.BridgeRecordingAction(
-            version, OdinJuliaBridge.RECORDING_ACTION_POINT, sequence,
-            payload.point_id, 0, 0,
-            (payload.pos[1], payload.pos[2], payload.pos[3]),
-            zero_position, 0f0, 0f0, 0f0, duration, payload.brush,
-            recording_color_packed(payload.color), false)
-    elseif payload isa LinePayload
-        return OdinJuliaBridge.BridgeRecordingAction(
-            version, OdinJuliaBridge.RECORDING_ACTION_LINE, sequence,
-            payload.host_id, payload.start_id, payload.end_id,
-            (payload.start_pos[1], payload.start_pos[2], payload.start_pos[3]),
-            (payload.end_pos[1], payload.end_pos[2], payload.end_pos[3]),
-            0f0, 0f0, 0f0, duration, payload.brush,
-            recording_color_packed(payload.color), false)
-    elseif payload isa CirclePayload
-        return OdinJuliaBridge.BridgeRecordingAction(
-            version, OdinJuliaBridge.RECORDING_ACTION_CIRCLE, sequence,
-            payload.host_id, 0, 0,
-            (payload.center[1], payload.center[2], payload.center[3]),
-            zero_position, payload.radius, payload.start_theta, payload.sweep_theta,
-            duration, payload.brush, recording_color_packed(payload.color),
-            payload.filled)
+    payload::TrochoidPayload, duration::Float32, sequence::UInt64)
+    mode = payload.mode == OdinJuliaBridge.TROCHOID_INTERNAL ?
+        OdinJuliaBridge.RECORDING_TROCHOID_INTERNAL :
+        OdinJuliaBridge.RECORDING_TROCHOID_EXTERNAL
+    return recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_TROCHOID, sequence;
+        identities=((OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),),
+        position=(payload.center[1], payload.center[2], payload.center[3]),
+        data=(payload.fixed_radius, payload.rolling_radius,
+            payload.tracer_distance, payload.tracer_phase, payload.rotation,
+            payload.parameter_start, payload.parameter_finish,
+            payload.draw_parameter, duration, payload.brush),
+        color_packed=recording_color_packed(payload.color),
+        payload_mode=mode)
+end
+
+"""Copy a polygon's ordered vertices, reveal duration, and effective color."""
+function recording_shape_action(
+    payload::PolygonPayload, duration::Float32, sequence::UInt64)
+    identities = (
+        (OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),
+        ((OdinJuliaBridge.RECORDING_IDENTITY_POLYGON_VERTEX, id)
+            for id in payload.vertex_ids)...)
+    fourth = length(payload.vertices) >= 4 ? payload.vertices[4] : (0f0, 0f0, 0f0)
+    fifth = length(payload.vertices) >= 5 ? payload.vertices[5] : (0f0, 0f0, 0f0)
+    return recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_POLYGON, sequence;
+        identities,
+        position=Tuple(payload.vertices[1]),
+        second_position=Tuple(payload.vertices[2]),
+        axis_b=Tuple(payload.vertices[3]),
+        data=(fourth[1], fourth[2], fourth[3], fifth[1], fifth[2], fifth[3],
+            duration, 0f0, 0f0, 0f0),
+        color_packed=recording_color_packed(payload.color))
+end
+
+"""Copy both ordered circle centers, radii, operation, and effective color."""
+function recording_shape_action(
+    payload::RegionPayload, duration::Float32, sequence::UInt64)
+    kind = if payload.kind === :lens
+        OdinJuliaBridge.RECORDING_CIRCLE_REGION_LENS
+    elseif payload.kind === :lune
+        OdinJuliaBridge.RECORDING_CIRCLE_REGION_LUNE
+    else
+        throw(ArgumentError("unsupported circle-region recording kind"))
     end
-    return nothing
+    return recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION, sequence;
+        identities=(
+            (OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),
+            (OdinJuliaBridge.RECORDING_IDENTITY_FIRST_DEFINING_POINT,
+                payload.center_ids[1]),
+            (OdinJuliaBridge.RECORDING_IDENTITY_SECOND_DEFINING_POINT,
+                payload.center_ids[2])),
+        position=Tuple(payload.first_center),
+        second_position=Tuple(payload.second_center),
+        radius=payload.first_radius,
+        duration,
+        color_packed=recording_color_packed(payload.color),
+        data=(payload.second_radius, 0f0, 0f0, 0f0, 0f0,
+            0f0, 0f0, 0f0, 0f0, 0f0),
+        payload_mode=kind)
+end
+
+"""Copy a label's exact plain-text source and effective style."""
+recording_shape_action(
+    payload::LabelPayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_LABEL, sequence;
+        identities=((OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),),
+        position=Tuple(payload.position), duration,
+        brush=payload.brush,
+        color_packed=recording_color_packed(payload.color),
+        label_source=payload.source)
+
+"""Copy a parabola's effective instrument geometry and directed frontier."""
+recording_shape_action(
+    payload::ParabolaPayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_PARABOLA, sequence;
+        identities=((OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),),
+        position=Tuple(payload.vertex),
+        data=(payload.focal_distance, payload.rotation,
+            payload.parameter_start, payload.parameter_finish,
+            payload.draw_parameter, payload.link_length, duration,
+            payload.brush, 0f0, 0f0),
+        color_packed=recording_color_packed(payload.color))
+
+"""Copy a hyperbola's branch selection and exact carriage rail."""
+function recording_shape_action(
+    payload::HyperbolaPayload, duration::Float32, sequence::UInt64)
+    branches = UInt8(OdinJuliaBridge.hyperbola_branches(payload.branches))
+    return recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_HYPERBOLA, sequence;
+        identities=((OdinJuliaBridge.RECORDING_IDENTITY_HOST, payload.host_id),),
+        position=Tuple(payload.center),
+        data=(payload.semimajor, payload.semiminor, payload.rotation,
+            payload.parameter_start, payload.parameter_finish,
+            payload.draw_parameter, payload.rail_half_length, duration,
+            payload.brush, 0f0),
+        color_packed=recording_color_packed(payload.color),
+        payload_mode=branches)
+end
+
+"""Copy the temporary pen highlight's effective endpoints and timing."""
+recording_shape_action(
+    payload::PenHighlightPayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_PEN_HIGHLIGHT, sequence;
+        position=Tuple(payload.start_pos),
+        second_position=Tuple(payload.end_pos),
+        radius=EuclidAnimations.PenLength,
+        start_theta=EuclidAnimations.PenDrawLineAngle,
+        duration,
+        color_packed=recording_color_packed(payload.color))
+
+"""Copy the compass highlight's resolved start point, sweep, fill, and style."""
+recording_shape_action(
+    payload::CompassHighlightPayload, duration::Float32, sequence::UInt64) =
+    recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_COMPASS_HIGHLIGHT, sequence;
+        position=Tuple(payload.center),
+        second_position=Tuple(payload.start_pos),
+        radius=payload.radius,
+        sweep_theta=payload.angle_theta,
+        duration,
+        color_packed=recording_color_packed(payload.color),
+        filled=payload.filled)
+
+"""Copy a transform action from its activation-independent motion intent."""
+recording_shape_action(
+    payload::TransformPayload, duration::Float32, sequence::UInt64) =
+    recording_transform_action(payload, duration, sequence)
+
+"""Encode one ordered transform using only its motion intent and local targets."""
+function recording_transform_action(
+    payload::TransformPayload, duration::Float32, sequence::UInt64)
+    targets = Tuple(
+        (OdinJuliaBridge.RECORDING_IDENTITY_TARGET, id)
+        for id in payload.point_ids)
+    if payload.spec isa TranslateSpec
+        return recording_bridge_action(
+            OdinJuliaBridge.RECORDING_ACTION_TRANSFORM, sequence;
+            identities=targets,
+            position=(payload.spec.displacement[1], payload.spec.displacement[2],
+                payload.spec.displacement[3]),
+            data=(0f0, duration, 0f0, 0f0, 0f0, 0f0, 0f0, 0f0, 0f0, 0f0),
+            reference_identity=payload.host_id,
+            payload_flags=payload.oriented ? UInt8(1) : UInt8(0),
+            payload_mode=OdinJuliaBridge.RECORDING_TRANSFORM_TRANSLATE)
+    end
+    spec = payload.spec::RotateSpec
+    mode = payload.reflection ?
+        OdinJuliaBridge.RECORDING_TRANSFORM_REFLECT :
+        OdinJuliaBridge.RECORDING_TRANSFORM_ROTATE
+    return recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_TRANSFORM, sequence;
+        identities=targets,
+        second_position=(spec.axis_a[1], spec.axis_a[2], spec.axis_a[3]),
+        axis_b=(spec.axis_b[1], spec.axis_b[2], spec.axis_b[3]),
+        data=(payload.reflection ? 0f0 : spec.theta, duration,
+            0f0, 0f0, 0f0, 0f0, 0f0, 0f0, 0f0, 0f0),
+        reference_identity=payload.host_id,
+        payload_flags=payload.oriented ? UInt8(1) : UInt8(0),
+        payload_mode=mode)
 end
 
 """Copy clear, wait, or visibility semantics for a supported Terminal job."""
-function recording_control_action(
-    job::ReplDrawJob, sequence::UInt64, zero_position::NTuple{3,Float32})
-    version = UInt16(1)
+function recording_control_action(job::ReplDrawJob, sequence::UInt64)
     if job.kind === :clear
-        return OdinJuliaBridge.BridgeRecordingAction(
-            version, OdinJuliaBridge.RECORDING_ACTION_CLEAR, sequence,
-            0, 0, 0, zero_position, zero_position, 0f0, 0f0, 0f0,
-            0f0, 0f0, 0, false)
+        return recording_bridge_action(
+            OdinJuliaBridge.RECORDING_ACTION_CLEAR, sequence)
     elseif job.payload isa WaitPayload
-        return OdinJuliaBridge.BridgeRecordingAction(
-            version, OdinJuliaBridge.RECORDING_ACTION_WAIT, sequence,
-            0, 0, 0, zero_position, zero_position, 0f0, 0f0, 0f0,
-            job.duration, 0f0, 0, false)
+        return recording_bridge_action(
+            OdinJuliaBridge.RECORDING_ACTION_WAIT, sequence;
+            duration=job.duration)
     elseif job.payload isa VisibilityPayload &&
         (job.kind === :hide || job.kind === :show)
         payload = job.payload
         kind = job.kind === :hide ?
             OdinJuliaBridge.RECORDING_ACTION_HIDE :
             OdinJuliaBridge.RECORDING_ACTION_SHOW
-        return OdinJuliaBridge.BridgeRecordingAction(
-            version, kind, sequence, only(payload.host_ids), 0, 0,
-            zero_position, zero_position, 0f0, 0f0, 0f0, 0f0, 0f0, 0,
-            false)
+        return recording_bridge_action(
+            kind, sequence;
+            identities=((OdinJuliaBridge.RECORDING_IDENTITY_TARGET,
+                only(payload.host_ids)),))
     end
     return nothing
 end
@@ -2496,19 +2790,66 @@ function cancel_recording_reservation!(
     return nothing
 end
 
+"""Describe the native shape suffix owned by one recordable construction."""
+recording_rollback_info(_payload::ReplDrawPayload) = nothing
+
+"""Describe a point suffix for recording-admission rollback."""
+recording_rollback_info(payload::PointPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_POINT,
+        (payload.point_id, UInt64(0), UInt64(0)))
+
+"""Describe a line suffix for recording-admission rollback."""
+recording_rollback_info(payload::LinePayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_LINE,
+        (payload.host_id, payload.start_id, payload.end_id))
+
+"""Describe a circle suffix for recording-admission rollback."""
+recording_rollback_info(payload::CirclePayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_CIRCLE,
+        (payload.host_id, UInt64(0), UInt64(0)))
+
+"""Describe one appended label host for recording rollback."""
+recording_rollback_info(payload::LabelPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_LABEL,
+        (payload.host_id, UInt64(0), UInt64(0)))
+
+"""Describe a cycloid suffix for recording-admission rollback."""
+recording_rollback_info(payload::CycloidPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_CYCLOID,
+        (payload.host_id, payload.endpoint_ids[1], payload.endpoint_ids[2]))
+
+"""Describe a trochoid suffix for recording-admission rollback."""
+recording_rollback_info(payload::TrochoidPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_TROCHOID,
+        (payload.host_id, UInt64(0), UInt64(0)))
+
+"""Describe one appended parabola host for recording rollback."""
+recording_rollback_info(payload::ParabolaPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_PARABOLA,
+        (payload.host_id, UInt64(0), UInt64(0)))
+
+"""Describe one appended hyperbola host for recording rollback."""
+recording_rollback_info(payload::HyperbolaPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_HYPERBOLA,
+        (payload.host_id, UInt64(0), UInt64(0)))
+
+"""Describe the complete polygon suffix for recording-admission rollback."""
+recording_rollback_info(payload::PolygonPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_POLYGON,
+        (payload.host_id, payload.vertex_ids[1], payload.vertex_ids[2]))
+
+"""Describe ordered circle centers for recording-admission rollback."""
+recording_rollback_info(payload::RegionPayload) =
+    (OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION,
+        (payload.host_id, payload.center_ids[1], payload.center_ids[2]))
+
 """Undo one successful shape reservation if its journal commit is rejected."""
 function rollback_recording_job!(
     state_ptr::Ptr{Cvoid}, job::ReplDrawJob)::Nothing
-    payload = job.payload
-    kind = payload isa PointPayload ?
-        OdinJuliaBridge.RECORDING_ACTION_POINT :
-        payload isa LinePayload ? OdinJuliaBridge.RECORDING_ACTION_LINE :
-        payload isa CirclePayload ? OdinJuliaBridge.RECORDING_ACTION_CIRCLE : nothing
-    kind === nothing && return nothing
-    host = payload isa PointPayload ? payload.point_id :
-        payload isa LinePayload ? payload.host_id : payload.host_id
-    first = payload isa LinePayload ? payload.start_id : UInt64(0)
-    second = payload isa LinePayload ? payload.end_id : UInt64(0)
+    info = recording_rollback_info(job.payload)
+    info === nothing && return nothing
+    kind, identities = info
+    host, first, second = identities
     OdinJuliaBridge.rollback_recording_shape!(
         state_ptr, kind, host, first, second) ||
         error("native shape rollback failed after recording rejection")
@@ -2520,6 +2861,11 @@ function admit_recording_job!(
     runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid}, job::ReplDrawJob,
     reservation)
     runtime.recording_open || return nothing
+    if job.payload isa TransformPayload &&
+       !recording_transform_targets_member(runtime, job.payload)
+        @warn "Accepted Terminal transform references geometry created before recording" action=job.kind
+        return nothing
+    end
     descriptor = recording_action_descriptor(job)
     if descriptor === nothing
         @warn "Accepted Terminal action is not recorded" action=job.kind
@@ -2541,8 +2887,35 @@ function admit_recording_job!(
         rollback_recording_job!(state_ptr, job)
         error("animation recording commit failed with status $outcome")
     end
+    append!(runtime.session.recording_local_ids,
+        recording_introduced_identities(job.payload))
     return nothing
 end
+
+"""Check all transform identities against the active take's introduction set."""
+function recording_transform_targets_member(
+    runtime::EuclidReplRuntime, payload::TransformPayload)::Bool
+    local_ids = runtime.session.recording_local_ids
+    payload.host_id == 0 || payload.host_id in local_ids || return false
+    return all(id -> id in local_ids, payload.point_ids)
+end
+
+"""Return identities introduced by a successfully recorded construction."""
+recording_introduced_identities(payload::ReplDrawPayload) = UInt64[]
+recording_introduced_identities(payload::PointPayload) = UInt64[payload.point_id]
+recording_introduced_identities(payload::LinePayload) =
+    UInt64[payload.host_id, payload.start_id, payload.end_id]
+recording_introduced_identities(payload::CirclePayload) = UInt64[payload.host_id]
+recording_introduced_identities(payload::CycloidPayload) =
+    UInt64[payload.host_id, payload.endpoint_ids...]
+recording_introduced_identities(payload::TrochoidPayload) = UInt64[payload.host_id]
+recording_introduced_identities(payload::LabelPayload) = UInt64[payload.host_id]
+recording_introduced_identities(payload::ParabolaPayload) = UInt64[payload.host_id]
+recording_introduced_identities(payload::HyperbolaPayload) = UInt64[payload.host_id]
+recording_introduced_identities(payload::PolygonPayload) =
+    UInt64[payload.host_id, payload.vertex_ids...]
+recording_introduced_identities(payload::RegionPayload) =
+    UInt64[payload.host_id, payload.center_ids...]
 
 """Append without changing earlier work; the next action starts on a later tick."""
 function start_job!(
@@ -2581,6 +2954,7 @@ function reset_session!(runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid})
     end
     runtime.recording_generation = 0
     runtime.recording_open = false
+    empty!(session.recording_local_ids)
     session.active_job === nothing || retire_job_tool!(state_ptr, session.active_job)
     clear_active_job!(runtime, state_ptr, session)
     fill!(session.pending, nothing)
@@ -2602,10 +2976,8 @@ function start_recording!(
         throw(ArgumentError("a Terminal recording is already active or saving"))
     generation = next_operation_request_id!(runtime.operation_request_ids)
     zero_position = (0f0, 0f0, 0f0)
-    clear_action = OdinJuliaBridge.BridgeRecordingAction(
-        UInt16(1), OdinJuliaBridge.RECORDING_ACTION_CLEAR, UInt64(1),
-        0, 0, 0, zero_position, zero_position, 0f0, 0f0, 0f0,
-        0f0, 0f0, 0, false)
+    clear_action = recording_bridge_action(
+        OdinJuliaBridge.RECORDING_ACTION_CLEAR, UInt64(1))
     outcome = OdinJuliaBridge.begin_recording!(
         state_ptr, generation, clear_action)
     outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
@@ -2615,6 +2987,7 @@ function start_recording!(
     runtime.recording_save_admitted = false
     runtime.recording_save_completed = false
     runtime.recording_save_succeeded = nothing
+    empty!(session.recording_local_ids)
     payload = visibility_payload(copy(session.managed_host_ids), false)
     start_job!(runtime, state_ptr,
         ReplDrawJob(:clear, eps(Float32), 0f0, payload);
@@ -3160,10 +3533,18 @@ function label!(
     shape_color = OdinJuliaBridge._shape_color(color)
     session = ensure_session!(runtime)
     require_action_capacity(session)
-    label = checked_constructor_result(OdinJuliaBridge.create_new_label(
-        state_ptr, source, position3, shape_color, brush_value), "label")
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_LABEL, Int32(1))
+    label = try
+        checked_constructor_result(OdinJuliaBridge.create_new_label(
+            state_ptr, source, position3, shape_color, brush_value), "label")
+    catch error
+        cancel_recording_reservation!(state_ptr, reservation)
+        rethrow(error)
+    end
     start_job!(runtime, state_ptr, ReplDrawJob(:label, reveal_duration, 0f0,
-        LabelPayload(label.index, reveal_duration)))
+        LabelPayload(label.index, source, position3, shape_color, brush_value,
+            reveal_duration)); reservation)
     track_managed_host!(session, label.index)
     return label
 end
@@ -3213,10 +3594,20 @@ function queue_polygon!(
     shape_color = OdinJuliaBridge._shape_color(color)
     session = ensure_session!(runtime)
     require_action_capacity(session)
-    shape = checked_constructor_result(constructor(points, shape_color), String(kind))
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_POLYGON,
+        Int32(length(points) + 1))
+    shape = try
+        checked_constructor_result(constructor(points, shape_color), String(kind))
+    catch error
+        cancel_recording_reservation!(state_ptr, reservation)
+        @warn "Polygon recording construction failed; reservation cancelled" exception=(error, catch_backtrace())
+        rethrow()
+    end
     ids = polygon_vertex_ids(shape)
     payload = PolygonPayload(shape.host_id, ids, points, shape_color)
-    start_job!(runtime, state_ptr, ReplDrawJob(:polygon, draw_duration, 0f0, payload))
+    start_job!(runtime, state_ptr, ReplDrawJob(:polygon, draw_duration, 0f0, payload);
+        reservation)
     track_managed_host!(session, shape.host_id)
     return shape
 end
@@ -3264,18 +3655,30 @@ function queue_circle_region!(
     first_radius::Real, second_center, second_radius::Real,
     kind::Symbol, constructor;
     color=DEFAULT_COLOR, duration::Real=DEFAULT_REGION_DURATION)
+    kind in (:lens, :lune) ||
+        throw(ArgumentError("circle-region kind must be :lens or :lune"))
     first, second = validated_circle_region(
         first_center, first_radius, second_center, second_radius)
     reveal_duration = validated_duration(duration)
     shape_color = OdinJuliaBridge._shape_color(color)
     session = ensure_session!(runtime)
     require_action_capacity(session)
-    region = checked_constructor_result(constructor(
-        state_ptr, first.center, first.radius, second.center, second.radius;
-        color=shape_color), String(kind))
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION, Int32(3))
+    region = try
+        checked_constructor_result(constructor(
+            state_ptr, first.center, first.radius, second.center, second.radius;
+            color=shape_color), String(kind))
+    catch error
+        cancel_recording_reservation!(state_ptr, reservation)
+        @warn "Circle-region recording construction failed; reservation cancelled" exception=(error, catch_backtrace())
+        rethrow()
+    end
     start_job!(runtime, state_ptr, ReplDrawJob(:region, reveal_duration, 0f0,
         RegionPayload(region.host_id,
-            (region.first_center_id, region.second_center_id), reveal_duration)))
+            (region.first_center_id, region.second_center_id),
+            first.center, second.center, first.radius, second.radius,
+            kind, reveal_duration, shape_color)); reservation)
     track_managed_host!(session, region.host_id)
     return region
 end
@@ -3336,18 +3739,38 @@ function cycloid!(
     shape_color = OdinJuliaBridge._shape_color(color)
     session = ensure_session!(runtime)
     require_action_capacity(session)
-    result = checked_constructor_result(OdinJuliaBridge.create_new_cycloid(
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_CYCLOID, Int32(3))
+    result = create_reserved_cycloid!(
         state_ptr, first3, second3; rolling_radius=radius,
         tracer_distance=distance, tracer_phase=phase,
         parameter_start=start, parameter_finish=finish,
-        draw_parameter=start, color=shape_color, brush_size=brush_value),
-        "Cycloid")
+        color=shape_color, brush_size=brush_value, reservation)
     payload = CycloidPayload(result.host_id, (result.first_id, result.second_id),
         first3, second3, radius, distance, phase, start, finish, frontier,
         shape_color, brush_value)
-    start_job!(runtime, state_ptr, ReplDrawJob(:cycloid, draw_duration, 0f0, payload))
-    track_managed_host!(session, result.host_id)
+    finish_recorded_curve!(
+        runtime, state_ptr, session, reservation; status=result.status,
+        host_id=result.host_id, duration=draw_duration, kind=:cycloid, payload)
     return result
+end
+
+"""Create a cycloid after admission and cancel that reservation on exceptions."""
+function create_reserved_cycloid!(
+    state_ptr::Ptr{Cvoid}, first3::Vector{Float32}, second3::Vector{Float32};
+    rolling_radius::Float32, tracer_distance::Float32, tracer_phase::Float32,
+    parameter_start::Float32, parameter_finish::Float32, color,
+    brush_size::Float32, reservation)
+    try
+        return OdinJuliaBridge.create_new_cycloid(
+            state_ptr, first3, second3; rolling_radius, tracer_distance,
+            tracer_phase, parameter_start, parameter_finish,
+            draw_parameter=parameter_start, color, brush_size)
+    catch exception
+        cancel_recording_reservation!(state_ptr, reservation)
+        @debug "Terminal cycloid reservation was cancelled after construction threw" exception
+        rethrow()
+    end
 end
 
 """Construct an ordinary Cycloid whose tracer lies on the rolling circle."""
@@ -3416,19 +3839,56 @@ function trochoid!(
     shape_color = OdinJuliaBridge._shape_color(color)
     session = ensure_session!(runtime)
     require_action_capacity(session)
-    result = checked_constructor_result(OdinJuliaBridge.create_new_trochoid(
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_TROCHOID, Int32(1))
+    result = create_reserved_trochoid!(
         state_ptr, center3; mode=mode_value, fixed_radius=fixed,
         rolling_radius=rolling, tracer_distance=distance,
         tracer_phase=phase, rotation=rotation_value,
         parameter_start=start, parameter_finish=finish,
-        draw_parameter=start, color=shape_color, brush_size=brush_value),
-        "trochoid")
+        color=shape_color, brush_size=brush_value, reservation)
     payload = TrochoidPayload(result.host_id, center3, mode_value, fixed,
         rolling, distance, phase, rotation_value, start, finish, frontier,
         shape_color, brush_value)
-    start_job!(runtime, state_ptr, ReplDrawJob(:trochoid, draw_duration, 0f0, payload))
-    track_managed_host!(session, result.host_id)
+    finish_recorded_curve!(
+        runtime, state_ptr, session, reservation; status=result.status,
+        host_id=result.host_id, duration=draw_duration, kind=:trochoid, payload)
     return result
+end
+
+"""Create a trochoid after admission and cancel that reservation on exceptions."""
+function create_reserved_trochoid!(
+    state_ptr::Ptr{Cvoid}, center3::Vector{Float32};
+    mode::Int32, fixed_radius::Float32, rolling_radius::Float32,
+    tracer_distance::Float32, tracer_phase::Float32, rotation::Float32,
+    parameter_start::Float32, parameter_finish::Float32, color,
+    brush_size::Float32, reservation)
+    try
+        return OdinJuliaBridge.create_new_trochoid(
+            state_ptr, center3; mode, fixed_radius, rolling_radius,
+            tracer_distance, tracer_phase, rotation, parameter_start,
+            parameter_finish, draw_parameter=parameter_start, color, brush_size)
+    catch exception
+        cancel_recording_reservation!(state_ptr, reservation)
+        @debug "Terminal trochoid reservation was cancelled after construction threw" exception
+        rethrow()
+    end
+end
+
+"""Publish a successfully constructed curve into the Terminal FIFO."""
+function finish_recorded_curve!(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    session::ReplDrawSession, reservation; status::Int32,
+    host_id::UInt64, duration::Float32, kind::Symbol,
+    payload::ReplDrawPayload)
+    if status != OdinJuliaBridge.BRIDGE_STATUS_OK
+        cancel_recording_reservation!(state_ptr, reservation)
+        error("Terminal $(kind) reservation failed with status $status")
+    end
+    start_job!(runtime, state_ptr,
+        ReplDrawJob(kind, duration, 0f0, payload); reservation)
+    track_managed_host!(session, host_id)
+    return nothing
 end
 
 """Construct an ellipse using the internal rolling-circle representation."""
@@ -3608,14 +4068,22 @@ function parabola!(
     shape_color = OdinJuliaBridge._shape_color(color)
     session = ensure_session!(runtime)
     require_action_capacity(session)
-    result = checked_constructor_result(OdinJuliaBridge.create_new_parabola(
-        state_ptr, vertex3; focal_distance=focal, rotation=rotation_value,
-        parameter_start=start, parameter_finish=finish,
-        draw_parameter=start, color=shape_color, brush_size=brush_value),
-        "parabola")
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_PARABOLA, Int32(1))
+    result = try
+        checked_constructor_result(OdinJuliaBridge.create_new_parabola(
+            state_ptr, vertex3; focal_distance=focal, rotation=rotation_value,
+            parameter_start=start, parameter_finish=finish,
+            draw_parameter=start, color=shape_color, brush_size=brush_value),
+            "parabola")
+    catch error
+        cancel_recording_reservation!(state_ptr, reservation)
+        rethrow(error)
+    end
     payload = ParabolaPayload(result.host_id, vertex3, focal, rotation_value,
         start, finish, frontier, link_length, shape_color, brush_value)
-    start_job!(runtime, state_ptr, ReplDrawJob(:parabola, draw_duration, 0f0, payload))
+    start_job!(runtime, state_ptr,
+        ReplDrawJob(:parabola, draw_duration, 0f0, payload); reservation)
     track_managed_host!(session, result.host_id)
     return result
 end
@@ -3635,8 +4103,42 @@ function hyperbola!(
     rotation_value = validated_angle_theta(rotation)
     start, finish, frontier = validated_curve_domain(
         parameter_start, parameter_finish, draw_parameter)
+    rail = validated_hyperbola_rail(major, minor, start, finish, rail_half_length)
+    OdinJuliaBridge.hyperbola_branches(branches)
+    brush_value = validated_brush(brush)
+    draw_duration = validated_duration(duration)
+    shape_color = OdinJuliaBridge._shape_color(color)
+    session = ensure_session!(runtime)
+    require_action_capacity(session)
+    reservation = prepare_recording_action!(
+        runtime, state_ptr, OdinJuliaBridge.RECORDING_ACTION_HYPERBOLA, Int32(1))
+    result = try
+        checked_constructor_result(OdinJuliaBridge.create_new_hyperbola(
+            state_ptr, center3; semimajor=major, semiminor=minor,
+            rotation=rotation_value, parameter_start=start,
+            parameter_finish=finish, draw_parameter=start,
+            color=shape_color, brush_size=brush_value, branches),
+            "hyperbola")
+    catch error
+        cancel_recording_reservation!(state_ptr, reservation)
+        rethrow(error)
+    end
+    payload = HyperbolaPayload(result.host_id, center3, major, minor,
+        rotation_value, start, finish, frontier, rail, branches,
+        shape_color, brush_value)
+    start_job!(runtime, state_ptr,
+        ReplDrawJob(:hyperbola, draw_duration, 0f0, payload); reservation)
+    track_managed_host!(session, result.host_id)
+    return result
+end
+
+"""Return a finite rail that contains both hyperbola carriages."""
+function validated_hyperbola_rail(
+    major::Float32, minor::Float32, start::Float32, finish::Float32,
+    rail_half_length::Union{Nothing,Real})
     extent = max(abs(Float64(start)), abs(Float64(finish)))
-    extent <= 4 || throw(ArgumentError("hyperbola parameter magnitude must not exceed 4"))
+    extent <= 4 ||
+        throw(ArgumentError("hyperbola parameter magnitude must not exceed 4"))
     required_rail = hypot(Float64(major) * cosh(extent),
         Float64(minor) * sinh(extent))
     isfinite(required_rail) ||
@@ -3645,24 +4147,7 @@ function hyperbola!(
         validated_positive_parameter("rail_half_length", rail_half_length)
     Float64(rail) >= required_rail ||
         throw(ArgumentError("rail_half_length must contain both hyperbola carriages"))
-    OdinJuliaBridge.hyperbola_branches(branches)
-    brush_value = validated_brush(brush)
-    draw_duration = validated_duration(duration)
-    shape_color = OdinJuliaBridge._shape_color(color)
-    session = ensure_session!(runtime)
-    require_action_capacity(session)
-    result = checked_constructor_result(OdinJuliaBridge.create_new_hyperbola(
-        state_ptr, center3; semimajor=major, semiminor=minor,
-        rotation=rotation_value, parameter_start=start,
-        parameter_finish=finish, draw_parameter=start,
-        color=shape_color, brush_size=brush_value, branches),
-        "hyperbola")
-    payload = HyperbolaPayload(result.host_id, center3, major, minor,
-        rotation_value, start, finish, frontier, rail, branches,
-        shape_color, brush_value)
-    start_job!(runtime, state_ptr, ReplDrawJob(:hyperbola, draw_duration, 0f0, payload))
-    track_managed_host!(session, result.host_id)
-    return result
+    return rail
 end
 
 """

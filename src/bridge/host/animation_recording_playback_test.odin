@@ -1,6 +1,7 @@
 package julia_host
 
 import recording "../../animation/recording"
+import modifier "../../animation"
 import core "../../core"
 import shapes "../../shapes"
 import shapemodel "../../shapes/model"
@@ -55,12 +56,7 @@ animation_recording_playback_test_wait_actions :: proc() ->
         [40]recording.Recording_Action {
     actions: [40]recording.Recording_Action
     for index in 0..<len(actions) {
-        actions[index] = {
-            format_version = recording.RECORDING_FORMAT_VERSION,
-            kind = .Wait,
-            sequence = u64(index + 1),
-            duration = 0.01,
-        }
+        actions[index] = recording.recording_action_wait(u64(index + 1), 0.01)
     }
     return actions
 }
@@ -82,31 +78,44 @@ animation_recording_playback_test_activate :: proc(
     testing.expect(t, recording.playback_activate(playback, request_id))
 }
 
+// Create an initially visible host for playback's initial-clear assertion.
+animation_recording_playback_test_visible_host :: proc(
+    t: ^testing.T,
+    state: ^core.Euclid_General_State) -> (u64, ^shapemodel.Shape_Render_Style) {
+    host, status := shapes.world_create_point(&state^.shape_world,
+        {0.1, 0.1, 0}, {
+            color = {10, 20, 30, 255},
+            brush_size = 1,
+        })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    identity := shapemodel.shape_entity_pack(host.entity)
+    style, found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry,
+        host.entity)
+    testing.expect(t, found)
+    style^.visible = true
+    return identity, style
+}
+
 // Preserve a copied run while fixed-step waits progress beyond the live queue bound.
 @(test)
 native_recording_playback_advances_more_than_thirty_two_waits_and_pauses :: proc(
     t: ^testing.T) {
     state := active_operation_test_state()
     defer active_operation_test_destroy(state)
-    old_host, old_status := shapes.world_create_point(&state^.shape_world,
-        {0.1, 0.1, 0}, {
-            color = {10, 20, 30, 255},
-            brush_size = 1,
-        })
-    testing.expect_value(t, old_status, shapemodel.Shape_World_Status.Ok)
-    old_host_id := shapemodel.shape_entity_pack(old_host.entity)
-    old_style, old_found := shapemodel.shape_component_get(
-        &state^.shape_world.render_styles, &state^.shape_world.registry,
-        old_host.entity)
-    testing.expect(t, old_found)
-    old_style^.visible = true
+    old_host_id, old_style :=
+        animation_recording_playback_test_visible_host(t, state)
     clear_hosts: [1]u64 = {old_host_id}
     actions := animation_recording_playback_test_wait_actions()
     animation_recording_playback_test_activate(
         t, state, actions[:], 71, clear_hosts[:])
-    actions[0].duration = 9
+    actions[0].payload = recording.Recording_Wait_Payload{9}
+    loaded_wait, loaded_wait_valid :=
+        state^.animation_recording_playback.actions[0].payload.(
+            recording.Recording_Wait_Payload)
+    testing.expect(t, loaded_wait_valid)
     testing.expect_value(t,
-        state^.animation_recording_playback.actions[0].duration, f32(0.01))
+        loaded_wait.duration, f32(0.01))
     animation_recording_playback_fixed_step(state, 0.1, false)
     testing.expect_value(t, state^.animation_recording_playback.cursor, 0)
     testing.expect(t, old_style^.visible)
@@ -141,6 +150,207 @@ native_recording_playback_preserves_filled_circle_sweep :: proc(
     animation_recording_playback_test_advance_circle(state)
     animation_recording_playback_test_expect_circle_actions(t, state)
     animation_recording_playback_test_expect_filled_arc(t, state, actions[0])
+}
+
+// Replay conics and both temporary highlight sequences through native admission.
+@(test)
+native_recording_playback_replays_conics_and_tool_highlights :: proc(
+    t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    active_operation_test_create_rolling_tools(t, state)
+    active_operation_test_create_conic_tools(t, state)
+    pen, pen_status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+    actions := animation_recording_playback_test_phase_four_actions()
+    animation_recording_playback_test_activate(t, state, actions[:], 82)
+
+    for _ in 0..<20 {
+        animation_recording_playback_test_step(state, 0.1)
+    }
+
+    playback := &state^.animation_recording_playback
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Completed)
+    testing.expect_value(t, playback^.host_identity_count, 2)
+    testing.expect_value(t, playback^.local_identity_count, 2)
+    animation_recording_playback_test_expect_conics(t, state, playback)
+
+    pen_request, pen_request_valid :=
+        animation_recording_playback_highlight_request(actions[2])
+    compass_request, compass_request_valid :=
+        animation_recording_playback_highlight_request(actions[3])
+    testing.expect(t, pen_request_valid && compass_request_valid)
+    testing.expect_value(t, pen_request.kind, modifier.Modifier_Kind.Pen_Highlight)
+    testing.expect_value(t, pen_request.second_entity, u64(1))
+    testing.expect_value(t, compass_request.kind,
+        modifier.Modifier_Kind.Compass_Highlight_Sequence)
+    testing.expect_value(t, compass_request.flag, true)
+}
+
+// Verify the replayed conics retained their saved dimensions and identities.
+animation_recording_playback_test_expect_conics :: proc(
+    t: ^testing.T,
+    state: ^core.Euclid_General_State,
+    playback: ^recording.Playback) {
+    parabola_identity, parabola_found :=
+        animation_recording_playback_resolve(playback, 191)
+    parabola, parabola_exists := shapemodel.shape_component_get(
+        &state^.shape_world.parabolas, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(parabola_identity))
+    testing.expect(t, parabola_found && parabola_exists)
+    testing.expect_value(t, parabola.focal_distance, f32(0.1))
+    hyperbola_identity, hyperbola_found :=
+        animation_recording_playback_resolve(playback, 192)
+    hyperbola, hyperbola_exists := shapemodel.shape_component_get(
+        &state^.shape_world.hyperbolas, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(hyperbola_identity))
+    testing.expect(t, hyperbola_found && hyperbola_exists)
+    testing.expect_value(t, hyperbola.branches, shapemodel.Hyperbola_Branches.Negative)
+    testing.expect_value(t, hyperbola.semiminor, f32(0.08))
+}
+
+// Replay a pentagon with fresh identities, whole-vertex motion, and ordered visibility.
+@(test)
+native_recording_playback_replays_pentagon_and_vertex_group_transform :: proc(
+    t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    animation_recording_playback_test_setup_rolling_tools(t, state)
+    particles.formation_reset_generation(&state^.particle_system, 4)
+    vertex_ids: [5]u64 = {92, 93, 94, 95, 96}
+    actions: [5]recording.Recording_Action = {
+        recording.recording_action_polygon(1, 91, vertex_ids[:],
+            recording.Recording_Polygon_Payload{
+                vertices = {
+                    {0, 0, 0}, {2, 0, 0}, {3, 1, 0}, {1.5, 2, 0}, {0, 1, 0},
+                },
+                duration = 0.5,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_transform(2, vertex_ids[:], {
+            host_identity = 91,
+            kind = .Translate,
+            displacement = {0.25, 0.1, 0},
+            duration = 0.2,
+        }),
+        recording.recording_action_visibility(.Hide, 3, 91),
+        recording.recording_action_visibility(.Show, 4, 91),
+        recording.recording_action_clear(5),
+    }
+    polygon_payload, _ :=
+        actions[0].payload.(recording.Recording_Polygon_Payload)
+    animation_recording_playback_test_activate(t, state, actions[:], 75)
+    for _ in 0..<30 {
+        animation_recording_playback_test_step(state, 0.1)
+    }
+    playback := &state^.animation_recording_playback
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Completed)
+    testing.expect_value(t, playback^.local_identity_count, 6)
+    testing.expect(t, playback^.runtime_identities[0] != 91)
+    animation_recording_playback_test_expect_polygon_vertices(
+        t, state, playback, polygon_payload)
+}
+
+// Assert transformed vertex positions and the final hidden host state.
+animation_recording_playback_test_expect_polygon_vertices :: proc(
+    t: ^testing.T,
+    state: ^core.Euclid_General_State,
+    playback: ^recording.Playback,
+    payload: recording.Recording_Polygon_Payload) {
+    for index in 0..<5 {
+        runtime := shapemodel.shape_entity_unpack(playback^.runtime_identities[index + 1])
+        transform, found := shapemodel.shape_component_get(
+            &state^.shape_world.transforms, &state^.shape_world.registry, runtime)
+        testing.expect(t, found)
+        expected := payload.vertices[index] + {0.25, 0.1, 0}
+        testing.expect(t, math.abs(transform.position.x - expected.x) < 1e-5)
+        testing.expect(t, math.abs(transform.position.y - expected.y) < 1e-5)
+    }
+    host := shapemodel.shape_entity_unpack(playback^.runtime_identities[0])
+    style, found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry, host)
+    testing.expect(t, found && !style^.visible)
+}
+
+// Cancel a live native region reveal and reclaim its generation-qualified particles.
+@(test)
+native_recording_playback_cancels_circle_region_reveal :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    particles.formation_reset_generation(&state^.particle_system, 4)
+    action := recording.recording_action_circle_region(1, 201, 202, 203,
+        recording.Recording_Circle_Region_Payload{
+            first_center = {0, 0, 0},
+            second_center = {1.5, 0, 0},
+            first_radius = 1,
+            second_radius = 1,
+            kind = .Lune,
+            duration = 1,
+            color_packed = 0xffabcdef,
+        })
+    actions: [1]recording.Recording_Action = {action}
+    animation_recording_playback_test_activate(t, state, actions[:], 76)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    playback := &state^.animation_recording_playback
+    testing.expect(t, playback^.current_action_started)
+    testing.expect_value(t, state^.particle_system.formation.reveal_count, 1)
+    host := shapemodel.shape_entity_unpack(playback^.runtime_identities[0])
+    style, found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry, host)
+    testing.expect(t, found && !style^.visible)
+    testing.expect(t, recording.playback_cancel(playback, 76))
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Cancelled)
+    testing.expect_value(t, state^.particle_system.formation.reveal_count, 0)
+    testing.expect(t, !style^.visible)
+}
+
+// Replay a directional region through reveal completion and ordered controls.
+@(test)
+native_recording_playback_replays_lune_reveal_and_visibility :: proc(
+    t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    particles.formation_reset_generation(&state^.particle_system, 4)
+    actions: [4]recording.Recording_Action = {
+        recording.recording_action_circle_region(1, 211, 212, 213,
+            recording.Recording_Circle_Region_Payload{
+                first_center = {0, 0, 0},
+                second_center = {1.5, 0, 0},
+                first_radius = 1,
+                second_radius = 1,
+                kind = .Lune,
+                duration = 0.2,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_visibility(.Hide, 2, 211),
+        recording.recording_action_visibility(.Show, 3, 211),
+        recording.recording_action_clear(4),
+    }
+    animation_recording_playback_test_activate(t, state, actions[:], 77)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    playback := &state^.animation_recording_playback
+    runtime_host := playback^.runtime_identities[0]
+    testing.expect(t, runtime_host != actions[0].identities[0])
+    for _ in 0..<8 {
+        animation_recording_playback_test_step(state, 0.1)
+    }
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Completed)
+    host := shapemodel.shape_entity_unpack(runtime_host)
+    geometry, geometry_found := shapemodel.shape_component_get(
+        &state^.shape_world.geometries, &state^.shape_world.registry, host)
+    style, style_found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry, host)
+    testing.expect(t, geometry_found && style_found)
+    testing.expect_value(t, geometry.kind, shapemodel.Shape_Geometry_Kind.Circle_Region)
+    testing.expect_value(t, geometry.payload.circle_region.value.operation,
+        shapemodel.Shape_Circle_Region_Operation.Difference)
+    testing.expect(t, !style^.visible)
 }
 
 // Run the native recipe until its first construction action has committed.
@@ -185,7 +395,7 @@ animation_recording_playback_test_expect_filled_arc :: proc(
     action: recording.Recording_Action) {
     runtime_identity := state^.animation_recording_playback.runtime_identities[0]
     entity := shapemodel.shape_entity_unpack(runtime_identity)
-    testing.expect(t, runtime_identity != action.identity)
+    testing.expect(t, runtime_identity != action.identities[0])
     arc, arc_found := shapemodel.shape_component_get(
         &state^.shape_world.arcs, &state^.shape_world.registry, entity)
     geometry, geometry_found := shapemodel.shape_component_get(
@@ -200,37 +410,20 @@ animation_recording_playback_test_expect_filled_arc :: proc(
 animation_recording_playback_test_circle_actions :: proc() ->
         [4]recording.Recording_Action {
     return [4]recording.Recording_Action{
-        {
-            format_version = recording.RECORDING_FORMAT_VERSION,
-            kind = .Circle,
-            sequence = 1,
-            identity = 91,
-            position = {0.5, 0.55, 0},
-            radius = 0.2,
-            start_theta = 0.75,
-            sweep_theta = -1.5,
-            duration = 0.5,
-            brush = 0.03,
-            color_packed = 0xffaa55ff,
-            filled = true,
-        },
-        {
-            format_version = recording.RECORDING_FORMAT_VERSION,
-            kind = .Hide,
-            sequence = 2,
-            identity = 91,
-        },
-        {
-            format_version = recording.RECORDING_FORMAT_VERSION,
-            kind = .Show,
-            sequence = 3,
-            identity = 91,
-        },
-        {
-            format_version = recording.RECORDING_FORMAT_VERSION,
-            kind = .Clear,
-            sequence = 4,
-        },
+        recording.recording_action_circle(
+            1, 91, recording.Recording_Circle_Payload{
+                center = {0.5, 0.55, 0},
+                radius = 0.2,
+                start_theta = 0.75,
+                sweep_theta = -1.5,
+                duration = 0.5,
+                brush = 0.03,
+                color_packed = 0xffaa55ff,
+                filled = true,
+            }),
+        recording.recording_action_visibility(.Hide, 2, 91),
+        recording.recording_action_visibility(.Show, 3, 91),
+        recording.recording_action_clear(4),
     }
 }
 
@@ -246,16 +439,14 @@ native_recording_playback_cancels_an_active_operation :: proc(t: ^testing.T) {
     })
     testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
     state^.world_pen = pen
-    actions: [1]recording.Recording_Action = {{
-        format_version = recording.RECORDING_FORMAT_VERSION,
-        kind = .Point,
-        sequence = 1,
-        identity = 91,
-        position = {0.25, 0.4, 0},
-        duration = 1,
-        brush = 2,
-        color_packed = 0xffffffff,
-    }}
+    actions: [1]recording.Recording_Action = {
+        recording.recording_action_point(1, 91, recording.Recording_Point_Payload{
+            position = {0.25, 0.4, 0},
+            duration = 1,
+            brush = 2,
+            color_packed = 0xffffffff,
+        }),
+    }
     animation_recording_playback_test_activate(t, state, actions[:], 73)
     animation_recording_playback_fixed_step(state, 0.1, true)
     testing.expect(t,
@@ -270,4 +461,329 @@ native_recording_playback_cancels_an_active_operation :: proc(t: ^testing.T) {
         &state^.shape_world.render_styles, &state^.shape_world.registry, entity)
     testing.expect(t, style_found)
     testing.expect(t, !style^.visible)
+}
+
+// Replay analytic curves and ordered transforms against fresh native identities.
+@(test)
+native_recording_playback_replays_curves_and_activation_sampled_transforms :: proc(
+    t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    animation_recording_playback_test_setup_rolling_tools(t, state)
+    actions := animation_recording_playback_test_curve_transform_actions()
+    animation_recording_playback_test_activate(t, state, actions[:], 75)
+
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.1)
+    animation_recording_playback_test_expect_trochoid(t, state)
+
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_expect_half_turn(t, state)
+
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_expect_trochoid_x(t, state, 0.6)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_expect_trochoid_x(t, state, 0.7)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_expect_cycloid(t, state)
+
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_expect_rail_y(t, state, 102, 0.1)
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_test_expect_rail_y(t, state, 102, 0.2)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    testing.expect_value(t,
+        state^.animation_recording_playback.status, recording.Playback_Status.Completed)
+}
+
+// Keep exact Phase 4 conic frontiers, branch mode, and highlight style in the run.
+animation_recording_playback_test_phase_four_actions :: proc() ->
+        [4]recording.Recording_Action {
+    return {
+        recording.recording_action_parabola(1, 191,
+            recording.Recording_Parabola_Payload{
+                vertex = {0.4, 0.5, 0},
+                focal_distance = 0.1,
+                rotation = 0.3,
+                parameter_start = 1,
+                parameter_finish = -1,
+                draw_parameter = -0.5,
+                link_length = 0.2,
+                duration = 0.2,
+                brush = 2,
+                color_packed = 0xff123456,
+            }),
+        recording.recording_action_hyperbola(2, 192,
+            recording.Recording_Hyperbola_Payload{
+                branches = .Negative,
+                center = {0.5, 0.5, 0},
+                semimajor = 0.12,
+                semiminor = 0.08,
+                rotation = 0.6,
+                parameter_start = 1,
+                parameter_finish = -1,
+                draw_parameter = 0.5,
+                rail_half_length = 0.3,
+                duration = 0.2,
+                brush = 2,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_pen_highlight(
+            3, recording.Recording_Pen_Highlight_Payload{
+                start_position = {0.2, 0.3, 0},
+                end_position = {0.8, 0.3, 0},
+                tool_length = 0.35,
+                tool_angle = 0.4,
+                duration = 0.2,
+                color_packed = 0xff00ff00,
+            }),
+        recording.recording_action_compass_highlight(
+            4, recording.Recording_Compass_Highlight_Payload{
+                center = {0.5, 0.5, 0},
+                start_position = {0.8, 0.5, 0},
+                angle = -f32(math.PI / 2),
+                radius = 0.3,
+                duration = 0.2,
+                color_packed = 0xff00ff00,
+                filled = true,
+            }),
+    }
+}
+
+// Assert the named eleven-halves preset's fresh identity and resolved fields.
+animation_recording_playback_test_expect_trochoid :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) {
+    runtime_identity, found := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, 91)
+    testing.expect(t, found && runtime_identity != 91)
+    trochoid, has_trochoid := shapemodel.shape_component_get(
+        &state^.shape_world.trochoids, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(runtime_identity))
+    testing.expect(t, has_trochoid)
+    testing.expect_value(t, trochoid.mode, shapemodel.Shape_Trochoid_Mode.Internal)
+    testing.expect(t,
+        math.abs(trochoid.fixed_radius - f32(0.44)) < f32(1e-6) &&
+        math.abs(trochoid.rolling_radius - f32(0.08)) < f32(1e-6))
+    testing.expect_value(t, trochoid.parameter_start, f32(0))
+    testing.expect_value(t, trochoid.parameter_finish, f32(12.566371))
+    testing.expect_value(t, trochoid.draw_parameter, f32(12.566371))
+}
+
+// Assert that a two-pi host rotation remains visible at its midpoint.
+animation_recording_playback_test_expect_half_turn :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) {
+    runtime_identity, _ := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, 91)
+    orientation, found := shapemodel.shape_component_get(
+        &state^.shape_world.orientations, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(runtime_identity))
+    testing.expect(t, found)
+    testing.expect(t,
+        math.abs(orientation.orientation.z) > f32(0.99) &&
+        math.abs(orientation.orientation.w) < f32(0.01))
+}
+
+// Assert a sampled host translation at either midpoint or completion.
+animation_recording_playback_test_expect_trochoid_x :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State, expected: f32) {
+    runtime_identity, _ := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, 91)
+    transform, found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(runtime_identity))
+    testing.expect(t, found)
+    testing.expect(t, math.abs(transform.position.x - expected) < f32(1e-5))
+}
+
+// Assert the cycloid retains its reversed partial domain and final frontier.
+animation_recording_playback_test_expect_cycloid :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) {
+    runtime_identity, found := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, 101)
+    testing.expect(t, found)
+    cycloid, has_cycloid := shapemodel.shape_component_get(
+        &state^.shape_world.cycloids, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(runtime_identity))
+    testing.expect(t, has_cycloid)
+    testing.expect_value(t, cycloid.parameter_start, f32(12.566371))
+    testing.expect_value(t, cycloid.parameter_finish, f32(0))
+    testing.expect_value(t, cycloid.draw_parameter, f32(6.2831855))
+}
+
+// Assert a mapped defining point moves by the expected sampled Y distance.
+animation_recording_playback_test_expect_rail_y :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    local_identity: u64, expected: f32) {
+    runtime_identity, found := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, local_identity)
+    testing.expect(t, found)
+    transform, has_transform := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(runtime_identity))
+    testing.expect(t, has_transform)
+    testing.expect(t, math.abs(transform.position.y - expected) < f32(1e-5))
+}
+
+// Keep directed reflection axes distinguishable at the half-turn sample.
+@(test)
+native_recording_playback_preserves_both_reflection_directions :: proc(
+    t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    pen, pen_status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+    actions := animation_recording_playback_test_reflection_actions()
+    animation_recording_playback_test_activate(t, state, actions[:], 76)
+
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.1)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.5)
+    forward_runtime, forward_found := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, 201)
+    forward_transform, forward_has_transform := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(forward_runtime))
+    testing.expect(t, forward_found && forward_has_transform)
+    testing.expect(t, forward_transform.position.z > f32(0.99))
+
+    animation_recording_playback_test_step(state, 0.5)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.1)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    animation_recording_playback_test_step(state, 0.5)
+    reverse_runtime, reverse_found := animation_recording_playback_resolve(
+        &state^.animation_recording_playback, 202)
+    reverse_transform, reverse_has_transform := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        shapemodel.shape_entity_unpack(reverse_runtime))
+    testing.expect(t, reverse_found && reverse_has_transform)
+    testing.expect(t, reverse_transform.position.z < f32(-0.99))
+}
+
+// Establish the native apparatus required by both recorded rolling recipes.
+animation_recording_playback_test_setup_rolling_tools :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) {
+    active_operation_test_create_rolling_tools(t, state)
+    pen, status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+}
+
+// Advance one active native operation and let playback consume its outcome.
+animation_recording_playback_test_step :: proc(
+    state: ^core.Euclid_General_State, dt: f32) {
+    state^.fixed_step += 1
+    advance_active_operations(state, dt)
+    animation_recording_playback_fixed_step(state, dt, true)
+}
+
+// Keep captured directed domains and consecutive host/rail transforms explicit.
+animation_recording_playback_test_curve_transform_actions :: proc() ->
+        [5]recording.Recording_Action {
+    return [5]recording.Recording_Action{
+        recording.recording_action_trochoid(1, 91,
+            recording.Recording_Trochoid_Payload{
+                center = {0.5, 0.5, 0},
+                mode = .Internal,
+                fixed_radius = 0.44,
+                rolling_radius = 0.08,
+                tracer_distance = 0.08,
+                tracer_phase = 0,
+                rotation = 0,
+                parameter_start = 0,
+                parameter_finish = 12.566371,
+                draw_parameter = 12.566371,
+                duration = 0.1,
+                brush = 2,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_transform(2, {91}, {
+            host_identity = 91,
+            kind = .Rotate,
+            oriented = true,
+            axis_a = {0.5, 0.5, 0},
+            axis_b = {0.5, 0.5, 1},
+            angle = 6.2831855,
+            duration = 1,
+        }),
+        recording.recording_action_transform(3, {91}, {
+            host_identity = 91,
+            kind = .Translate,
+            displacement = {0.2, 0, 0},
+            duration = 1,
+        }),
+        recording.recording_action_cycloid(4, 101, 102, 103,
+            recording.Recording_Cycloid_Payload{
+                first_position = {0, 0, 0},
+                second_position = {8, 0, 0},
+                rolling_radius = 0.1,
+                tracer_distance = 0.08,
+                tracer_phase = 0.2,
+                parameter_start = 12.566371,
+                parameter_finish = 0,
+                draw_parameter = 6.2831855,
+                duration = 1,
+                brush = 2,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_transform(5, {102}, {
+            host_identity = 101,
+            kind = .Translate,
+            displacement = {0, 0.2, 0},
+            duration = 1,
+        }),
+    }
+}
+
+// Keep opposite directed axes in the native playback fixture.
+animation_recording_playback_test_reflection_actions :: proc() ->
+        [4]recording.Recording_Action {
+    return [4]recording.Recording_Action{
+        recording.recording_action_point(1, 201,
+            recording.Recording_Point_Payload{
+                position = {0, 1, 0},
+                duration = 0.1,
+                brush = 2,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_transform(2, {201}, {
+            host_identity = 201,
+            kind = .Reflect,
+            axis_a = {0, 0, 0},
+            axis_b = {1, 0, 0},
+            duration = 1,
+        }),
+        recording.recording_action_point(3, 202,
+            recording.Recording_Point_Payload{
+                position = {0, 1, 0},
+                duration = 0.1,
+                brush = 2,
+                color_packed = 0xffabcdef,
+            }),
+        recording.recording_action_transform(4, {202}, {
+            host_identity = 202,
+            kind = .Reflect,
+            axis_a = {1, 0, 0},
+            axis_b = {0, 0, 0},
+            duration = 1,
+        }),
+    }
 }

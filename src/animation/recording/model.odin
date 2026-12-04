@@ -5,8 +5,10 @@ import strings "core:strings"
 import sync "core:sync"
 import utf8 "core:unicode/utf8"
 
-RECORDING_FORMAT_VERSION :: u16(1)
-RECORDING_ACTION_ENCODED_BYTES :: 88
+RECORDING_FORMAT_VERSION :: u16(2)
+RECORDING_ACTION_ENCODED_BYTES :: 512
+RECORDING_LABEL_SOURCE_MAX_BYTES :: 256
+RECORDING_MAX_IDENTITIES_PER_ACTION :: 16
 RECORDING_MAX_ACTIONS :: 4096
 RECORDING_MAX_ENTITIES :: 256
 RECORDING_NAME_MAX_BYTES :: 256
@@ -22,16 +24,241 @@ Action_Kind :: enum u8 {
     Show,
     Clear,
     Wait,
+    Cycloid,
+    Trochoid,
+    Transform,
+    Polygon,
+    Circle_Region,
+    Label,
+    Parabola,
+    Hyperbola,
+    Pen_Highlight,
+    Compass_Highlight,
 }
 
-// Recording_Action owns the resolved values needed to reproduce one admitted action.
+Identity_Role :: enum u8 {
+    None = 0,
+    Host = 1,
+    First_Defining_Point,
+    Second_Defining_Point,
+    Target,
+    Polygon_Vertex,
+}
+
+Circle_Region_Kind :: enum u8 {
+    Lens,
+    Lune,
+}
+
+Transform_Kind :: enum u8 {
+    Translate,
+    Rotate,
+    Reflect,
+}
+
+Trochoid_Mode :: enum u8 {
+    External,
+    Internal,
+}
+
+Hyperbola_Branches :: enum u8 {
+    Both,
+    Positive,
+    Negative,
+}
+
+Recording_Point_Payload :: struct {
+    position: geometry.Vector3,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Line_Payload :: struct {
+    first_position: geometry.Vector3,
+    second_position: geometry.Vector3,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Circle_Payload :: struct {
+    center: geometry.Vector3,
+    radius: f32,
+    start_theta: f32,
+    sweep_theta: f32,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+    filled: bool,
+}
+
+Recording_Cycloid_Payload :: struct {
+    first_position: geometry.Vector3,
+    second_position: geometry.Vector3,
+    rolling_radius: f32,
+    tracer_distance: f32,
+    tracer_phase: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    draw_parameter: f32,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Trochoid_Payload :: struct {
+    center: geometry.Vector3,
+    mode: Trochoid_Mode,
+    fixed_radius: f32,
+    rolling_radius: f32,
+    tracer_distance: f32,
+    tracer_phase: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    draw_parameter: f32,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Polygon_Payload :: struct {
+    vertices: [5]geometry.Vector3,
+    duration: f32,
+    color_packed: u32,
+}
+
+Recording_Circle_Region_Payload :: struct {
+    first_center: geometry.Vector3,
+    second_center: geometry.Vector3,
+    first_radius: f32,
+    second_radius: f32,
+    kind: Circle_Region_Kind,
+    duration: f32,
+    color_packed: u32,
+}
+
+Recording_Label_Payload :: struct {
+    position: geometry.Vector3,
+    source: [RECORDING_LABEL_SOURCE_MAX_BYTES]u8,
+    source_length: u16,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Parabola_Payload :: struct {
+    vertex: geometry.Vector3,
+    focal_distance: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    draw_parameter: f32,
+    link_length: f32,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Hyperbola_Payload :: struct {
+    branches: Hyperbola_Branches,
+    center: geometry.Vector3,
+    semimajor: f32,
+    semiminor: f32,
+    rotation: f32,
+    parameter_start: f32,
+    parameter_finish: f32,
+    draw_parameter: f32,
+    rail_half_length: f32,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Recording_Pen_Highlight_Payload :: struct {
+    start_position: geometry.Vector3,
+    end_position: geometry.Vector3,
+    tool_length: f32,
+    tool_angle: f32,
+    duration: f32,
+    color_packed: u32,
+}
+
+Recording_Compass_Highlight_Payload :: struct {
+    center: geometry.Vector3,
+    start_position: geometry.Vector3,
+    angle: f32,
+    radius: f32,
+    duration: f32,
+    color_packed: u32,
+    filled: bool,
+}
+
+Recording_Transform_Payload :: struct {
+    host_identity: u64,
+    kind: Transform_Kind,
+    oriented: bool,
+    displacement: geometry.Vector3,
+    axis_a: geometry.Vector3,
+    axis_b: geometry.Vector3,
+    angle: f32,
+    duration: f32,
+}
+
+Recording_Visibility_Payload :: struct {}
+Recording_Clear_Payload :: struct {}
+
+Recording_Wait_Payload :: struct {
+    duration: f32,
+}
+
+Recording_Action_Payload :: union {
+    Recording_Point_Payload,
+    Recording_Line_Payload,
+    Recording_Circle_Payload,
+    Recording_Cycloid_Payload,
+    Recording_Trochoid_Payload,
+    Recording_Polygon_Payload,
+    Recording_Circle_Region_Payload,
+    Recording_Label_Payload,
+    Recording_Parabola_Payload,
+    Recording_Hyperbola_Payload,
+    Recording_Pen_Highlight_Payload,
+    Recording_Compass_Highlight_Payload,
+    Recording_Transform_Payload,
+    Recording_Visibility_Payload,
+    Recording_Clear_Payload,
+    Recording_Wait_Payload,
+}
+
+// Recording_Action_Values exposes shared playback fields without a tuple.
+Recording_Action_Values :: struct {
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+    valid: bool,
+}
+
+// Recording_Action owns typed values; identity roles and values pair by array index.
 Recording_Action :: struct {
     format_version: u16,
     kind: Action_Kind,
     sequence: u64,
-    identity: u64,
-    first_identity: u64,
-    second_identity: u64,
+    identity_roles: [RECORDING_MAX_IDENTITIES_PER_ACTION]Identity_Role,
+    identities: [RECORDING_MAX_IDENTITIES_PER_ACTION]u64,
+    identity_count: u8,
+    payload: Recording_Action_Payload,
+}
+
+// Recording_Action_Bridge is a C-compatible transfer shape, not stored bytes.
+Recording_Action_Bridge :: struct {
+    format_version: u16,
+    kind: u8,
+    identity_count: u8,
+    sequence: u64,
+    identity_roles: [RECORDING_MAX_IDENTITIES_PER_ACTION]u8,
+    identities: [RECORDING_MAX_IDENTITIES_PER_ACTION]u64,
     position: geometry.Vector3,
     second_position: geometry.Vector3,
     radius: f32,
@@ -41,6 +268,13 @@ Recording_Action :: struct {
     brush: f32,
     color_packed: u32,
     filled: bool,
+    axis_b: geometry.Vector3,
+    data: [10]f32,
+    reference_identity: u64,
+    payload_flags: u8,
+    payload_mode: u8,
+    label_source: [RECORDING_LABEL_SOURCE_MAX_BYTES]u8,
+    label_length: u16,
 }
 
 // Reason one copied action or a complete take was rejected.
@@ -214,6 +448,7 @@ Playback :: struct {
     failure: Playback_Failure,
     current_action: Recording_Action,
     action_active: bool,
+    current_action_started: bool,
     wait_elapsed: f64,
     local_identities: [RECORDING_MAX_ENTITIES]u64,
     runtime_identities: [RECORDING_MAX_ENTITIES]u64,

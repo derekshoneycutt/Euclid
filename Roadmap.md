@@ -7,7 +7,6 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Full Terminal animation recorder method support
 - Full Builder shape and transformation suite
 - Builder recording support
 - Improved accessibility system : Library, Sharing, Settings
@@ -242,7 +241,7 @@ General features:
   - [X] Initial Builder interface (point, line, circle drawing)
   - [X] Initial Terminal animation recorder w/ playback & save (e.g. start_recording! ...
      end_recording! ... replay_recording!)
-  - [ ] Full Terminal animation recorder method support
+  - [X] Full Terminal animation recorder method support
   - [ ] Full Builder shape and transformation suite
   - [ ] Builder recording support
 - [ ] Accessibility Support
@@ -396,11 +395,7 @@ Core Features:
    radius because transformation preserves circles)
 - More curves (?)
 
-
-- Complex numbers support handling
 - More primitives (spirals)
-- Scaled Cartesian coordinate system
-- Interactive mode animations w/ per-animation settings
 
 ### v4
 

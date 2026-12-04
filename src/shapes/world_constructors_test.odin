@@ -118,6 +118,102 @@ shapes_test_world_removes_owned_arc_suffix_transactionally :: proc(t: ^testing.T
         &world.registry, arc.shape))
 }
 
+// Roll back both rolling-curve families only while their owned suffix is intact.
+@(test)
+shapes_test_world_removes_owned_rolling_curve_suffixes :: proc(t: ^testing.T) {
+    world := new(shapemodel.Shape_World, context.allocator)
+    defer free(world, context.allocator)
+    testing.expect_value(
+        t, shapemodel.shape_world_freeze_baseline(world),
+        shapemodel.Shape_World_Status.Ok)
+
+    cycloid, cycloid_status := world_create_cycloid(world, {
+        first = {0, 0, 0},
+        second = {4, 0, 0},
+        rolling_radius = 0.25,
+        tracer_distance = 0.25,
+        parameter_start = 0,
+        parameter_finish = 4 * f32(math.PI),
+        draw_parameter = 0,
+        style = world_shape_test_style(),
+    })
+    testing.expect_value(t, cycloid_status, shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(
+        t, shapemodel.shape_world_remove_last_cycloid(world, cycloid),
+        shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, world.registry.entity_count, u32(0))
+    testing.expect_value(t, world.transforms.count, u16(0))
+    testing.expect_value(t, world.cycloids.count, u16(0))
+
+    trochoid, trochoid_status := world_create_trochoid(world, {
+        center = {0.5, 0.5, 0},
+        mode = .External,
+        fixed_radius = 0.4,
+        rolling_radius = 0.2,
+        tracer_distance = 0.3,
+        parameter_start = 0,
+        parameter_finish = 2 * f32(math.PI),
+        draw_parameter = 0,
+        style = world_shape_test_style(),
+    })
+    testing.expect_value(t, trochoid_status, shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(
+        t, shapemodel.shape_world_remove_last_trochoid(world, trochoid.shape),
+        shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, world.registry.entity_count, u32(0))
+    testing.expect_value(t, world.transforms.count, u16(0))
+    testing.expect_value(t, world.trochoids.count, u16(0))
+}
+
+// Retire pentagon and circle-region suffixes only while their ordered owners remain last.
+@(test)
+shapes_test_world_removes_owned_polygon_and_circle_region_suffixes :: proc(
+    t: ^testing.T) {
+    world := new(shapemodel.Shape_World, context.allocator)
+    defer free(world, context.allocator)
+    testing.expect_value(
+        t, shapemodel.shape_world_freeze_baseline(world),
+        shapemodel.Shape_World_Status.Ok)
+    polygon, polygon_status := world_create_pentagon(world, {
+        {0, 0, 0}, {2, 0, 0}, {3, 1, 0}, {1.5, 2, 0}, {0, 1, 0},
+    }, world_shape_test_style())
+    testing.expect_value(t, polygon_status, shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, shapemodel.shape_world_remove_last_polygon(
+        world, polygon.shape, polygon.vertices[0], polygon.vertices[1]),
+        shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, world.registry.entity_count, u32(0))
+    testing.expect_value(t, world.transforms.count, u16(0))
+    testing.expect_value(t, world.vertex_references.count, u16(0))
+
+    region, region_status := world_create_lune(world, {
+        first_center = {0, 0, 0},
+        second_center = {1.5, 0, 0},
+        first_radius = 1,
+        second_radius = 1,
+        style = world_shape_test_style(),
+    })
+    testing.expect_value(t, region_status, shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, shapemodel.shape_world_remove_last_circle_region(
+        world, region.shape, region.first_center, region.second_center),
+        shapemodel.Shape_World_Status.Ok)
+    testing.expect_value(t, world.registry.entity_count, u32(0))
+    testing.expect_value(t, world.transforms.count, u16(0))
+    testing.expect_value(t, world.orientations.count, u16(0))
+
+    polygon, polygon_status = world_create_pentagon(world, {
+        {0, 0, 0}, {2, 0, 0}, {3, 1, 0}, {1.5, 2, 0}, {0, 1, 0},
+    }, world_shape_test_style())
+    testing.expect_value(t, polygon_status, shapemodel.Shape_World_Status.Ok)
+    _, point_status := world_create_point(
+        world, {0.5, 0.5, 0}, world_shape_test_style())
+    testing.expect_value(t, point_status, shapemodel.Shape_World_Status.Ok)
+    entity_count := world.registry.entity_count
+    testing.expect_value(t, shapemodel.shape_world_remove_last_polygon(
+        world, polygon.shape, polygon.vertices[0], polygon.vertices[1]),
+        shapemodel.Shape_World_Status.Illegal_State)
+    testing.expect_value(t, world.registry.entity_count, entity_count)
+}
+
 // Verify outlined and filled arcs retain one direct signed-sweep component each.
 @(test)
 shapes_test_world_creates_arc_variants :: proc(t: ^testing.T) {

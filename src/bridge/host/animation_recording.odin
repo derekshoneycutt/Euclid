@@ -8,9 +8,13 @@ import shapemodel "../../shapes/model"
 animation_recording_begin :: proc(
     state: ^appcore.Euclid_General_State,
     take_generation: u64,
-    clear_action: recording.Recording_Action) -> i32 {
+    bridge: recording.Recording_Action_Bridge) -> i32 {
     if state == nil {
         return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    clear_action, valid := recording.recording_action_from_bridge(bridge)
+    if !valid {
+        return i32(recording.Journal_Admission_Result.Invalid_Action)
     }
     outcome := recording.journal_begin_with_clear(
         &state^.animation_recording_journal, take_generation, clear_action)
@@ -38,9 +42,13 @@ animation_recording_prepare :: proc(
 animation_recording_commit :: proc(
     state: ^appcore.Euclid_General_State,
     token: u64,
-    action: recording.Recording_Action) -> i32 {
+    bridge: recording.Recording_Action_Bridge) -> i32 {
     if state == nil {
         return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    action, valid := recording.recording_action_from_bridge(bridge)
+    if !valid {
+        return i32(recording.Journal_Admission_Result.Invalid_Action)
     }
     outcome := recording.journal_commit_append(
         &state^.animation_recording_journal, token, action)
@@ -65,25 +73,132 @@ animation_recording_rollback_shape :: proc(
     if state == nil {
         return false
     }
-    status := shapemodel.Shape_World_Status.Illegal_State
+    return animation_recording_rollback_shape_dispatch(
+        state, kind, host_identity, first_identity, second_identity)
+}
+
+// Dispatch rollback to the handler for the reserved shape kind.
+animation_recording_rollback_shape_dispatch :: proc(
+    state: ^appcore.Euclid_General_State,
+    kind: recording.Action_Kind,
+    host_identity, first_identity, second_identity: u64) -> bool {
     switch kind {
     case .Point:
-        status = shapemodel.shape_world_remove_last_point(
-            &state^.shape_world, shapemodel.shape_entity_unpack(host_identity))
+        return animation_recording_rollback_point(state, host_identity)
     case .Line:
-        status = shapemodel.shape_world_remove_last_line(
-            &state^.shape_world, {
-                shape = shapemodel.shape_entity_unpack(host_identity),
-                first = shapemodel.shape_entity_unpack(first_identity),
-                second = shapemodel.shape_entity_unpack(second_identity),
-            })
+        return animation_recording_rollback_line(
+            state, host_identity, first_identity, second_identity)
     case .Circle:
-        status = shapemodel.shape_world_remove_last_arc(
-            &state^.shape_world, shapemodel.shape_entity_unpack(host_identity))
-    case .Hide, .Show, .Clear, .Wait:
+        return animation_recording_rollback_arc(state, host_identity)
+    case .Cycloid:
+        return animation_recording_rollback_cycloid(
+            state, host_identity, first_identity, second_identity)
+    case .Trochoid:
+        return animation_recording_rollback_trochoid(state, host_identity)
+    case .Label:
+        return animation_recording_rollback_label(state, host_identity)
+    case .Parabola:
+        return animation_recording_rollback_parabola(state, host_identity)
+    case .Hyperbola:
+        return animation_recording_rollback_hyperbola(state, host_identity)
+    case .Polygon:
+        return animation_recording_rollback_polygon(
+            state, host_identity, first_identity, second_identity)
+    case .Circle_Region:
+        return animation_recording_rollback_circle_region(
+            state, host_identity, first_identity, second_identity)
+    case .Pen_Highlight, .Compass_Highlight:
+        return true
+    case .Transform, .Hide, .Show, .Clear, .Wait:
         return false
     }
-    return status == .Ok
+    return false
+}
+
+// Remove the reserved label suffix using its packed host identity.
+animation_recording_rollback_label :: proc(
+    state: ^appcore.Euclid_General_State, host_identity: u64) -> bool {
+    host := shapemodel.shape_entity_unpack(host_identity)
+    return shapemodel.shape_world_remove_last_label(&state^.shape_world, host) == .Ok
+}
+
+// Remove the reserved parabola suffix using its packed host identity.
+animation_recording_rollback_parabola :: proc(
+    state: ^appcore.Euclid_General_State, host_identity: u64) -> bool {
+    host := shapemodel.shape_entity_unpack(host_identity)
+    return shapemodel.shape_world_remove_last_parabola(
+        &state^.shape_world, host) == .Ok
+}
+
+// Remove the reserved hyperbola suffix using its packed host identity.
+animation_recording_rollback_hyperbola :: proc(
+    state: ^appcore.Euclid_General_State, host_identity: u64) -> bool {
+    host := shapemodel.shape_entity_unpack(host_identity)
+    return shapemodel.shape_world_remove_last_hyperbola(
+        &state^.shape_world, host) == .Ok
+}
+
+// Remove the reserved point suffix using its packed host identity.
+animation_recording_rollback_point :: proc(
+    state: ^appcore.Euclid_General_State, host_identity: u64) -> bool {
+    host := shapemodel.shape_entity_unpack(host_identity)
+    return shapemodel.shape_world_remove_last_point(&state^.shape_world, host) == .Ok
+}
+
+// Remove the reserved line suffix using its packed ordered identities.
+animation_recording_rollback_line :: proc(
+    state: ^appcore.Euclid_General_State,
+    host_identity, first_identity, second_identity: u64) -> bool {
+    return shapemodel.shape_world_remove_last_line(&state^.shape_world, {
+        shape = shapemodel.shape_entity_unpack(host_identity),
+        first = shapemodel.shape_entity_unpack(first_identity),
+        second = shapemodel.shape_entity_unpack(second_identity),
+    }) == .Ok
+}
+
+// Remove the reserved circular-arc suffix using its packed host identity.
+animation_recording_rollback_arc :: proc(
+    state: ^appcore.Euclid_General_State, host_identity: u64) -> bool {
+    host := shapemodel.shape_entity_unpack(host_identity)
+    return shapemodel.shape_world_remove_last_arc(&state^.shape_world, host) == .Ok
+}
+
+// Remove the reserved cycloid suffix using its packed ordered identities.
+animation_recording_rollback_cycloid :: proc(
+    state: ^appcore.Euclid_General_State,
+    host_identity, first_identity, second_identity: u64) -> bool {
+    return shapemodel.shape_world_remove_last_cycloid(&state^.shape_world, {
+        shape = shapemodel.shape_entity_unpack(host_identity),
+        first = shapemodel.shape_entity_unpack(first_identity),
+        second = shapemodel.shape_entity_unpack(second_identity),
+    }) == .Ok
+}
+
+// Remove the reserved trochoid suffix using its packed host identity.
+animation_recording_rollback_trochoid :: proc(
+    state: ^appcore.Euclid_General_State, host_identity: u64) -> bool {
+    host := shapemodel.shape_entity_unpack(host_identity)
+    return shapemodel.shape_world_remove_last_trochoid(&state^.shape_world, host) == .Ok
+}
+
+// Remove the reserved polygon suffix using its packed ordered identities.
+animation_recording_rollback_polygon :: proc(
+    state: ^appcore.Euclid_General_State,
+    host_identity, first_identity, second_identity: u64) -> bool {
+    return shapemodel.shape_world_remove_last_polygon(
+        &state^.shape_world, shapemodel.shape_entity_unpack(host_identity),
+        shapemodel.shape_entity_unpack(first_identity),
+        shapemodel.shape_entity_unpack(second_identity)) == .Ok
+}
+
+// Remove the reserved circle-region suffix using its packed center identities.
+animation_recording_rollback_circle_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    host_identity, first_identity, second_identity: u64) -> bool {
+    return shapemodel.shape_world_remove_last_circle_region(
+        &state^.shape_world, shapemodel.shape_entity_unpack(host_identity),
+        shapemodel.shape_entity_unpack(first_identity),
+        shapemodel.shape_entity_unpack(second_identity)) == .Ok
 }
 
 // Close take membership immediately and queue the ordered finalization request.

@@ -382,12 +382,13 @@ recording_status()
 play_recording!("Example")
 ```
 
-The supported recorded actions are `point!`, `line!`, `circle!`, `hide!`, `show!`,
-`clear!`, and `wait!`. Recording stores each accepted action's effective values and
-recording-local identities, not the Julia source or calculations that produced them.
-Other Terminal commands still run normally but are not saved; each accepted unrecorded
-operation warns. Calculations that are not animation operations do not warn. Visibility
-changes to shapes created before recording also run normally but are not part of the take.
+Recording covers the Terminal construction families (`point!`, `line!`, `circle!`,
+labels, polygons, circle regions, cycloids, trochoids, and conics), shape and
+point-group motion, visibility and timing controls, and pen/compass highlights.
+It stores accepted actions' effective values and recording-local identities, not
+Julia source or calculations.
+Non-animation commands are not recorded. Visibility changes to shapes created before
+recording still run normally but are not part of the take.
 
 `start_recording!()` opens a take and queues the usual clear at its FIFO boundary.
 `clear!()` still hides all Terminal-managed shapes live; its recorded effect applies only

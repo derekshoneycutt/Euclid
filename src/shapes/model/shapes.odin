@@ -1398,6 +1398,438 @@ shape_world_arc_host_is_exclusive :: proc(
         !shape_component_contains(&world.hyperbola_tools, &world.registry, entity)
 }
 
+// Remove a newly appended trochoid only when its complete host suffix is owned.
+shape_world_remove_last_trochoid :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_trochoid_removal_is_safe(world, entity) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.trochoids, &world.registry, entity))
+    assert(shape_component_remove_last(&world.orientations, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    shape_world_invalidate_draw_cache(world)
+    shape_world_advance_removed_generation(world, entity)
+    return .Ok
+}
+
+// Remove a newly appended parabola only when its complete host suffix is owned.
+shape_world_remove_last_parabola :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_conic_removal_is_safe(world, entity, .Parabola) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.parabolas, &world.registry, entity))
+    assert(shape_component_remove_last(&world.orientations, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    shape_world_invalidate_draw_cache(world)
+    shape_world_advance_removed_generation(world, entity)
+    return .Ok
+}
+
+// Remove a newly appended hyperbola only when its complete host suffix is owned.
+shape_world_remove_last_hyperbola :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_conic_removal_is_safe(world, entity, .Hyperbola) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.hyperbolas, &world.registry, entity))
+    assert(shape_component_remove_last(&world.orientations, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    shape_world_invalidate_draw_cache(world)
+    shape_world_advance_removed_generation(world, entity)
+    return .Ok
+}
+
+// Preflight every conic component and reference before suffix retirement.
+shape_world_conic_removal_is_safe :: proc(
+    world: ^Shape_World,
+    entity: Shape_Entity,
+    kind: Shape_Geometry_Kind) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+       entity.slot == 0 || entity.slot != world.registry.entity_count ||
+       entity.slot <= world.registry.animation_entity_start ||
+       !shape_registry_resolves(&world.registry, entity) {
+        return false
+    }
+    geometry, found := shape_component_get(&world.geometries, &world.registry, entity)
+    if !found || geometry.kind != kind ||
+       !shape_component_contains(&world.render_styles, &world.registry, entity) ||
+       !shape_component_contains(&world.orientations, &world.registry, entity) ||
+       !shape_component_contains(&world.transforms, &world.registry, entity) ||
+       !shape_world_conic_host_is_exclusive(world, entity, kind) ||
+       !shape_component_is_last(&world.geometries, &world.registry, entity) ||
+       !shape_component_is_last(&world.render_styles, &world.registry, entity) ||
+       !shape_component_is_last(&world.orientations, &world.registry, entity) ||
+       !shape_component_is_last(&world.transforms, &world.registry, entity) ||
+       shape_world_entity_is_referenced(world, entity) {
+        return false
+    }
+    if kind == .Parabola {
+        return shape_component_contains(&world.parabolas, &world.registry, entity) &&
+            shape_component_is_last(&world.parabolas, &world.registry, entity)
+    }
+    return kind == .Hyperbola &&
+        shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        shape_component_is_last(&world.hyperbolas, &world.registry, entity)
+}
+
+// Reject every extra component that a standalone conic rollback does not own.
+shape_world_conic_host_is_exclusive :: proc(
+    world: ^Shape_World,
+    entity: Shape_Entity,
+    kind: Shape_Geometry_Kind) -> bool {
+    return (kind == .Parabola ||
+        !shape_component_contains(&world.parabolas, &world.registry, entity)) &&
+        (kind == .Hyperbola ||
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity)) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
+// Remove a newly appended label and reclaim its exact source-byte suffix.
+shape_world_remove_last_label :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_label_removal_is_safe(world, entity) {
+        return .Illegal_State
+    }
+    label, _ := shape_component_get(&world.labels, &world.registry, entity)
+    start := int(label.byte_offset)
+    end := start + int(label.byte_count)
+    assert(shape_component_remove_last(&world.geometries, &world.registry, entity))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, entity))
+    assert(shape_component_remove_last(&world.labels, &world.registry, entity))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, entity))
+    for index in start..<end {
+        world.label_store.bytes[index] = 0
+    }
+    world.label_store.byte_count = u16(start)
+    shape_world_invalidate_draw_cache(world)
+    shape_world_advance_removed_generation(world, entity)
+    return .Ok
+}
+
+// Preflight the label descriptor and all owned suffixes before source reclamation.
+shape_world_label_removal_is_safe :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+       entity.slot == 0 || entity.slot != world.registry.entity_count ||
+       entity.slot <= world.registry.animation_entity_start ||
+       !shape_registry_resolves(&world.registry, entity) {
+        return false
+    }
+    geometry, has_geometry := shape_component_get(
+        &world.geometries, &world.registry, entity)
+    label, has_label := shape_component_get(&world.labels, &world.registry, entity)
+    end := int(label.byte_offset) + int(label.byte_count)
+    return has_geometry && geometry.kind == .Point && has_label &&
+        label.byte_count > 0 && end == int(world.label_store.byte_count) &&
+        shape_component_contains(&world.render_styles, &world.registry, entity) &&
+        shape_component_contains(&world.transforms, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        shape_component_is_last(&world.geometries, &world.registry, entity) &&
+        shape_component_is_last(&world.render_styles, &world.registry, entity) &&
+        shape_component_is_last(&world.labels, &world.registry, entity) &&
+        shape_component_is_last(&world.transforms, &world.registry, entity) &&
+        !shape_world_entity_is_referenced(world, entity)
+}
+
+// Preflight every trochoid component and reference before suffix retirement.
+shape_world_trochoid_removal_is_safe :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+        entity.slot == 0 || entity.slot != world.registry.entity_count ||
+        entity.slot <= world.registry.animation_entity_start ||
+        !shape_registry_resolves(&world.registry, entity) {
+        return false
+    }
+    geometry, found := shape_component_get(
+        &world.geometries, &world.registry, entity)
+    return found && geometry.kind == .Trochoid &&
+        shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        shape_component_contains(&world.render_styles, &world.registry, entity) &&
+        shape_component_contains(&world.transforms, &world.registry, entity) &&
+        shape_component_contains(&world.orientations, &world.registry, entity) &&
+        shape_world_trochoid_host_is_exclusive(world, entity) &&
+        shape_component_is_last(&world.geometries, &world.registry, entity) &&
+        shape_component_is_last(&world.trochoids, &world.registry, entity) &&
+        shape_component_is_last(&world.orientations, &world.registry, entity) &&
+        shape_component_is_last(&world.render_styles, &world.registry, entity) &&
+        shape_component_is_last(&world.transforms, &world.registry, entity) &&
+        !shape_world_entity_is_referenced(world, entity)
+}
+
+// Reject every component not owned by a standalone trochoid.
+shape_world_trochoid_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
+// Remove a newly appended cycloid and its two owned rail-point transforms.
+shape_world_remove_last_cycloid :: proc(
+    world: ^Shape_World, handle: Shape_Cycloid_Handle) -> Shape_World_Status {
+    if !shape_world_cycloid_removal_is_safe(world, handle) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, handle.shape))
+    assert(shape_component_remove_last(
+        &world.render_styles, &world.registry, handle.shape))
+    assert(shape_component_remove_last(&world.cycloids, &world.registry, handle.shape))
+    assert(shape_component_remove_last(
+        &world.orientations, &world.registry, handle.shape))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, handle.second))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, handle.first))
+    shape_world_invalidate_draw_cache(world)
+    shape_world_advance_removed_suffix(world, {
+        handle.second, handle.first, handle.shape,
+    })
+    return .Ok
+}
+
+// Preflight all cycloid identities, components, and references before removal.
+shape_world_cycloid_removal_is_safe :: proc(
+    world: ^Shape_World, handle: Shape_Cycloid_Handle) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+        handle.shape.slot == 0 ||
+        handle.shape.slot <= world.registry.animation_entity_start ||
+        handle.first.slot != handle.shape.slot + 1 ||
+        handle.second.slot != handle.first.slot + 1 ||
+        handle.second.slot != world.registry.entity_count ||
+        !shape_registry_resolves(&world.registry, handle.shape) ||
+        !shape_registry_resolves(&world.registry, handle.first) ||
+        !shape_registry_resolves(&world.registry, handle.second) {
+        return false
+    }
+    geometry, found := shape_component_get(
+        &world.geometries, &world.registry, handle.shape)
+    return found && geometry.kind == .Cycloid &&
+        geometry.payload.cycloid.first == handle.first &&
+        geometry.payload.cycloid.second == handle.second &&
+        shape_component_contains(&world.cycloids, &world.registry, handle.shape) &&
+        shape_component_contains(&world.render_styles, &world.registry, handle.shape) &&
+        shape_component_contains(&world.orientations, &world.registry, handle.shape) &&
+        shape_component_contains(&world.transforms, &world.registry, handle.first) &&
+        shape_component_contains(&world.transforms, &world.registry, handle.second) &&
+        shape_world_cycloid_host_is_exclusive(world, handle.shape) &&
+        shape_world_line_endpoint_is_exclusive(world, handle.first) &&
+        shape_world_line_endpoint_is_exclusive(world, handle.second) &&
+        shape_component_is_last(&world.geometries, &world.registry, handle.shape) &&
+        shape_component_is_last(&world.render_styles, &world.registry, handle.shape) &&
+        shape_component_is_last(&world.cycloids, &world.registry, handle.shape) &&
+        shape_component_is_last(&world.orientations, &world.registry, handle.shape) &&
+        int(world.transforms.count) >= 2 &&
+        world.transforms.entities[int(world.transforms.count) - 2] == handle.first &&
+        shape_component_is_last(&world.transforms, &world.registry, handle.second) &&
+        !shape_world_entity_is_referenced(world, handle.shape) &&
+        !shape_world_entity_is_referenced(world, handle.first) &&
+        !shape_world_entity_is_referenced(world, handle.second)
+}
+
+// Reject every component not owned by a standalone cycloid host.
+shape_world_cycloid_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.transforms, &world.registry, entity) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
+// Advance one removed entity generation after its owned components are released.
+shape_world_advance_removed_generation :: proc(
+    world: ^Shape_World, entity: Shape_Entity) {
+    slot := entity.slot - 1
+    generation := world.registry.generations[slot] + 1
+    if generation == SHAPE_ENTITY_INVALID_GENERATION {
+        generation = 1
+    }
+    world.registry.generations[slot] = generation
+    world.registry.entity_count -= 1
+}
+
+// Advance each generation in one already-preflighted suffix.
+shape_world_advance_removed_suffix :: proc(
+    world: ^Shape_World, entities: [3]Shape_Entity) {
+    for entity in entities {
+        shape_world_advance_removed_generation(world, entity)
+    }
+}
+
+// Remove a newly appended polygon and its ordered three-to-five transform suffix.
+shape_world_remove_last_polygon :: proc(
+    world: ^Shape_World, shape, first, second: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_polygon_removal_is_safe(world, shape, first, second) {
+        return .Illegal_State
+    }
+    geometry, _ := shape_component_get(&world.geometries, &world.registry, shape)
+    polygon := geometry.payload.polygon
+    vertices, _ := shape_polygon_vertices(world, polygon)
+    assert(shape_component_remove_last(&world.geometries, &world.registry, shape))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, shape))
+    for offset in 0..<len(vertices) {
+        vertex := vertices[len(vertices) - offset - 1]
+        assert(shape_component_remove_last(&world.transforms, &world.registry, vertex))
+    }
+    world.vertex_references.count = polygon.first_vertex
+    shape_world_invalidate_draw_cache(world)
+    for offset in 0..<(len(vertices) + 1) {
+        entity := shape
+        if offset < len(vertices) {
+            entity = vertices[len(vertices) - offset - 1]
+        }
+        shape_world_advance_removed_generation(world, entity)
+    }
+    return .Ok
+}
+
+// Preflight the polygon host, ordered vertices, and reference-pool tail.
+shape_world_polygon_removal_is_safe :: proc(
+    world: ^Shape_World, shape, first, second: Shape_Entity) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+       shape.slot == 0 || !shape_registry_resolves(&world.registry, shape) {
+        return false
+    }
+    geometry, found := shape_component_get(&world.geometries, &world.registry, shape)
+    if !found || geometry.kind != .Polygon ||
+       !shape_component_contains(&world.render_styles, &world.registry, shape) ||
+       !shape_world_line_host_is_exclusive(world, shape) {
+        return false
+    }
+    polygon := geometry.payload.polygon
+    vertices, valid := shape_polygon_vertices(world, polygon)
+    return valid && polygon.vertex_count >= 3 && polygon.vertex_count <= 5 &&
+        int(polygon.first_vertex) + len(vertices) == int(world.vertex_references.count) &&
+        shape.slot + u32(len(vertices)) == world.registry.entity_count &&
+        vertices[0] == first && vertices[1] == second &&
+        !shape_world_entity_is_referenced(world, shape) &&
+        shape_component_is_last(&world.geometries, &world.registry, shape) &&
+        shape_component_is_last(&world.render_styles, &world.registry, shape) &&
+        shape_world_polygon_vertices_removal_is_safe(world, shape, vertices)
+}
+
+// Check each polygon vertex's owned transform and exact reverse suffix order.
+shape_world_polygon_vertices_removal_is_safe :: proc(
+    world: ^Shape_World, shape: Shape_Entity, vertices: []Shape_Entity) -> bool {
+    for vertex, index in vertices {
+        dense := int(world.transforms.sparse[vertex.slot - 1] - 1)
+        expected_dense := int(world.transforms.count) - len(vertices) + index
+        if vertex.slot != shape.slot + u32(index) + 1 ||
+           !shape_component_contains(&world.transforms, &world.registry, vertex) ||
+           !shape_world_line_endpoint_is_exclusive(world, vertex) ||
+           shape_world_entity_has_constraint_reference(world, vertex) ||
+           dense != expected_dense ||
+           world.transforms.entities[dense] != vertex {
+            return false
+        }
+    }
+    return true
+}
+
+// Remove a newly appended circle region and its ordered center transforms.
+shape_world_remove_last_circle_region :: proc(
+    world: ^Shape_World, shape, first, second: Shape_Entity) -> Shape_World_Status {
+    if !shape_world_circle_region_removal_is_safe(world, shape, first, second) {
+        return .Illegal_State
+    }
+    assert(shape_component_remove_last(&world.geometries, &world.registry, shape))
+    assert(shape_component_remove_last(&world.render_styles, &world.registry, shape))
+    assert(shape_component_remove_last(&world.orientations, &world.registry, shape))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, second))
+    assert(shape_component_remove_last(&world.transforms, &world.registry, first))
+    shape_world_invalidate_draw_cache(world)
+    for entity in ([3]Shape_Entity{second, first, shape}) {
+        shape_world_advance_removed_generation(world, entity)
+    }
+    return .Ok
+}
+
+// Preflight the region host and both ordered center transforms before rollback.
+shape_world_circle_region_removal_is_safe :: proc(
+    world: ^Shape_World, shape, first, second: Shape_Entity) -> bool {
+    if world == nil || !world.registry.baseline_frozen ||
+       shape.slot == 0 || shape.slot + 2 != world.registry.entity_count ||
+       first.slot != shape.slot + 1 || second.slot != shape.slot + 2 ||
+       !shape_registry_resolves(&world.registry, shape) ||
+       !shape_registry_resolves(&world.registry, first) ||
+       !shape_registry_resolves(&world.registry, second) {
+        return false
+    }
+    geometry, found := shape_component_get(&world.geometries, &world.registry, shape)
+    return found && geometry.kind == .Circle_Region &&
+        geometry.payload.circle_region.first_center == first &&
+        geometry.payload.circle_region.second_center == second &&
+        shape_component_contains(&world.render_styles, &world.registry, shape) &&
+        shape_component_contains(&world.orientations, &world.registry, shape) &&
+        shape_world_circle_region_host_is_exclusive(world, shape) &&
+        shape_component_contains(&world.transforms, &world.registry, first) &&
+        shape_component_contains(&world.transforms, &world.registry, second) &&
+        shape_world_line_endpoint_is_exclusive(world, first) &&
+        shape_world_line_endpoint_is_exclusive(world, second) &&
+        !shape_world_entity_is_referenced(world, shape) &&
+        !shape_world_entity_is_referenced(world, first) &&
+        !shape_world_entity_is_referenced(world, second) &&
+        !shape_world_entity_has_constraint_reference(world, shape) &&
+        shape_component_is_last(&world.geometries, &world.registry, shape) &&
+        shape_component_is_last(&world.render_styles, &world.registry, shape) &&
+        shape_component_is_last(&world.orientations, &world.registry, shape) &&
+        shape_world_circle_region_transforms_removal_is_safe(world, first, second)
+}
+
+// Verify the ordered center transforms occupy the final two dense slots.
+shape_world_circle_region_transforms_removal_is_safe :: proc(
+    world: ^Shape_World, first, second: Shape_Entity) -> bool {
+    first_dense := int(world.transforms.sparse[first.slot - 1] - 1)
+    second_dense := int(world.transforms.sparse[second.slot - 1] - 1)
+    return second_dense == int(world.transforms.count) - 1 &&
+        first_dense == second_dense - 1 &&
+        world.transforms.entities[first_dense] == first &&
+        world.transforms.entities[second_dense] == second
+}
+
+// Reject unrelated components on a circle-region host before suffix removal.
+shape_world_circle_region_host_is_exclusive :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
+    return !shape_component_contains(&world.transforms, &world.registry, entity) &&
+        !shape_component_contains(&world.arcs, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoids, &world.registry, entity) &&
+        !shape_component_contains(&world.trochoid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloids, &world.registry, entity) &&
+        !shape_component_contains(&world.cycloid_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.parabolas, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbolas, &world.registry, entity) &&
+        !shape_component_contains(&world.parabola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.hyperbola_tools, &world.registry, entity) &&
+        !shape_component_contains(&world.active_features, &world.registry, entity) &&
+        !shape_component_contains(&world.labels, &world.registry, entity)
+}
+
 // Remove only a newly appended standalone line and its two owned transforms.
 shape_world_remove_last_line :: proc(
     world: ^Shape_World, handle: Shape_Line_Handle) -> Shape_World_Status {
@@ -1506,6 +1938,17 @@ shape_world_entity_is_referenced :: proc(
             return true
         }
     }
+    for constraint in world.constraints.values[:world.constraints.count] {
+        if shape_constraint_references_entity(constraint, entity) {
+            return true
+        }
+    }
+    return false
+}
+
+// Check direct constraint references without treating owned polygon topology as external.
+shape_world_entity_has_constraint_reference :: proc(
+    world: ^Shape_World, entity: Shape_Entity) -> bool {
     for constraint in world.constraints.values[:world.constraints.count] {
         if shape_constraint_references_entity(constraint, entity) {
             return true

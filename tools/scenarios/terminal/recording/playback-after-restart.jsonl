@@ -2,9 +2,15 @@
 {"select_animation":"Terminal","as":"terminal"}
 {"wait_event":"animation_selected","correlation":"terminal","timeout_ms":10000}
 {"wait_state":"terminal_ready","timeout_ms":10000}
-{"type":"play_recording!(\"Phase 5 Take\"); \"recording-playback-requested\""}
+{"type":"play_recording!(\"Phase 4 Take\"); \"recording-playback-requested\""}
 {"key":"enter"}
 {"wait_terminal_contains":"recording-playback-requested","timeout_ms":10000}
+{"wait_event":"recording_playback_action_completed","timeout_ms":30000}
+{"wait_event":"recording_playback_action_completed","timeout_ms":30000}
+{"wait_event":"recording_playback_action_completed","timeout_ms":30000}
+{"wait_event":"recording_playback_action_completed","timeout_ms":30000}
+{"wait_event":"recording_playback_action_completed","timeout_ms":30000}
+{"wait_event":"recording_playback_action_completed","timeout_ms":30000}
 {"wait_event":"recording_playback_action_completed","timeout_ms":30000}
 {"wait_event":"recording_playback_action_completed","timeout_ms":30000}
 {"wait_event":"recording_playback_action_completed","timeout_ms":30000}

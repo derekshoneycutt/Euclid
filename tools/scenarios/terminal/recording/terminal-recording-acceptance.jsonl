@@ -6,13 +6,40 @@
 {"type":"worker_active && break; time()<deadline || error(\"journal timeout\"); sleep(0.01); end; nothing; end; start_rec"}
 {"type":"ording!(); wait_journal!(); p=point!([0.25,0.35,0];duration=0.1); wait_journal!(); edge=line!([0.25,0.35,0],[0"}
 {"type":".65,0.35,0];duration=0.1); wait_journal!(); arc=circle!([0.5,0.55,0],0.14;sweep_theta=-1.2,filled=true,duratio"}
-{"type":"n=0.1); wait_journal!(); wait!(0.05); wait_journal!(); hide!(edge); wait_journal!(); show!(edge); wait_journal"}
-{"type":"!(); clear!(); wait_journal!(); tail=point!([0.75,0.65,0];duration=0.1); wait_journal!(); end_recording!(); wa"}
-{"type":"it_journal!(); save_recording!(\"Phase 5 Take\"); \"recording-save-admitted\""}
+{"type":"n=0.1); wait_journal!(); wait!(0.05); wait_journal!(); hide!(edge); wait_journal!();"}
+{"type":"show!(edge); wait_journal!(); print(\"recording-primitives-\", \"admitted\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-primitives-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"clear!(); wait_journal!(); tail=point!([0.75,0.65,0];duration=0.1);"}
+{"type":" wait_journal!(); label!(\"A_1 = α\",[0.2,0.75,0];duration=0.1);"}
+{"type":" wait_journal!(); print(\"recording-label-\", \"admitted\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-label-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"parabola=parabola!([0.3,0.7,0];focal_distance=0.1,rotation=0.3,"}
+{"type":"parameter_start=1.0,parameter_finish=-1.0,draw_parameter=-0.5,duration=0.1); wait_journal!();"}
+{"type":"hyperbola=hyperbola!([0.65,0.7,0];semimajor=0.12,semiminor=0.08,"}
+{"type":"branches=:negative,rotation=0.4,parameter_start=1.0,parameter_finish=-1.0,"}
+{"type":"draw_parameter=0.5,rail_half_length=0.3,duration=0.1); wait_journal!();"}
+{"type":"print(\"recording-conics-\", \"admitted\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-conics-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"translate!(parabola,[0.05,0,0];duration=0.1); wait_journal!();"}
+{"type":"highlight_pen!([0.2,0.25,0],[0.8,0.25,0];duration=0.1); wait_journal!();"}
+{"type":"highlight_compass!([0.5,0.5,0],[0.8,0.5,0],-pi/2,0.3;"}
+{"type":"filled=true,duration=0.1); wait_journal!(); print(\"recording-motion-\", \"admitted\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-motion-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"end_recording!(); wait_journal!(); save_recording!(\"Phase 4 Take\"); print(\"recording-save-\", \"admitted\")"}
 {"key":"enter"}
 {"wait_terminal_contains":"recording-save-admitted","timeout_ms":10000}
 {"wait_state":"terminal_idle","timeout_ms":30000}
-{"type":"deadline=time()+30; while !recording_status().save_completed && time()<deadline; sleep(0.01); end; saved=recording_status(); @assert saved.save_completed && saved.save_succeeded===true && !saved.journal_failed; \"recording-save-verified\""}
+{"type":"deadline=time()+30; while !recording_status().save_completed && time()<deadline;"}
+{"type":" sleep(0.01); end; saved=recording_status(); @assert saved.save_completed &&"}
+{"type":" saved.save_succeeded===true && !saved.journal_failed; print(\"recording-save-\", \"verified\")"}
 {"key":"enter"}
 {"wait_terminal_contains":"recording-save-verified","timeout_ms":40000}
 {"wait_state":"terminal_idle","timeout_ms":10000}

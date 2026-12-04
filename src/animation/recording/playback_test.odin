@@ -35,7 +35,7 @@ recording_playback_loads_validated_actions_and_completes_in_order :: proc(
     point_action, point_available := playback_take_action(playback)
     testing.expect(t, point_available)
     testing.expect_value(t, point_action.kind, Action_Kind.Point)
-    testing.expect_value(t, point_action.identity, u64(91))
+    testing.expect_value(t, point_action.identities[0], u64(91))
     testing.expect(t, playback_complete_action(playback))
     _, final_available := playback_take_action(playback)
     testing.expect(t, !final_available)
@@ -85,20 +85,8 @@ recording_playback_rejects_corruption_and_cancels_stale_loads :: proc(
 // Provide the initial clear and one valid point for playback state tests.
 recording_playback_test_actions :: proc() -> [2]Recording_Action {
     return {
-        {
-            format_version = RECORDING_FORMAT_VERSION,
-            kind = .Clear,
-            sequence = 1,
-        },
-        {
-            format_version = RECORDING_FORMAT_VERSION,
-            kind = .Point,
-            sequence = 2,
-            identity = 91,
-            position = {0.25, 0.5, 0},
-            duration = 0.5,
-            brush = 2,
-            color_packed = 0xffffffff,
-        },
+        recording_action_clear(1),
+        recording_action_point(2, 91,
+            Recording_Point_Payload{{0.25, 0.5, 0}, 0.5, 2, 0xffffffff}),
     }
 }

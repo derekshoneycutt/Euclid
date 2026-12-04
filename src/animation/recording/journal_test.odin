@@ -6,7 +6,7 @@ import "core:testing"
 // Keep Julia's isbits mirrors aligned with the native value-copy ABI.
 @(test)
 recording_journal_abi_values_have_stable_layout :: proc(t: ^testing.T) {
-    testing.expect_value(t, size_of(Recording_Action), 96)
+    testing.expect_value(t, size_of(Recording_Action_Bridge), 536)
     testing.expect_value(t, size_of(Journal_Admission_Reservation), 24)
     testing.expect_value(t, size_of(Journal_Status), 32)
     testing.expect_value(t, size_of(Journal_Result), 32)
@@ -16,11 +16,7 @@ recording_journal_abi_values_have_stable_layout :: proc(t: ^testing.T) {
 @(test)
 recording_journal_reservations_prevent_conflicting_close :: proc(t: ^testing.T) {
     journal: Journal
-    clear: Recording_Action = {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Clear,
-        sequence = 1,
-    }
+    clear := recording_action_clear(1)
     status := journal_begin_with_clear(&journal, 24, clear)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
     testing.expect_value(t, journal.request_count, 2)
@@ -41,11 +37,7 @@ recording_journal_reservations_prevent_conflicting_close :: proc(t: ^testing.T) 
 @(test)
 recording_journal_commits_local_identity_before_visibility :: proc(t: ^testing.T) {
     journal: Journal
-    clear: Recording_Action = {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Clear,
-        sequence = 1,
-    }
+    clear := recording_action_clear(1)
     testing.expect_value(t, journal_begin_with_clear(
         &journal, 24, clear), Journal_Admission_Result.Accepted)
     reservation := journal_prepare_append(&journal, 24, .Point, 1)
@@ -55,12 +47,7 @@ recording_journal_commits_local_identity_before_visibility :: proc(t: ^testing.T
     hide_reservation := journal_prepare_append(&journal, 24, .Hide, 0, 901)
     testing.expect_value(
         t, hide_reservation.status, Journal_Admission_Result.Accepted)
-    hide: Recording_Action = {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Hide,
-        sequence = hide_reservation.sequence,
-        identity = 901,
-    }
+    hide := recording_action_visibility(.Hide, hide_reservation.sequence, 901)
     testing.expect_value(t, journal_commit_append(
         &journal, hide_reservation.token, hide), Journal_Admission_Result.Accepted)
     close_status, _ := journal_close(&journal, 24)
@@ -70,6 +57,65 @@ recording_journal_commits_local_identity_before_visibility :: proc(t: ^testing.T
         .Begin, .Append, .Append, .Append, .Close,
     }
     journal_test_drain_expected(t, &journal, expected[:])
+}
+
+// Admit Phase 4 host identities so later visibility actions can target them.
+@(test)
+recording_journal_tracks_phase_four_host_constructions :: proc(t: ^testing.T) {
+    journal: Journal
+    clear := recording_action_clear(1)
+    testing.expect_value(t, journal_begin_with_clear(
+        &journal, 26, clear), Journal_Admission_Result.Accepted)
+
+    label_source: [RECORDING_LABEL_SOURCE_MAX_BYTES]u8
+    copy(label_source[:], "A")
+    actions: [3]Recording_Action = {
+        recording_action_label(2, 901, Recording_Label_Payload{
+            position = {0.25, 0.4, 0},
+            source = label_source,
+            source_length = 1,
+            duration = 1,
+            brush = 2,
+            color_packed = 0xffabcdef,
+        }),
+        recording_action_parabola(3, 902, Recording_Parabola_Payload{
+            vertex = {0.4, 0.5, 0},
+            focal_distance = 0.1,
+            rotation = 0.3,
+            parameter_start = 1,
+            parameter_finish = -1,
+            draw_parameter = -0.5,
+            link_length = 0.2,
+            duration = 2,
+            brush = 2,
+            color_packed = 0xff123456,
+        }),
+        recording_action_hyperbola(4, 903, Recording_Hyperbola_Payload{
+            branches = .Negative,
+            center = {0.4, 0.5, 0},
+            semimajor = 0.12,
+            semiminor = 0.08,
+            rotation = 0.6,
+            parameter_start = 1,
+            parameter_finish = -1,
+            draw_parameter = 0.5,
+            rail_half_length = 0.3,
+            duration = 2,
+            brush = 2,
+            color_packed = 0xff123456,
+        }),
+    }
+    for action in actions {
+        reservation := journal_prepare_append(
+            &journal, 26, action.kind, int(action.identity_count))
+        testing.expect_value(t, reservation.status, Journal_Admission_Result.Accepted)
+        testing.expect_value(t, journal_commit_append(
+            &journal, reservation.token, action), Journal_Admission_Result.Accepted)
+    }
+    hide := journal_prepare_append(&journal, 26, .Hide, 0, 901)
+    testing.expect_value(t, hide.status, Journal_Admission_Result.Accepted)
+    testing.expect_value(t, journal.local_identity_count, 3)
+    testing.expect_value(t, journal.host_identity_count, 3)
 }
 
 // Complete a typed expected FIFO prefix and consume each joined result.
@@ -93,21 +139,12 @@ journal_test_drain_expected :: proc(
 @(test)
 recording_journal_closes_when_action_queue_is_backlogged :: proc(t: ^testing.T) {
     journal: Journal
-    clear: Recording_Action = {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Clear,
-        sequence = 1,
-    }
+    clear := recording_action_clear(1)
     testing.expect_value(t, journal_begin_with_clear(
         &journal, 25, clear), Journal_Admission_Result.Accepted)
     sequences: [5]u64 = {2, 3, 4, 5, 6}
     for sequence in sequences {
-        action: Recording_Action = {
-            format_version = RECORDING_FORMAT_VERSION,
-            kind = .Wait,
-            sequence = sequence,
-            duration = 1,
-        }
+        action := recording_action_wait(sequence, 1)
         status, _ := journal_append(&journal, 25, action)
         testing.expect_value(t, status, Journal_Admission_Result.Accepted)
     }
@@ -251,31 +288,100 @@ recording_journal_visibility_references_only_hosts :: proc(t: ^testing.T) {
     journal: Journal
     status, _ := journal_begin(&journal, 21)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
-    line: Recording_Action = {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Line,
-        sequence = 1,
-        identity = 61,
-        first_identity = 62,
-        second_identity = 63,
-        position = {0, 0, 0},
-        second_position = {1, 0, 0},
-        duration = 1,
-        brush = 2,
-    }
+    line := recording_action_line(1, 61, 62, 63,
+        Recording_Line_Payload{{0, 0, 0}, {1, 0, 0}, 1, 2, 0})
     status, _ = journal_append(&journal, 21, line)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
-    hide_point: Recording_Action = {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Hide,
-        sequence = 2,
-        identity = 62,
-    }
+    hide_point := recording_action_visibility(.Hide, 2, 62)
     status, _ = journal_append(&journal, 21, hide_point)
     testing.expect_value(t, status, Journal_Admission_Result.Invalid_Action)
     hide_host := hide_point
-    hide_host.identity = 61
+    hide_host.identities[0] = 61
     status, _ = journal_append(&journal, 21, hide_host)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+}
+
+// Admit both curve identity sets and allow transforms to reference their points.
+@(test)
+recording_journal_admits_curve_identities_for_ordered_transforms :: proc(
+    t: ^testing.T) {
+    journal: Journal
+    status, _ := journal_begin(&journal, 26)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    cycloid := recording_action_cycloid(1, 101, 102, 103,
+        Recording_Cycloid_Payload{
+            {0, 0, 0}, {8, 0, 0}, 0.1, 0.08, 0.2,
+            12.566371, 0, 6.2831855, 1, 2, 0xffabcdef,
+        })
+    trochoid := recording_action_trochoid(2, 201,
+        Recording_Trochoid_Payload{
+            {0.5, 0.5, 0}, .External, 2, 0.5, 0.3, 0.25,
+            0.4, 0, 12.566371, 6.2831855, 1, 2, 0xffabcdef,
+        })
+    status, _ = journal_append(&journal, 26, cycloid)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    status, _ = journal_append(&journal, 26, trochoid)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    transform := recording_action_transform(3, {103, 201}, {
+        host_identity = 101,
+        kind = .Translate,
+        displacement = {0.1, 0.2, 0},
+        duration = 1,
+    })
+    status, _ = journal_append(&journal, 26, transform)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    missing := recording_action_transform(4, {999}, {
+        kind = .Translate,
+        displacement = {0.1, 0, 0},
+        duration = 1,
+    })
+    status, _ = journal_append(&journal, 26, missing)
+    testing.expect_value(t, status, Journal_Admission_Result.Invalid_Action)
+}
+
+// Reserve variable polygon identities and retain ordered circle-region references.
+@(test)
+recording_journal_admits_polygon_and_circle_region_identity_sets :: proc(
+    t: ^testing.T) {
+    journal: Journal
+    status, _ := journal_begin(&journal, 27)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    polygon_ids: [5]u64 = {302, 303, 304, 305, 306}
+    polygon := recording_action_polygon(1, 301, polygon_ids[:],
+        Recording_Polygon_Payload{
+            vertices = {
+                {0, 0, 0}, {2, 0, 0}, {3, 1, 0}, {1.5, 2, 0}, {0, 1, 0},
+            },
+            duration = 1,
+            color_packed = 0xffabcdef,
+        })
+    reservation := journal_prepare_append(&journal, 27, .Polygon, 6)
+    testing.expect_value(t, reservation.status, Journal_Admission_Result.Accepted)
+    status = journal_commit_append(&journal, reservation.token, polygon)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+
+    region := recording_action_circle_region(2, 401, 402, 403,
+        Recording_Circle_Region_Payload{
+            first_center = {0, 0, 0},
+            second_center = {1.5, 0, 0},
+            first_radius = 1,
+            second_radius = 1,
+            kind = .Lune,
+            duration = 1,
+            color_packed = 0xff123456,
+        })
+    status, _ = journal_append(&journal, 27, region)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    hide_region := recording_action_visibility(.Hide, 3, 401)
+    status, _ = journal_append(&journal, 27, hide_region)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    transform := recording_action_transform(4, {306, 402}, {
+        host_identity = 401,
+        kind = .Translate,
+        displacement = {0, 0.1, 0},
+        duration = 1,
+    })
+    status, _ = journal_append(&journal, 27, transform)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
 }
 
@@ -358,13 +464,6 @@ recording_journal_retirement_preserves_admitted_save :: proc(t: ^testing.T) {
 // Build one action with stable primitive fields for queue admission tests.
 recording_journal_test_point :: proc(
     sequence, identity: u64) -> Recording_Action {
-    return {
-        format_version = RECORDING_FORMAT_VERSION,
-        kind = .Point,
-        sequence = sequence,
-        identity = identity,
-        position = {0.25, 0.5, 0},
-        duration = 1,
-        brush = 5,
-    }
+    return recording_action_point(sequence, identity,
+        Recording_Point_Payload{{0.25, 0.5, 0}, 1, 5, 0})
 }

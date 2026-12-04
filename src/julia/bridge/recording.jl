@@ -5,6 +5,34 @@ const RECORDING_ACTION_HIDE = UInt8(3)
 const RECORDING_ACTION_SHOW = UInt8(4)
 const RECORDING_ACTION_CLEAR = UInt8(5)
 const RECORDING_ACTION_WAIT = UInt8(6)
+const RECORDING_ACTION_CYCLOID = UInt8(7)
+const RECORDING_ACTION_TROCHOID = UInt8(8)
+const RECORDING_ACTION_TRANSFORM = UInt8(9)
+const RECORDING_ACTION_POLYGON = UInt8(10)
+const RECORDING_ACTION_CIRCLE_REGION = UInt8(11)
+const RECORDING_ACTION_LABEL = UInt8(12)
+const RECORDING_ACTION_PARABOLA = UInt8(13)
+const RECORDING_ACTION_HYPERBOLA = UInt8(14)
+const RECORDING_ACTION_PEN_HIGHLIGHT = UInt8(15)
+const RECORDING_ACTION_COMPASS_HIGHLIGHT = UInt8(16)
+const RECORDING_IDENTITY_HOST = UInt8(1)
+const RECORDING_IDENTITY_FIRST_DEFINING_POINT = UInt8(2)
+const RECORDING_IDENTITY_SECOND_DEFINING_POINT = UInt8(3)
+const RECORDING_IDENTITY_TARGET = UInt8(4)
+const RECORDING_IDENTITY_POLYGON_VERTEX = UInt8(5)
+const RECORDING_TRANSFORM_TRANSLATE = UInt8(0)
+const RECORDING_TRANSFORM_ROTATE = UInt8(1)
+const RECORDING_TRANSFORM_REFLECT = UInt8(2)
+const RECORDING_TROCHOID_EXTERNAL = UInt8(0)
+const RECORDING_TROCHOID_INTERNAL = UInt8(1)
+const RECORDING_CIRCLE_REGION_LENS = UInt8(0)
+const RECORDING_CIRCLE_REGION_LUNE = UInt8(1)
+const RECORDING_HYPERBOLA_BOTH = UInt8(0)
+const RECORDING_HYPERBOLA_POSITIVE = UInt8(1)
+const RECORDING_HYPERBOLA_NEGATIVE = UInt8(2)
+const RECORDING_FORMAT_VERSION = UInt16(2)
+const RECORDING_MAX_IDENTITIES_PER_ACTION = 16
+const RECORDING_LABEL_SOURCE_MAX_BYTES = 256
 
 const RECORDING_ADMISSION_ACCEPTED = Int32(0)
 const RECORDING_ADMISSION_NOT_RECORDING = Int32(2)
@@ -24,10 +52,10 @@ const RECORDING_PLAYBACK_CLEAR_CAPACITY = 4096
 struct BridgeRecordingAction
     format_version::UInt16
     kind::UInt8
+    identity_count::UInt8
     sequence::UInt64
-    identity::UInt64
-    first_identity::UInt64
-    second_identity::UInt64
+    identity_roles::NTuple{RECORDING_MAX_IDENTITIES_PER_ACTION,UInt8}
+    identities::NTuple{RECORDING_MAX_IDENTITIES_PER_ACTION,UInt64}
     position::NTuple{3,Cfloat}
     second_position::NTuple{3,Cfloat}
     radius::Cfloat
@@ -37,6 +65,13 @@ struct BridgeRecordingAction
     brush::Cfloat
     color_packed::UInt32
     filled::Bool
+    axis_b::NTuple{3,Cfloat}
+    data::NTuple{10,Cfloat}
+    reference_identity::UInt64
+    payload_flags::UInt8
+    payload_mode::UInt8
+    label_source::NTuple{RECORDING_LABEL_SOURCE_MAX_BYTES,UInt8}
+    label_length::UInt16
 end
 
 """One typed admission reservation returned by the native recording journal."""

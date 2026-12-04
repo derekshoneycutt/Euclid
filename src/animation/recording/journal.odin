@@ -241,8 +241,7 @@ journal_prepare_append_validation :: proc(
            reference_identity) {
         return .Not_Recording
     }
-    expected_identity_count := journal_action_identity_count(kind)
-    if identity_count != expected_identity_count ||
+    if !journal_action_identity_count_valid(kind, identity_count) ||
        journal^.local_identity_count + identity_count > RECORDING_MAX_ENTITIES ||
        (identity_count > 0 &&
         journal^.host_identity_count >= RECORDING_MAX_ENTITIES) {
@@ -257,13 +256,30 @@ journal_prepare_append_validation :: proc(
 
 // Return the number of local identities created by one action kind.
 journal_action_identity_count :: proc(kind: Action_Kind) -> int {
-    if kind == .Point || kind == .Circle {
+    if kind == .Point || kind == .Circle || kind == .Trochoid ||
+       kind == .Label || kind == .Parabola || kind == .Hyperbola {
         return 1
     }
-    if kind == .Line {
+    if kind == .Line || kind == .Cycloid || kind == .Circle_Region {
         return 3
     }
     return 0
+}
+
+// Accept the fixed construction shapes and variable three-to-five vertex polygons.
+journal_action_identity_count_valid :: proc(kind: Action_Kind, count: int) -> bool {
+    if kind == .Polygon {
+        return count >= 4 && count <= 6
+    }
+    return count == journal_action_identity_count(kind)
+}
+
+// Match preflight identity accounting to the exact identities a commit introduces.
+journal_action_reserved_identity_count :: proc(action: Recording_Action) -> int {
+    if action.kind == .Polygon {
+        return int(action.identity_count)
+    }
+    return journal_action_identity_count(action.kind)
 }
 
 // Return a typed failed reservation without relying on compact named literals.
@@ -331,8 +347,8 @@ journal_commit_append_validation :: proc(
     }
     if recording_action_valid(action) != .None ||
        !journal_action_references_valid(journal, action) ||
-       journal_action_identity_count(action.kind) !=
-       journal^.reserved_identity_count {
+       journal_action_reserved_identity_count(action) !=
+            journal^.reserved_identity_count {
         return .Invalid_Action
     }
     return .Accepted
@@ -434,28 +450,57 @@ journal_has_pending :: proc(journal: ^Journal) -> bool {
 // Validate local identities before admitting an action to the ordered journal.
 journal_action_references_valid :: proc(
     journal: ^Journal, action: Recording_Action) -> bool {
-    if action.kind == .Hide || action.kind == .Show {
+    switch action.kind {
+    case .Hide, .Show:
         return recording_identity_contains(
             journal^.host_identities[:journal^.host_identity_count],
-            action.identity)
-    }
-    if action.kind != .Point && action.kind != .Line && action.kind != .Circle {
+            action.identities[0])
+    case .Transform:
+        return journal_transform_references_valid(journal, action)
+    case .Point, .Line, .Circle, .Cycloid, .Trochoid, .Polygon,
+        .Circle_Region, .Label, .Parabola, .Hyperbola:
+        return journal_construction_references_valid(journal, action)
+    case .Pen_Highlight, .Compass_Highlight:
+        return true
+    case .Clear, .Wait:
         return true
     }
-    added := 1
-    if action.kind == .Line {
-        added = 3
+    return false
+}
+
+// Require transform targets and optional orientation hosts to be take-local.
+journal_transform_references_valid :: proc(
+    journal: ^Journal, action: Recording_Action) -> bool {
+    payload, valid := action.payload.(Recording_Transform_Payload)
+    if !valid {
+        return false
     }
+    if payload.host_identity != 0 &&
+       !recording_identity_contains(
+           journal^.host_identities[:journal^.host_identity_count],
+           payload.host_identity) {
+        return false
+    }
+    for index in 0..<int(action.identity_count) {
+        if !recording_identity_contains(
+            journal^.local_identities[:journal^.local_identity_count],
+            action.identities[index]) {
+            return false
+        }
+    }
+    return true
+}
+
+// Reserve identity capacity and reject duplicates before appending a construction.
+journal_construction_references_valid :: proc(
+    journal: ^Journal, action: Recording_Action) -> bool {
+    added := int(action.identity_count)
     if journal^.local_identity_count + added > RECORDING_MAX_ENTITIES ||
        journal^.host_identity_count >= RECORDING_MAX_ENTITIES {
         return false
     }
-    new_identities: [3]u64 = {
-        action.identity,
-        action.first_identity,
-        action.second_identity,
-    }
-    for identity in new_identities[:added] {
+    for index in 0..<added {
+        identity := action.identities[index]
         if recording_identity_contains(
             journal^.local_identities[:journal^.local_identity_count], identity) {
             return false
@@ -467,23 +512,21 @@ journal_action_references_valid :: proc(
 // Retain introduced local identities only after request admission succeeds.
 journal_add_action_identities :: proc(
     journal: ^Journal, action: Recording_Action) {
-    if action.kind != .Point && action.kind != .Line && action.kind != .Circle {
+    if action.kind != .Point && action.kind != .Line && action.kind != .Circle &&
+       action.kind != .Cycloid && action.kind != .Trochoid &&
+       action.kind != .Polygon && action.kind != .Circle_Region &&
+       action.kind != .Label && action.kind != .Parabola &&
+       action.kind != .Hyperbola {
         return
     }
-    added := 1
-    if action.kind == .Line {
-        added = 3
-    }
-    new_identities: [3]u64 = {
-        action.identity,
-        action.first_identity,
-        action.second_identity,
-    }
-    for identity in new_identities[:added] {
+    added := int(action.identity_count)
+    for index in 0..<added {
+        identity := action.identities[index]
         journal^.local_identities[journal^.local_identity_count] = identity
         journal^.local_identity_count += 1
     }
-    journal^.host_identities[journal^.host_identity_count] = action.identity
+    journal^.host_identities[journal^.host_identity_count] =
+        action.identities[0]
     journal^.host_identity_count += 1
 }
 
