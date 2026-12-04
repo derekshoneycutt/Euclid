@@ -140,17 +140,72 @@ tex_parse_document_accepts_named_shape_colors :: proc(t: ^testing.T) {
         name: string,
         red, green, blue: u8,
     }{
-        {"aliceblue", 240, 248, 255},
-        {"antiquewhite4", 139, 131, 120},
-        {"gray0", 0, 0, 0},
-        {"gray100", 255, 255, 255},
-        {"grey60", 153, 153, 153},
-        {"rebeccapurple", 102, 51, 153},
-        {"yellowgreen", 154, 205, 50},
-        {"julia_blue", 64, 99, 216},
-        {"julia_green", 56, 152, 38},
-        {"julia_purple", 149, 88, 178},
-        {"julia_red", 203, 60, 51},
+        {
+            name = "aliceblue",
+            red = 240,
+            green = 248,
+            blue = 255,
+        },
+        {
+            name = "antiquewhite4",
+            red = 139,
+            green = 131,
+            blue = 120,
+        },
+        {
+            name = "gray0",
+            red = 0,
+            green = 0,
+            blue = 0,
+        },
+        {
+            name = "gray100",
+            red = 255,
+            green = 255,
+            blue = 255,
+        },
+        {
+            name = "grey60",
+            red = 153,
+            green = 153,
+            blue = 153,
+        },
+        {
+            name = "rebeccapurple",
+            red = 102,
+            green = 51,
+            blue = 153,
+        },
+        {
+            name = "yellowgreen",
+            red = 154,
+            green = 205,
+            blue = 50,
+        },
+        {
+            name = "julia_blue",
+            red = 64,
+            green = 99,
+            blue = 216,
+        },
+        {
+            name = "julia_green",
+            red = 56,
+            green = 152,
+            blue = 38,
+        },
+        {
+            name = "julia_purple",
+            red = 149,
+            green = 88,
+            blue = 178,
+        },
+        {
+            name = "julia_red",
+            red = 203,
+            green = 60,
+            blue = 51,
+        },
     }
     output := tex_math_test_output()
     defer free(output)

@@ -1607,13 +1607,34 @@ view_test_font_flags_map_to_cache_keys :: proc(t: ^testing.T) {
         flags: fontmodel.Font_Variant_Flags,
         key: Font_Key,
     }{
-        {.Regular, .Regular},
-        {.Light, .Light},
-        {.Medium, .Medium},
-        {.Semibold, .Semi_Bold},
-        {.Bold, .Bold},
-        {.Extrabold, .Extra_Bold},
-        {.Black, .Black},
+        {
+            flags = .Regular,
+            key = .Regular,
+        },
+        {
+            flags = .Light,
+            key = .Light,
+        },
+        {
+            flags = .Medium,
+            key = .Medium,
+        },
+        {
+            flags = .Semibold,
+            key = .Semi_Bold,
+        },
+        {
+            flags = .Bold,
+            key = .Bold,
+        },
+        {
+            flags = .Extrabold,
+            key = .Extra_Bold,
+        },
+        {
+            flags = .Black,
+            key = .Black,
+        },
     }
     for test_case in cases {
         testing.expect_value(t, font_key_from_flags(test_case.flags), test_case.key)

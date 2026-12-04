@@ -16,10 +16,22 @@ history_search_sql_query_plans_preserve_access_paths :: proc(t: ^testing.T) {
     defer _ = sqlite.connection_close(&connection)
     defer _ = history_store_destroy(&store)
     queries := [?]struct {sql: string, combined: bool}{
-        {TERMINAL_HISTORY_SEARCH_OLDER_SQL, false},
-        {TERMINAL_HISTORY_SEARCH_NEWER_SQL, false},
-        {TERMINAL_HISTORY_SEARCH_COMBINED_OLDER_SQL, true},
-        {TERMINAL_HISTORY_SEARCH_COMBINED_NEWER_SQL, true},
+        {
+            sql = TERMINAL_HISTORY_SEARCH_OLDER_SQL,
+            combined = false,
+        },
+        {
+            sql = TERMINAL_HISTORY_SEARCH_NEWER_SQL,
+            combined = false,
+        },
+        {
+            sql = TERMINAL_HISTORY_SEARCH_COMBINED_OLDER_SQL,
+            combined = true,
+        },
+        {
+            sql = TERMINAL_HISTORY_SEARCH_COMBINED_NEWER_SQL,
+            combined = true,
+        },
     }
     for query in queries {
         history_search_test_query_plan(t, &connection, query.sql, query.combined)

@@ -125,10 +125,22 @@ tex_parse_math_matches_explicit_style_fixtures :: proc(t: ^testing.T) {
         source: string,
         level: Tex_Math_Style_Level,
     }{
-        {"{\\displaystyle a+b}", .Display},
-        {"{\\textstyle a+b}", .Text},
-        {"{\\scriptstyle a+b}", .Script},
-        {"{\\scriptscriptstyle a+b}", .Script_Script},
+        {
+            source = "{\\displaystyle a+b}",
+            level = .Display,
+        },
+        {
+            source = "{\\textstyle a+b}",
+            level = .Text,
+        },
+        {
+            source = "{\\scriptstyle a+b}",
+            level = .Script,
+        },
+        {
+            source = "{\\scriptscriptstyle a+b}",
+            level = .Script_Script,
+        },
     }
     for test_case in cases {
         output := tex_math_test_output()

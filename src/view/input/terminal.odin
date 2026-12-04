@@ -114,13 +114,13 @@ input_terminal_enqueue_paste :: proc(
 input_terminal_modifier_parameter :: proc(modifiers: Input_Modifiers) -> u8 {
     parameter: u8 = 1
     if .Shift in modifiers {
-        parameter += 1 
+        parameter += 1
     }
     if .Alt in modifiers {
-        parameter += 2 
+        parameter += 2
     }
     if .Control in modifiers {
-        parameter += 4 
+        parameter += 4
     }
     return parameter
 }
@@ -622,7 +622,7 @@ input_terminal_append_sgr_color :: proc(
     foreground: bool) {
     kind := termpalette.terminal_color_kind(color)
     if kind == .Default {
-        return 
+        return
     }
     bytes[count^] = ';'; count^ += 1
     input_terminal_append_decimal(bytes, count, 38 if foreground else 48)
@@ -659,7 +659,7 @@ input_terminal_format_decrqss_payload :: proc(
         parameters: [3]int = {1, 3, 4}
         for flag, index in flags {
             if attributes & flag == 0 {
-                continue 
+                continue
             }
             bytes[count] = ';'; count += 1
             input_terminal_append_decimal(bytes, &count, parameters[index])
@@ -707,7 +707,7 @@ input_terminal_append_capability_name :: proc(
         for index in 0..<4 {
             byte := u8(word >> u32(index * 8))
             if byte == 0 {
-                return 
+                return
             }
             bytes[count^] = byte
             count^ += 1
@@ -886,11 +886,11 @@ input_terminal_drain_graphics_responses :: proc(
     for {
         response, present := gfxprotocol.graphics_parser_peek_kitty_response(graphics)
         if !present {
-            return true 
+            return true
         }
         if !input_terminal_producer_matches_owner(response.producer, runtime.owner) {
             if response.producer.kind == .Julia_Evaluation {
-                return true 
+                return true
             }
             graphics.kitty_response_stale_discard_count += 1
             gfxprotocol.graphics_parser_pop_kitty_response(graphics)
@@ -899,7 +899,7 @@ input_terminal_drain_graphics_responses :: proc(
         bytes: [64]u8
         count := input_terminal_format_kitty_graphics_response(bytes[:], response)
         if !input_runtime_enqueue_bytes(runtime, bytes[:count]) {
-            return false 
+            return false
         }
         gfxprotocol.graphics_parser_pop_kitty_response(graphics)
     }
@@ -949,7 +949,7 @@ input_terminal_drain_responses :: proc(
         ready, waiting := input_terminal_response_ready(
             interpreter, response, runtime.owner)
         if waiting {
-            return true 
+            return true
         }
         if !ready {
             continue
@@ -1072,7 +1072,7 @@ input_terminal_admit_modify_other_key :: proc(
         return false
     }
     if event.correlation.valid {
-        claims^ = admitted_claims 
+        claims^ = admitted_claims
     }
     return true
 }
@@ -1105,7 +1105,7 @@ input_terminal_enqueue_modify_other_key :: proc(
 input_terminal_kitty_modifier_parameter :: proc(modifiers: Input_Modifiers) -> u8 {
     parameter := input_terminal_modifier_parameter(modifiers)
     if .Super in modifiers {
-        parameter += 8 
+        parameter += 8
     }
     return parameter
 }
@@ -1160,7 +1160,7 @@ input_terminal_append_kitty_modifiers :: proc(
     force: bool = false) {
     report_type := flags & 2 != 0 && event.kind != .Press
     if card(event.modifiers) == 0 && !report_type && !force {
-        return 
+        return
     }
     bytes[count^] = ';'; count^ += 1
     input_terminal_append_decimal(bytes, count,
@@ -1197,7 +1197,7 @@ input_terminal_format_kitty_key :: proc(
         bytes[count] = ';'; count += 1
         for offset in 0..<associated.count {
             if offset > 0 {
-                bytes[count] = ':'; count += 1 
+                bytes[count] = ':'; count += 1
             }
             text_codepoint, valid := input_event_text_codepoint(
                 &frame.events[associated.start + offset])
@@ -1223,7 +1223,7 @@ input_terminal_kitty_functional_key :: proc(
         }
     }
     if key < .F1 || key > .F12 {
-        return {} 
+        return {}
     }
     numbers: [12]int = {1, 1, 13, 1, 15, 17, 18, 19, 20, 21, 23, 24}
     finals: [12]u8 = {'P', 'Q', '~', 'S', '~', '~', '~', '~', '~', '~', '~', '~'}
@@ -1239,7 +1239,7 @@ input_terminal_format_kitty_functional :: proc(
     bytes: []u8, event: Input_Event, flags: u8) -> (int, bool) {
     key := input_terminal_kitty_functional_key(event.key)
     if key.final == 0 {
-        return 0, false 
+        return 0, false
     }
     count := 0
     bytes[count] = '\e'; count += 1
@@ -1262,7 +1262,7 @@ input_terminal_kitty_keypad_codepoint :: proc(key: Input_Key) -> (rune, bool) {
 input_terminal_frame_has_text :: proc(frame: Input_Frame) -> bool {
     for event in frame.events {
         if event.kind == .Text || event.kind == .Text_Commit {
-            return true 
+            return true
         }
     }
     return false
@@ -1331,7 +1331,7 @@ input_terminal_admit_kitty_key :: proc(
         return false
     }
     if event.correlation.valid {
-        claims^ = admitted_claims 
+        claims^ = admitted_claims
     }
     return true
 }
@@ -1353,7 +1353,7 @@ input_terminal_enqueue_kitty_functional :: proc(
     }
     key := input_terminal_kitty_functional_key(event.key)
     if key.final == 0 {
-        return .Not_Applicable 
+        return .Not_Applicable
     }
     return .Consumed if input_terminal_admit_kitty_functional(
         runtime, event, flags) else .Blocked
@@ -1366,10 +1366,10 @@ input_terminal_kitty_event_applies :: proc(
     report_key := flags & (1 | 8) != 0 ||
         flags & (4 | 16) != 0 && event.correlation.valid
     if event.kind == .Release {
-        return report_type 
+        return report_type
     }
     if event.kind == .Press {
-        return report_key 
+        return report_key
     }
     return event.kind == .Repeat && (report_type || report_key)
 }
@@ -1500,10 +1500,10 @@ input_terminal_mouse_button_code :: proc(button: Input_Mouse_Button) -> int {
 input_terminal_mouse_modifier_code :: proc(modifiers: Input_Modifiers) -> int {
     code := 0
     if .Alt in modifiers {
-        code += 8 
+        code += 8
     }
     if .Control in modifiers {
-        code += 16 
+        code += 16
     }
     return code
 }
@@ -1738,7 +1738,7 @@ input_terminal_enqueue_frame_event :: proc(
         outcome := input_terminal_enqueue_protocol_key(
             runtime, frame, event_index, mode, claims)
         if outcome == .Blocked {
-            return false 
+            return false
         }
         if outcome == .Not_Applicable && event.kind != .Release {
             input_terminal_enqueue_key_event(runtime, event, mode.terminal)
@@ -1785,7 +1785,10 @@ input_terminal_enqueue_frame :: proc(
     }
     claims: Input_Event_Claim_State
     encoding_mode: Input_Terminal_Encoding_Mode = {
-        mode, modify_other_keys_level, kitty_keyboard_flags}
+        terminal = mode,
+        modify_other_keys_level = modify_other_keys_level,
+        kitty_keyboard_flags = kitty_keyboard_flags,
+    }
     for _, event_index in frame.events {
         if !input_terminal_enqueue_frame_event(
             runtime, frame, event_index, encoding_mode, &claims) {

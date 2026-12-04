@@ -8,10 +8,17 @@ import viewmodel "../model"
 @(test)
 unicode_completion_resolves_exact_symbols :: proc(t: ^testing.T) {
     cases := [?][2]string{
-        {"\\alpha", "α"}, {"\\Gamma", "Γ"}, {"\\epsilon", "ϵ"},
-        {"\\varepsilon", "ε"}, {"\\times", "×"}, {"\\leq", "≤"},
-        {"\\infty", "∞"}, {"\\sum", "∑"}, {"\\int", "∫"},
-        {"\\rightarrow", "→"}, {"one α\\beta", "β"},
+        {"\\alpha", "α"},
+        {"\\Gamma", "Γ"},
+        {"\\epsilon", "ϵ"},
+        {"\\varepsilon", "ε"},
+        {"\\times", "×"},
+        {"\\leq", "≤"},
+        {"\\infty", "∞"},
+        {"\\sum", "∑"},
+        {"\\int", "∫"},
+        {"\\rightarrow", "→"},
+        {"one α\\beta", "β"},
         {"\\\\\\alpha", "α"},
     }
     for &item in cases {
@@ -92,8 +99,8 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
         expected: string,
     }{
         {
-            "\\alph",
-            {
+            text = "\\alph",
+            events = {
                 {
                     kind = .Text,
                     codepoint = 'a',
@@ -103,11 +110,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     key = .Right,
                 },
             },
-            "α",
+            expected = "α",
         },
         {
-            "\\alph",
-            {
+            text = "\\alph",
+            events = {
                 {
                     kind = .Press,
                     key = .Right,
@@ -117,11 +124,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     codepoint = 'a',
                 },
             },
-            "\\alpha",
+            expected = "\\alpha",
         },
         {
-            "\\alpha",
-            {
+            text = "\\alpha",
+            events = {
                 {
                     kind = .Press,
                     key = .Right,
@@ -131,11 +138,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     codepoint = 'x',
                 },
             },
-            "αx",
+            expected = "αx",
         },
         {
-            "\\alpha",
-            {
+            text = "\\alpha",
+            events = {
                 {
                     kind = .Press,
                     key = .Escape,
@@ -145,11 +152,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     key = .Right,
                 },
             },
-            "spelling",
+            expected = "spelling",
         },
         {
-            "\\alpha",
-            {
+            text = "\\alpha",
+            events = {
                 {
                     kind = .Text,
                     codepoint = 'x',
@@ -159,7 +166,7 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     key = .Right,
                 },
             },
-            "\\alphax",
+            expected = "\\alphax",
         },
     }
     for &item in cases {
@@ -171,12 +178,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
             anchor_byte = length,
         }
         suggestion := "spelling" if item.events[0].key == .Escape else ""
-        result := input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-            {
-                events = item.events[:],
-            }, {
-                policy = {true, suggestion},
-            })
+        result := input_box_apply_edit_keyboard(&state, {bytes[:], &length}, {
+            events = item.events[:],
+        }, {
+            policy = {true, suggestion},
+        })
         testing.expect_value(t, string(bytes[:length]), item.expected)
         testing.expect(t, result.changed)
     }

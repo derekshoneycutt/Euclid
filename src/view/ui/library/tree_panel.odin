@@ -1312,7 +1312,11 @@ tree_visible_row :: proc(
     if ji == nil || target == nil {
         return 0, false
     }
-    ctx: Tree_Visible_Row_Context = {ji, target, policy}
+    ctx: Tree_Visible_Row_Context = {
+        ji = ji,
+        target = target,
+        policy = policy,
+    }
     row := 0
     for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
         if node^.parent != nil {
@@ -1337,7 +1341,10 @@ tree_projection_visible_row :: proc(
     }
     policy := policy_input
     policy.projection = projection
-    ctx: Tree_Projection_Walk_Context = {projection, policy}
+    ctx: Tree_Projection_Walk_Context = {
+        projection = projection,
+        policy = policy,
+    }
     row: int
     for root, steps := projection^.first_root, 0;
         root != TREE_NO_ITEM && steps < projection^.count;
@@ -1394,7 +1401,10 @@ tree_projection_item_at_row :: proc(
     }
     policy := policy_input
     policy.projection = projection
-    ctx: Tree_Projection_Walk_Context = {projection, policy}
+    ctx: Tree_Projection_Walk_Context = {
+        projection = projection,
+        policy = policy,
+    }
     row: int
     for root, steps := projection^.first_root, 0;
         root != TREE_NO_ITEM && steps < projection^.count;

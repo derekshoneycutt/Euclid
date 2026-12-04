@@ -20,14 +20,38 @@ named_colors_resolve_exact_values :: proc(t: ^testing.T) {
         name: string,
         expected: Color_RGBA8,
     }{
-        {"aliceblue", {240, 248, 255, 255}},
-        {"gray0", {0, 0, 0, 255}},
-        {"rebeccapurple", {102, 51, 153, 255}},
-        {"yellowgreen", {154, 205, 50, 255}},
-        {"julia_blue", {64, 99, 216, 255}},
-        {"julia_green", {56, 152, 38, 255}},
-        {"julia_purple", {149, 88, 178, 255}},
-        {"julia_red", {203, 60, 51, 255}},
+        {
+            name = "aliceblue",
+            expected = {240, 248, 255, 255},
+        },
+        {
+            name = "gray0",
+            expected = {0, 0, 0, 255},
+        },
+        {
+            name = "rebeccapurple",
+            expected = {102, 51, 153, 255},
+        },
+        {
+            name = "yellowgreen",
+            expected = {154, 205, 50, 255},
+        },
+        {
+            name = "julia_blue",
+            expected = {64, 99, 216, 255},
+        },
+        {
+            name = "julia_green",
+            expected = {56, 152, 38, 255},
+        },
+        {
+            name = "julia_purple",
+            expected = {149, 88, 178, 255},
+        },
+        {
+            name = "julia_red",
+            expected = {203, 60, 51, 255},
+        },
     }
     for test_case in cases {
         actual, found := resolve_named_color(test_case.name)

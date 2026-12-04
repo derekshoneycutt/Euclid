@@ -99,8 +99,26 @@ hyperlink_uri_scheme :: proc(uri: string) -> (Hyperlink_Uri_Parse, bool) {
         text: string,
         scheme: Hyperlink_Scheme,
     } = {
-        {"http:", .Http}, {"https:", .Https},
-        {"mailto:", .Mailto}, {"file:", .File}, {"euclid:", .Euclid},
+        {
+            text = "http:",
+            scheme = .Http,
+        },
+        {
+            text = "https:",
+            scheme = .Https,
+        },
+        {
+            text = "mailto:",
+            scheme = .Mailto,
+        },
+        {
+            text = "file:",
+            scheme = .File,
+        },
+        {
+            text = "euclid:",
+            scheme = .Euclid,
+        },
     }
     for candidate in schemes {
         scheme_bytes := transmute([]u8)candidate.text

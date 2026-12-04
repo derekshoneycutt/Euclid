@@ -35,14 +35,74 @@ history_search_matches_native_conditions :: proc(t: ^testing.T) {
 // Exercise the exact query language and retain distinct repeated submissions.
 history_search_test_queries :: proc(t: ^testing.T, store: ^History_Store) {
     cases := [?]struct {query: string, ids: []u64}{
-        {"", []u64{6, 5, 4, 3, 2, 1}},
-        {"plot", []u64{4, 2, 1}}, {"Plot", []u64{2}}, {"PLOT", nil},
-        {"%", []u64{4, 1}}, {"_", []u64{4, 1}}, {"?", []u64{4, 1}},
-        {"~foo", []u64{4, 1}}, {"/foo", []u64{4, 1}},
-        {"\\mode>", []u64{4, 1}}, {"' OR 1=1 --", []u64{4, 1}},
-        {"alpha beta", []u64{5, 3}}, {"alpha  beta", []u64{5, 3}},
-        {"beta\n    \u03bb", []u64{3}}, {"\u03bb", []u64{3}},
-        {"\u039b", nil}, {"\\n", nil},
+        {
+            query = "",
+            ids = []u64{6, 5, 4, 3, 2, 1},
+        },
+        {
+            query = "plot",
+            ids = []u64{4, 2, 1},
+        },
+        {
+            query = "Plot",
+            ids = []u64{2},
+        },
+        {
+            query = "PLOT",
+            ids = nil,
+        },
+        {
+            query = "%",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "_",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "?",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "~foo",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "/foo",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "\\mode>",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "' OR 1=1 --",
+            ids = []u64{4, 1},
+        },
+        {
+            query = "alpha beta",
+            ids = []u64{5, 3},
+        },
+        {
+            query = "alpha  beta",
+            ids = []u64{5, 3},
+        },
+        {
+            query = "beta\n    \u03bb",
+            ids = []u64{3},
+        },
+        {
+            query = "\u03bb",
+            ids = []u64{3},
+        },
+        {
+            query = "\u039b",
+            ids = nil,
+        },
+        {
+            query = "\\n",
+            ids = nil,
+        },
     }
     for item in cases {
         visibility := [?]bool{false, true}
@@ -268,8 +328,18 @@ history_search_clips_summaries_not_search_or_recall :: proc(t: ^testing.T) {
     defer _ = sqlite.connection_close(&connection)
     defer _ = history_store_destroy(&store)
     cases := [?]struct {offset: int, cluster: string}{
-        {255, "\u03b1"}, {254, "a\u0301"},
-        {252, "\U0001f469\u200d\U0001f4bb"},
+        {
+            offset = 255,
+            cluster = "\u03b1",
+        },
+        {
+            offset = 254,
+            cluster = "a\u0301",
+        },
+        {
+            offset = 252,
+            cluster = "\U0001f469\u200d\U0001f4bb",
+        },
     }
     for item, index in cases {
         source: [300]u8

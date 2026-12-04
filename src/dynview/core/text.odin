@@ -75,7 +75,11 @@ next_wrapped_text_span :: proc(
     text: string, start: int, max_chars: int) -> Wrapped_Text_Span {
 
     if start >= len(text) {
-        return Wrapped_Text_Span{start, start, start}
+        return Wrapped_Text_Span{
+            line_start = start,
+            line_end = start,
+            next_start = start,
+        }
     }
 
     line_end := scan_wrapped_line_end(text, start, max_chars)
@@ -90,7 +94,11 @@ next_wrapped_text_span :: proc(
     }
 
     next_start := next_wrapped_line_start(text, line_end)
-    return Wrapped_Text_Span{start, line_end, next_start}
+    return Wrapped_Text_Span{
+        line_start = start,
+        line_end = line_end,
+        next_start = next_start,
+    }
 }
 
 //   Scan forward from start to the byte index that ends the current wrapped line.

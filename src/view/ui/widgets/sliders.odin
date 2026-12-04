@@ -241,10 +241,14 @@ slider_resolve_value :: proc(
     slider_try_capture_press(params.press_owner, params.mouse_input, params.press_id,
         hovered_hit, &owns_press)
     slider_release_if_needed(params.press_owner, params.mouse_input, &owns_press)
-    slider_apply_drag_value(&clamped,
-        Slider_Drag_Input{params.min_value, params.max_value, denom, step,
-            params.mouse_input, track},
-        owns_press)
+    slider_apply_drag_value(&clamped, {
+        min_value = params.min_value,
+        max_value = params.max_value,
+        denom = denom,
+        step = step,
+        mouse_input = params.mouse_input,
+        track = track,
+    }, owns_press)
     return {clamped, owns_press, clamped != before_pointer}
 }
 

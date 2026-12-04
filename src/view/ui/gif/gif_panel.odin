@@ -863,10 +863,15 @@ prepare_gif_view :: proc(
     if state == nil {
         return {}
     }
-    ctx: Gif_Panel_Context = {state, panel, mouse_input, &state.ui_runtime,
-        &state.gif_capture_status,
-        view_font.cache_borrow(&state.font_cache, .Regular),
-        view_font.cache_terminal_resolver(&state.font_cache)}
+    ctx: Gif_Panel_Context = {
+        state = state,
+        panel = panel,
+        mouse_input = mouse_input,
+        ui_runtime = &state.ui_runtime,
+        gif_capture_status = &state.gif_capture_status,
+        font = view_font.cache_borrow(&state.font_cache, .Regular),
+        resolver = view_font.cache_terminal_resolver(&state.font_cache),
+    }
     control_percent := ctx.ui_runtime^.preferences.values.interface.control_size_percent
     inset := theme.ui_control_size_metric(theme.SETTINGS_PANEL_INSET, control_percent)
     header_offset := theme.ui_control_size_metric(

@@ -88,14 +88,54 @@ tex_document_display_info :: proc(
     parser: ^Tex_Document_Parser) -> Tex_Document_Display_Info {
 
     infos := [?]Tex_Document_Display_Info{
-        {.Equation, "\\begin{equation*}", "\\end{equation*}", false},
-        {.Equation, "\\begin{equation}", "\\end{equation}", true},
-        {.Align, "\\begin{align*}", "\\end{align*}", false},
-        {.Align, "\\begin{align}", "\\end{align}", true},
-        {.Gather, "\\begin{gather*}", "\\end{gather*}", false},
-        {.Gather, "\\begin{gather}", "\\end{gather}", true},
-        {.Multline, "\\begin{multline*}", "\\end{multline*}", false},
-        {.Multline, "\\begin{multline}", "\\end{multline}", true},
+        {
+            kind = .Equation,
+            opener = "\\begin{equation*}",
+            closer = "\\end{equation*}",
+            numbered = false,
+        },
+        {
+            kind = .Equation,
+            opener = "\\begin{equation}",
+            closer = "\\end{equation}",
+            numbered = true,
+        },
+        {
+            kind = .Align,
+            opener = "\\begin{align*}",
+            closer = "\\end{align*}",
+            numbered = false,
+        },
+        {
+            kind = .Align,
+            opener = "\\begin{align}",
+            closer = "\\end{align}",
+            numbered = true,
+        },
+        {
+            kind = .Gather,
+            opener = "\\begin{gather*}",
+            closer = "\\end{gather*}",
+            numbered = false,
+        },
+        {
+            kind = .Gather,
+            opener = "\\begin{gather}",
+            closer = "\\end{gather}",
+            numbered = true,
+        },
+        {
+            kind = .Multline,
+            opener = "\\begin{multline*}",
+            closer = "\\end{multline*}",
+            numbered = false,
+        },
+        {
+            kind = .Multline,
+            opener = "\\begin{multline}",
+            closer = "\\end{multline}",
+            numbered = true,
+        },
     }
     for info in infos {
         if tex_document_starts(parser, info.opener) {

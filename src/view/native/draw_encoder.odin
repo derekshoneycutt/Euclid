@@ -1258,8 +1258,8 @@ draw_polyline_emit_miter :: proc(
     denominator := bisector.x * outgoing_normal.x + bisector.y * outgoing_normal.y
     offset := bisector * (radius / denominator)
     pair: Draw_Polyline_Pair = {
-        draw_polyline_emit_vertex(builder, point + offset),
-        draw_polyline_emit_vertex(builder, point - offset),
+        left = draw_polyline_emit_vertex(builder, point + offset),
+        right = draw_polyline_emit_vertex(builder, point - offset),
     }
     return {
         incoming = pair,
@@ -1292,24 +1292,42 @@ draw_polyline_emit_bevel :: proc(
         outgoing_outer := draw_polyline_emit_vertex(
             builder, point - outgoing_normal * radius)
         draw_polyline_emit_triangle(builder, incoming_outer, inside_index, outgoing_outer)
-        return {{inside_index, incoming_outer}, {outgoing_inside, outgoing_outer}}
+        return {
+            incoming = {
+                left = inside_index,
+                right = incoming_outer,
+            },
+            outgoing = {
+                left = outgoing_inside,
+                right = outgoing_outer,
+            },
+        }
     }
     incoming_outer := draw_polyline_emit_vertex(builder, point + incoming_normal * radius)
     inside_index := draw_polyline_emit_vertex(builder, point - (inside - point))
     outgoing_outer := draw_polyline_emit_vertex(builder, point + outgoing_normal * radius)
     outgoing_inside := draw_polyline_emit_vertex(builder, point - (inside - point))
     draw_polyline_emit_triangle(builder, incoming_outer, inside_index, outgoing_outer)
-    return {{incoming_outer, inside_index}, {outgoing_outer, outgoing_inside}}
+    return {
+        incoming = {
+            left = incoming_outer,
+            right = inside_index,
+        },
+        outgoing = {
+            left = outgoing_outer,
+            right = outgoing_inside,
+        },
+    }
 }
 
 // draw_polyline_emit_cusp terminates both branches and adds one outward fan.
 draw_polyline_emit_cusp :: proc(
     builder: ^Draw_Polyline_Builder, point, incoming, outgoing: geometry.Vector2,
     radius: f32) -> Draw_Polyline_Node {
-    incoming_pair := draw_polyline_emit_pair(builder, point,
-        {-incoming.y, incoming.x}, radius)
-    outgoing_pair := draw_polyline_emit_pair(builder, point,
-        {-outgoing.y, outgoing.x}, radius)
+    incoming_pair := draw_polyline_emit_pair(
+        builder, point, {-incoming.y, incoming.x}, radius)
+    outgoing_pair := draw_polyline_emit_pair(
+        builder, point, {-outgoing.y, outgoing.x}, radius)
     outward := incoming - outgoing
     length_squared := draw_polyline_distance_squared({}, outward)
     if length_squared <= DRAW_POLYLINE_MITER_EPSILON * DRAW_POLYLINE_MITER_EPSILON {
@@ -1318,7 +1336,10 @@ draw_polyline_emit_cusp :: proc(
         outward /= f32(math.sqrt(f64(length_squared)))
     }
     draw_polyline_emit_fan(builder, point, outward, radius)
-    return {incoming_pair, outgoing_pair}
+    return {
+        incoming = incoming_pair,
+        outgoing = outgoing_pair,
+    }
 }
 
 // draw_polyline_emit_join appends one classified interior topology.

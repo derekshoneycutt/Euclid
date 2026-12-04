@@ -108,13 +108,90 @@ Scenario_Key_Name :: struct {name: string, key: input.Input_Key}
 
 // Supported deterministic portable keys.
 SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
-    {"a", .A}, {"c", .C}, {"r", .R}, {"s", .S}, {"z", .Z},
-    {"escape", .Escape}, {"enter", .Enter}, {"space", .Space}, {"tab", .Tab},
-    {"backspace", .Backspace}, {"delete", .Delete},
-    {"left", .Left}, {"right", .Right}, {"up", .Up}, {"down", .Down},
-    {"home", .Home}, {"end", .End}, {"page_up", .Page_Up},
-    {"page_down", .Page_Down},
-    {"f10", .F10}, {"menu", .Menu},
+    {
+        name = "a",
+        key = .A,
+    },
+    {
+        name = "c",
+        key = .C,
+    },
+    {
+        name = "r",
+        key = .R,
+    },
+    {
+        name = "s",
+        key = .S,
+    },
+    {
+        name = "z",
+        key = .Z,
+    },
+    {
+        name = "escape",
+        key = .Escape,
+    },
+    {
+        name = "enter",
+        key = .Enter,
+    },
+    {
+        name = "space",
+        key = .Space,
+    },
+    {
+        name = "tab",
+        key = .Tab,
+    },
+    {
+        name = "backspace",
+        key = .Backspace,
+    },
+    {
+        name = "delete",
+        key = .Delete,
+    },
+    {
+        name = "left",
+        key = .Left,
+    },
+    {
+        name = "right",
+        key = .Right,
+    },
+    {
+        name = "up",
+        key = .Up,
+    },
+    {
+        name = "down",
+        key = .Down,
+    },
+    {
+        name = "home",
+        key = .Home,
+    },
+    {
+        name = "end",
+        key = .End,
+    },
+    {
+        name = "page_up",
+        key = .Page_Up,
+    },
+    {
+        name = "page_down",
+        key = .Page_Down,
+    },
+    {
+        name = "f10",
+        key = .F10,
+    },
+    {
+        name = "menu",
+        key = .Menu,
+    },
 }
 
 //   Load and validate one bounded JSONL scenario before runtime execution.

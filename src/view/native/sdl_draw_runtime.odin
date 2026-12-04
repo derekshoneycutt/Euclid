@@ -1054,10 +1054,10 @@ sdl_draw_record_commands :: proc(
     runtime: ^Sdl_Draw_Runtime, encoder: ^Draw_Encoder,
     command_buffer: ^sdl.GPUCommandBuffer, pass: ^sdl.GPURenderPass) {
     ctx: Sdl_Draw_Record_Context = {
-        runtime,
-        encoder,
-        command_buffer,
-        pass,
+        runtime = runtime,
+        encoder = encoder,
+        command_buffer = command_buffer,
+        pass = pass,
     }
     state: Sdl_Draw_Command_State = {
         active_kind = .Batch,

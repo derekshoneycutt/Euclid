@@ -216,7 +216,12 @@ shape_all_math_command_sites :: proc(
     for command_index in 0..<cache^.math_command_count {
         command := cache^.math_commands[command_index]
         ctx: Shape_Command_Site_Context = {
-            builder, runtime, service, command_index, command}
+            builder = builder,
+            runtime = runtime,
+            service = service,
+            command_index = command_index,
+            command = command,
+        }
         for site in dynviewmodel.Dynview_Shaped_Site {
             status := shape_math_command_site(ctx, site)
             if status != .Ok {

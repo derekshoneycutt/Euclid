@@ -936,17 +936,72 @@ input_box_test_pointer_params :: proc(
 @(test)
 input_box_double_click_selects_utf8_runs :: proc(t: ^testing.T) {
     cases := [?]struct {text: string, offset, first, last: int}{
-        {"foo_bar42 next", 4, 0, 9},
-        {"42+17", 1, 0, 2},
-        {"αβ_界9!", len("α"), 0, len("αβ_界9")},
-        {"foo...bar", 4, 3, 6},
-        {"a \t b", 2, 1, 4},
-        {"a\u00a0\u2003b", 1, 1, len("a\u00a0\u2003")},
-        {"one two", 3, 3, 4},
-        {"one two", 4, 4, 7},
-        {"one two", 99, 4, 7},
-        {"one two", -1, 0, 3},
-        {"", 0, 0, 0},
+        {
+            text = "foo_bar42 next",
+            offset = 4,
+            first = 0,
+            last = 9,
+        },
+        {
+            text = "42+17",
+            offset = 1,
+            first = 0,
+            last = 2,
+        },
+        {
+            text = "αβ_界9!",
+            offset = len("α"),
+            first = 0,
+            last = len("αβ_界9"),
+        },
+        {
+            text = "foo...bar",
+            offset = 4,
+            first = 3,
+            last = 6,
+        },
+        {
+            text = "a \t b",
+            offset = 2,
+            first = 1,
+            last = 4,
+        },
+        {
+            text = "a\u00a0\u2003b",
+            offset = 1,
+            first = 1,
+            last = len("a\u00a0\u2003"),
+        },
+        {
+            text = "one two",
+            offset = 3,
+            first = 3,
+            last = 4,
+        },
+        {
+            text = "one two",
+            offset = 4,
+            first = 4,
+            last = 7,
+        },
+        {
+            text = "one two",
+            offset = 99,
+            first = 4,
+            last = 7,
+        },
+        {
+            text = "one two",
+            offset = -1,
+            first = 0,
+            last = 3,
+        },
+        {
+            text = "",
+            offset = 0,
+            first = 0,
+            last = 0,
+        },
     }
     for item in cases {
         state: viewmodel.Ui_Input_Box_State
@@ -960,8 +1015,36 @@ input_box_double_click_selects_utf8_runs :: proc(t: ^testing.T) {
 @(test)
 input_box_double_click_hits_character_cells :: proc(t: ^testing.T) {
     cases := [?]struct {x: f32, first, last: int}{
-        {3, 0, 3}, {33, 0, 3}, {34, 3, 4},
-        {43, 3, 4}, {44, 4, 7}, {114, 4, 7},
+        {
+            x = 3,
+            first = 0,
+            last = 3,
+        },
+        {
+            x = 33,
+            first = 0,
+            last = 3,
+        },
+        {
+            x = 34,
+            first = 3,
+            last = 4,
+        },
+        {
+            x = 43,
+            first = 3,
+            last = 4,
+        },
+        {
+            x = 44,
+            first = 4,
+            last = 7,
+        },
+        {
+            x = 114,
+            first = 4,
+            last = 7,
+        },
     }
     for item in cases {
         state: viewmodel.Ui_Input_Box_State = {

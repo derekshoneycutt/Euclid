@@ -568,30 +568,62 @@ draw_encoded_settings_check_labels :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     x: f32, rows: Settings_View_Rows, prepared: Settings_View_Preparation) {
     labels: [14]struct{label: string, y: f32} = {
-        {viewmessages.shell_message(state, .Settings_Enable_Particle_Effects),
-            rows.enable_particle_effects_y},
-        {viewmessages.shell_message(state, .Settings_Open_Completed),
-            rows.open_completed_y},
-        {viewmessages.shell_message(state, .Settings_Reduce_Motion),
-            rows.reduce_motion_y},
-        {viewmessages.shell_message(state, .Settings_Increased_Contrast),
-            rows.increased_contrast_y},
-        {viewmessages.shell_message(state, .Settings_Hover_Focus),
-            rows.hover_focus_y},
-        {viewmessages.shell_message(state, .Settings_Show_Magnifier),
-            rows.show_magnifier_y},
-        {viewmessages.shell_message(state, .Settings_Magnifier_Input_Lock),
-            rows.magnifier_input_lock_y},
-        {viewmessages.shell_message(state, .Settings_Monochrome),
-            rows.monochrome_y},
-        {viewmessages.shell_message(state, .Settings_Persist_Terminal_History),
-            rows.persist_history_y},
-        {settings_gpu_dust_label(state, prepared.gpu_available),
-            rows.gpu_dust_y},
-        {viewmessages.shell_message(state, .Settings_Display_Fps), rows.fps_y},
-        {viewmessages.shell_message(state, .Settings_Limit_Fps), rows.limit_y},
-        {viewmessages.shell_message(state, .Settings_Drawing_Sound), rows.sound_y},
-        {settings_simd_label(state, prepared.simd_available), rows.simd_y},
+        {
+            label = viewmessages.shell_message(state, .Settings_Enable_Particle_Effects),
+            y = rows.enable_particle_effects_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Open_Completed),
+            y = rows.open_completed_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Reduce_Motion),
+            y = rows.reduce_motion_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Increased_Contrast),
+            y = rows.increased_contrast_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Hover_Focus),
+            y = rows.hover_focus_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Show_Magnifier),
+            y = rows.show_magnifier_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Magnifier_Input_Lock),
+            y = rows.magnifier_input_lock_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Monochrome),
+            y = rows.monochrome_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Persist_Terminal_History),
+            y = rows.persist_history_y,
+        },
+        {
+            label = settings_gpu_dust_label(state, prepared.gpu_available),
+            y = rows.gpu_dust_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Display_Fps),
+            y = rows.fps_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Limit_Fps),
+            y = rows.limit_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Drawing_Sound),
+            y = rows.sound_y,
+        },
+        {
+            label = settings_simd_label(state, prepared.simd_available),
+            y = rows.simd_y,
+        },
     }
     for item in labels {
         viewtext.draw_encoded_label(&state^.font_cache, encoder, item.label,
@@ -1219,9 +1251,18 @@ draw_settings_particle_stats :: proc(ctx: Settings_Text_Context) {
     state := ctx.state
     counts := state^.telemetry.particle_counts.published
     statistics: [3]struct{id: contentdata.Content_Message_Id, count: int} = {
-        {.Settings_Stats_Dust, counts.dust},
-        {.Settings_Stats_Trail, counts.trail},
-        {.Settings_Stats_Ui_Dust, counts.ui_dust},
+        {
+            id = .Settings_Stats_Dust,
+            count = counts.dust,
+        },
+        {
+            id = .Settings_Stats_Trail,
+            count = counts.trail,
+        },
+        {
+            id = .Settings_Stats_Ui_Dust,
+            count = counts.ui_dust,
+        },
     }
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     for statistic, row in statistics {

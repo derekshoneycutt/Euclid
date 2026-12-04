@@ -360,7 +360,13 @@ document_lower_display_block :: proc(
     for row in rows {
         lowered := document_lower_display_row(
             Document_Display_Row_Lowering{
-                cache, content, block, row, search_start, builders})
+                cache = cache,
+                content = content,
+                block = block,
+                row = row,
+                search_start = search_start,
+                builders = builders,
+            })
         if !lowered.ok {
             return .Invalid_Argument
         }

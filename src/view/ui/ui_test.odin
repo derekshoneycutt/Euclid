@@ -428,11 +428,26 @@ settings_statistic_messages_preserve_rendered_counts :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
     defer destroy_shell_test_state(state)
     statistics: [5]struct{id: contentdata.Content_Message_Id, expected: string} = {
-        {.Settings_Stats_Dust, "Dust particles Rendered: 12"},
-        {.Settings_Stats_Trail, "Trail particles Rendered: 12"},
-        {.Settings_Stats_Flicker, "Flicker particles Rendered: 12"},
-        {.Settings_Stats_Ui_Dust, "UI Dust particles: 12"},
-        {.Settings_Stats_Animation_Entries, "Julia animation entries added: 12"},
+        {
+            id = .Settings_Stats_Dust,
+            expected = "Dust particles Rendered: 12",
+        },
+        {
+            id = .Settings_Stats_Trail,
+            expected = "Trail particles Rendered: 12",
+        },
+        {
+            id = .Settings_Stats_Flicker,
+            expected = "Flicker particles Rendered: 12",
+        },
+        {
+            id = .Settings_Stats_Ui_Dust,
+            expected = "UI Dust particles: 12",
+        },
+        {
+            id = .Settings_Stats_Animation_Entries,
+            expected = "Julia animation entries added: 12",
+        },
     }
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     for statistic in statistics {
@@ -448,21 +463,66 @@ gif_and_settings_static_messages_preserve_labels :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
     defer destroy_shell_test_state(state)
     labels: []struct{id: contentdata.Content_Message_Id, expected: string} = {
-        {.Settings_Display_Fps, "Display FPS"},
-        {.Settings_Limit_Fps, "Limit FPS"},
-        {.Settings_Drawing_Sound, "Enable Drawing Sound"},
-        {.Settings_Maximum_Dust, "Maximum Dust particles"},
-        {.Settings_Stats_Interval, "Peaks per 5-second interval."},
-        {.Gif_Output_Scale, "Output scale"},
-        {.Gif_Capture_Every, "Capture every"},
-        {.Gif_Playback_Timing, "Playback timing"},
-        {.Gif_Timing_Animation, "Animation"},
-        {.Gif_Timing_Recorded, "Recorded"},
-        {.Gif_Timing_Animation_Description, "Use animation timing"},
-        {.Gif_Timing_Recorded_Description, "Use recorded timing"},
-        {.Gif_Downsample_Accessible, "Downsample"},
-        {.Gif_Saved_Path_Label, "Path"},
-        {.Gif_Saved_Path_Accessible, "Saved GIF path"},
+        {
+            id = .Settings_Display_Fps,
+            expected = "Display FPS",
+        },
+        {
+            id = .Settings_Limit_Fps,
+            expected = "Limit FPS",
+        },
+        {
+            id = .Settings_Drawing_Sound,
+            expected = "Enable Drawing Sound",
+        },
+        {
+            id = .Settings_Maximum_Dust,
+            expected = "Maximum Dust particles",
+        },
+        {
+            id = .Settings_Stats_Interval,
+            expected = "Peaks per 5-second interval.",
+        },
+        {
+            id = .Gif_Output_Scale,
+            expected = "Output scale",
+        },
+        {
+            id = .Gif_Capture_Every,
+            expected = "Capture every",
+        },
+        {
+            id = .Gif_Playback_Timing,
+            expected = "Playback timing",
+        },
+        {
+            id = .Gif_Timing_Animation,
+            expected = "Animation",
+        },
+        {
+            id = .Gif_Timing_Recorded,
+            expected = "Recorded",
+        },
+        {
+            id = .Gif_Timing_Animation_Description,
+            expected = "Use animation timing",
+        },
+        {
+            id = .Gif_Timing_Recorded_Description,
+            expected = "Use recorded timing",
+        },
+        {
+            id = .Gif_Downsample_Accessible,
+            expected = "Downsample",
+        },
+        {
+            id = .Gif_Saved_Path_Label,
+            expected = "Path",
+        },
+        {
+            id = .Gif_Saved_Path_Accessible,
+            expected = "Saved GIF path",
+        },
     }
     for label in labels {
         testing.expect_value(t,

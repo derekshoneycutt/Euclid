@@ -12,13 +12,41 @@ authored_ink_palette_uses_fixed_grays :: proc(t: ^testing.T) {
         normal: u8,
         increased: u8,
     }{
-        {{70, 130, 180, 255}, 185, 212},
-        {{255, 130, 171, 255}, 230, 246},
-        {{205, 198, 115, 255}, 210, 230},
-        {{153, 153, 153, 255}, 165, 200},
-        {{255, 187, 255, 255}, 245, 255},
-        {{144, 238, 144, 255}, 220, 240},
-        {{178, 34, 34, 255}, 190, 220},
+        {
+            original = {70, 130, 180, 255},
+            normal = 185,
+            increased = 212,
+        },
+        {
+            original = {255, 130, 171, 255},
+            normal = 230,
+            increased = 246,
+        },
+        {
+            original = {205, 198, 115, 255},
+            normal = 210,
+            increased = 230,
+        },
+        {
+            original = {153, 153, 153, 255},
+            normal = 165,
+            increased = 200,
+        },
+        {
+            original = {255, 187, 255, 255},
+            normal = 245,
+            increased = 255,
+        },
+        {
+            original = {144, 238, 144, 255},
+            normal = 220,
+            increased = 240,
+        },
+        {
+            original = {178, 34, 34, 255},
+            normal = 190,
+            increased = 220,
+        },
     }
     for test_case in cases {
         expected_normal: color.Color_RGBA8 = {
@@ -53,10 +81,26 @@ authored_ink_custom_colors_use_luminance_ranges :: proc(t: ^testing.T) {
         normal: u8,
         increased: u8,
     }{
-        {{12, 200, 40, 33}, 190, 223},
-        {{120, 80, 200, 127}, 164, 205},
-        {{0, 0, 0, 0}, 149, 196},
-        {{255, 255, 255, 255}, 234, 255},
+        {
+            original = {12, 200, 40, 33},
+            normal = 190,
+            increased = 223,
+        },
+        {
+            original = {120, 80, 200, 127},
+            normal = 164,
+            increased = 205,
+        },
+        {
+            original = {0, 0, 0, 0},
+            normal = 149,
+            increased = 196,
+        },
+        {
+            original = {255, 255, 255, 255},
+            normal = 234,
+            increased = 255,
+        },
     }
     for test_case in cases {
         normal := resolve_content_ink(test_case.original, true, false)

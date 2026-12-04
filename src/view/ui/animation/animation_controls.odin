@@ -883,9 +883,9 @@ prepare_animation_overlay :: proc(
     membership := prepare_animation_membership_control(
         state, slots, mouse_input, prepared.membership_visible)
     hit: Animation_Control_Hit = {
-        refresh.action.activated,
-        pause.action.activated,
-        speed.action.activated,
+        refresh_requested = refresh.action.activated,
+        toggle_pause_requested = pause.action.activated,
+        cycle_speed_requested = speed.action.activated,
     }
     apply_animation_control_hit(state, hit)
     if favorite.action.activated {

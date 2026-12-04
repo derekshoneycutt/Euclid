@@ -51,85 +51,121 @@ STYLE_DEFAULT :: Dynview_Text_Style{
 
 //   Fixed host-owned styles keyed by style id.
 STYLE_TABLE :: []Style_Entry{
-    {DYNVIEW_STYLE_PROMPT, Dynview_Text_Style{
-        color = color.Color_RGBA8{186, 198, 228, 255},
-        font_flags = .Regular,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_OUTPUT, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        font_flags = .Regular,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_ERROR, Dynview_Text_Style{
-        color = color.Color_RGBA8{221, 128, 122, 255},
-        font_flags = .Regular,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_BOLD, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        bold = true,
-        font_flags = .Bold,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_ITALIC, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        italic = true,
-        font_flags = fontmodel.Font_Variant_Flags(
-            u32(fontmodel.Font_Variant_Flags.Regular) |
-            u32(fontmodel.Font_Variant_Flags.Italic)),
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_CENTER, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        alignment = .Center,
-        font_flags = .Regular,
-        force_line_start = true,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_MEDIUM, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        font_flags = .Medium,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_SEMIBOLD, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        font_flags = .Semibold,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_EXTRABOLD, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        font_flags = .Extrabold,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_BLACK, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        font_flags = .Black,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_UNDERLINE, Dynview_Text_Style{
-        color = UI_TEXT_COLOR,
-        underline = true,
-        font_flags = .Regular,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
-    {DYNVIEW_STYLE_INLINE_ATOM, Dynview_Text_Style{
-        color = color.Color_RGBA8{170, 190, 218, 255},
-        font_flags = .Regular,
-        wrap_scale = 1.0,
-        line_height_multiplier = 1.0,
-    }},
+    {
+        id = DYNVIEW_STYLE_PROMPT,
+        style = Dynview_Text_Style{
+            color = color.Color_RGBA8{186, 198, 228, 255},
+            font_flags = .Regular,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_OUTPUT,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            font_flags = .Regular,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_ERROR,
+        style = Dynview_Text_Style{
+            color = color.Color_RGBA8{221, 128, 122, 255},
+            font_flags = .Regular,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_BOLD,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            bold = true,
+            font_flags = .Bold,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_ITALIC,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            italic = true,
+            font_flags = fontmodel.Font_Variant_Flags(
+                u32(fontmodel.Font_Variant_Flags.Regular) |
+                u32(fontmodel.Font_Variant_Flags.Italic)),
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_CENTER,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            alignment = .Center,
+            font_flags = .Regular,
+            force_line_start = true,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_MEDIUM,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            font_flags = .Medium,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_SEMIBOLD,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            font_flags = .Semibold,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_EXTRABOLD,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            font_flags = .Extrabold,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_BLACK,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            font_flags = .Black,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_UNDERLINE,
+        style = Dynview_Text_Style{
+            color = UI_TEXT_COLOR,
+            underline = true,
+            font_flags = .Regular,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
+    {
+        id = DYNVIEW_STYLE_INLINE_ATOM,
+        style = Dynview_Text_Style{
+            color = color.Color_RGBA8{170, 190, 218, 255},
+            font_flags = .Regular,
+            wrap_scale = 1.0,
+            line_height_multiplier = 1.0,
+        },
+    },
 }
 
 //   Resolve a style id using custom font flags encoded in the style id bits.

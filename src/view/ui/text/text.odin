@@ -971,7 +971,10 @@ ui_text_glyph_ink_placement :: proc(
 draw_wrapped_text_row :: proc(
     text: string, row_y: f32, params: Wrapped_Text_Content_Params) {
 
-    text_font: Ui_Text_Font = {params.font, params.font_size}
+    text_font: Ui_Text_Font = {
+        font = params.font,
+        font_size = params.font_size,
+    }
     position: geometry.Vector2 = {params.panel.x + params.text_padding, row_y}
     if params.font_cache == nil {
         return

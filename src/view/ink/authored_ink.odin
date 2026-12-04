@@ -12,13 +12,41 @@ Authored_Palette_Entry :: struct {
 
 @(rodata)
 authored_palette := [?]Authored_Palette_Entry{
-    {{70, 130, 180}, 185, 212},
-    {{255, 130, 171}, 230, 246},
-    {{205, 198, 115}, 210, 230},
-    {{153, 153, 153}, 165, 200},
-    {{255, 187, 255}, 245, 255},
-    {{144, 238, 144}, 220, 240},
-    {{178, 34, 34}, 190, 220},
+    {
+        rgb = {70, 130, 180},
+        normal_gray = 185,
+        increased_gray = 212,
+    },
+    {
+        rgb = {255, 130, 171},
+        normal_gray = 230,
+        increased_gray = 246,
+    },
+    {
+        rgb = {205, 198, 115},
+        normal_gray = 210,
+        increased_gray = 230,
+    },
+    {
+        rgb = {153, 153, 153},
+        normal_gray = 165,
+        increased_gray = 200,
+    },
+    {
+        rgb = {255, 187, 255},
+        normal_gray = 245,
+        increased_gray = 255,
+    },
+    {
+        rgb = {144, 238, 144},
+        normal_gray = 220,
+        increased_gray = 240,
+    },
+    {
+        rgb = {178, 34, 34},
+        normal_gray = 190,
+        increased_gray = 220,
+    },
 }
 
 // resolve_content_ink maps original authored RGBA once for animation or Dynview.

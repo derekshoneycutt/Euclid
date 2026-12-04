@@ -56,7 +56,10 @@ inline_edge_ink :: proc(
     if edge == {} {
         return fallback
     }
-    return {edge, true}
+    return {
+        color = edge,
+        authored = true,
+    }
 }
 
 // encode_rule encodes one horizontal rule from sealed item-local geometry.
@@ -101,8 +104,10 @@ encode_box :: proc(
 encode_circle :: proc(
     ctx: Layout_Draw_Context, item: dynviewmodel.Dynview_Layout_Item,
     origin: geometry.Vector2, draw_color: Inline_Draw_Ink, filled: bool) {
-    center: geometry.Vector2 = {origin.x + item.draw_width * 0.5,
-        origin.y + item.draw_height * 0.5}
+    center: geometry.Vector2 = {
+        origin.x + item.draw_width * 0.5,
+        origin.y + item.draw_height * 0.5,
+    }
     radius := max(0.5, min(item.draw_width, item.draw_height) * 0.5)
     if filled {
         _ = native.draw_encoder_circle(
@@ -147,20 +152,24 @@ encode_inline_polygon :: proc(
     ctx: Layout_Draw_Context, item: dynviewmodel.Dynview_Layout_Item,
     item_x, item_y: f32, draw_color: Inline_Draw_Ink) {
     if item.kind == .Inline_Triangle {
-        points: [3]geometry.Vector2 = {{item_x + item.draw_width * 0.5, item_y},
+        points: [3]geometry.Vector2 = {
+            {item_x + item.draw_width * 0.5, item_y},
             {item_x, item_y + item.draw_height},
-            {item_x + item.draw_width, item_y + item.draw_height}}
+            {item_x + item.draw_width, item_y + item.draw_height},
+        }
         edge_colors: [3]dynviewmodel.Color = {item.shape_edge_color_1,
             item.shape_edge_color_2, item.shape_edge_color_3}
         encode_polygon(ctx, points[:], {edge_colors[:], draw_color,
             item.shape_is_filled, max(1, item.inline_atom_stroke)})
         return
     }
-    points: [5]geometry.Vector2 = {{item_x + item.draw_width * 0.5, item_y},
+    points: [5]geometry.Vector2 = {
+        {item_x + item.draw_width * 0.5, item_y},
         {item_x + item.draw_width, item_y + item.draw_height * 0.38},
         {item_x + item.draw_width * 0.81, item_y + item.draw_height},
         {item_x + item.draw_width * 0.19, item_y + item.draw_height},
-        {item_x, item_y + item.draw_height * 0.38}}
+        {item_x, item_y + item.draw_height * 0.38},
+    }
     edge_colors: [5]dynviewmodel.Color = {item.shape_edge_color_1,
         item.shape_edge_color_2, item.shape_edge_color_3,
         item.shape_edge_color_4, item.shape_edge_color_5}
@@ -179,16 +188,45 @@ encode_pie_point :: #force_inline proc(
 // encode_pie_radial_outline draws the two radial edges for an outlined pie.
 encode_pie_radial_outline :: proc(
     ctx: Layout_Draw_Context, item: dynviewmodel.Dynview_Layout_Item,
-    center: geometry.Vector2, radius: f32, draw_color: Inline_Draw_Ink) {
-    outline_color := Inline_Draw_Ink{item.outline_color, true} if
-        item.has_outline_color else draw_color
+    shape: Pie_Section_Geometry, draw_color: Inline_Draw_Ink) {
+    outline_color: Inline_Draw_Ink = {
+        color = item.outline_color,
+        authored = true,
+    } if item.has_outline_color else draw_color
     stroke := max(1, item.inline_outline_stroke)
-    start_point := encode_pie_point(center, radius, item.pie_start_angle_degrees)
-    end_point := encode_pie_point(center, radius, item.pie_end_angle_degrees)
-    _ = native.draw_encoder_line(
-        ctx.encoder, center, start_point, stroke, inline_draw_color(ctx, outline_color))
-    _ = native.draw_encoder_line(
-        ctx.encoder, center, end_point, stroke, inline_draw_color(ctx, outline_color))
+    start_point := encode_pie_point(shape.center, shape.radius, shape.start_degrees)
+    end_point := encode_pie_point(shape.center, shape.radius, shape.end_degrees)
+    _ = native.draw_encoder_line(ctx.encoder, shape.center, start_point, stroke,
+        inline_draw_color(ctx, outline_color))
+    _ = native.draw_encoder_line(ctx.encoder, shape.center, end_point, stroke,
+        inline_draw_color(ctx, outline_color))
+}
+
+// encode_pie_arc tessellates a visible sweep, preserving fill and outline draw order.
+encode_pie_arc :: proc(
+    ctx: Layout_Draw_Context, item: dynviewmodel.Dynview_Layout_Item,
+    shape: Pie_Section_Geometry, sweep: f32, draw_color: Inline_Draw_Ink) {
+    segments := max(1, int(math.ceil(f64(sweep/8))))
+    previous := encode_pie_point(shape.center, shape.radius, shape.start_degrees)
+    outline_color: Inline_Draw_Ink = {
+        color = item.outline_color,
+        authored = true,
+    } if item.has_outline_color else draw_color
+    stroke := max(1, item.inline_outline_stroke)
+    for index in 0..<segments {
+        angle := shape.start_degrees + sweep*f32(index+1)/f32(segments)
+        next := encode_pie_point(shape.center, shape.radius, angle)
+        if item.pie_is_filled {
+            _ = native.draw_encoder_triangle(ctx.encoder, shape.center, previous, next,
+                inline_draw_color(ctx, draw_color))
+        }
+        if !item.pie_is_filled || item.inline_outline_stroke > 0 {
+            _ = native.draw_encoder_line(
+                ctx.encoder, previous, next,
+                stroke, inline_draw_color(ctx, outline_color))
+        }
+        previous = next
+    }
 }
 
 // encode_pie_section encodes one filled or outlined arc with radial edges.
@@ -200,33 +238,22 @@ encode_pie_section :: proc(
     if sweep <= 0 {
         return
     }
-    center: geometry.Vector2 = {item_x + item.pie_center_offset_x,
-        item_y + item.pie_center_offset_y}
+    center: geometry.Vector2 = {
+        item_x + item.pie_center_offset_x,
+        item_y + item.pie_center_offset_y,
+    }
     visual_radius := max(
         max(item.pie_center_offset_x, item.draw_width-item.pie_center_offset_x),
         max(item.pie_center_offset_y, item.draw_height-item.pie_center_offset_y))
-    radius := max(0.5, visual_radius-item.inline_atom_stroke*0.5)
-    segments := max(1, int(math.ceil(f64(sweep/8))))
-    previous := encode_pie_point(center, radius, item.pie_start_angle_degrees)
-    outline_color := Inline_Draw_Ink{item.outline_color, true} if
-        item.has_outline_color else draw_color
-    stroke := max(1, item.inline_outline_stroke)
-    for index in 0..<segments {
-        angle := item.pie_start_angle_degrees + sweep*f32(index+1)/f32(segments)
-        next := encode_pie_point(center, radius, angle)
-        if item.pie_is_filled {
-            _ = native.draw_encoder_triangle(
-                ctx.encoder, center, previous, next, inline_draw_color(ctx, draw_color))
-        }
-        if !item.pie_is_filled || item.inline_outline_stroke > 0 {
-            _ = native.draw_encoder_line(
-                ctx.encoder, previous, next,
-                stroke, inline_draw_color(ctx, outline_color))
-        }
-        previous = next
+    shape: Pie_Section_Geometry = {
+        center = center,
+        radius = max(0.5, visual_radius-item.inline_atom_stroke*0.5),
+        start_degrees = item.pie_start_angle_degrees,
+        end_degrees = item.pie_end_angle_degrees,
     }
+    encode_pie_arc(ctx, item, shape, sweep, draw_color)
     if !item.pie_is_filled || item.inline_outline_stroke > 0 {
-        encode_pie_radial_outline(ctx, item, center, radius, draw_color)
+        encode_pie_radial_outline(ctx, item, shape, draw_color)
     }
 }
 
@@ -322,12 +349,21 @@ encode_inline_item :: proc(
     style_ctx := ctx
     style_ctx.has_authored_ink = false
     style := layout_draw_style(style_ctx, item.style_id)
-    draw_color: Inline_Draw_Ink = {style.color, false}
+    draw_color: Inline_Draw_Ink = {
+        color = style.color,
+        authored = false,
+    }
     if ctx.has_authored_ink {
-        draw_color = {ctx.authored_ink, true}
+        draw_color = {
+            color = ctx.authored_ink,
+            authored = true,
+        }
     }
     if item.has_brush_color {
-        draw_color = {item.brush_color, true}
+        draw_color = {
+            color = item.brush_color,
+            authored = true,
+        }
     }
     origin: geometry.Vector2 = {item_x, item_y}
     if encode_inline_shape(ctx, item, origin, draw_color) {

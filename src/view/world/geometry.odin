@@ -2003,6 +2003,21 @@ draw_encoded_curve_visible_runs :: proc(
     }
 }
 
+// reduce_encoded_curve_runs compacts projected runs and records successful reduction.
+reduce_encoded_curve_runs :: proc(
+    encoder: ^native.Draw_Encoder, buffers: Curve_Visible_Run_Buffers,
+    result: ^Curve_Visible_Run_Result, width: f32,
+    budget: Curve_Reduction_Budget) -> bool {
+    reduction := reduce_projected_curve_visible_runs(buffers, result^, width, budget)
+    if !reduction.ok {
+        return false
+    }
+    native.draw_encoder_record_curve_reduction(
+        encoder, reduction.candidate_count, reduction.retained_count)
+    result^.point_count = reduction.retained_count
+    return true
+}
+
 // cached_curve_fragment_color resolves the visible curve's depth treatment.
 cached_curve_fragment_color :: proc(
     curve: ^shapemodel.Shapes_Curve_Draw,
@@ -2031,7 +2046,11 @@ draw_encoded_cached_curve :: proc(
     projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
     projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
     runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
+    buffers: Curve_Visible_Run_Buffers = {
+        points = projected[:],
+        kinds = projected_kinds[:],
+        runs = runs[:],
+    }
     result := build_projected_curve_visible_runs({state^.iso_scale,
         vertices, kinds, curve^.topology, keep_above, false}, buffers)
     if !result.ok {
@@ -2040,14 +2059,10 @@ draw_encoded_cached_curve :: proc(
     brush_size := projection.effective_ink_size(
         curve^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    reduction := reduce_projected_curve_visible_runs(buffers, result, brush_size,
-        curve_reduction_budget(state^.iso_scale.effective_projection_size))
-    if !reduction.ok {
+    budget := curve_reduction_budget(state^.iso_scale.effective_projection_size)
+    if !reduce_encoded_curve_runs(encoder, buffers, &result, brush_size, budget) {
         return
     }
-    native.draw_encoder_record_curve_reduction(
-        encoder, reduction.candidate_count, reduction.retained_count)
-    result.point_count = reduction.retained_count
     draw_color := resolve_animation_authored_ink(
         state, cached_curve_fragment_color(curve, vertices, keep_above))
     draw_encoded_curve_visible_runs(
@@ -2204,9 +2219,19 @@ draw_encoded_cached_curve_shadow :: proc(
     projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
     projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
     runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
-    result := build_projected_curve_visible_runs({state^.iso_scale,
-        vertices, kinds, curve^.topology, true, true}, buffers)
+    buffers: Curve_Visible_Run_Buffers = {
+        points = projected[:],
+        kinds = projected_kinds[:],
+        runs = runs[:],
+    }
+    result := build_projected_curve_visible_runs({
+        scale = state^.iso_scale,
+        points = vertices,
+        kinds = kinds,
+        topology = curve^.topology,
+        keep_above = true,
+        shadow = true,
+    }, buffers)
     if !result.ok {
         return
     }
@@ -2214,14 +2239,10 @@ draw_encoded_cached_curve_shadow :: proc(
         math.max(curve^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
         state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    reduction := reduce_projected_curve_visible_runs(buffers, result, thickness,
-        curve_reduction_budget(state^.iso_scale.effective_projection_size))
-    if !reduction.ok {
+    budget := curve_reduction_budget(state^.iso_scale.effective_projection_size)
+    if !reduce_encoded_curve_runs(encoder, buffers, &result, thickness, budget) {
         return
     }
-    native.draw_encoder_record_curve_reduction(
-        encoder, reduction.candidate_count, reduction.retained_count)
-    result.point_count = reduction.retained_count
     draw_encoded_curve_visible_runs(encoder, buffers, result, thickness,
         encoded_shadow_color(average_shadow_height(vertices)))
 }

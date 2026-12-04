@@ -279,8 +279,8 @@ termgrid_test_interpreter_decrqss_queries :: proc(t: ^testing.T) {
     style := interpreter.grid.style
     fixtures := [?]Terminal_Query_Fixture{
         {
-            "\eP$qm\e\\",
-            {
+            request = "\eP$qm\e\\",
+            response = {
                 kind = .Decrqss_Sgr,
                 first = TERMINAL_SGR_BOLD | TERMINAL_SGR_ITALIC | TERMINAL_SGR_UNDERLINE,
                 second = u32(style.foreground),
@@ -289,15 +289,15 @@ termgrid_test_interpreter_decrqss_queries :: proc(t: ^testing.T) {
             },
         },
         {
-            "\eP$q q\e\\",
-            {
+            request = "\eP$q q\e\\",
+            response = {
                 kind = .Decrqss_Cursor_Style,
                 producer = producer,
             },
         },
         {
-            "\eP$qs\e\\",
-            {
+            request = "\eP$qs\e\\",
+            response = {
                 kind = .Decrqss_Unsupported,
                 producer = producer,
             },
@@ -321,7 +321,11 @@ termgrid_test_interpreter_decrqss_margin_query :: proc(t: ^testing.T) {
     testing.expect(t, interpreter_init(&interpreter, &grid, {
         title_state = &retained,
     }))
-    producer: Terminal_Producer = {.Terminal_Session, 3, 4}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 3,
+        generation = 4,
+    }
     testing.expect(t, interpreter_write(&interpreter, "\e[2;7r", producer))
     termgrid_test_expect_query_fixture(t, &interpreter, {
         "\eP$qr\e\\",
@@ -344,7 +348,11 @@ termgrid_test_interpreter_xtgetcap_queries :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Julia_Evaluation, 19, 0}
+    producer: Terminal_Producer = {
+        kind = .Julia_Evaluation,
+        id = 19,
+        generation = 0,
+    }
     request := "\eP+q544e;436f;524742;5463;5a5a\e\\"
     termgrid_test_write_fragmented(
         t, &interpreter, []string{request}, producer)
@@ -409,8 +417,8 @@ termgrid_test_interpreter_ansi_mode_queries :: proc(t: ^testing.T) {
     producer: Terminal_Producer = {.Terminal_Session, 4, 6}
     fixtures := [?]Terminal_Query_Fixture{
         {
-            "\e[4$p",
-            {
+            request = "\e[4$p",
+            response = {
                 kind = .Mode_Status,
                 first = 4,
                 second = 2,
@@ -418,8 +426,8 @@ termgrid_test_interpreter_ansi_mode_queries :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[9999$p",
-            {
+            request = "\e[9999$p",
+            response = {
                 kind = .Mode_Status,
                 first = 9999,
                 second = 0,
@@ -2086,29 +2094,29 @@ termgrid_test_interpreter_captures_query_responses :: proc(t: ^testing.T) {
     producer: Terminal_Producer = {.Terminal_Session, 11, 17}
     fixtures := [?]Terminal_Query_Fixture{
         {
-            "\e[c",
-            {
+            request = "\e[c",
+            response = {
                 kind = .Primary_Device_Attributes,
                 producer = producer,
             },
         },
         {
-            "\e[>c",
-            {
+            request = "\e[>c",
+            response = {
                 kind = .Secondary_Device_Attributes,
                 producer = producer,
             },
         },
         {
-            "\e[5n",
-            {
+            request = "\e[5n",
+            response = {
                 kind = .Device_Status,
                 producer = producer,
             },
         },
         {
-            "\e[2;3H\e[6n",
-            {
+            request = "\e[2;3H\e[6n",
+            response = {
                 kind = .Cursor_Position,
                 first = 2,
                 second = 3,
@@ -2116,8 +2124,8 @@ termgrid_test_interpreter_captures_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[14t",
-            {
+            request = "\e[14t",
+            response = {
                 kind = .Window_Pixels,
                 first = 480,
                 second = 640,
@@ -2125,8 +2133,8 @@ termgrid_test_interpreter_captures_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[16t",
-            {
+            request = "\e[16t",
+            response = {
                 kind = .Cell_Pixels,
                 first = 16,
                 second = 8,
@@ -2134,8 +2142,8 @@ termgrid_test_interpreter_captures_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[18t",
-            {
+            request = "\e[18t",
+            response = {
                 kind = .Text_Area_Size,
                 first = 2,
                 second = 8,
@@ -2166,8 +2174,8 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
     testing.expect(t, interpreter_write(&interpreter, "\e[>4;2m\e[=3u"))
     fixtures := [?]Terminal_Query_Fixture{
         {
-            "\e[?25l\e[?25$p",
-            {
+            request = "\e[?25l\e[?25$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 25,
                 second = 2,
@@ -2175,8 +2183,8 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[?6h\e[?6$p",
-            {
+            request = "\e[?6h\e[?6$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 6,
                 second = 1,
@@ -2184,8 +2192,8 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[?7l\e[?7$p",
-            {
+            request = "\e[?7l\e[?7$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 7,
                 second = 2,
@@ -2193,8 +2201,8 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[?1048h\e[?1048$p",
-            {
+            request = "\e[?1048h\e[?1048$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 1048,
                 second = 1,
@@ -2202,8 +2210,8 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[?2004h\e[?2004$p",
-            {
+            request = "\e[?2004h\e[?2004$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 2004,
                 second = 1,
@@ -2211,8 +2219,8 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[?1016h\e[?1016$p",
-            {
+            request = "\e[?1016h\e[?1016$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 1016,
                 second = 1,
@@ -2220,24 +2228,24 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
             },
         },
         {
-            "\e[?999$p",
-            {
+            request = "\e[?999$p",
+            response = {
                 kind = .Private_Mode_Status,
                 first = 999,
                 producer = producer,
             },
         },
         {
-            "\e[?4m",
-            {
+            request = "\e[?4m",
+            response = {
                 kind = .Modify_Other_Keys,
                 first = 2,
                 producer = producer,
             },
         },
         {
-            "\e[?u",
-            {
+            request = "\e[?u",
+            response = {
                 kind = .Kitty_Keyboard,
                 first = 3,
                 producer = producer,

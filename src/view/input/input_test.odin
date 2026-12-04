@@ -1029,49 +1029,49 @@ input_test_modify_other_keys_levels_encode_exact_bytes :: proc(t: ^testing.T) {
         expected: string,
     } = {
         {
-            0,
-            {
+            level = 0,
+            event = {
                 kind = .Press,
                 key = .Tab,
                 modifiers = {.Alt},
             },
-            "\e\t",
+            expected = "\e\t",
         },
         {
-            1,
-            {
+            level = 1,
+            event = {
                 kind = .Press,
                 key = .Tab,
                 modifiers = {.Alt},
             },
-            "\e[27;3;9~",
+            expected = "\e[27;3;9~",
         },
         {
-            1,
-            {
+            level = 1,
+            event = {
                 kind = .Press,
                 key = .Tab,
                 modifiers = {.Shift},
             },
-            "\e[Z",
+            expected = "\e[Z",
         },
         {
-            2,
-            {
+            level = 2,
+            event = {
                 kind = .Press,
                 key = .Tab,
                 modifiers = {.Shift},
             },
-            "\e[27;2;9~",
+            expected = "\e[27;2;9~",
         },
         {
-            2,
-            {
+            level = 2,
+            event = {
                 kind = .Repeat,
                 key = .Tab,
                 modifiers = {.Alt, .Control},
             },
-            "\e[27;7;9~",
+            expected = "\e[27;7;9~",
         },
     }
     for test_case in cases {
@@ -1093,28 +1093,28 @@ input_test_modify_other_keys_claims_correlated_text :: proc(t: ^testing.T) {
         expected: string,
     } = {
         {
-            {.Shift},
-            .Digit1,
-            '!',
-            "\e[27;2;33~",
+            modifiers = {.Shift},
+            key = .Digit1,
+            codepoint = '!',
+            expected = "\e[27;2;33~",
         },
         {
-            {.Alt},
-            .A,
-            'a',
-            "\e[27;3;97~",
+            modifiers = {.Alt},
+            key = .A,
+            codepoint = 'a',
+            expected = "\e[27;3;97~",
         },
         {
-            {.Control, .Shift},
-            .A,
-            'A',
-            "\e[27;6;65~",
+            modifiers = {.Control, .Shift},
+            key = .A,
+            codepoint = 'A',
+            expected = "\e[27;6;65~",
         },
         {
-            {.Alt, .Control},
-            .Semicolon,
-            ';',
-            "\e[27;7;59~",
+            modifiers = {.Alt, .Control},
+            key = .Semicolon,
+            codepoint = ';',
+            expected = "\e[27;7;59~",
         },
     }
     for test_case in cases {
@@ -1252,35 +1252,35 @@ input_test_kitty_keyboard_encodes_disambiguated_keys :: proc(t: ^testing.T) {
         expected: string,
     } = {
         {
-            {
+            event = {
                 kind = .Press,
                 key = .Escape,
             },
-            "\e[27u",
+            expected = "\e[27u",
         },
         {
-            {
+            event = {
                 kind = .Press,
                 key = .A,
                 modifiers = {.Alt},
             },
-            "\e[97;3u",
+            expected = "\e[97;3u",
         },
         {
-            {
+            event = {
                 kind = .Press,
                 key = .C,
                 modifiers = {.Control},
             },
-            "\e[99;5u",
+            expected = "\e[99;5u",
         },
         {
-            {
+            event = {
                 kind = .Repeat,
                 key = .C,
                 modifiers = {.Control},
             },
-            "\e[99;5u",
+            expected = "\e[99;5u",
         },
     }
     for test_case in cases {
@@ -1991,68 +1991,68 @@ input_test_terminal_geometry_response_encodings :: proc(t: ^testing.T) {
     }
     fixtures := [?]Input_Terminal_Response_Fixture{
         {
-            {
+            response = {
                 kind = .Cursor_Position,
                 first = 12,
                 second = 34,
                 producer = producer,
             },
-            "\e[12;34R",
+            bytes = "\e[12;34R",
         },
         {
-            {
+            response = {
                 kind = .Private_Mode_Status,
                 first = 2004,
                 second = 1,
                 producer = producer,
             },
-            "\e[?2004;1$y",
+            bytes = "\e[?2004;1$y",
         },
         {
-            {
+            response = {
                 kind = .Window_Pixels,
                 first = 480,
                 second = 640,
                 producer = producer,
             },
-            "\e[4;480;640t",
+            bytes = "\e[4;480;640t",
         },
         {
-            {
+            response = {
                 kind = .Cell_Pixels,
                 first = 16,
                 second = 8,
                 producer = producer,
             },
-            "\e[6;16;8t",
+            bytes = "\e[6;16;8t",
         },
         {
-            {
+            response = {
                 kind = .Text_Area_Size,
                 first = 24,
                 second = 80,
                 producer = producer,
             },
-            "\e[8;24;80t",
+            bytes = "\e[8;24;80t",
         },
         {
-            {
+            response = {
                 kind = .Osc_Color,
                 first = 4,
                 second = 17,
                 third = 0x123456ff,
                 producer = producer,
             },
-            "\e]4;17;rgb:1212/3434/5656\e\\",
+            bytes = "\e]4;17;rgb:1212/3434/5656\e\\",
         },
         {
-            {
+            response = {
                 kind = .Osc_Color,
                 first = 11,
                 third = 0xabcdef00,
                 producer = producer,
             },
-            "\e]11;rgb:abab/cdcd/efef\e\\",
+            bytes = "\e]11;rgb:abab/cdcd/efef\e\\",
         },
     }
     for fixture in fixtures {
@@ -2071,85 +2071,86 @@ input_test_expect_dcs_query_response_fixtures :: proc(
         termemulator.TERMINAL_SGR_ITALIC | termemulator.TERMINAL_SGR_UNDERLINE
     fixtures := [?]Input_Terminal_Response_Fixture{
         {
-            {
+            response = {
                 kind = .Decrqss_Sgr,
                 first = attributes,
                 second = u32(termpalette.terminal_color_indexed(17)),
                 third = u32(termpalette.terminal_color_direct(0x010203ff)),
                 producer = producer,
             },
-            "\eP1$r0;1;3;4;38;5;17;48;2;1;2;3m\e\\",
+            bytes = "\eP1$r0;1;3;4;38;5;17;48;2;1;2;3m\e\\",
         },
         {
-            {
+            response = {
                 kind = .Decrqss_Cursor_Style,
                 producer = producer,
             },
-            "\eP1$r0 q\e\\",
+            bytes = "\eP1$r0 q\e\\",
         },
         {
-            {
+            response = {
                 kind = .Decrqss_Margins,
                 first = 2,
                 second = 23,
                 producer = producer,
             },
-            "\eP1$r2;23r\e\\",
+            bytes = "\eP1$r2;23r\e\\",
         },
         {
-            {
+            response = {
                 kind = .Decrqss_Unsupported,
                 producer = producer,
-            }, "\eP0$r\e\\",
+            },
+            bytes = "\eP0$r\e\\",
         },
         {
-            {
+            response = {
                 kind = .Xtgetcap,
                 first = u32(termemulator.Terminal_Capability_Kind.Terminal_Name),
                 producer = producer,
             },
-            "\eP1+r544e=6575636c6964\e\\",
+            bytes = "\eP1+r544e=6575636c6964\e\\",
         },
         {
-            {
+            response = {
                 kind = .Xtgetcap,
                 first = u32(termemulator.Terminal_Capability_Kind.Colors),
                 producer = producer,
             },
-            "\eP1+r436f=323536\e\\",
+            bytes = "\eP1+r436f=323536\e\\",
         },
         {
-            {
+            response = {
                 kind = .Xtgetcap,
                 first = u32(termemulator.Terminal_Capability_Kind.Rgb),
                 producer = producer,
             },
-            "\eP1+r524742=38\e\\",
+            bytes = "\eP1+r524742=38\e\\",
         },
         {
-            {
+            response = {
                 kind = .Xtgetcap,
                 first = u32(termemulator.Terminal_Capability_Kind.Truecolor),
                 producer = producer,
             },
-            "\eP1+r5463\e\\",
+            bytes = "\eP1+r5463\e\\",
         },
         {
-            {
+            response = {
                 kind = .Xtgetcap,
                 second = 0x61356135,
                 producer = producer,
             },
-            "\eP0+r5a5a\e\\",
+            bytes = "\eP0+r5a5a\e\\",
         },
         {
-            {
+            response = {
                 kind = .Mode_Status,
                 first = 4,
                 second = 1,
                 producer = producer,
             },
-            "\e[4;1$y",
+            bytes = "\e[4;1$y",
         },
     }
     for fixture in fixtures {

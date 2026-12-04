@@ -122,11 +122,26 @@ shell_test_malformed_input_is_specific :: proc(t: ^testing.T) {
         source: string,
         expected: Shell_Parse_Error_Kind,
     } = {
-        {"'open", .Unterminated_Single_Quote},
-        {"\"open", .Unterminated_Double_Quote},
-        {"tail\\", .Trailing_Escape},
-        {"echo $", .Invalid_Interpolation},
-        {"echo $(f(1)", .Unterminated_Interpolation},
+        {
+            source = "'open",
+            expected = .Unterminated_Single_Quote,
+        },
+        {
+            source = "\"open",
+            expected = .Unterminated_Double_Quote,
+        },
+        {
+            source = "tail\\",
+            expected = .Trailing_Escape,
+        },
+        {
+            source = "echo $",
+            expected = .Invalid_Interpolation,
+        },
+        {
+            source = "echo $(f(1)",
+            expected = .Unterminated_Interpolation,
+        },
     }
     for fixture in fixtures {
         result := shell_parse(fixture.source)
@@ -166,7 +181,7 @@ shell_test_empty_and_capacity_limits :: proc(t: ^testing.T) {
 
     oversized: [SHELL_SOURCE_BYTE_CAPACITY + 1]u8
     for &byte in oversized {
-        byte = 'a' 
+        byte = 'a'
     }
     result := shell_parse(string(oversized[:]))
     testing.expect_value(t, result.kind, Shell_Parse_Result_Kind.Error)

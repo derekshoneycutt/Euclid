@@ -425,7 +425,11 @@ build_vertical_scrollbar :: proc(
     panel := input.panel
     if input.max_scroll <= 0 {
         return Vertical_Scrollbar_Geometry{
-            geometry.Rectangle{}, geometry.Rectangle{}, 0, false}
+            track_rect = {},
+            thumb_rect = {},
+            thumb_height = 0,
+            has_scrollbar = false,
+        }
     }
 
     track: geometry.Rectangle = {
@@ -439,5 +443,10 @@ build_vertical_scrollbar :: proc(
     thumb_y := scrollbar_thumb_y(panel.y, panel.height, thumb_h, input.scroll_y,
         input.max_scroll)
     thumb: geometry.Rectangle = {track.x, thumb_y, scrollbar_width, thumb_h}
-    return Vertical_Scrollbar_Geometry{track, thumb, thumb_h, true}
+    return Vertical_Scrollbar_Geometry{
+        track_rect = track,
+        thumb_rect = thumb,
+        thumb_height = thumb_h,
+        has_scrollbar = true,
+    }
 }

@@ -426,7 +426,10 @@ splitter_resolve_values :: proc(ctx: Splitter_Update_Context) -> Splitter_Value_
     semantic_focus := ctx.semantic_focus
     mouse_input := ctx.mouse_input
     result: Splitter_Value_Result = {
-        layout^.vertical_split_x, layout^.horizontal_split_y, {}}
+        vertical = layout^.vertical_split_x,
+        horizontal = layout^.horizontal_split_y,
+        sources = {},
+    }
     if ctx.locked {
         splitter_release_capture(layout, press_owner)
         return result
@@ -526,8 +529,16 @@ register_splitter_semantics :: proc(
         prepared: Splitter_Axis_Preparation,
         label: string,
     } = {
-        {.Vertical, prepared.vertical, "Resize left and right panes"},
-        {.Horizontal, prepared.horizontal, "Resize upper and lower panes"},
+        {
+            axis = .Vertical,
+            prepared = prepared.vertical,
+            label = "Resize left and right panes",
+        },
+        {
+            axis = .Horizontal,
+            prepared = prepared.horizontal,
+            label = "Resize upper and lower panes",
+        },
     }
     for entry, order in axes {
         if !entry.prepared.present {

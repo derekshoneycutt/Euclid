@@ -387,7 +387,10 @@ cycloid_full_domain_parameters :: proc(first, second: Vector3,
     }
     base_limited: bool
     buffer: Curve_Parameter_Buffer = {
-        parameters[:], kinds[:], value.parameter_start}
+        parameters = parameters[:],
+        kinds = kinds[:],
+        start = value.parameter_start,
+    }
     count, base_limited = curve_insert_base_parameters(
         buffer, count, value.parameter_finish, CYCLOID_BASE_SEGMENTS)
     capacity_limited = capacity_limited || base_limited
@@ -557,7 +560,10 @@ trochoid_full_domain_parameters :: proc(
     }
     base_limited: bool
     buffer: Curve_Parameter_Buffer = {
-        parameters[:], kinds[:], value.parameter_start}
+        parameters = parameters[:],
+        kinds = kinds[:],
+        start = value.parameter_start,
+    }
     count, base_limited = curve_insert_base_parameters(
         buffer, count, value.parameter_finish, TROCHOID_BASE_SEGMENTS)
     capacity_limited = capacity_limited || base_limited

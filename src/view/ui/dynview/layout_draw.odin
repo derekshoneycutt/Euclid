@@ -976,8 +976,18 @@ draw_script_attach_scripts :: proc(
         item.script_sup_raise, item.script_sub_drop)
     script_x := position.draw_x + child_width +
         max(1.0, item.script_gap * ctx.font_size)
-    draw: Script_Limits_Draw = {ctx, item, script, offsets,
-        {script.font, script.font_size}, script_x, position.baseline_y}
+    draw: Script_Limits_Draw = {
+        ctx = ctx,
+        item = item,
+        script = script,
+        offsets = offsets,
+        font = {
+            font = script.font,
+            font_size = script.font_size,
+        },
+        script_x = script_x,
+        baseline_y = position.baseline_y,
+    }
     if item.secondary_math_program_id <= 0 {
         draw_script_limit(draw, .Superscript)
     }
@@ -1704,8 +1714,10 @@ draw_recursive_stretch_delimiter_item :: #force_inline proc(
 
     left_draw_x := draw_x
     left_width := draw_stretch_delimiter_glyph(
-        stretch_delimiter_glyph_params(ctx, style, item, baseline_y,
-            Stretch_Glyph_Side{item.accent_mode, left_draw_x}))
+        stretch_delimiter_glyph_params(ctx, style, item, baseline_y, Stretch_Glyph_Side{
+            delimiter_kind = item.accent_mode,
+            draw_x = left_draw_x,
+        }))
 
     content_x := left_draw_x + left_width + left_clearance
     content_width := draw_stretch_delimiter_content(
@@ -1713,8 +1725,10 @@ draw_recursive_stretch_delimiter_item :: #force_inline proc(
 
     right_draw_x := content_x + content_width + right_clearance
     _ = draw_stretch_delimiter_glyph(
-        stretch_delimiter_glyph_params(ctx, style, item, baseline_y,
-            Stretch_Glyph_Side{item.radical_mode, right_draw_x}))
+        stretch_delimiter_glyph_params(ctx, style, item, baseline_y, Stretch_Glyph_Side{
+            delimiter_kind = item.radical_mode,
+            draw_x = right_draw_x,
+        }))
 }
 
 //   Resolve the matrix cell program and measured cells for one matrix item.
@@ -2261,8 +2275,9 @@ large_op_limit_position :: proc(
         width = m.sub_width
     }
     position: Large_Op_Limit_Position = {
-        d.draw_x + (d.item.draw_width-width)*0.5,
-        large_op_limit_top(m, d.item_y, site)}
+        x = d.draw_x + (d.item.draw_width-width)*0.5,
+        top = large_op_limit_top(m, d.item_y, site),
+    }
     if !d.item.script_geometry_valid {
         return position
     }

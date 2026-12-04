@@ -455,8 +455,11 @@ dust_field_evolve_row :: proc(
     for x in int(bounds.min_x)..=int(bounds.max_x) {
         node := row + x
         neighbors: Dust_Field_Neighbors = {
-            node - int(x > 0), node + int(x + 1 < DUST_FIELD_DIM),
-            down_row + x, up_row + x}
+            left = node - int(x > 0),
+            right = node + int(x + 1 < DUST_FIELD_DIM),
+            down = down_row + x,
+            up = up_row + x,
+        }
         next := dust_field_evolve_node(
             field, node, neighbors, dt)
         field^.solved_velocity_x[node] = next.x

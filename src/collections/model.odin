@@ -382,7 +382,11 @@ placement_identity_for_entry :: proc(
     if find_collection(set, entry.collection_id) < 0 {
         return {}, .Missing_Collection
     }
-    return Placement_Identity{entry.collection_id, entry.parent_entry_id, entry.id}, .None
+    return Placement_Identity{
+        collection_id = entry.collection_id,
+        parent_entry_id = entry.parent_entry_id,
+        entry_id = entry.id,
+    }, .None
 }
 
 // Resolve one placement only while its collection and parent identity still match.

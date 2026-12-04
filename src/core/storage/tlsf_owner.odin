@@ -156,7 +156,14 @@ tlsf_owner_allocator_proc :: proc(
     if owner == nil || !owner.initialized {
         return nil, .Invalid_Argument
     }
-    request: Tlsf_Owner_Request = {mode, size, alignment, old_memory, old_size, location}
+    request: Tlsf_Owner_Request = {
+        mode = mode,
+        size = size,
+        alignment = alignment,
+        old_memory = old_memory,
+        old_size = old_size,
+        location = location,
+    }
     return tlsf_owner_dispatch(owner, request)
 }
 

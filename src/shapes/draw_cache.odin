@@ -669,8 +669,14 @@ triangulate_polygon_ear_clip_xy_storage :: proc(
     want_ccw := area >= 0
     triangle_count := 0
     triangulation: Polygon_Triangulation = {
-        cache, ring, vertices, count, want_ccw, triangle_start,
-        &triangle_count, base_vertex,
+        cache = cache,
+        ring = ring,
+        vertices = vertices,
+        count = count,
+        want_ccw = want_ccw,
+        triangle_start = triangle_start,
+        triangle_count = &triangle_count,
+        base_vertex = base_vertex,
     }
     remaining := triangulate_polygon_ear_loop(triangulation)
 
@@ -692,7 +698,12 @@ reserve_polygon_cache_ranges_storage :: #force_inline proc(
     first_vertex, has_vertex_space := draw_cache_reserve_polygon_vertices_storage(
         cache, vertex_count)
     if !has_vertex_space {
-        return Polygon_Cache_Range_Reservation{0, 0, 0, false}
+        return Polygon_Cache_Range_Reservation{
+            first_vertex = 0,
+            first_triangle = 0,
+            max_triangle_count = 0,
+            ok = false,
+        }
     }
 
     max_triangle_count := vertex_count - 2
@@ -700,14 +711,19 @@ reserve_polygon_cache_ranges_storage :: #force_inline proc(
         cache, max_triangle_count)
     if !has_triangle_space {
         cache.polygon_vertex_count -= vertex_count
-        return Polygon_Cache_Range_Reservation{0, 0, 0, false}
+        return Polygon_Cache_Range_Reservation{
+            first_vertex = 0,
+            first_triangle = 0,
+            max_triangle_count = 0,
+            ok = false,
+        }
     }
 
     return Polygon_Cache_Range_Reservation{
-        first_vertex,
-        first_triangle,
-        max_triangle_count,
-        true,
+        first_vertex = first_vertex,
+        first_triangle = first_triangle,
+        max_triangle_count = max_triangle_count,
+        ok = true,
     }
 }
 

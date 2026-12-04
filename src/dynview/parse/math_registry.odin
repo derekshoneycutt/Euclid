@@ -29,17 +29,91 @@ Tex_Math_Symbol_Result :: struct {
 }
 
 TEX_MATH_ACCENTS :: [?]Tex_Math_Accent{
-    {"\\overline", .Overline, "\\overline"},
-    {"\\underline", .Underline, "\\underline"},
-    {"\\hat", .Hat, "\\hat"}, {"\\widehat", .Hat, "\\hat"},
-    {"\\tilde", .Tilde, "\\tilde"}, {"\\widetilde", .Tilde, "\\tilde"},
-    {"\\vec", .Vec, "\\vec"}, {"\\dot", .Dot, "\\dot"},
-    {"\\ddot", .Ddot, "\\ddot"}, {"\\bar", .Bar, "\\bar"},
-    {"\\check", .Check, "\\check"}, {"\\breve", .Breve, "\\breve"},
-    {"\\acute", .Acute, "\\acute"}, {"\\grave", .Grave, "\\grave"},
-    {"\\mathring", .Ring, "\\mathring"},
-    {"\\overbrace", .Overbrace, "\\overbrace"},
-    {"\\underbrace", .Underbrace, "\\underbrace"},
+    {
+        command = "\\overline",
+        mode = .Overline,
+        canonical = "\\overline",
+    },
+    {
+        command = "\\underline",
+        mode = .Underline,
+        canonical = "\\underline",
+    },
+    {
+        command = "\\hat",
+        mode = .Hat,
+        canonical = "\\hat",
+    },
+    {
+        command = "\\widehat",
+        mode = .Hat,
+        canonical = "\\hat",
+    },
+    {
+        command = "\\tilde",
+        mode = .Tilde,
+        canonical = "\\tilde",
+    },
+    {
+        command = "\\widetilde",
+        mode = .Tilde,
+        canonical = "\\tilde",
+    },
+    {
+        command = "\\vec",
+        mode = .Vec,
+        canonical = "\\vec",
+    },
+    {
+        command = "\\dot",
+        mode = .Dot,
+        canonical = "\\dot",
+    },
+    {
+        command = "\\ddot",
+        mode = .Ddot,
+        canonical = "\\ddot",
+    },
+    {
+        command = "\\bar",
+        mode = .Bar,
+        canonical = "\\bar",
+    },
+    {
+        command = "\\check",
+        mode = .Check,
+        canonical = "\\check",
+    },
+    {
+        command = "\\breve",
+        mode = .Breve,
+        canonical = "\\breve",
+    },
+    {
+        command = "\\acute",
+        mode = .Acute,
+        canonical = "\\acute",
+    },
+    {
+        command = "\\grave",
+        mode = .Grave,
+        canonical = "\\grave",
+    },
+    {
+        command = "\\mathring",
+        mode = .Ring,
+        canonical = "\\mathring",
+    },
+    {
+        command = "\\overbrace",
+        mode = .Overbrace,
+        canonical = "\\overbrace",
+    },
+    {
+        command = "\\underbrace",
+        mode = .Underbrace,
+        canonical = "\\underbrace",
+    },
 }
 
 TEX_MATH_FIXED_DELIMITER_COMMANDS :: [?]string{
@@ -49,133 +123,1083 @@ TEX_MATH_FIXED_DELIMITER_COMMANDS :: [?]string{
 }
 
 TEX_MATH_GREEK_SYMBOLS :: [?]Tex_Math_Fixed_Symbol{
-    {"\\alpha", "α"}, {"\\beta", "β"}, {"\\gamma", "γ"},
-    {"\\delta", "δ"}, {"\\epsilon", "ϵ"}, {"\\varepsilon", "ε"},
-    {"\\zeta", "ζ"}, {"\\eta", "η"}, {"\\theta", "θ"},
-    {"\\vartheta", "ϑ"}, {"\\iota", "ι"}, {"\\kappa", "κ"},
-    {"\\varkappa", "ϰ"}, {"\\lambda", "λ"}, {"\\mu", "μ"},
-    {"\\nu", "ν"}, {"\\xi", "ξ"}, {"\\pi", "π"},
-    {"\\rho", "ρ"}, {"\\varrho", "ϱ"}, {"\\sigma", "σ"},
-    {"\\varsigma", "ς"}, {"\\tau", "τ"}, {"\\upsilon", "υ"},
-    {"\\phi", "φ"}, {"\\varphi", "ϕ"}, {"\\chi", "χ"},
-    {"\\psi", "ψ"}, {"\\omega", "ω"}, {"\\varpi", "ϖ"},
-    {"\\digamma", "ϝ"},
+    {
+        command = "\\alpha",
+        text = "α",
+    },
+    {
+        command = "\\beta",
+        text = "β",
+    },
+    {
+        command = "\\gamma",
+        text = "γ",
+    },
+    {
+        command = "\\delta",
+        text = "δ",
+    },
+    {
+        command = "\\epsilon",
+        text = "ϵ",
+    },
+    {
+        command = "\\varepsilon",
+        text = "ε",
+    },
+    {
+        command = "\\zeta",
+        text = "ζ",
+    },
+    {
+        command = "\\eta",
+        text = "η",
+    },
+    {
+        command = "\\theta",
+        text = "θ",
+    },
+    {
+        command = "\\vartheta",
+        text = "ϑ",
+    },
+    {
+        command = "\\iota",
+        text = "ι",
+    },
+    {
+        command = "\\kappa",
+        text = "κ",
+    },
+    {
+        command = "\\varkappa",
+        text = "ϰ",
+    },
+    {
+        command = "\\lambda",
+        text = "λ",
+    },
+    {
+        command = "\\mu",
+        text = "μ",
+    },
+    {
+        command = "\\nu",
+        text = "ν",
+    },
+    {
+        command = "\\xi",
+        text = "ξ",
+    },
+    {
+        command = "\\pi",
+        text = "π",
+    },
+    {
+        command = "\\rho",
+        text = "ρ",
+    },
+    {
+        command = "\\varrho",
+        text = "ϱ",
+    },
+    {
+        command = "\\sigma",
+        text = "σ",
+    },
+    {
+        command = "\\varsigma",
+        text = "ς",
+    },
+    {
+        command = "\\tau",
+        text = "τ",
+    },
+    {
+        command = "\\upsilon",
+        text = "υ",
+    },
+    {
+        command = "\\phi",
+        text = "φ",
+    },
+    {
+        command = "\\varphi",
+        text = "ϕ",
+    },
+    {
+        command = "\\chi",
+        text = "χ",
+    },
+    {
+        command = "\\psi",
+        text = "ψ",
+    },
+    {
+        command = "\\omega",
+        text = "ω",
+    },
+    {
+        command = "\\varpi",
+        text = "ϖ",
+    },
+    {
+        command = "\\digamma",
+        text = "ϝ",
+    },
 }
 
 TEX_MATH_BINARY_SYMBOLS :: [?]Tex_Math_Fixed_Symbol{
-    {"\\pm", "±"}, {"\\mp", "∓"}, {"\\times", "×"},
-    {"\\div", "÷"}, {"\\cdot", "·"}, {"\\ast", "∗"},
-    {"\\star", "⋆"}, {"\\bullet", "∙"}, {"\\diamond", "⋄"},
-    {"\\bigtriangleup", "△"}, {"\\bigtriangledown", "▽"},
-    {"\\triangleleft", "◁"}, {"\\triangleright", "▷"},
-    {"\\lhd", "⊲"}, {"\\rhd", "⊳"}, {"\\unlhd", "⊴"},
-    {"\\unrhd", "⊵"}, {"\\oplus", "⊕"}, {"\\ominus", "⊖"},
-    {"\\otimes", "⊗"}, {"\\oslash", "⊘"}, {"\\odot", "⊙"},
-    {"\\bigcirc", "○"}, {"\\dagger", "†"}, {"\\ddagger", "‡"},
-    {"\\amalg", "⨿"}, {"\\wr", "≀"}, {"\\setminus", "∖"},
-    {"\\sqcap", "⊓"}, {"\\sqcup", "⊔"}, {"\\uplus", "⊎"},
-    {"\\land", "∧"}, {"\\lor", "∨"}, {"\\wedge", "∧"},
-    {"\\vee", "∨"}, {"\\cup", "∪"}, {"\\cap", "∩"},
-    {"\\circ", "∘"}, {"\\rtimes", "⋊"},
+    {
+        command = "\\pm",
+        text = "±",
+    },
+    {
+        command = "\\mp",
+        text = "∓",
+    },
+    {
+        command = "\\times",
+        text = "×",
+    },
+    {
+        command = "\\div",
+        text = "÷",
+    },
+    {
+        command = "\\cdot",
+        text = "·",
+    },
+    {
+        command = "\\ast",
+        text = "∗",
+    },
+    {
+        command = "\\star",
+        text = "⋆",
+    },
+    {
+        command = "\\bullet",
+        text = "∙",
+    },
+    {
+        command = "\\diamond",
+        text = "⋄",
+    },
+    {
+        command = "\\bigtriangleup",
+        text = "△",
+    },
+    {
+        command = "\\bigtriangledown",
+        text = "▽",
+    },
+    {
+        command = "\\triangleleft",
+        text = "◁",
+    },
+    {
+        command = "\\triangleright",
+        text = "▷",
+    },
+    {
+        command = "\\lhd",
+        text = "⊲",
+    },
+    {
+        command = "\\rhd",
+        text = "⊳",
+    },
+    {
+        command = "\\unlhd",
+        text = "⊴",
+    },
+    {
+        command = "\\unrhd",
+        text = "⊵",
+    },
+    {
+        command = "\\oplus",
+        text = "⊕",
+    },
+    {
+        command = "\\ominus",
+        text = "⊖",
+    },
+    {
+        command = "\\otimes",
+        text = "⊗",
+    },
+    {
+        command = "\\oslash",
+        text = "⊘",
+    },
+    {
+        command = "\\odot",
+        text = "⊙",
+    },
+    {
+        command = "\\bigcirc",
+        text = "○",
+    },
+    {
+        command = "\\dagger",
+        text = "†",
+    },
+    {
+        command = "\\ddagger",
+        text = "‡",
+    },
+    {
+        command = "\\amalg",
+        text = "⨿",
+    },
+    {
+        command = "\\wr",
+        text = "≀",
+    },
+    {
+        command = "\\setminus",
+        text = "∖",
+    },
+    {
+        command = "\\sqcap",
+        text = "⊓",
+    },
+    {
+        command = "\\sqcup",
+        text = "⊔",
+    },
+    {
+        command = "\\uplus",
+        text = "⊎",
+    },
+    {
+        command = "\\land",
+        text = "∧",
+    },
+    {
+        command = "\\lor",
+        text = "∨",
+    },
+    {
+        command = "\\wedge",
+        text = "∧",
+    },
+    {
+        command = "\\vee",
+        text = "∨",
+    },
+    {
+        command = "\\cup",
+        text = "∪",
+    },
+    {
+        command = "\\cap",
+        text = "∩",
+    },
+    {
+        command = "\\circ",
+        text = "∘",
+    },
+    {
+        command = "\\rtimes",
+        text = "⋊",
+    },
 }
 
 TEX_MATH_RELATION_SYMBOLS :: [?]Tex_Math_Fixed_Symbol{
-    {"\\in", "∈"}, {"\\notin", "∉"}, {"\\ni", "∋"},
-    {"\\owns", "∋"}, {"\\notni", "∌"}, {"\\subset", "⊂"},
-    {"\\subseteq", "⊆"}, {"\\subsetneq", "⊊"},
-    {"\\nsubseteq", "⊈"}, {"\\supset", "⊃"},
-    {"\\supseteq", "⊇"}, {"\\supsetneq", "⊋"},
-    {"\\nsupseteq", "⊉"}, {"\\sqsubset", "⊏"},
-    {"\\sqsubseteq", "⊑"}, {"\\sqsupset", "⊐"},
-    {"\\sqsupseteq", "⊒"}, {"\\to", "→"},
-    {"\\rightarrow", "→"}, {"\\leftarrow", "←"},
-    {"\\leftrightarrow", "↔"}, {"\\uparrow", "↑"},
-    {"\\downarrow", "↓"}, {"\\updownarrow", "↕"},
-    {"\\Rightarrow", "⇒"}, {"\\Leftarrow", "⇐"},
-    {"\\iff", "⇔"}, {"\\Leftrightarrow", "⇔"},
-    {"\\Uparrow", "⇑"}, {"\\Downarrow", "⇓"},
-    {"\\Updownarrow", "⇕"}, {"\\longleftarrow", "⟵"},
-    {"\\longrightarrow", "⟶"}, {"\\longleftrightarrow", "⟷"},
-    {"\\Longleftarrow", "⟸"}, {"\\Longrightarrow", "⟹"},
-    {"\\Longleftrightarrow", "⟺"}, {"\\hookleftarrow", "↩"},
-    {"\\hookrightarrow", "↪"}, {"\\nearrow", "↗"},
-    {"\\searrow", "↘"}, {"\\swarrow", "↙"}, {"\\nwarrow", "↖"},
-    {"\\leftharpoonup", "↼"}, {"\\leftharpoondown", "↽"},
-    {"\\rightharpoonup", "⇀"}, {"\\rightharpoondown", "⇁"},
-    {"\\rightleftharpoons", "⇌"}, {"\\leftrightharpoons", "⇋"},
-    {"\\leadsto", "⇝"}, {"\\mapsto", "↦"}, {"\\leq", "≤"},
-    {"\\le", "≤"}, {"\\ge", "≥"}, {"\\geq", "≥"},
-    {"\\ll", "≪"}, {"\\gg", "≫"}, {"\\ne", "≠"},
-    {"\\neq", "≠"}, {"\\approx", "≈"}, {"\\equiv", "≡"},
-    {"\\propto", "∝"}, {"\\prec", "≺"}, {"\\succ", "≻"},
-    {"\\preceq", "≼"}, {"\\succeq", "≽"}, {"\\sim", "∼"},
-    {"\\simeq", "≃"}, {"\\cong", "≅"}, {"\\asymp", "≍"},
-    {"\\doteq", "≐"}, {"\\parallel", "∥"},
-    {"\\nparallel", "∦"}, {"\\mid", "∣"}, {"\\nmid", "∤"},
-    {"\\perp", "⊥"}, {"\\models", "⊨"}, {"\\vdash", "⊢"},
-    {"\\dashv", "⊣"}, {"\\bowtie", "⋈"}, {"\\smile", "⌣"},
-    {"\\frown", "⌢"}, {"\\therefore", "∴"}, {"\\because", "∵"},
+    {
+        command = "\\in",
+        text = "∈",
+    },
+    {
+        command = "\\notin",
+        text = "∉",
+    },
+    {
+        command = "\\ni",
+        text = "∋",
+    },
+    {
+        command = "\\owns",
+        text = "∋",
+    },
+    {
+        command = "\\notni",
+        text = "∌",
+    },
+    {
+        command = "\\subset",
+        text = "⊂",
+    },
+    {
+        command = "\\subseteq",
+        text = "⊆",
+    },
+    {
+        command = "\\subsetneq",
+        text = "⊊",
+    },
+    {
+        command = "\\nsubseteq",
+        text = "⊈",
+    },
+    {
+        command = "\\supset",
+        text = "⊃",
+    },
+    {
+        command = "\\supseteq",
+        text = "⊇",
+    },
+    {
+        command = "\\supsetneq",
+        text = "⊋",
+    },
+    {
+        command = "\\nsupseteq",
+        text = "⊉",
+    },
+    {
+        command = "\\sqsubset",
+        text = "⊏",
+    },
+    {
+        command = "\\sqsubseteq",
+        text = "⊑",
+    },
+    {
+        command = "\\sqsupset",
+        text = "⊐",
+    },
+    {
+        command = "\\sqsupseteq",
+        text = "⊒",
+    },
+    {
+        command = "\\to",
+        text = "→",
+    },
+    {
+        command = "\\rightarrow",
+        text = "→",
+    },
+    {
+        command = "\\leftarrow",
+        text = "←",
+    },
+    {
+        command = "\\leftrightarrow",
+        text = "↔",
+    },
+    {
+        command = "\\uparrow",
+        text = "↑",
+    },
+    {
+        command = "\\downarrow",
+        text = "↓",
+    },
+    {
+        command = "\\updownarrow",
+        text = "↕",
+    },
+    {
+        command = "\\Rightarrow",
+        text = "⇒",
+    },
+    {
+        command = "\\Leftarrow",
+        text = "⇐",
+    },
+    {
+        command = "\\iff",
+        text = "⇔",
+    },
+    {
+        command = "\\Leftrightarrow",
+        text = "⇔",
+    },
+    {
+        command = "\\Uparrow",
+        text = "⇑",
+    },
+    {
+        command = "\\Downarrow",
+        text = "⇓",
+    },
+    {
+        command = "\\Updownarrow",
+        text = "⇕",
+    },
+    {
+        command = "\\longleftarrow",
+        text = "⟵",
+    },
+    {
+        command = "\\longrightarrow",
+        text = "⟶",
+    },
+    {
+        command = "\\longleftrightarrow",
+        text = "⟷",
+    },
+    {
+        command = "\\Longleftarrow",
+        text = "⟸",
+    },
+    {
+        command = "\\Longrightarrow",
+        text = "⟹",
+    },
+    {
+        command = "\\Longleftrightarrow",
+        text = "⟺",
+    },
+    {
+        command = "\\hookleftarrow",
+        text = "↩",
+    },
+    {
+        command = "\\hookrightarrow",
+        text = "↪",
+    },
+    {
+        command = "\\nearrow",
+        text = "↗",
+    },
+    {
+        command = "\\searrow",
+        text = "↘",
+    },
+    {
+        command = "\\swarrow",
+        text = "↙",
+    },
+    {
+        command = "\\nwarrow",
+        text = "↖",
+    },
+    {
+        command = "\\leftharpoonup",
+        text = "↼",
+    },
+    {
+        command = "\\leftharpoondown",
+        text = "↽",
+    },
+    {
+        command = "\\rightharpoonup",
+        text = "⇀",
+    },
+    {
+        command = "\\rightharpoondown",
+        text = "⇁",
+    },
+    {
+        command = "\\rightleftharpoons",
+        text = "⇌",
+    },
+    {
+        command = "\\leftrightharpoons",
+        text = "⇋",
+    },
+    {
+        command = "\\leadsto",
+        text = "⇝",
+    },
+    {
+        command = "\\mapsto",
+        text = "↦",
+    },
+    {
+        command = "\\leq",
+        text = "≤",
+    },
+    {
+        command = "\\le",
+        text = "≤",
+    },
+    {
+        command = "\\ge",
+        text = "≥",
+    },
+    {
+        command = "\\geq",
+        text = "≥",
+    },
+    {
+        command = "\\ll",
+        text = "≪",
+    },
+    {
+        command = "\\gg",
+        text = "≫",
+    },
+    {
+        command = "\\ne",
+        text = "≠",
+    },
+    {
+        command = "\\neq",
+        text = "≠",
+    },
+    {
+        command = "\\approx",
+        text = "≈",
+    },
+    {
+        command = "\\equiv",
+        text = "≡",
+    },
+    {
+        command = "\\propto",
+        text = "∝",
+    },
+    {
+        command = "\\prec",
+        text = "≺",
+    },
+    {
+        command = "\\succ",
+        text = "≻",
+    },
+    {
+        command = "\\preceq",
+        text = "≼",
+    },
+    {
+        command = "\\succeq",
+        text = "≽",
+    },
+    {
+        command = "\\sim",
+        text = "∼",
+    },
+    {
+        command = "\\simeq",
+        text = "≃",
+    },
+    {
+        command = "\\cong",
+        text = "≅",
+    },
+    {
+        command = "\\asymp",
+        text = "≍",
+    },
+    {
+        command = "\\doteq",
+        text = "≐",
+    },
+    {
+        command = "\\parallel",
+        text = "∥",
+    },
+    {
+        command = "\\nparallel",
+        text = "∦",
+    },
+    {
+        command = "\\mid",
+        text = "∣",
+    },
+    {
+        command = "\\nmid",
+        text = "∤",
+    },
+    {
+        command = "\\perp",
+        text = "⊥",
+    },
+    {
+        command = "\\models",
+        text = "⊨",
+    },
+    {
+        command = "\\vdash",
+        text = "⊢",
+    },
+    {
+        command = "\\dashv",
+        text = "⊣",
+    },
+    {
+        command = "\\bowtie",
+        text = "⋈",
+    },
+    {
+        command = "\\smile",
+        text = "⌣",
+    },
+    {
+        command = "\\frown",
+        text = "⌢",
+    },
+    {
+        command = "\\therefore",
+        text = "∴",
+    },
+    {
+        command = "\\because",
+        text = "∵",
+    },
 }
 
 TEX_MATH_OPEN_SYMBOLS :: [?]Tex_Math_Fixed_Symbol{
-    {"\\lceil", "⌈"}, {"\\lfloor", "⌊"}, {"\\lvert", "|"},
-    {"\\lVert", "‖"}, {"\\{", "{"},
+    {
+        command = "\\lceil",
+        text = "⌈",
+    },
+    {
+        command = "\\lfloor",
+        text = "⌊",
+    },
+    {
+        command = "\\lvert",
+        text = "|",
+    },
+    {
+        command = "\\lVert",
+        text = "‖",
+    },
+    {
+        command = "\\{",
+        text = "{",
+    },
 }
 
 TEX_MATH_CLOSE_SYMBOLS :: [?]Tex_Math_Fixed_Symbol{
-    {"\\rceil", "⌉"}, {"\\rfloor", "⌋"}, {"\\rvert", "|"},
-    {"\\rVert", "‖"}, {"\\}", "}"},
+    {
+        command = "\\rceil",
+        text = "⌉",
+    },
+    {
+        command = "\\rfloor",
+        text = "⌋",
+    },
+    {
+        command = "\\rvert",
+        text = "|",
+    },
+    {
+        command = "\\rVert",
+        text = "‖",
+    },
+    {
+        command = "\\}",
+        text = "}",
+    },
 }
 
 TEX_MATH_ORDINARY_SYMBOLS :: [?]Tex_Math_Fixed_Symbol{
-    {"\\Gamma", "Γ"}, {"\\Delta", "Δ"}, {"\\Theta", "Θ"},
-    {"\\Lambda", "Λ"}, {"\\Xi", "Ξ"}, {"\\Pi", "Π"},
-    {"\\Sigma", "Σ"}, {"\\Upsilon", "Υ"}, {"\\Phi", "Φ"},
-    {"\\Psi", "Ψ"}, {"\\Omega", "Ω"}, {"\\aleph", "ℵ"},
-    {"\\beth", "ℶ"}, {"\\gimel", "ℷ"}, {"\\daleth", "ℸ"},
-    {"\\infty", "∞"}, {"\\partial", "∂"}, {"\\nabla", "∇"},
-    {"\\forall", "∀"}, {"\\exists", "∃"}, {"\\nexists", "∄"},
-    {"\\neg", "¬"}, {"\\emptyset", "∅"}, {"\\varnothing", "∅"},
-    {"\\complement", "∁"}, {"\\top", "⊤"}, {"\\bot", "⊥"},
-    {"\\dots", "…"}, {"\\ldots", "…"}, {"\\cdots", "⋯"},
-    {"\\vdots", "⋮"}, {"\\ddots", "⋱"}, {"\\prime", "′"},
-    {"\\hbar", "ℏ"}, {"\\ell", "ℓ"}, {"\\Re", "ℜ"},
-    {"\\Im", "ℑ"}, {"\\wp", "℘"}, {"\\angle", "∠"},
-    {"\\measuredangle", "∡"}, {"\\sphericalangle", "∢"},
-    {"\\triangle", "△"}, {"\\Box", "□"}, {"\\square", "□"},
-    {"\\Diamond", "◇"}, {"\\lozenge", "◊"}, {"\\clubsuit", "♣"},
-    {"\\diamondsuit", "♢"}, {"\\heartsuit", "♡"},
-    {"\\spadesuit", "♠"}, {"\\flat", "♭"}, {"\\natural", "♮"},
-    {"\\sharp", "♯"}, {"\\checkmark", "✓"}, {"\\mho", "℧"},
-    {"\\degree", "°"}, {"\\surd", "√"}, {"\\vert", "|"},
-    {"\\|", "‖"}, {"\\Vert", "‖"}, {"\\backslash", "∖"},
+    {
+        command = "\\Gamma",
+        text = "Γ",
+    },
+    {
+        command = "\\Delta",
+        text = "Δ",
+    },
+    {
+        command = "\\Theta",
+        text = "Θ",
+    },
+    {
+        command = "\\Lambda",
+        text = "Λ",
+    },
+    {
+        command = "\\Xi",
+        text = "Ξ",
+    },
+    {
+        command = "\\Pi",
+        text = "Π",
+    },
+    {
+        command = "\\Sigma",
+        text = "Σ",
+    },
+    {
+        command = "\\Upsilon",
+        text = "Υ",
+    },
+    {
+        command = "\\Phi",
+        text = "Φ",
+    },
+    {
+        command = "\\Psi",
+        text = "Ψ",
+    },
+    {
+        command = "\\Omega",
+        text = "Ω",
+    },
+    {
+        command = "\\aleph",
+        text = "ℵ",
+    },
+    {
+        command = "\\beth",
+        text = "ℶ",
+    },
+    {
+        command = "\\gimel",
+        text = "ℷ",
+    },
+    {
+        command = "\\daleth",
+        text = "ℸ",
+    },
+    {
+        command = "\\infty",
+        text = "∞",
+    },
+    {
+        command = "\\partial",
+        text = "∂",
+    },
+    {
+        command = "\\nabla",
+        text = "∇",
+    },
+    {
+        command = "\\forall",
+        text = "∀",
+    },
+    {
+        command = "\\exists",
+        text = "∃",
+    },
+    {
+        command = "\\nexists",
+        text = "∄",
+    },
+    {
+        command = "\\neg",
+        text = "¬",
+    },
+    {
+        command = "\\emptyset",
+        text = "∅",
+    },
+    {
+        command = "\\varnothing",
+        text = "∅",
+    },
+    {
+        command = "\\complement",
+        text = "∁",
+    },
+    {
+        command = "\\top",
+        text = "⊤",
+    },
+    {
+        command = "\\bot",
+        text = "⊥",
+    },
+    {
+        command = "\\dots",
+        text = "…",
+    },
+    {
+        command = "\\ldots",
+        text = "…",
+    },
+    {
+        command = "\\cdots",
+        text = "⋯",
+    },
+    {
+        command = "\\vdots",
+        text = "⋮",
+    },
+    {
+        command = "\\ddots",
+        text = "⋱",
+    },
+    {
+        command = "\\prime",
+        text = "′",
+    },
+    {
+        command = "\\hbar",
+        text = "ℏ",
+    },
+    {
+        command = "\\ell",
+        text = "ℓ",
+    },
+    {
+        command = "\\Re",
+        text = "ℜ",
+    },
+    {
+        command = "\\Im",
+        text = "ℑ",
+    },
+    {
+        command = "\\wp",
+        text = "℘",
+    },
+    {
+        command = "\\angle",
+        text = "∠",
+    },
+    {
+        command = "\\measuredangle",
+        text = "∡",
+    },
+    {
+        command = "\\sphericalangle",
+        text = "∢",
+    },
+    {
+        command = "\\triangle",
+        text = "△",
+    },
+    {
+        command = "\\Box",
+        text = "□",
+    },
+    {
+        command = "\\square",
+        text = "□",
+    },
+    {
+        command = "\\Diamond",
+        text = "◇",
+    },
+    {
+        command = "\\lozenge",
+        text = "◊",
+    },
+    {
+        command = "\\clubsuit",
+        text = "♣",
+    },
+    {
+        command = "\\diamondsuit",
+        text = "♢",
+    },
+    {
+        command = "\\heartsuit",
+        text = "♡",
+    },
+    {
+        command = "\\spadesuit",
+        text = "♠",
+    },
+    {
+        command = "\\flat",
+        text = "♭",
+    },
+    {
+        command = "\\natural",
+        text = "♮",
+    },
+    {
+        command = "\\sharp",
+        text = "♯",
+    },
+    {
+        command = "\\checkmark",
+        text = "✓",
+    },
+    {
+        command = "\\mho",
+        text = "℧",
+    },
+    {
+        command = "\\degree",
+        text = "°",
+    },
+    {
+        command = "\\surd",
+        text = "√",
+    },
+    {
+        command = "\\vert",
+        text = "|",
+    },
+    {
+        command = "\\|",
+        text = "‖",
+    },
+    {
+        command = "\\Vert",
+        text = "‖",
+    },
+    {
+        command = "\\backslash",
+        text = "∖",
+    },
 }
 
 TEX_MATH_TEXT_OPERATORS :: [?]string{
-    "\\arccos", "\\arcsin", "\\arctan", "\\arg", "\\cos", "\\csc",
-    "\\cot", "\\coth", "\\deg", "\\det", "\\dim", "\\exp",
-    "\\gcd", "\\hom", "\\inf", "\\ker", "\\lg", "\\liminf",
-    "\\limsup", "\\ln", "\\log", "\\max", "\\min", "\\Pr",
-    "\\sec", "\\sin", "\\sinh", "\\sup", "\\tan", "\\tanh",
+    "\\arccos",
+    "\\arcsin",
+    "\\arctan",
+    "\\arg",
+    "\\cos",
+    "\\csc",
+    "\\cot",
+    "\\coth",
+    "\\deg",
+    "\\det",
+    "\\dim",
+    "\\exp",
+    "\\gcd",
+    "\\hom",
+    "\\inf",
+    "\\ker",
+    "\\lg",
+    "\\liminf",
+    "\\limsup",
+    "\\ln",
+    "\\log",
+    "\\max",
+    "\\min",
+    "\\Pr",
+    "\\sec",
+    "\\sin",
+    "\\sinh",
+    "\\sup",
+    "\\tan",
+    "\\tanh",
 }
 
 TEX_MATH_LARGE_OPERATORS :: [?]Tex_Math_Large_Operator{
-    {"\\sum", "∑", 1, 1, 2}, {"\\prod", "∏", 2, 1, 2},
-    {"\\coprod", "∐", 2, 1, 2}, {"\\int", "∫", 3, 1, 1},
-    {"\\oint", "∮", 3, 1, 1}, {"\\iint", "∬", 3, 1, 1},
-    {"\\iiint", "∭", 3, 1, 1}, {"\\bigcup", "⋃", 5, 1, 2},
-    {"\\bigcap", "⋂", 5, 1, 2}, {"\\bigvee", "⋁", 5, 1, 2},
-    {"\\bigwedge", "⋀", 5, 1, 2}, {"\\bigsqcup", "⨆", 5, 1, 2},
-    {"\\biguplus", "⨄", 5, 1, 2}, {"\\bigoplus", "⨁", 5, 1, 2},
-    {"\\bigotimes", "⨂", 5, 1, 2}, {"\\bigodot", "⨀", 5, 1, 2},
-    {"\\lim", "lim", 4, 0, 2},
+    {
+        command = "\\sum",
+        text = "∑",
+        family = 1,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\prod",
+        text = "∏",
+        family = 2,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\coprod",
+        text = "∐",
+        family = 2,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\int",
+        text = "∫",
+        family = 3,
+        growth = 1,
+        limits = 1,
+    },
+    {
+        command = "\\oint",
+        text = "∮",
+        family = 3,
+        growth = 1,
+        limits = 1,
+    },
+    {
+        command = "\\iint",
+        text = "∬",
+        family = 3,
+        growth = 1,
+        limits = 1,
+    },
+    {
+        command = "\\iiint",
+        text = "∭",
+        family = 3,
+        growth = 1,
+        limits = 1,
+    },
+    {
+        command = "\\bigcup",
+        text = "⋃",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigcap",
+        text = "⋂",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigvee",
+        text = "⋁",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigwedge",
+        text = "⋀",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigsqcup",
+        text = "⨆",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\biguplus",
+        text = "⨄",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigoplus",
+        text = "⨁",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigotimes",
+        text = "⨂",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\bigodot",
+        text = "⨀",
+        family = 5,
+        growth = 1,
+        limits = 2,
+    },
+    {
+        command = "\\lim",
+        text = "lim",
+        family = 4,
+        growth = 0,
+        limits = 2,
+    },
 }
 
 //   Resolve one historical accent command.
 tex_math_registry_accent :: proc(command: string) -> (Tex_Math_Accent, bool) {
     for accent in TEX_MATH_ACCENTS {
         if accent.command == command {
-            return accent, true 
+            return accent, true
         }
     }
     return {}, false
@@ -185,7 +1209,7 @@ tex_math_registry_accent :: proc(command: string) -> (Tex_Math_Accent, bool) {
 tex_math_registry_is_fixed_delimiter :: proc(command: string) -> bool {
     for candidate in TEX_MATH_FIXED_DELIMITER_COMMANDS {
         if candidate == command {
-            return true 
+            return true
         }
     }
     return false

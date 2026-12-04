@@ -33,7 +33,10 @@ circle_resolve_creation :: proc(
     radius := clamp(
         circle_distance_xy(center, requested_point),
         BUILDER_CIRCLE_MIN_RADIUS, maximum)
-    result: Circle_Geometry = {center, radius}
+    result: Circle_Geometry = {
+        center = center,
+        radius = radius,
+    }
     return result, circle_geometry_is_valid(result)
 }
 
@@ -190,7 +193,10 @@ line_resolve_translation :: proc(
             min(1 - line.first.y, 1 - line.second.y)),
         0,
     }
-    resolved: Line_Geometry = {line.first + delta, line.second + delta}
+    resolved: Line_Geometry = {
+        first = line.first + delta,
+        second = line.second + delta,
+    }
     if !line_geometry_is_valid(resolved) {
         resolved = line_translation_repair_rounding(resolved)
     }

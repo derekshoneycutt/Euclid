@@ -10,12 +10,30 @@ text_grapheme_boundaries_cover_unicode_sequences :: proc(t: ^testing.T) {
         text: string,
         clusters: int,
     }{
-        {"e\u0301x", 2},
-        {"✈️x", 2},
-        {"👩🏽‍💻x", 2},
-        {"🇺🇳x", 2},
-        {"각x", 2},
-        {"क्\u200dषx", 2},
+        {
+            text = "e\u0301x",
+            clusters = 2,
+        },
+        {
+            text = "✈️x",
+            clusters = 2,
+        },
+        {
+            text = "👩🏽‍💻x",
+            clusters = 2,
+        },
+        {
+            text = "🇺🇳x",
+            clusters = 2,
+        },
+        {
+            text = "각x",
+            clusters = 2,
+        },
+        {
+            text = "क्\u200dषx",
+            clusters = 2,
+        },
     }
     for item in cases {
         count := 0

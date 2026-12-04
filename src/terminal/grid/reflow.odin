@@ -145,17 +145,17 @@ reflow_occupied_columns :: proc(cells: []Cell) -> int {
 // Report whether one source row contains only complete leading-cell geometry.
 reflow_source_cells_valid :: proc(cells: []Cell) -> bool {
     if len(cells) == 0 {
-        return false 
+        return false
     }
     for cell, column in cells {
         if cell.continuation {
             if column == 0 || cells[column - 1].width != 2 {
-                return false 
+                return false
             }
             continue
         }
         if cell.width > 2 {
-            return false 
+            return false
         }
         if cell.width == 2 &&
             (column + 1 >= len(cells) || !cells[column + 1].continuation) {
@@ -172,11 +172,11 @@ reflow_measure_cells :: proc(
     used := reflow_occupied_columns(cells)
     for cell in cells[:used] {
         if cell.continuation || cell.width < 1 {
-            continue 
+            continue
         }
         width := int(cell.width)
         if width > columns {
-            return .Cell_Too_Wide 
+            return .Cell_Too_Wide
         }
         if column^ + width > columns {
             result.row_count += 1
@@ -269,7 +269,7 @@ reflow_publish_semantic :: proc(
 // Release all storage owned by an uncommitted or inspected reflow result.
 reflow_destroy :: proc(prepared: ^Prepared_Reflow) {
     if prepared == nil {
-        return 
+        return
     }
     delete(prepared.semantic_to_new, prepared.allocator)
     delete(prepared.old_to_semantic, prepared.allocator)
@@ -281,7 +281,7 @@ reflow_destroy :: proc(prepared: ^Prepared_Reflow) {
 // Release every resource owned by an uncommitted primary reflow candidate.
 primary_reflow_destroy :: proc(prepared: ^Prepared_Primary_Reflow) {
     if prepared == nil {
-        return 
+        return
     }
     reflow_destroy(&prepared.reflow)
     grid_destroy(&prepared.grid)
@@ -325,7 +325,7 @@ reflow_map_old_row :: proc(
         }
         state.old_index += 1
         if column == len(source.cells) {
-            continue 
+            continue
         }
         cell := &source.cells[column]
         if !cell.continuation && cell.width > 0 {
@@ -339,7 +339,7 @@ reflow_start_row :: proc(
     prepared: ^Prepared_Reflow, state: ^Reflow_Emit_State) {
     state.retained_row = state.global_row - state.retained_start
     if state.retained_row < 0 {
-        return 
+        return
     }
     row := &prepared.rows[state.retained_row]
     row.logical_line_id = state.logical_line_id
@@ -355,7 +355,7 @@ reflow_start_row :: proc(
 reflow_publish_cell_end :: proc(
     prepared: ^Prepared_Reflow, state: ^Reflow_Emit_State) {
     if state.retained_row < 0 {
-        return 
+        return
     }
     reflow_publish_semantic(prepared, {
         semantic = {state.logical_line_id, state.line_offset},
@@ -392,7 +392,7 @@ reflow_advance_source_row :: proc(
     prepared: ^Prepared_Reflow, source: []Reflow_Source_Row,
     source_index: int, state: ^Reflow_Emit_State) {
     if source[source_index].wrapped || source_index + 1 >= len(source) {
-        return 
+        return
     }
     state.global_row += 1
     state.column = 0
@@ -427,7 +427,7 @@ reflow_emit :: proc(
         for cell_index := 0; cell_index < used; cell_index += 1 {
             cell := &source_row.cells[cell_index]
             if cell.continuation || cell.width == 0 {
-                continue 
+                continue
             }
             reflow_emit_cell(prepared, source_row.cells, cell_index,
                 columns, &state)
@@ -443,11 +443,11 @@ reflow_resolve_old :: proc(
     prepared: ^Prepared_Reflow, old: Reflow_Old_Position) ->
     (termmodel.Terminal_Semantic_Position, bool) {
     if prepared == nil {
-        return {}, false 
+        return {}, false
     }
     for entry in prepared.old_to_semantic {
         if entry.old == old {
-            return entry.semantic, true 
+            return entry.semantic, true
         }
     }
     return {}, false
@@ -458,11 +458,11 @@ reflow_resolve_semantic :: proc(
     prepared: ^Prepared_Reflow, semantic: termmodel.Terminal_Semantic_Position) ->
     (Reflow_New_Position, bool) {
     if prepared == nil {
-        return {}, false 
+        return {}, false
     }
     for entry in prepared.semantic_to_new {
         if entry.semantic == semantic {
-            return entry.new, true 
+            return entry.new, true
         }
     }
     return {}, false
@@ -474,7 +474,7 @@ reflow_relocate_shell_markers :: proc(
     for source_row in source {
         for kind in termmodel.Shell_Marker_Kind {
             if !source_row.shell_markers.present[kind] {
-                continue 
+                continue
             }
             semantic, old_found := reflow_resolve_old(prepared, {
                 source_row.logical_row_id,
@@ -482,7 +482,7 @@ reflow_relocate_shell_markers :: proc(
             })
             position, new_found := reflow_resolve_semantic(prepared, semantic)
             if !old_found || !new_found {
-                continue 
+                continue
             }
             markers := &prepared.rows[position.row].shell_markers
             markers.present[kind] = true
@@ -502,11 +502,11 @@ reflow_prepare :: proc(
     allocator: mem.Allocator, relocation_capacity := int(max(int))) ->
     (Prepared_Reflow, Reflow_Result) {
     if row_capacity < 1 {
-        return {}, .Invalid_Input 
+        return {}, .Invalid_Input
     }
     measure := reflow_measure(source, columns)
     if measure.result != .Prepared {
-        return {}, measure.result 
+        return {}, measure.result
     }
     if measure.old_boundary_count + measure.grapheme_count +
         measure.row_count > relocation_capacity {
@@ -568,7 +568,7 @@ primary_reflow_materialize_rows :: proc(
     for &row, row_index in prepared.reflow.rows {
         next_id += 1
         if next_id <= 0 {
-            next_id = 1 
+            next_id = 1
         }
         if row_index < prepared.grid_row_start {
             if !scrollback_commit(&prepared.scrollback, row.cells, {
@@ -655,7 +655,7 @@ primary_reflow_prepare :: proc(
     reflow, result := reflow_prepare(
         source, columns, old_scrollback.capacity + rows, allocator)
     if result != .Prepared {
-        return {}, result 
+        return {}, result
     }
     prepared.reflow = reflow
     if !primary_reflow_initialize_destinations(&prepared, request) {
@@ -717,7 +717,7 @@ primary_reflow_source :: proc(
     grid: ^Grid, scrollback: ^Scrollback, allocator: mem.Allocator) ->
     ([]Reflow_Source_Row, bool) {
     if grid == nil || scrollback == nil {
-        return nil, false 
+        return nil, false
     }
     grid_count := clamp(grid.cursor.row + 1, 1, len(grid.rows))
     for row_index := len(grid.rows) - 1; row_index >= grid_count; row_index -= 1 {
@@ -729,12 +729,12 @@ primary_reflow_source :: proc(
     source, allocation_error := make(
         []Reflow_Source_Row, scrollback.count + grid_count, allocator)
     if allocation_error != nil {
-        return nil, false 
+        return nil, false
     }
     for index in 0..<scrollback.count {
         row, found := scrollback_row(scrollback, index)
         if !found {
-            delete(source, allocator); return nil, false 
+            delete(source, allocator); return nil, false
         }
         source[index] = primary_reflow_scrollback_source(row)
     }
@@ -777,7 +777,7 @@ reflow_checkpoint_source :: proc(
     checkpoint: ^Display_Checkpoint, allocator: mem.Allocator) ->
     ([]Reflow_Source_Row, bool) {
     if checkpoint == nil || !checkpoint.valid {
-        return nil, false 
+        return nil, false
     }
     grid_count := clamp(
         checkpoint.grid_cursor.row + 1, 1, len(checkpoint.grid_rows))
@@ -792,7 +792,7 @@ reflow_checkpoint_source :: proc(
     source, allocation_error := make([]Reflow_Source_Row,
         checkpoint.scrollback_count + grid_count, allocator)
     if allocation_error != nil {
-        return nil, false 
+        return nil, false
     }
     if !reflow_checkpoint_copy_source_rows(checkpoint, source, grid_count) {
         delete(source, allocator)
@@ -810,7 +810,7 @@ reflow_checkpoint_placement :: proc(
         ctx.reflow, {geometry.logical_row, geometry.column})
     relocated, new_found := reflow_resolve_semantic(ctx.reflow, semantic)
     if !old_found || !new_found {
-        return {}, false 
+        return {}, false
     }
     result := geometry
     result.logical_row = ctx.first_logical_row_id + i64(relocated.row)
@@ -925,13 +925,16 @@ reflow_checkpoint_placements :: proc(
     destination, source: ^Display_Checkpoint, reflow: ^Prepared_Reflow,
     first_logical_row_id: i64) -> bool {
     if !source.placements.valid {
-        return true 
+        return true
     }
     if !termattachment.placement_checkpoint_copy(
         &destination.placements, &source.placements) {
         return false
     }
-    ctx: Reflow_Checkpoint_Placement_Context = {reflow, first_logical_row_id}
+    ctx: Reflow_Checkpoint_Placement_Context = {
+        reflow = reflow,
+        first_logical_row_id = first_logical_row_id,
+    }
     return termattachment.placement_checkpoint_relocate(
         &destination.placements, .Primary, &ctx,
         reflow_checkpoint_placement)
@@ -948,11 +951,11 @@ display_checkpoint_reflow_init :: proc(
         return false
     }
     if source == nil || !source.valid {
-        return true 
+        return true
     }
     descriptors, source_ok := reflow_checkpoint_source(source, allocator)
     if !source_ok {
-        display_checkpoint_destroy(destination); return false 
+        display_checkpoint_destroy(destination); return false
     }
     reflow, result := reflow_prepare(
         descriptors, columns, len(request.scrollback.rows) + rows, allocator)

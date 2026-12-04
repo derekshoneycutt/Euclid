@@ -7,895 +7,3502 @@ Unicode_Range :: struct { first, last: rune }
 
 @(rodata)
 unicode_ambiguous_ranges := [?]Unicode_Range{
-    {0xa1, 0xa1},
-    {0xa4, 0xa4},
-    {0xa7, 0xa8},
-    {0xaa, 0xaa},
-    {0xad, 0xae},
-    {0xb0, 0xb4},
-    {0xb6, 0xba},
-    {0xbc, 0xbf},
-    {0xc6, 0xc6},
-    {0xd0, 0xd0},
-    {0xd7, 0xd8},
-    {0xde, 0xe1},
-    {0xe6, 0xe6},
-    {0xe8, 0xea},
-    {0xec, 0xed},
-    {0xf0, 0xf0},
-    {0xf2, 0xf3},
-    {0xf7, 0xfa},
-    {0xfc, 0xfc},
-    {0xfe, 0xfe},
-    {0x101, 0x101},
-    {0x111, 0x111},
-    {0x113, 0x113},
-    {0x11b, 0x11b},
-    {0x126, 0x127},
-    {0x12b, 0x12b},
-    {0x131, 0x133},
-    {0x138, 0x138},
-    {0x13f, 0x142},
-    {0x144, 0x144},
-    {0x148, 0x14b},
-    {0x14d, 0x14d},
-    {0x152, 0x153},
-    {0x166, 0x167},
-    {0x16b, 0x16b},
-    {0x1ce, 0x1ce},
-    {0x1d0, 0x1d0},
-    {0x1d2, 0x1d2},
-    {0x1d4, 0x1d4},
-    {0x1d6, 0x1d6},
-    {0x1d8, 0x1d8},
-    {0x1da, 0x1da},
-    {0x1dc, 0x1dc},
-    {0x251, 0x251},
-    {0x261, 0x261},
-    {0x2c4, 0x2c4},
-    {0x2c7, 0x2c7},
-    {0x2c9, 0x2cb},
-    {0x2cd, 0x2cd},
-    {0x2d0, 0x2d0},
-    {0x2d8, 0x2db},
-    {0x2dd, 0x2dd},
-    {0x2df, 0x2df},
-    {0x300, 0x36f},
-    {0x391, 0x3a1},
-    {0x3a3, 0x3a9},
-    {0x3b1, 0x3c1},
-    {0x3c3, 0x3c9},
-    {0x401, 0x401},
-    {0x410, 0x44f},
-    {0x451, 0x451},
-    {0x2010, 0x2010},
-    {0x2013, 0x2016},
-    {0x2018, 0x2019},
-    {0x201c, 0x201d},
-    {0x2020, 0x2022},
-    {0x2024, 0x2027},
-    {0x2030, 0x2030},
-    {0x2032, 0x2033},
-    {0x2035, 0x2035},
-    {0x203b, 0x203b},
-    {0x203e, 0x203e},
-    {0x2074, 0x2074},
-    {0x207f, 0x207f},
-    {0x2081, 0x2084},
-    {0x20ac, 0x20ac},
-    {0x2103, 0x2103},
-    {0x2105, 0x2105},
-    {0x2109, 0x2109},
-    {0x2113, 0x2113},
-    {0x2116, 0x2116},
-    {0x2121, 0x2122},
-    {0x2126, 0x2126},
-    {0x212b, 0x212b},
-    {0x2153, 0x2154},
-    {0x215b, 0x215e},
-    {0x2160, 0x216b},
-    {0x2170, 0x2179},
-    {0x2189, 0x2189},
-    {0x2190, 0x2199},
-    {0x21b8, 0x21b9},
-    {0x21d2, 0x21d2},
-    {0x21d4, 0x21d4},
-    {0x21e7, 0x21e7},
-    {0x2200, 0x2200},
-    {0x2202, 0x2203},
-    {0x2207, 0x2208},
-    {0x220b, 0x220b},
-    {0x220f, 0x220f},
-    {0x2211, 0x2211},
-    {0x2215, 0x2215},
-    {0x221a, 0x221a},
-    {0x221d, 0x2220},
-    {0x2223, 0x2223},
-    {0x2225, 0x2225},
-    {0x2227, 0x222c},
-    {0x222e, 0x222e},
-    {0x2234, 0x2237},
-    {0x223c, 0x223d},
-    {0x2248, 0x2248},
-    {0x224c, 0x224c},
-    {0x2252, 0x2252},
-    {0x2260, 0x2261},
-    {0x2264, 0x2267},
-    {0x226a, 0x226b},
-    {0x226e, 0x226f},
-    {0x2282, 0x2283},
-    {0x2286, 0x2287},
-    {0x2295, 0x2295},
-    {0x2299, 0x2299},
-    {0x22a5, 0x22a5},
-    {0x22bf, 0x22bf},
-    {0x2312, 0x2312},
-    {0x2460, 0x24e9},
-    {0x24eb, 0x254b},
-    {0x2550, 0x2573},
-    {0x2580, 0x258f},
-    {0x2592, 0x2595},
-    {0x25a0, 0x25a1},
-    {0x25a3, 0x25a9},
-    {0x25b2, 0x25b3},
-    {0x25b6, 0x25b7},
-    {0x25bc, 0x25bd},
-    {0x25c0, 0x25c1},
-    {0x25c6, 0x25c8},
-    {0x25cb, 0x25cb},
-    {0x25ce, 0x25d1},
-    {0x25e2, 0x25e5},
-    {0x25ef, 0x25ef},
-    {0x2605, 0x2606},
-    {0x2609, 0x2609},
-    {0x260e, 0x260f},
-    {0x261c, 0x261c},
-    {0x261e, 0x261e},
-    {0x2640, 0x2640},
-    {0x2642, 0x2642},
-    {0x2660, 0x2661},
-    {0x2663, 0x2665},
-    {0x2667, 0x266a},
-    {0x266c, 0x266d},
-    {0x266f, 0x266f},
-    {0x269e, 0x269f},
-    {0x26bf, 0x26bf},
-    {0x26c6, 0x26cd},
-    {0x26cf, 0x26d3},
-    {0x26d5, 0x26e1},
-    {0x26e3, 0x26e3},
-    {0x26e8, 0x26e9},
-    {0x26eb, 0x26f1},
-    {0x26f4, 0x26f4},
-    {0x26f6, 0x26f9},
-    {0x26fb, 0x26fc},
-    {0x26fe, 0x26ff},
-    {0x273d, 0x273d},
-    {0x2776, 0x277f},
-    {0x2b56, 0x2b59},
-    {0x3248, 0x324f},
-    {0xe000, 0xf8ff},
-    {0xfe00, 0xfe0f},
-    {0xfffd, 0xfffd},
-    {0x1f100, 0x1f10a},
-    {0x1f110, 0x1f12d},
-    {0x1f130, 0x1f169},
-    {0x1f170, 0x1f18d},
-    {0x1f18f, 0x1f190},
-    {0x1f19b, 0x1f1ac},
-    {0xe0100, 0xe01ef},
-    {0xf0000, 0xffffd},
-    {0x100000, 0x10fffd},
+    {
+        first = 0xa1,
+        last = 0xa1,
+    },
+    {
+        first = 0xa4,
+        last = 0xa4,
+    },
+    {
+        first = 0xa7,
+        last = 0xa8,
+    },
+    {
+        first = 0xaa,
+        last = 0xaa,
+    },
+    {
+        first = 0xad,
+        last = 0xae,
+    },
+    {
+        first = 0xb0,
+        last = 0xb4,
+    },
+    {
+        first = 0xb6,
+        last = 0xba,
+    },
+    {
+        first = 0xbc,
+        last = 0xbf,
+    },
+    {
+        first = 0xc6,
+        last = 0xc6,
+    },
+    {
+        first = 0xd0,
+        last = 0xd0,
+    },
+    {
+        first = 0xd7,
+        last = 0xd8,
+    },
+    {
+        first = 0xde,
+        last = 0xe1,
+    },
+    {
+        first = 0xe6,
+        last = 0xe6,
+    },
+    {
+        first = 0xe8,
+        last = 0xea,
+    },
+    {
+        first = 0xec,
+        last = 0xed,
+    },
+    {
+        first = 0xf0,
+        last = 0xf0,
+    },
+    {
+        first = 0xf2,
+        last = 0xf3,
+    },
+    {
+        first = 0xf7,
+        last = 0xfa,
+    },
+    {
+        first = 0xfc,
+        last = 0xfc,
+    },
+    {
+        first = 0xfe,
+        last = 0xfe,
+    },
+    {
+        first = 0x101,
+        last = 0x101,
+    },
+    {
+        first = 0x111,
+        last = 0x111,
+    },
+    {
+        first = 0x113,
+        last = 0x113,
+    },
+    {
+        first = 0x11b,
+        last = 0x11b,
+    },
+    {
+        first = 0x126,
+        last = 0x127,
+    },
+    {
+        first = 0x12b,
+        last = 0x12b,
+    },
+    {
+        first = 0x131,
+        last = 0x133,
+    },
+    {
+        first = 0x138,
+        last = 0x138,
+    },
+    {
+        first = 0x13f,
+        last = 0x142,
+    },
+    {
+        first = 0x144,
+        last = 0x144,
+    },
+    {
+        first = 0x148,
+        last = 0x14b,
+    },
+    {
+        first = 0x14d,
+        last = 0x14d,
+    },
+    {
+        first = 0x152,
+        last = 0x153,
+    },
+    {
+        first = 0x166,
+        last = 0x167,
+    },
+    {
+        first = 0x16b,
+        last = 0x16b,
+    },
+    {
+        first = 0x1ce,
+        last = 0x1ce,
+    },
+    {
+        first = 0x1d0,
+        last = 0x1d0,
+    },
+    {
+        first = 0x1d2,
+        last = 0x1d2,
+    },
+    {
+        first = 0x1d4,
+        last = 0x1d4,
+    },
+    {
+        first = 0x1d6,
+        last = 0x1d6,
+    },
+    {
+        first = 0x1d8,
+        last = 0x1d8,
+    },
+    {
+        first = 0x1da,
+        last = 0x1da,
+    },
+    {
+        first = 0x1dc,
+        last = 0x1dc,
+    },
+    {
+        first = 0x251,
+        last = 0x251,
+    },
+    {
+        first = 0x261,
+        last = 0x261,
+    },
+    {
+        first = 0x2c4,
+        last = 0x2c4,
+    },
+    {
+        first = 0x2c7,
+        last = 0x2c7,
+    },
+    {
+        first = 0x2c9,
+        last = 0x2cb,
+    },
+    {
+        first = 0x2cd,
+        last = 0x2cd,
+    },
+    {
+        first = 0x2d0,
+        last = 0x2d0,
+    },
+    {
+        first = 0x2d8,
+        last = 0x2db,
+    },
+    {
+        first = 0x2dd,
+        last = 0x2dd,
+    },
+    {
+        first = 0x2df,
+        last = 0x2df,
+    },
+    {
+        first = 0x300,
+        last = 0x36f,
+    },
+    {
+        first = 0x391,
+        last = 0x3a1,
+    },
+    {
+        first = 0x3a3,
+        last = 0x3a9,
+    },
+    {
+        first = 0x3b1,
+        last = 0x3c1,
+    },
+    {
+        first = 0x3c3,
+        last = 0x3c9,
+    },
+    {
+        first = 0x401,
+        last = 0x401,
+    },
+    {
+        first = 0x410,
+        last = 0x44f,
+    },
+    {
+        first = 0x451,
+        last = 0x451,
+    },
+    {
+        first = 0x2010,
+        last = 0x2010,
+    },
+    {
+        first = 0x2013,
+        last = 0x2016,
+    },
+    {
+        first = 0x2018,
+        last = 0x2019,
+    },
+    {
+        first = 0x201c,
+        last = 0x201d,
+    },
+    {
+        first = 0x2020,
+        last = 0x2022,
+    },
+    {
+        first = 0x2024,
+        last = 0x2027,
+    },
+    {
+        first = 0x2030,
+        last = 0x2030,
+    },
+    {
+        first = 0x2032,
+        last = 0x2033,
+    },
+    {
+        first = 0x2035,
+        last = 0x2035,
+    },
+    {
+        first = 0x203b,
+        last = 0x203b,
+    },
+    {
+        first = 0x203e,
+        last = 0x203e,
+    },
+    {
+        first = 0x2074,
+        last = 0x2074,
+    },
+    {
+        first = 0x207f,
+        last = 0x207f,
+    },
+    {
+        first = 0x2081,
+        last = 0x2084,
+    },
+    {
+        first = 0x20ac,
+        last = 0x20ac,
+    },
+    {
+        first = 0x2103,
+        last = 0x2103,
+    },
+    {
+        first = 0x2105,
+        last = 0x2105,
+    },
+    {
+        first = 0x2109,
+        last = 0x2109,
+    },
+    {
+        first = 0x2113,
+        last = 0x2113,
+    },
+    {
+        first = 0x2116,
+        last = 0x2116,
+    },
+    {
+        first = 0x2121,
+        last = 0x2122,
+    },
+    {
+        first = 0x2126,
+        last = 0x2126,
+    },
+    {
+        first = 0x212b,
+        last = 0x212b,
+    },
+    {
+        first = 0x2153,
+        last = 0x2154,
+    },
+    {
+        first = 0x215b,
+        last = 0x215e,
+    },
+    {
+        first = 0x2160,
+        last = 0x216b,
+    },
+    {
+        first = 0x2170,
+        last = 0x2179,
+    },
+    {
+        first = 0x2189,
+        last = 0x2189,
+    },
+    {
+        first = 0x2190,
+        last = 0x2199,
+    },
+    {
+        first = 0x21b8,
+        last = 0x21b9,
+    },
+    {
+        first = 0x21d2,
+        last = 0x21d2,
+    },
+    {
+        first = 0x21d4,
+        last = 0x21d4,
+    },
+    {
+        first = 0x21e7,
+        last = 0x21e7,
+    },
+    {
+        first = 0x2200,
+        last = 0x2200,
+    },
+    {
+        first = 0x2202,
+        last = 0x2203,
+    },
+    {
+        first = 0x2207,
+        last = 0x2208,
+    },
+    {
+        first = 0x220b,
+        last = 0x220b,
+    },
+    {
+        first = 0x220f,
+        last = 0x220f,
+    },
+    {
+        first = 0x2211,
+        last = 0x2211,
+    },
+    {
+        first = 0x2215,
+        last = 0x2215,
+    },
+    {
+        first = 0x221a,
+        last = 0x221a,
+    },
+    {
+        first = 0x221d,
+        last = 0x2220,
+    },
+    {
+        first = 0x2223,
+        last = 0x2223,
+    },
+    {
+        first = 0x2225,
+        last = 0x2225,
+    },
+    {
+        first = 0x2227,
+        last = 0x222c,
+    },
+    {
+        first = 0x222e,
+        last = 0x222e,
+    },
+    {
+        first = 0x2234,
+        last = 0x2237,
+    },
+    {
+        first = 0x223c,
+        last = 0x223d,
+    },
+    {
+        first = 0x2248,
+        last = 0x2248,
+    },
+    {
+        first = 0x224c,
+        last = 0x224c,
+    },
+    {
+        first = 0x2252,
+        last = 0x2252,
+    },
+    {
+        first = 0x2260,
+        last = 0x2261,
+    },
+    {
+        first = 0x2264,
+        last = 0x2267,
+    },
+    {
+        first = 0x226a,
+        last = 0x226b,
+    },
+    {
+        first = 0x226e,
+        last = 0x226f,
+    },
+    {
+        first = 0x2282,
+        last = 0x2283,
+    },
+    {
+        first = 0x2286,
+        last = 0x2287,
+    },
+    {
+        first = 0x2295,
+        last = 0x2295,
+    },
+    {
+        first = 0x2299,
+        last = 0x2299,
+    },
+    {
+        first = 0x22a5,
+        last = 0x22a5,
+    },
+    {
+        first = 0x22bf,
+        last = 0x22bf,
+    },
+    {
+        first = 0x2312,
+        last = 0x2312,
+    },
+    {
+        first = 0x2460,
+        last = 0x24e9,
+    },
+    {
+        first = 0x24eb,
+        last = 0x254b,
+    },
+    {
+        first = 0x2550,
+        last = 0x2573,
+    },
+    {
+        first = 0x2580,
+        last = 0x258f,
+    },
+    {
+        first = 0x2592,
+        last = 0x2595,
+    },
+    {
+        first = 0x25a0,
+        last = 0x25a1,
+    },
+    {
+        first = 0x25a3,
+        last = 0x25a9,
+    },
+    {
+        first = 0x25b2,
+        last = 0x25b3,
+    },
+    {
+        first = 0x25b6,
+        last = 0x25b7,
+    },
+    {
+        first = 0x25bc,
+        last = 0x25bd,
+    },
+    {
+        first = 0x25c0,
+        last = 0x25c1,
+    },
+    {
+        first = 0x25c6,
+        last = 0x25c8,
+    },
+    {
+        first = 0x25cb,
+        last = 0x25cb,
+    },
+    {
+        first = 0x25ce,
+        last = 0x25d1,
+    },
+    {
+        first = 0x25e2,
+        last = 0x25e5,
+    },
+    {
+        first = 0x25ef,
+        last = 0x25ef,
+    },
+    {
+        first = 0x2605,
+        last = 0x2606,
+    },
+    {
+        first = 0x2609,
+        last = 0x2609,
+    },
+    {
+        first = 0x260e,
+        last = 0x260f,
+    },
+    {
+        first = 0x261c,
+        last = 0x261c,
+    },
+    {
+        first = 0x261e,
+        last = 0x261e,
+    },
+    {
+        first = 0x2640,
+        last = 0x2640,
+    },
+    {
+        first = 0x2642,
+        last = 0x2642,
+    },
+    {
+        first = 0x2660,
+        last = 0x2661,
+    },
+    {
+        first = 0x2663,
+        last = 0x2665,
+    },
+    {
+        first = 0x2667,
+        last = 0x266a,
+    },
+    {
+        first = 0x266c,
+        last = 0x266d,
+    },
+    {
+        first = 0x266f,
+        last = 0x266f,
+    },
+    {
+        first = 0x269e,
+        last = 0x269f,
+    },
+    {
+        first = 0x26bf,
+        last = 0x26bf,
+    },
+    {
+        first = 0x26c6,
+        last = 0x26cd,
+    },
+    {
+        first = 0x26cf,
+        last = 0x26d3,
+    },
+    {
+        first = 0x26d5,
+        last = 0x26e1,
+    },
+    {
+        first = 0x26e3,
+        last = 0x26e3,
+    },
+    {
+        first = 0x26e8,
+        last = 0x26e9,
+    },
+    {
+        first = 0x26eb,
+        last = 0x26f1,
+    },
+    {
+        first = 0x26f4,
+        last = 0x26f4,
+    },
+    {
+        first = 0x26f6,
+        last = 0x26f9,
+    },
+    {
+        first = 0x26fb,
+        last = 0x26fc,
+    },
+    {
+        first = 0x26fe,
+        last = 0x26ff,
+    },
+    {
+        first = 0x273d,
+        last = 0x273d,
+    },
+    {
+        first = 0x2776,
+        last = 0x277f,
+    },
+    {
+        first = 0x2b56,
+        last = 0x2b59,
+    },
+    {
+        first = 0x3248,
+        last = 0x324f,
+    },
+    {
+        first = 0xe000,
+        last = 0xf8ff,
+    },
+    {
+        first = 0xfe00,
+        last = 0xfe0f,
+    },
+    {
+        first = 0xfffd,
+        last = 0xfffd,
+    },
+    {
+        first = 0x1f100,
+        last = 0x1f10a,
+    },
+    {
+        first = 0x1f110,
+        last = 0x1f12d,
+    },
+    {
+        first = 0x1f130,
+        last = 0x1f169,
+    },
+    {
+        first = 0x1f170,
+        last = 0x1f18d,
+    },
+    {
+        first = 0x1f18f,
+        last = 0x1f190,
+    },
+    {
+        first = 0x1f19b,
+        last = 0x1f1ac,
+    },
+    {
+        first = 0xe0100,
+        last = 0xe01ef,
+    },
+    {
+        first = 0xf0000,
+        last = 0xffffd,
+    },
+    {
+        first = 0x100000,
+        last = 0x10fffd,
+    },
 }
 
 @(rodata)
 unicode_emoji_presentation_ranges := [?]Unicode_Range{
-    {0x231a, 0x231b},
-    {0x23e9, 0x23ec},
-    {0x23f0, 0x23f0},
-    {0x23f3, 0x23f3},
-    {0x25fd, 0x25fe},
-    {0x2614, 0x2615},
-    {0x2648, 0x2653},
-    {0x267f, 0x267f},
-    {0x2693, 0x2693},
-    {0x26a1, 0x26a1},
-    {0x26aa, 0x26ab},
-    {0x26bd, 0x26be},
-    {0x26c4, 0x26c5},
-    {0x26ce, 0x26ce},
-    {0x26d4, 0x26d4},
-    {0x26ea, 0x26ea},
-    {0x26f2, 0x26f3},
-    {0x26f5, 0x26f5},
-    {0x26fa, 0x26fa},
-    {0x26fd, 0x26fd},
-    {0x2705, 0x2705},
-    {0x270a, 0x270b},
-    {0x2728, 0x2728},
-    {0x274c, 0x274c},
-    {0x274e, 0x274e},
-    {0x2753, 0x2755},
-    {0x2757, 0x2757},
-    {0x2795, 0x2797},
-    {0x27b0, 0x27b0},
-    {0x27bf, 0x27bf},
-    {0x2b1b, 0x2b1c},
-    {0x2b50, 0x2b50},
-    {0x2b55, 0x2b55},
-    {0x1f004, 0x1f004},
-    {0x1f0cf, 0x1f0cf},
-    {0x1f18e, 0x1f18e},
-    {0x1f191, 0x1f19a},
-    {0x1f1e6, 0x1f1ff},
-    {0x1f201, 0x1f201},
-    {0x1f21a, 0x1f21a},
-    {0x1f22f, 0x1f22f},
-    {0x1f232, 0x1f236},
-    {0x1f238, 0x1f23a},
-    {0x1f250, 0x1f251},
-    {0x1f300, 0x1f320},
-    {0x1f32d, 0x1f335},
-    {0x1f337, 0x1f37c},
-    {0x1f37e, 0x1f393},
-    {0x1f3a0, 0x1f3ca},
-    {0x1f3cf, 0x1f3d3},
-    {0x1f3e0, 0x1f3f0},
-    {0x1f3f4, 0x1f3f4},
-    {0x1f3f8, 0x1f43e},
-    {0x1f440, 0x1f440},
-    {0x1f442, 0x1f4fc},
-    {0x1f4ff, 0x1f53d},
-    {0x1f54b, 0x1f54e},
-    {0x1f550, 0x1f567},
-    {0x1f57a, 0x1f57a},
-    {0x1f595, 0x1f596},
-    {0x1f5a4, 0x1f5a4},
-    {0x1f5fb, 0x1f64f},
-    {0x1f680, 0x1f6c5},
-    {0x1f6cc, 0x1f6cc},
-    {0x1f6d0, 0x1f6d2},
-    {0x1f6d5, 0x1f6d8},
-    {0x1f6dc, 0x1f6df},
-    {0x1f6eb, 0x1f6ec},
-    {0x1f6f4, 0x1f6fc},
-    {0x1f7e0, 0x1f7eb},
-    {0x1f7f0, 0x1f7f0},
-    {0x1f90c, 0x1f93a},
-    {0x1f93c, 0x1f945},
-    {0x1f947, 0x1f9ff},
-    {0x1fa70, 0x1fa7c},
-    {0x1fa80, 0x1fa8a},
-    {0x1fa8e, 0x1fac6},
-    {0x1fac8, 0x1fac8},
-    {0x1facd, 0x1fadc},
-    {0x1fadf, 0x1faea},
-    {0x1faef, 0x1faf8},
+    {
+        first = 0x231a,
+        last = 0x231b,
+    },
+    {
+        first = 0x23e9,
+        last = 0x23ec,
+    },
+    {
+        first = 0x23f0,
+        last = 0x23f0,
+    },
+    {
+        first = 0x23f3,
+        last = 0x23f3,
+    },
+    {
+        first = 0x25fd,
+        last = 0x25fe,
+    },
+    {
+        first = 0x2614,
+        last = 0x2615,
+    },
+    {
+        first = 0x2648,
+        last = 0x2653,
+    },
+    {
+        first = 0x267f,
+        last = 0x267f,
+    },
+    {
+        first = 0x2693,
+        last = 0x2693,
+    },
+    {
+        first = 0x26a1,
+        last = 0x26a1,
+    },
+    {
+        first = 0x26aa,
+        last = 0x26ab,
+    },
+    {
+        first = 0x26bd,
+        last = 0x26be,
+    },
+    {
+        first = 0x26c4,
+        last = 0x26c5,
+    },
+    {
+        first = 0x26ce,
+        last = 0x26ce,
+    },
+    {
+        first = 0x26d4,
+        last = 0x26d4,
+    },
+    {
+        first = 0x26ea,
+        last = 0x26ea,
+    },
+    {
+        first = 0x26f2,
+        last = 0x26f3,
+    },
+    {
+        first = 0x26f5,
+        last = 0x26f5,
+    },
+    {
+        first = 0x26fa,
+        last = 0x26fa,
+    },
+    {
+        first = 0x26fd,
+        last = 0x26fd,
+    },
+    {
+        first = 0x2705,
+        last = 0x2705,
+    },
+    {
+        first = 0x270a,
+        last = 0x270b,
+    },
+    {
+        first = 0x2728,
+        last = 0x2728,
+    },
+    {
+        first = 0x274c,
+        last = 0x274c,
+    },
+    {
+        first = 0x274e,
+        last = 0x274e,
+    },
+    {
+        first = 0x2753,
+        last = 0x2755,
+    },
+    {
+        first = 0x2757,
+        last = 0x2757,
+    },
+    {
+        first = 0x2795,
+        last = 0x2797,
+    },
+    {
+        first = 0x27b0,
+        last = 0x27b0,
+    },
+    {
+        first = 0x27bf,
+        last = 0x27bf,
+    },
+    {
+        first = 0x2b1b,
+        last = 0x2b1c,
+    },
+    {
+        first = 0x2b50,
+        last = 0x2b50,
+    },
+    {
+        first = 0x2b55,
+        last = 0x2b55,
+    },
+    {
+        first = 0x1f004,
+        last = 0x1f004,
+    },
+    {
+        first = 0x1f0cf,
+        last = 0x1f0cf,
+    },
+    {
+        first = 0x1f18e,
+        last = 0x1f18e,
+    },
+    {
+        first = 0x1f191,
+        last = 0x1f19a,
+    },
+    {
+        first = 0x1f1e6,
+        last = 0x1f1ff,
+    },
+    {
+        first = 0x1f201,
+        last = 0x1f201,
+    },
+    {
+        first = 0x1f21a,
+        last = 0x1f21a,
+    },
+    {
+        first = 0x1f22f,
+        last = 0x1f22f,
+    },
+    {
+        first = 0x1f232,
+        last = 0x1f236,
+    },
+    {
+        first = 0x1f238,
+        last = 0x1f23a,
+    },
+    {
+        first = 0x1f250,
+        last = 0x1f251,
+    },
+    {
+        first = 0x1f300,
+        last = 0x1f320,
+    },
+    {
+        first = 0x1f32d,
+        last = 0x1f335,
+    },
+    {
+        first = 0x1f337,
+        last = 0x1f37c,
+    },
+    {
+        first = 0x1f37e,
+        last = 0x1f393,
+    },
+    {
+        first = 0x1f3a0,
+        last = 0x1f3ca,
+    },
+    {
+        first = 0x1f3cf,
+        last = 0x1f3d3,
+    },
+    {
+        first = 0x1f3e0,
+        last = 0x1f3f0,
+    },
+    {
+        first = 0x1f3f4,
+        last = 0x1f3f4,
+    },
+    {
+        first = 0x1f3f8,
+        last = 0x1f43e,
+    },
+    {
+        first = 0x1f440,
+        last = 0x1f440,
+    },
+    {
+        first = 0x1f442,
+        last = 0x1f4fc,
+    },
+    {
+        first = 0x1f4ff,
+        last = 0x1f53d,
+    },
+    {
+        first = 0x1f54b,
+        last = 0x1f54e,
+    },
+    {
+        first = 0x1f550,
+        last = 0x1f567,
+    },
+    {
+        first = 0x1f57a,
+        last = 0x1f57a,
+    },
+    {
+        first = 0x1f595,
+        last = 0x1f596,
+    },
+    {
+        first = 0x1f5a4,
+        last = 0x1f5a4,
+    },
+    {
+        first = 0x1f5fb,
+        last = 0x1f64f,
+    },
+    {
+        first = 0x1f680,
+        last = 0x1f6c5,
+    },
+    {
+        first = 0x1f6cc,
+        last = 0x1f6cc,
+    },
+    {
+        first = 0x1f6d0,
+        last = 0x1f6d2,
+    },
+    {
+        first = 0x1f6d5,
+        last = 0x1f6d8,
+    },
+    {
+        first = 0x1f6dc,
+        last = 0x1f6df,
+    },
+    {
+        first = 0x1f6eb,
+        last = 0x1f6ec,
+    },
+    {
+        first = 0x1f6f4,
+        last = 0x1f6fc,
+    },
+    {
+        first = 0x1f7e0,
+        last = 0x1f7eb,
+    },
+    {
+        first = 0x1f7f0,
+        last = 0x1f7f0,
+    },
+    {
+        first = 0x1f90c,
+        last = 0x1f93a,
+    },
+    {
+        first = 0x1f93c,
+        last = 0x1f945,
+    },
+    {
+        first = 0x1f947,
+        last = 0x1f9ff,
+    },
+    {
+        first = 0x1fa70,
+        last = 0x1fa7c,
+    },
+    {
+        first = 0x1fa80,
+        last = 0x1fa8a,
+    },
+    {
+        first = 0x1fa8e,
+        last = 0x1fac6,
+    },
+    {
+        first = 0x1fac8,
+        last = 0x1fac8,
+    },
+    {
+        first = 0x1facd,
+        last = 0x1fadc,
+    },
+    {
+        first = 0x1fadf,
+        last = 0x1faea,
+    },
+    {
+        first = 0x1faef,
+        last = 0x1faf8,
+    },
 }
 
 @(rodata)
 unicode_emoji_ranges := [?]Unicode_Range{
-    {0x23, 0x23},
-    {0x2a, 0x2a},
-    {0x30, 0x39},
-    {0xa9, 0xa9},
-    {0xae, 0xae},
-    {0x203c, 0x203c},
-    {0x2049, 0x2049},
-    {0x2122, 0x2122},
-    {0x2139, 0x2139},
-    {0x2194, 0x2199},
-    {0x21a9, 0x21aa},
-    {0x231a, 0x231b},
-    {0x2328, 0x2328},
-    {0x23cf, 0x23cf},
-    {0x23e9, 0x23f3},
-    {0x23f8, 0x23fa},
-    {0x24c2, 0x24c2},
-    {0x25aa, 0x25ab},
-    {0x25b6, 0x25b6},
-    {0x25c0, 0x25c0},
-    {0x25fb, 0x25fe},
-    {0x2600, 0x2604},
-    {0x260e, 0x260e},
-    {0x2611, 0x2611},
-    {0x2614, 0x2615},
-    {0x2618, 0x2618},
-    {0x261d, 0x261d},
-    {0x2620, 0x2620},
-    {0x2622, 0x2623},
-    {0x2626, 0x2626},
-    {0x262a, 0x262a},
-    {0x262e, 0x262f},
-    {0x2638, 0x263a},
-    {0x2640, 0x2640},
-    {0x2642, 0x2642},
-    {0x2648, 0x2653},
-    {0x265f, 0x2660},
-    {0x2663, 0x2663},
-    {0x2665, 0x2666},
-    {0x2668, 0x2668},
-    {0x267b, 0x267b},
-    {0x267e, 0x267f},
-    {0x2692, 0x2697},
-    {0x2699, 0x2699},
-    {0x269b, 0x269c},
-    {0x26a0, 0x26a1},
-    {0x26a7, 0x26a7},
-    {0x26aa, 0x26ab},
-    {0x26b0, 0x26b1},
-    {0x26bd, 0x26be},
-    {0x26c4, 0x26c5},
-    {0x26c8, 0x26c8},
-    {0x26ce, 0x26cf},
-    {0x26d1, 0x26d1},
-    {0x26d3, 0x26d4},
-    {0x26e9, 0x26ea},
-    {0x26f0, 0x26f5},
-    {0x26f7, 0x26fa},
-    {0x26fd, 0x26fd},
-    {0x2702, 0x2702},
-    {0x2705, 0x2705},
-    {0x2708, 0x270d},
-    {0x270f, 0x270f},
-    {0x2712, 0x2712},
-    {0x2714, 0x2714},
-    {0x2716, 0x2716},
-    {0x271d, 0x271d},
-    {0x2721, 0x2721},
-    {0x2728, 0x2728},
-    {0x2733, 0x2734},
-    {0x2744, 0x2744},
-    {0x2747, 0x2747},
-    {0x274c, 0x274c},
-    {0x274e, 0x274e},
-    {0x2753, 0x2755},
-    {0x2757, 0x2757},
-    {0x2763, 0x2764},
-    {0x2795, 0x2797},
-    {0x27a1, 0x27a1},
-    {0x27b0, 0x27b0},
-    {0x27bf, 0x27bf},
-    {0x2934, 0x2935},
-    {0x2b05, 0x2b07},
-    {0x2b1b, 0x2b1c},
-    {0x2b50, 0x2b50},
-    {0x2b55, 0x2b55},
-    {0x3030, 0x3030},
-    {0x303d, 0x303d},
-    {0x3297, 0x3297},
-    {0x3299, 0x3299},
-    {0x1f004, 0x1f004},
-    {0x1f0cf, 0x1f0cf},
-    {0x1f170, 0x1f171},
-    {0x1f17e, 0x1f17f},
-    {0x1f18e, 0x1f18e},
-    {0x1f191, 0x1f19a},
-    {0x1f1e6, 0x1f1ff},
-    {0x1f201, 0x1f202},
-    {0x1f21a, 0x1f21a},
-    {0x1f22f, 0x1f22f},
-    {0x1f232, 0x1f23a},
-    {0x1f250, 0x1f251},
-    {0x1f300, 0x1f321},
-    {0x1f324, 0x1f393},
-    {0x1f396, 0x1f397},
-    {0x1f399, 0x1f39b},
-    {0x1f39e, 0x1f3f0},
-    {0x1f3f3, 0x1f3f5},
-    {0x1f3f7, 0x1f4fd},
-    {0x1f4ff, 0x1f53d},
-    {0x1f549, 0x1f54e},
-    {0x1f550, 0x1f567},
-    {0x1f56f, 0x1f570},
-    {0x1f573, 0x1f57a},
-    {0x1f587, 0x1f587},
-    {0x1f58a, 0x1f58d},
-    {0x1f590, 0x1f590},
-    {0x1f595, 0x1f596},
-    {0x1f5a4, 0x1f5a5},
-    {0x1f5a8, 0x1f5a8},
-    {0x1f5b1, 0x1f5b2},
-    {0x1f5bc, 0x1f5bc},
-    {0x1f5c2, 0x1f5c4},
-    {0x1f5d1, 0x1f5d3},
-    {0x1f5dc, 0x1f5de},
-    {0x1f5e1, 0x1f5e1},
-    {0x1f5e3, 0x1f5e3},
-    {0x1f5e8, 0x1f5e8},
-    {0x1f5ef, 0x1f5ef},
-    {0x1f5f3, 0x1f5f3},
-    {0x1f5fa, 0x1f64f},
-    {0x1f680, 0x1f6c5},
-    {0x1f6cb, 0x1f6d2},
-    {0x1f6d5, 0x1f6d8},
-    {0x1f6dc, 0x1f6e5},
-    {0x1f6e9, 0x1f6e9},
-    {0x1f6eb, 0x1f6ec},
-    {0x1f6f0, 0x1f6f0},
-    {0x1f6f3, 0x1f6fc},
-    {0x1f7e0, 0x1f7eb},
-    {0x1f7f0, 0x1f7f0},
-    {0x1f90c, 0x1f93a},
-    {0x1f93c, 0x1f945},
-    {0x1f947, 0x1f9ff},
-    {0x1fa70, 0x1fa7c},
-    {0x1fa80, 0x1fa8a},
-    {0x1fa8e, 0x1fac6},
-    {0x1fac8, 0x1fac8},
-    {0x1facd, 0x1fadc},
-    {0x1fadf, 0x1faea},
-    {0x1faef, 0x1faf8},
+    {
+        first = 0x23,
+        last = 0x23,
+    },
+    {
+        first = 0x2a,
+        last = 0x2a,
+    },
+    {
+        first = 0x30,
+        last = 0x39,
+    },
+    {
+        first = 0xa9,
+        last = 0xa9,
+    },
+    {
+        first = 0xae,
+        last = 0xae,
+    },
+    {
+        first = 0x203c,
+        last = 0x203c,
+    },
+    {
+        first = 0x2049,
+        last = 0x2049,
+    },
+    {
+        first = 0x2122,
+        last = 0x2122,
+    },
+    {
+        first = 0x2139,
+        last = 0x2139,
+    },
+    {
+        first = 0x2194,
+        last = 0x2199,
+    },
+    {
+        first = 0x21a9,
+        last = 0x21aa,
+    },
+    {
+        first = 0x231a,
+        last = 0x231b,
+    },
+    {
+        first = 0x2328,
+        last = 0x2328,
+    },
+    {
+        first = 0x23cf,
+        last = 0x23cf,
+    },
+    {
+        first = 0x23e9,
+        last = 0x23f3,
+    },
+    {
+        first = 0x23f8,
+        last = 0x23fa,
+    },
+    {
+        first = 0x24c2,
+        last = 0x24c2,
+    },
+    {
+        first = 0x25aa,
+        last = 0x25ab,
+    },
+    {
+        first = 0x25b6,
+        last = 0x25b6,
+    },
+    {
+        first = 0x25c0,
+        last = 0x25c0,
+    },
+    {
+        first = 0x25fb,
+        last = 0x25fe,
+    },
+    {
+        first = 0x2600,
+        last = 0x2604,
+    },
+    {
+        first = 0x260e,
+        last = 0x260e,
+    },
+    {
+        first = 0x2611,
+        last = 0x2611,
+    },
+    {
+        first = 0x2614,
+        last = 0x2615,
+    },
+    {
+        first = 0x2618,
+        last = 0x2618,
+    },
+    {
+        first = 0x261d,
+        last = 0x261d,
+    },
+    {
+        first = 0x2620,
+        last = 0x2620,
+    },
+    {
+        first = 0x2622,
+        last = 0x2623,
+    },
+    {
+        first = 0x2626,
+        last = 0x2626,
+    },
+    {
+        first = 0x262a,
+        last = 0x262a,
+    },
+    {
+        first = 0x262e,
+        last = 0x262f,
+    },
+    {
+        first = 0x2638,
+        last = 0x263a,
+    },
+    {
+        first = 0x2640,
+        last = 0x2640,
+    },
+    {
+        first = 0x2642,
+        last = 0x2642,
+    },
+    {
+        first = 0x2648,
+        last = 0x2653,
+    },
+    {
+        first = 0x265f,
+        last = 0x2660,
+    },
+    {
+        first = 0x2663,
+        last = 0x2663,
+    },
+    {
+        first = 0x2665,
+        last = 0x2666,
+    },
+    {
+        first = 0x2668,
+        last = 0x2668,
+    },
+    {
+        first = 0x267b,
+        last = 0x267b,
+    },
+    {
+        first = 0x267e,
+        last = 0x267f,
+    },
+    {
+        first = 0x2692,
+        last = 0x2697,
+    },
+    {
+        first = 0x2699,
+        last = 0x2699,
+    },
+    {
+        first = 0x269b,
+        last = 0x269c,
+    },
+    {
+        first = 0x26a0,
+        last = 0x26a1,
+    },
+    {
+        first = 0x26a7,
+        last = 0x26a7,
+    },
+    {
+        first = 0x26aa,
+        last = 0x26ab,
+    },
+    {
+        first = 0x26b0,
+        last = 0x26b1,
+    },
+    {
+        first = 0x26bd,
+        last = 0x26be,
+    },
+    {
+        first = 0x26c4,
+        last = 0x26c5,
+    },
+    {
+        first = 0x26c8,
+        last = 0x26c8,
+    },
+    {
+        first = 0x26ce,
+        last = 0x26cf,
+    },
+    {
+        first = 0x26d1,
+        last = 0x26d1,
+    },
+    {
+        first = 0x26d3,
+        last = 0x26d4,
+    },
+    {
+        first = 0x26e9,
+        last = 0x26ea,
+    },
+    {
+        first = 0x26f0,
+        last = 0x26f5,
+    },
+    {
+        first = 0x26f7,
+        last = 0x26fa,
+    },
+    {
+        first = 0x26fd,
+        last = 0x26fd,
+    },
+    {
+        first = 0x2702,
+        last = 0x2702,
+    },
+    {
+        first = 0x2705,
+        last = 0x2705,
+    },
+    {
+        first = 0x2708,
+        last = 0x270d,
+    },
+    {
+        first = 0x270f,
+        last = 0x270f,
+    },
+    {
+        first = 0x2712,
+        last = 0x2712,
+    },
+    {
+        first = 0x2714,
+        last = 0x2714,
+    },
+    {
+        first = 0x2716,
+        last = 0x2716,
+    },
+    {
+        first = 0x271d,
+        last = 0x271d,
+    },
+    {
+        first = 0x2721,
+        last = 0x2721,
+    },
+    {
+        first = 0x2728,
+        last = 0x2728,
+    },
+    {
+        first = 0x2733,
+        last = 0x2734,
+    },
+    {
+        first = 0x2744,
+        last = 0x2744,
+    },
+    {
+        first = 0x2747,
+        last = 0x2747,
+    },
+    {
+        first = 0x274c,
+        last = 0x274c,
+    },
+    {
+        first = 0x274e,
+        last = 0x274e,
+    },
+    {
+        first = 0x2753,
+        last = 0x2755,
+    },
+    {
+        first = 0x2757,
+        last = 0x2757,
+    },
+    {
+        first = 0x2763,
+        last = 0x2764,
+    },
+    {
+        first = 0x2795,
+        last = 0x2797,
+    },
+    {
+        first = 0x27a1,
+        last = 0x27a1,
+    },
+    {
+        first = 0x27b0,
+        last = 0x27b0,
+    },
+    {
+        first = 0x27bf,
+        last = 0x27bf,
+    },
+    {
+        first = 0x2934,
+        last = 0x2935,
+    },
+    {
+        first = 0x2b05,
+        last = 0x2b07,
+    },
+    {
+        first = 0x2b1b,
+        last = 0x2b1c,
+    },
+    {
+        first = 0x2b50,
+        last = 0x2b50,
+    },
+    {
+        first = 0x2b55,
+        last = 0x2b55,
+    },
+    {
+        first = 0x3030,
+        last = 0x3030,
+    },
+    {
+        first = 0x303d,
+        last = 0x303d,
+    },
+    {
+        first = 0x3297,
+        last = 0x3297,
+    },
+    {
+        first = 0x3299,
+        last = 0x3299,
+    },
+    {
+        first = 0x1f004,
+        last = 0x1f004,
+    },
+    {
+        first = 0x1f0cf,
+        last = 0x1f0cf,
+    },
+    {
+        first = 0x1f170,
+        last = 0x1f171,
+    },
+    {
+        first = 0x1f17e,
+        last = 0x1f17f,
+    },
+    {
+        first = 0x1f18e,
+        last = 0x1f18e,
+    },
+    {
+        first = 0x1f191,
+        last = 0x1f19a,
+    },
+    {
+        first = 0x1f1e6,
+        last = 0x1f1ff,
+    },
+    {
+        first = 0x1f201,
+        last = 0x1f202,
+    },
+    {
+        first = 0x1f21a,
+        last = 0x1f21a,
+    },
+    {
+        first = 0x1f22f,
+        last = 0x1f22f,
+    },
+    {
+        first = 0x1f232,
+        last = 0x1f23a,
+    },
+    {
+        first = 0x1f250,
+        last = 0x1f251,
+    },
+    {
+        first = 0x1f300,
+        last = 0x1f321,
+    },
+    {
+        first = 0x1f324,
+        last = 0x1f393,
+    },
+    {
+        first = 0x1f396,
+        last = 0x1f397,
+    },
+    {
+        first = 0x1f399,
+        last = 0x1f39b,
+    },
+    {
+        first = 0x1f39e,
+        last = 0x1f3f0,
+    },
+    {
+        first = 0x1f3f3,
+        last = 0x1f3f5,
+    },
+    {
+        first = 0x1f3f7,
+        last = 0x1f4fd,
+    },
+    {
+        first = 0x1f4ff,
+        last = 0x1f53d,
+    },
+    {
+        first = 0x1f549,
+        last = 0x1f54e,
+    },
+    {
+        first = 0x1f550,
+        last = 0x1f567,
+    },
+    {
+        first = 0x1f56f,
+        last = 0x1f570,
+    },
+    {
+        first = 0x1f573,
+        last = 0x1f57a,
+    },
+    {
+        first = 0x1f587,
+        last = 0x1f587,
+    },
+    {
+        first = 0x1f58a,
+        last = 0x1f58d,
+    },
+    {
+        first = 0x1f590,
+        last = 0x1f590,
+    },
+    {
+        first = 0x1f595,
+        last = 0x1f596,
+    },
+    {
+        first = 0x1f5a4,
+        last = 0x1f5a5,
+    },
+    {
+        first = 0x1f5a8,
+        last = 0x1f5a8,
+    },
+    {
+        first = 0x1f5b1,
+        last = 0x1f5b2,
+    },
+    {
+        first = 0x1f5bc,
+        last = 0x1f5bc,
+    },
+    {
+        first = 0x1f5c2,
+        last = 0x1f5c4,
+    },
+    {
+        first = 0x1f5d1,
+        last = 0x1f5d3,
+    },
+    {
+        first = 0x1f5dc,
+        last = 0x1f5de,
+    },
+    {
+        first = 0x1f5e1,
+        last = 0x1f5e1,
+    },
+    {
+        first = 0x1f5e3,
+        last = 0x1f5e3,
+    },
+    {
+        first = 0x1f5e8,
+        last = 0x1f5e8,
+    },
+    {
+        first = 0x1f5ef,
+        last = 0x1f5ef,
+    },
+    {
+        first = 0x1f5f3,
+        last = 0x1f5f3,
+    },
+    {
+        first = 0x1f5fa,
+        last = 0x1f64f,
+    },
+    {
+        first = 0x1f680,
+        last = 0x1f6c5,
+    },
+    {
+        first = 0x1f6cb,
+        last = 0x1f6d2,
+    },
+    {
+        first = 0x1f6d5,
+        last = 0x1f6d8,
+    },
+    {
+        first = 0x1f6dc,
+        last = 0x1f6e5,
+    },
+    {
+        first = 0x1f6e9,
+        last = 0x1f6e9,
+    },
+    {
+        first = 0x1f6eb,
+        last = 0x1f6ec,
+    },
+    {
+        first = 0x1f6f0,
+        last = 0x1f6f0,
+    },
+    {
+        first = 0x1f6f3,
+        last = 0x1f6fc,
+    },
+    {
+        first = 0x1f7e0,
+        last = 0x1f7eb,
+    },
+    {
+        first = 0x1f7f0,
+        last = 0x1f7f0,
+    },
+    {
+        first = 0x1f90c,
+        last = 0x1f93a,
+    },
+    {
+        first = 0x1f93c,
+        last = 0x1f945,
+    },
+    {
+        first = 0x1f947,
+        last = 0x1f9ff,
+    },
+    {
+        first = 0x1fa70,
+        last = 0x1fa7c,
+    },
+    {
+        first = 0x1fa80,
+        last = 0x1fa8a,
+    },
+    {
+        first = 0x1fa8e,
+        last = 0x1fac6,
+    },
+    {
+        first = 0x1fac8,
+        last = 0x1fac8,
+    },
+    {
+        first = 0x1facd,
+        last = 0x1fadc,
+    },
+    {
+        first = 0x1fadf,
+        last = 0x1faea,
+    },
+    {
+        first = 0x1faef,
+        last = 0x1faf8,
+    },
 }
 
 @(rodata)
 unicode_regional_indicator_ranges := [?]Unicode_Range{
-    {0x1f1e6, 0x1f1ff},
+    {
+        first = 0x1f1e6,
+        last = 0x1f1ff,
+    },
 }
 
 @(rodata)
 unicode_wide_ranges := [?]Unicode_Range{
-    {0x1100, 0x115f},
-    {0x231a, 0x231b},
-    {0x2329, 0x232a},
-    {0x23e9, 0x23ec},
-    {0x23f0, 0x23f0},
-    {0x23f3, 0x23f3},
-    {0x25fd, 0x25fe},
-    {0x2614, 0x2615},
-    {0x2630, 0x2637},
-    {0x2648, 0x2653},
-    {0x267f, 0x267f},
-    {0x268a, 0x268f},
-    {0x2693, 0x2693},
-    {0x26a1, 0x26a1},
-    {0x26aa, 0x26ab},
-    {0x26bd, 0x26be},
-    {0x26c4, 0x26c5},
-    {0x26ce, 0x26ce},
-    {0x26d4, 0x26d4},
-    {0x26ea, 0x26ea},
-    {0x26f2, 0x26f3},
-    {0x26f5, 0x26f5},
-    {0x26fa, 0x26fa},
-    {0x26fd, 0x26fd},
-    {0x2705, 0x2705},
-    {0x270a, 0x270b},
-    {0x2728, 0x2728},
-    {0x274c, 0x274c},
-    {0x274e, 0x274e},
-    {0x2753, 0x2755},
-    {0x2757, 0x2757},
-    {0x2795, 0x2797},
-    {0x27b0, 0x27b0},
-    {0x27bf, 0x27bf},
-    {0x2b1b, 0x2b1c},
-    {0x2b50, 0x2b50},
-    {0x2b55, 0x2b55},
-    {0x2e80, 0x2e99},
-    {0x2e9b, 0x2ef3},
-    {0x2f00, 0x2fd5},
-    {0x2ff0, 0x303e},
-    {0x3041, 0x3096},
-    {0x3099, 0x30ff},
-    {0x3105, 0x312f},
-    {0x3131, 0x318e},
-    {0x3190, 0x31e5},
-    {0x31ef, 0x321e},
-    {0x3220, 0x3247},
-    {0x3250, 0xa48c},
-    {0xa490, 0xa4c6},
-    {0xa960, 0xa97c},
-    {0xac00, 0xd7a3},
-    {0xf900, 0xfaff},
-    {0xfe10, 0xfe19},
-    {0xfe30, 0xfe52},
-    {0xfe54, 0xfe66},
-    {0xfe68, 0xfe6b},
-    {0xff01, 0xff60},
-    {0xffe0, 0xffe6},
-    {0x16fe0, 0x16fe4},
-    {0x16ff0, 0x16ff6},
-    {0x17000, 0x18cd5},
-    {0x18cff, 0x18d1e},
-    {0x18d80, 0x18df2},
-    {0x1aff0, 0x1aff3},
-    {0x1aff5, 0x1affb},
-    {0x1affd, 0x1affe},
-    {0x1b000, 0x1b122},
-    {0x1b132, 0x1b132},
-    {0x1b150, 0x1b152},
-    {0x1b155, 0x1b155},
-    {0x1b164, 0x1b167},
-    {0x1b170, 0x1b2fb},
-    {0x1d300, 0x1d356},
-    {0x1d360, 0x1d376},
-    {0x1f004, 0x1f004},
-    {0x1f0cf, 0x1f0cf},
-    {0x1f18e, 0x1f18e},
-    {0x1f191, 0x1f19a},
-    {0x1f200, 0x1f202},
-    {0x1f210, 0x1f23b},
-    {0x1f240, 0x1f248},
-    {0x1f250, 0x1f251},
-    {0x1f260, 0x1f265},
-    {0x1f300, 0x1f320},
-    {0x1f32d, 0x1f335},
-    {0x1f337, 0x1f37c},
-    {0x1f37e, 0x1f393},
-    {0x1f3a0, 0x1f3ca},
-    {0x1f3cf, 0x1f3d3},
-    {0x1f3e0, 0x1f3f0},
-    {0x1f3f4, 0x1f3f4},
-    {0x1f3f8, 0x1f43e},
-    {0x1f440, 0x1f440},
-    {0x1f442, 0x1f4fc},
-    {0x1f4ff, 0x1f53d},
-    {0x1f54b, 0x1f54e},
-    {0x1f550, 0x1f567},
-    {0x1f57a, 0x1f57a},
-    {0x1f595, 0x1f596},
-    {0x1f5a4, 0x1f5a4},
-    {0x1f5fb, 0x1f64f},
-    {0x1f680, 0x1f6c5},
-    {0x1f6cc, 0x1f6cc},
-    {0x1f6d0, 0x1f6d2},
-    {0x1f6d5, 0x1f6d8},
-    {0x1f6dc, 0x1f6df},
-    {0x1f6eb, 0x1f6ec},
-    {0x1f6f4, 0x1f6fc},
-    {0x1f7e0, 0x1f7eb},
-    {0x1f7f0, 0x1f7f0},
-    {0x1f90c, 0x1f93a},
-    {0x1f93c, 0x1f945},
-    {0x1f947, 0x1f9ff},
-    {0x1fa70, 0x1fa7c},
-    {0x1fa80, 0x1fa8a},
-    {0x1fa8e, 0x1fac6},
-    {0x1fac8, 0x1fac8},
-    {0x1facd, 0x1fadc},
-    {0x1fadf, 0x1faea},
-    {0x1faef, 0x1faf8},
-    {0x20000, 0x2fffd},
-    {0x30000, 0x3fffd},
+    {
+        first = 0x1100,
+        last = 0x115f,
+    },
+    {
+        first = 0x231a,
+        last = 0x231b,
+    },
+    {
+        first = 0x2329,
+        last = 0x232a,
+    },
+    {
+        first = 0x23e9,
+        last = 0x23ec,
+    },
+    {
+        first = 0x23f0,
+        last = 0x23f0,
+    },
+    {
+        first = 0x23f3,
+        last = 0x23f3,
+    },
+    {
+        first = 0x25fd,
+        last = 0x25fe,
+    },
+    {
+        first = 0x2614,
+        last = 0x2615,
+    },
+    {
+        first = 0x2630,
+        last = 0x2637,
+    },
+    {
+        first = 0x2648,
+        last = 0x2653,
+    },
+    {
+        first = 0x267f,
+        last = 0x267f,
+    },
+    {
+        first = 0x268a,
+        last = 0x268f,
+    },
+    {
+        first = 0x2693,
+        last = 0x2693,
+    },
+    {
+        first = 0x26a1,
+        last = 0x26a1,
+    },
+    {
+        first = 0x26aa,
+        last = 0x26ab,
+    },
+    {
+        first = 0x26bd,
+        last = 0x26be,
+    },
+    {
+        first = 0x26c4,
+        last = 0x26c5,
+    },
+    {
+        first = 0x26ce,
+        last = 0x26ce,
+    },
+    {
+        first = 0x26d4,
+        last = 0x26d4,
+    },
+    {
+        first = 0x26ea,
+        last = 0x26ea,
+    },
+    {
+        first = 0x26f2,
+        last = 0x26f3,
+    },
+    {
+        first = 0x26f5,
+        last = 0x26f5,
+    },
+    {
+        first = 0x26fa,
+        last = 0x26fa,
+    },
+    {
+        first = 0x26fd,
+        last = 0x26fd,
+    },
+    {
+        first = 0x2705,
+        last = 0x2705,
+    },
+    {
+        first = 0x270a,
+        last = 0x270b,
+    },
+    {
+        first = 0x2728,
+        last = 0x2728,
+    },
+    {
+        first = 0x274c,
+        last = 0x274c,
+    },
+    {
+        first = 0x274e,
+        last = 0x274e,
+    },
+    {
+        first = 0x2753,
+        last = 0x2755,
+    },
+    {
+        first = 0x2757,
+        last = 0x2757,
+    },
+    {
+        first = 0x2795,
+        last = 0x2797,
+    },
+    {
+        first = 0x27b0,
+        last = 0x27b0,
+    },
+    {
+        first = 0x27bf,
+        last = 0x27bf,
+    },
+    {
+        first = 0x2b1b,
+        last = 0x2b1c,
+    },
+    {
+        first = 0x2b50,
+        last = 0x2b50,
+    },
+    {
+        first = 0x2b55,
+        last = 0x2b55,
+    },
+    {
+        first = 0x2e80,
+        last = 0x2e99,
+    },
+    {
+        first = 0x2e9b,
+        last = 0x2ef3,
+    },
+    {
+        first = 0x2f00,
+        last = 0x2fd5,
+    },
+    {
+        first = 0x2ff0,
+        last = 0x303e,
+    },
+    {
+        first = 0x3041,
+        last = 0x3096,
+    },
+    {
+        first = 0x3099,
+        last = 0x30ff,
+    },
+    {
+        first = 0x3105,
+        last = 0x312f,
+    },
+    {
+        first = 0x3131,
+        last = 0x318e,
+    },
+    {
+        first = 0x3190,
+        last = 0x31e5,
+    },
+    {
+        first = 0x31ef,
+        last = 0x321e,
+    },
+    {
+        first = 0x3220,
+        last = 0x3247,
+    },
+    {
+        first = 0x3250,
+        last = 0xa48c,
+    },
+    {
+        first = 0xa490,
+        last = 0xa4c6,
+    },
+    {
+        first = 0xa960,
+        last = 0xa97c,
+    },
+    {
+        first = 0xac00,
+        last = 0xd7a3,
+    },
+    {
+        first = 0xf900,
+        last = 0xfaff,
+    },
+    {
+        first = 0xfe10,
+        last = 0xfe19,
+    },
+    {
+        first = 0xfe30,
+        last = 0xfe52,
+    },
+    {
+        first = 0xfe54,
+        last = 0xfe66,
+    },
+    {
+        first = 0xfe68,
+        last = 0xfe6b,
+    },
+    {
+        first = 0xff01,
+        last = 0xff60,
+    },
+    {
+        first = 0xffe0,
+        last = 0xffe6,
+    },
+    {
+        first = 0x16fe0,
+        last = 0x16fe4,
+    },
+    {
+        first = 0x16ff0,
+        last = 0x16ff6,
+    },
+    {
+        first = 0x17000,
+        last = 0x18cd5,
+    },
+    {
+        first = 0x18cff,
+        last = 0x18d1e,
+    },
+    {
+        first = 0x18d80,
+        last = 0x18df2,
+    },
+    {
+        first = 0x1aff0,
+        last = 0x1aff3,
+    },
+    {
+        first = 0x1aff5,
+        last = 0x1affb,
+    },
+    {
+        first = 0x1affd,
+        last = 0x1affe,
+    },
+    {
+        first = 0x1b000,
+        last = 0x1b122,
+    },
+    {
+        first = 0x1b132,
+        last = 0x1b132,
+    },
+    {
+        first = 0x1b150,
+        last = 0x1b152,
+    },
+    {
+        first = 0x1b155,
+        last = 0x1b155,
+    },
+    {
+        first = 0x1b164,
+        last = 0x1b167,
+    },
+    {
+        first = 0x1b170,
+        last = 0x1b2fb,
+    },
+    {
+        first = 0x1d300,
+        last = 0x1d356,
+    },
+    {
+        first = 0x1d360,
+        last = 0x1d376,
+    },
+    {
+        first = 0x1f004,
+        last = 0x1f004,
+    },
+    {
+        first = 0x1f0cf,
+        last = 0x1f0cf,
+    },
+    {
+        first = 0x1f18e,
+        last = 0x1f18e,
+    },
+    {
+        first = 0x1f191,
+        last = 0x1f19a,
+    },
+    {
+        first = 0x1f200,
+        last = 0x1f202,
+    },
+    {
+        first = 0x1f210,
+        last = 0x1f23b,
+    },
+    {
+        first = 0x1f240,
+        last = 0x1f248,
+    },
+    {
+        first = 0x1f250,
+        last = 0x1f251,
+    },
+    {
+        first = 0x1f260,
+        last = 0x1f265,
+    },
+    {
+        first = 0x1f300,
+        last = 0x1f320,
+    },
+    {
+        first = 0x1f32d,
+        last = 0x1f335,
+    },
+    {
+        first = 0x1f337,
+        last = 0x1f37c,
+    },
+    {
+        first = 0x1f37e,
+        last = 0x1f393,
+    },
+    {
+        first = 0x1f3a0,
+        last = 0x1f3ca,
+    },
+    {
+        first = 0x1f3cf,
+        last = 0x1f3d3,
+    },
+    {
+        first = 0x1f3e0,
+        last = 0x1f3f0,
+    },
+    {
+        first = 0x1f3f4,
+        last = 0x1f3f4,
+    },
+    {
+        first = 0x1f3f8,
+        last = 0x1f43e,
+    },
+    {
+        first = 0x1f440,
+        last = 0x1f440,
+    },
+    {
+        first = 0x1f442,
+        last = 0x1f4fc,
+    },
+    {
+        first = 0x1f4ff,
+        last = 0x1f53d,
+    },
+    {
+        first = 0x1f54b,
+        last = 0x1f54e,
+    },
+    {
+        first = 0x1f550,
+        last = 0x1f567,
+    },
+    {
+        first = 0x1f57a,
+        last = 0x1f57a,
+    },
+    {
+        first = 0x1f595,
+        last = 0x1f596,
+    },
+    {
+        first = 0x1f5a4,
+        last = 0x1f5a4,
+    },
+    {
+        first = 0x1f5fb,
+        last = 0x1f64f,
+    },
+    {
+        first = 0x1f680,
+        last = 0x1f6c5,
+    },
+    {
+        first = 0x1f6cc,
+        last = 0x1f6cc,
+    },
+    {
+        first = 0x1f6d0,
+        last = 0x1f6d2,
+    },
+    {
+        first = 0x1f6d5,
+        last = 0x1f6d8,
+    },
+    {
+        first = 0x1f6dc,
+        last = 0x1f6df,
+    },
+    {
+        first = 0x1f6eb,
+        last = 0x1f6ec,
+    },
+    {
+        first = 0x1f6f4,
+        last = 0x1f6fc,
+    },
+    {
+        first = 0x1f7e0,
+        last = 0x1f7eb,
+    },
+    {
+        first = 0x1f7f0,
+        last = 0x1f7f0,
+    },
+    {
+        first = 0x1f90c,
+        last = 0x1f93a,
+    },
+    {
+        first = 0x1f93c,
+        last = 0x1f945,
+    },
+    {
+        first = 0x1f947,
+        last = 0x1f9ff,
+    },
+    {
+        first = 0x1fa70,
+        last = 0x1fa7c,
+    },
+    {
+        first = 0x1fa80,
+        last = 0x1fa8a,
+    },
+    {
+        first = 0x1fa8e,
+        last = 0x1fac6,
+    },
+    {
+        first = 0x1fac8,
+        last = 0x1fac8,
+    },
+    {
+        first = 0x1facd,
+        last = 0x1fadc,
+    },
+    {
+        first = 0x1fadf,
+        last = 0x1faea,
+    },
+    {
+        first = 0x1faef,
+        last = 0x1faf8,
+    },
+    {
+        first = 0x20000,
+        last = 0x2fffd,
+    },
+    {
+        first = 0x30000,
+        last = 0x3fffd,
+    },
 }
 
 @(rodata)
 unicode_zero_width_ranges := [?]Unicode_Range{
-    {0x300, 0x36f},
-    {0x483, 0x489},
-    {0x591, 0x5bd},
-    {0x5bf, 0x5bf},
-    {0x5c1, 0x5c2},
-    {0x5c4, 0x5c5},
-    {0x5c7, 0x5c7},
-    {0x610, 0x61a},
-    {0x64b, 0x65f},
-    {0x670, 0x670},
-    {0x6d6, 0x6dc},
-    {0x6df, 0x6e4},
-    {0x6e7, 0x6e8},
-    {0x6ea, 0x6ed},
-    {0x711, 0x711},
-    {0x730, 0x74a},
-    {0x7a6, 0x7b0},
-    {0x7eb, 0x7f3},
-    {0x7fd, 0x7fd},
-    {0x816, 0x819},
-    {0x81b, 0x823},
-    {0x825, 0x827},
-    {0x829, 0x82d},
-    {0x859, 0x85b},
-    {0x897, 0x89f},
-    {0x8ca, 0x8e1},
-    {0x8e3, 0x903},
-    {0x93a, 0x93c},
-    {0x93e, 0x94f},
-    {0x951, 0x957},
-    {0x962, 0x963},
-    {0x981, 0x983},
-    {0x9bc, 0x9bc},
-    {0x9be, 0x9c4},
-    {0x9c7, 0x9c8},
-    {0x9cb, 0x9cd},
-    {0x9d7, 0x9d7},
-    {0x9e2, 0x9e3},
-    {0x9fe, 0x9fe},
-    {0xa01, 0xa03},
-    {0xa3c, 0xa3c},
-    {0xa3e, 0xa42},
-    {0xa47, 0xa48},
-    {0xa4b, 0xa4d},
-    {0xa51, 0xa51},
-    {0xa70, 0xa71},
-    {0xa75, 0xa75},
-    {0xa81, 0xa83},
-    {0xabc, 0xabc},
-    {0xabe, 0xac5},
-    {0xac7, 0xac9},
-    {0xacb, 0xacd},
-    {0xae2, 0xae3},
-    {0xafa, 0xaff},
-    {0xb01, 0xb03},
-    {0xb3c, 0xb3c},
-    {0xb3e, 0xb44},
-    {0xb47, 0xb48},
-    {0xb4b, 0xb4d},
-    {0xb55, 0xb57},
-    {0xb62, 0xb63},
-    {0xb82, 0xb82},
-    {0xbbe, 0xbc2},
-    {0xbc6, 0xbc8},
-    {0xbca, 0xbcd},
-    {0xbd7, 0xbd7},
-    {0xc00, 0xc04},
-    {0xc3c, 0xc3c},
-    {0xc3e, 0xc44},
-    {0xc46, 0xc48},
-    {0xc4a, 0xc4d},
-    {0xc55, 0xc56},
-    {0xc62, 0xc63},
-    {0xc81, 0xc83},
-    {0xcbc, 0xcbc},
-    {0xcbe, 0xcc4},
-    {0xcc6, 0xcc8},
-    {0xcca, 0xccd},
-    {0xcd5, 0xcd6},
-    {0xce2, 0xce3},
-    {0xcf3, 0xcf3},
-    {0xd00, 0xd03},
-    {0xd3b, 0xd3c},
-    {0xd3e, 0xd44},
-    {0xd46, 0xd48},
-    {0xd4a, 0xd4d},
-    {0xd57, 0xd57},
-    {0xd62, 0xd63},
-    {0xd81, 0xd83},
-    {0xdca, 0xdca},
-    {0xdcf, 0xdd4},
-    {0xdd6, 0xdd6},
-    {0xdd8, 0xddf},
-    {0xdf2, 0xdf3},
-    {0xe31, 0xe31},
-    {0xe33, 0xe3a},
-    {0xe47, 0xe4e},
-    {0xeb1, 0xeb1},
-    {0xeb3, 0xebc},
-    {0xec8, 0xece},
-    {0xf18, 0xf19},
-    {0xf35, 0xf35},
-    {0xf37, 0xf37},
-    {0xf39, 0xf39},
-    {0xf3e, 0xf3f},
-    {0xf71, 0xf84},
-    {0xf86, 0xf87},
-    {0xf8d, 0xf97},
-    {0xf99, 0xfbc},
-    {0xfc6, 0xfc6},
-    {0x102d, 0x1037},
-    {0x1039, 0x103e},
-    {0x1056, 0x1059},
-    {0x105e, 0x1060},
-    {0x1071, 0x1074},
-    {0x1082, 0x1082},
-    {0x1084, 0x1086},
-    {0x108d, 0x108d},
-    {0x109d, 0x109d},
-    {0x135d, 0x135f},
-    {0x1712, 0x1715},
-    {0x1732, 0x1734},
-    {0x1752, 0x1753},
-    {0x1772, 0x1773},
-    {0x17b4, 0x17d3},
-    {0x17dd, 0x17dd},
-    {0x180b, 0x180d},
-    {0x180f, 0x180f},
-    {0x1885, 0x1886},
-    {0x18a9, 0x18a9},
-    {0x1920, 0x192b},
-    {0x1930, 0x193b},
-    {0x1a17, 0x1a1b},
-    {0x1a55, 0x1a5e},
-    {0x1a60, 0x1a60},
-    {0x1a62, 0x1a62},
-    {0x1a65, 0x1a7c},
-    {0x1a7f, 0x1a7f},
-    {0x1ab0, 0x1add},
-    {0x1ae0, 0x1aeb},
-    {0x1b00, 0x1b04},
-    {0x1b34, 0x1b44},
-    {0x1b6b, 0x1b73},
-    {0x1b80, 0x1b82},
-    {0x1ba1, 0x1bad},
-    {0x1be6, 0x1bf3},
-    {0x1c24, 0x1c37},
-    {0x1cd0, 0x1cd2},
-    {0x1cd4, 0x1ce8},
-    {0x1ced, 0x1ced},
-    {0x1cf4, 0x1cf4},
-    {0x1cf7, 0x1cf9},
-    {0x1dc0, 0x1dff},
-    {0x200c, 0x200d},
-    {0x20d0, 0x20f0},
-    {0x2cef, 0x2cf1},
-    {0x2d7f, 0x2d7f},
-    {0x2de0, 0x2dff},
-    {0x302a, 0x302f},
-    {0x3099, 0x309a},
-    {0xa66f, 0xa672},
-    {0xa674, 0xa67d},
-    {0xa69e, 0xa69f},
-    {0xa6f0, 0xa6f1},
-    {0xa802, 0xa802},
-    {0xa806, 0xa806},
-    {0xa80b, 0xa80b},
-    {0xa823, 0xa827},
-    {0xa82c, 0xa82c},
-    {0xa880, 0xa881},
-    {0xa8b4, 0xa8c5},
-    {0xa8e0, 0xa8f1},
-    {0xa8ff, 0xa8ff},
-    {0xa926, 0xa92d},
-    {0xa947, 0xa953},
-    {0xa980, 0xa983},
-    {0xa9b3, 0xa9c0},
-    {0xa9e5, 0xa9e5},
-    {0xaa29, 0xaa36},
-    {0xaa43, 0xaa43},
-    {0xaa4c, 0xaa4d},
-    {0xaa7c, 0xaa7c},
-    {0xaab0, 0xaab0},
-    {0xaab2, 0xaab4},
-    {0xaab7, 0xaab8},
-    {0xaabe, 0xaabf},
-    {0xaac1, 0xaac1},
-    {0xaaeb, 0xaaef},
-    {0xaaf5, 0xaaf6},
-    {0xabe3, 0xabea},
-    {0xabec, 0xabed},
-    {0xfb1e, 0xfb1e},
-    {0xfe00, 0xfe0f},
-    {0xfe20, 0xfe2f},
-    {0xff9e, 0xff9f},
-    {0x101fd, 0x101fd},
-    {0x102e0, 0x102e0},
-    {0x10376, 0x1037a},
-    {0x10a01, 0x10a03},
-    {0x10a05, 0x10a06},
-    {0x10a0c, 0x10a0f},
-    {0x10a38, 0x10a3a},
-    {0x10a3f, 0x10a3f},
-    {0x10ae5, 0x10ae6},
-    {0x10d24, 0x10d27},
-    {0x10d69, 0x10d6d},
-    {0x10eab, 0x10eac},
-    {0x10efa, 0x10eff},
-    {0x10f46, 0x10f50},
-    {0x10f82, 0x10f85},
-    {0x11000, 0x11002},
-    {0x11038, 0x11046},
-    {0x11070, 0x11070},
-    {0x11073, 0x11074},
-    {0x1107f, 0x11082},
-    {0x110b0, 0x110ba},
-    {0x110c2, 0x110c2},
-    {0x11100, 0x11102},
-    {0x11127, 0x11134},
-    {0x11145, 0x11146},
-    {0x11173, 0x11173},
-    {0x11180, 0x11182},
-    {0x111b3, 0x111c0},
-    {0x111c9, 0x111cc},
-    {0x111ce, 0x111cf},
-    {0x1122c, 0x11237},
-    {0x1123e, 0x1123e},
-    {0x11241, 0x11241},
-    {0x112df, 0x112ea},
-    {0x11300, 0x11303},
-    {0x1133b, 0x1133c},
-    {0x1133e, 0x11344},
-    {0x11347, 0x11348},
-    {0x1134b, 0x1134d},
-    {0x11357, 0x11357},
-    {0x11362, 0x11363},
-    {0x11366, 0x1136c},
-    {0x11370, 0x11374},
-    {0x113b8, 0x113c0},
-    {0x113c2, 0x113c2},
-    {0x113c5, 0x113c5},
-    {0x113c7, 0x113ca},
-    {0x113cc, 0x113d0},
-    {0x113d2, 0x113d2},
-    {0x113e1, 0x113e2},
-    {0x11435, 0x11446},
-    {0x1145e, 0x1145e},
-    {0x114b0, 0x114c3},
-    {0x115af, 0x115b5},
-    {0x115b8, 0x115c0},
-    {0x115dc, 0x115dd},
-    {0x11630, 0x11640},
-    {0x116ab, 0x116b7},
-    {0x1171d, 0x1171f},
-    {0x11722, 0x1172b},
-    {0x1182c, 0x1183a},
-    {0x11930, 0x11935},
-    {0x11937, 0x11938},
-    {0x1193b, 0x1193e},
-    {0x11940, 0x11940},
-    {0x11942, 0x11943},
-    {0x119d1, 0x119d7},
-    {0x119da, 0x119e0},
-    {0x119e4, 0x119e4},
-    {0x11a01, 0x11a0a},
-    {0x11a33, 0x11a39},
-    {0x11a3b, 0x11a3e},
-    {0x11a47, 0x11a47},
-    {0x11a51, 0x11a5b},
-    {0x11a8a, 0x11a99},
-    {0x11b60, 0x11b67},
-    {0x11c2f, 0x11c36},
-    {0x11c38, 0x11c3f},
-    {0x11c92, 0x11ca7},
-    {0x11ca9, 0x11cb6},
-    {0x11d31, 0x11d36},
-    {0x11d3a, 0x11d3a},
-    {0x11d3c, 0x11d3d},
-    {0x11d3f, 0x11d45},
-    {0x11d47, 0x11d47},
-    {0x11d8a, 0x11d8e},
-    {0x11d90, 0x11d91},
-    {0x11d93, 0x11d97},
-    {0x11ef3, 0x11ef6},
-    {0x11f00, 0x11f01},
-    {0x11f03, 0x11f03},
-    {0x11f34, 0x11f3a},
-    {0x11f3e, 0x11f42},
-    {0x11f5a, 0x11f5a},
-    {0x13440, 0x13440},
-    {0x13447, 0x13455},
-    {0x1611e, 0x1612f},
-    {0x16af0, 0x16af4},
-    {0x16b30, 0x16b36},
-    {0x16f4f, 0x16f4f},
-    {0x16f51, 0x16f87},
-    {0x16f8f, 0x16f92},
-    {0x16fe4, 0x16fe4},
-    {0x16ff0, 0x16ff1},
-    {0x1bc9d, 0x1bc9e},
-    {0x1cf00, 0x1cf2d},
-    {0x1cf30, 0x1cf46},
-    {0x1d165, 0x1d169},
-    {0x1d16d, 0x1d172},
-    {0x1d17b, 0x1d182},
-    {0x1d185, 0x1d18b},
-    {0x1d1aa, 0x1d1ad},
-    {0x1d242, 0x1d244},
-    {0x1da00, 0x1da36},
-    {0x1da3b, 0x1da6c},
-    {0x1da75, 0x1da75},
-    {0x1da84, 0x1da84},
-    {0x1da9b, 0x1da9f},
-    {0x1daa1, 0x1daaf},
-    {0x1e000, 0x1e006},
-    {0x1e008, 0x1e018},
-    {0x1e01b, 0x1e021},
-    {0x1e023, 0x1e024},
-    {0x1e026, 0x1e02a},
-    {0x1e08f, 0x1e08f},
-    {0x1e130, 0x1e136},
-    {0x1e2ae, 0x1e2ae},
-    {0x1e2ec, 0x1e2ef},
-    {0x1e4ec, 0x1e4ef},
-    {0x1e5ee, 0x1e5ef},
-    {0x1e6e3, 0x1e6e3},
-    {0x1e6e6, 0x1e6e6},
-    {0x1e6ee, 0x1e6ef},
-    {0x1e6f5, 0x1e6f5},
-    {0x1e8d0, 0x1e8d6},
-    {0x1e944, 0x1e94a},
-    {0x1f3fb, 0x1f3ff},
-    {0xe0020, 0xe007f},
-    {0xe0100, 0xe01ef},
+    {
+        first = 0x300,
+        last = 0x36f,
+    },
+    {
+        first = 0x483,
+        last = 0x489,
+    },
+    {
+        first = 0x591,
+        last = 0x5bd,
+    },
+    {
+        first = 0x5bf,
+        last = 0x5bf,
+    },
+    {
+        first = 0x5c1,
+        last = 0x5c2,
+    },
+    {
+        first = 0x5c4,
+        last = 0x5c5,
+    },
+    {
+        first = 0x5c7,
+        last = 0x5c7,
+    },
+    {
+        first = 0x610,
+        last = 0x61a,
+    },
+    {
+        first = 0x64b,
+        last = 0x65f,
+    },
+    {
+        first = 0x670,
+        last = 0x670,
+    },
+    {
+        first = 0x6d6,
+        last = 0x6dc,
+    },
+    {
+        first = 0x6df,
+        last = 0x6e4,
+    },
+    {
+        first = 0x6e7,
+        last = 0x6e8,
+    },
+    {
+        first = 0x6ea,
+        last = 0x6ed,
+    },
+    {
+        first = 0x711,
+        last = 0x711,
+    },
+    {
+        first = 0x730,
+        last = 0x74a,
+    },
+    {
+        first = 0x7a6,
+        last = 0x7b0,
+    },
+    {
+        first = 0x7eb,
+        last = 0x7f3,
+    },
+    {
+        first = 0x7fd,
+        last = 0x7fd,
+    },
+    {
+        first = 0x816,
+        last = 0x819,
+    },
+    {
+        first = 0x81b,
+        last = 0x823,
+    },
+    {
+        first = 0x825,
+        last = 0x827,
+    },
+    {
+        first = 0x829,
+        last = 0x82d,
+    },
+    {
+        first = 0x859,
+        last = 0x85b,
+    },
+    {
+        first = 0x897,
+        last = 0x89f,
+    },
+    {
+        first = 0x8ca,
+        last = 0x8e1,
+    },
+    {
+        first = 0x8e3,
+        last = 0x903,
+    },
+    {
+        first = 0x93a,
+        last = 0x93c,
+    },
+    {
+        first = 0x93e,
+        last = 0x94f,
+    },
+    {
+        first = 0x951,
+        last = 0x957,
+    },
+    {
+        first = 0x962,
+        last = 0x963,
+    },
+    {
+        first = 0x981,
+        last = 0x983,
+    },
+    {
+        first = 0x9bc,
+        last = 0x9bc,
+    },
+    {
+        first = 0x9be,
+        last = 0x9c4,
+    },
+    {
+        first = 0x9c7,
+        last = 0x9c8,
+    },
+    {
+        first = 0x9cb,
+        last = 0x9cd,
+    },
+    {
+        first = 0x9d7,
+        last = 0x9d7,
+    },
+    {
+        first = 0x9e2,
+        last = 0x9e3,
+    },
+    {
+        first = 0x9fe,
+        last = 0x9fe,
+    },
+    {
+        first = 0xa01,
+        last = 0xa03,
+    },
+    {
+        first = 0xa3c,
+        last = 0xa3c,
+    },
+    {
+        first = 0xa3e,
+        last = 0xa42,
+    },
+    {
+        first = 0xa47,
+        last = 0xa48,
+    },
+    {
+        first = 0xa4b,
+        last = 0xa4d,
+    },
+    {
+        first = 0xa51,
+        last = 0xa51,
+    },
+    {
+        first = 0xa70,
+        last = 0xa71,
+    },
+    {
+        first = 0xa75,
+        last = 0xa75,
+    },
+    {
+        first = 0xa81,
+        last = 0xa83,
+    },
+    {
+        first = 0xabc,
+        last = 0xabc,
+    },
+    {
+        first = 0xabe,
+        last = 0xac5,
+    },
+    {
+        first = 0xac7,
+        last = 0xac9,
+    },
+    {
+        first = 0xacb,
+        last = 0xacd,
+    },
+    {
+        first = 0xae2,
+        last = 0xae3,
+    },
+    {
+        first = 0xafa,
+        last = 0xaff,
+    },
+    {
+        first = 0xb01,
+        last = 0xb03,
+    },
+    {
+        first = 0xb3c,
+        last = 0xb3c,
+    },
+    {
+        first = 0xb3e,
+        last = 0xb44,
+    },
+    {
+        first = 0xb47,
+        last = 0xb48,
+    },
+    {
+        first = 0xb4b,
+        last = 0xb4d,
+    },
+    {
+        first = 0xb55,
+        last = 0xb57,
+    },
+    {
+        first = 0xb62,
+        last = 0xb63,
+    },
+    {
+        first = 0xb82,
+        last = 0xb82,
+    },
+    {
+        first = 0xbbe,
+        last = 0xbc2,
+    },
+    {
+        first = 0xbc6,
+        last = 0xbc8,
+    },
+    {
+        first = 0xbca,
+        last = 0xbcd,
+    },
+    {
+        first = 0xbd7,
+        last = 0xbd7,
+    },
+    {
+        first = 0xc00,
+        last = 0xc04,
+    },
+    {
+        first = 0xc3c,
+        last = 0xc3c,
+    },
+    {
+        first = 0xc3e,
+        last = 0xc44,
+    },
+    {
+        first = 0xc46,
+        last = 0xc48,
+    },
+    {
+        first = 0xc4a,
+        last = 0xc4d,
+    },
+    {
+        first = 0xc55,
+        last = 0xc56,
+    },
+    {
+        first = 0xc62,
+        last = 0xc63,
+    },
+    {
+        first = 0xc81,
+        last = 0xc83,
+    },
+    {
+        first = 0xcbc,
+        last = 0xcbc,
+    },
+    {
+        first = 0xcbe,
+        last = 0xcc4,
+    },
+    {
+        first = 0xcc6,
+        last = 0xcc8,
+    },
+    {
+        first = 0xcca,
+        last = 0xccd,
+    },
+    {
+        first = 0xcd5,
+        last = 0xcd6,
+    },
+    {
+        first = 0xce2,
+        last = 0xce3,
+    },
+    {
+        first = 0xcf3,
+        last = 0xcf3,
+    },
+    {
+        first = 0xd00,
+        last = 0xd03,
+    },
+    {
+        first = 0xd3b,
+        last = 0xd3c,
+    },
+    {
+        first = 0xd3e,
+        last = 0xd44,
+    },
+    {
+        first = 0xd46,
+        last = 0xd48,
+    },
+    {
+        first = 0xd4a,
+        last = 0xd4d,
+    },
+    {
+        first = 0xd57,
+        last = 0xd57,
+    },
+    {
+        first = 0xd62,
+        last = 0xd63,
+    },
+    {
+        first = 0xd81,
+        last = 0xd83,
+    },
+    {
+        first = 0xdca,
+        last = 0xdca,
+    },
+    {
+        first = 0xdcf,
+        last = 0xdd4,
+    },
+    {
+        first = 0xdd6,
+        last = 0xdd6,
+    },
+    {
+        first = 0xdd8,
+        last = 0xddf,
+    },
+    {
+        first = 0xdf2,
+        last = 0xdf3,
+    },
+    {
+        first = 0xe31,
+        last = 0xe31,
+    },
+    {
+        first = 0xe33,
+        last = 0xe3a,
+    },
+    {
+        first = 0xe47,
+        last = 0xe4e,
+    },
+    {
+        first = 0xeb1,
+        last = 0xeb1,
+    },
+    {
+        first = 0xeb3,
+        last = 0xebc,
+    },
+    {
+        first = 0xec8,
+        last = 0xece,
+    },
+    {
+        first = 0xf18,
+        last = 0xf19,
+    },
+    {
+        first = 0xf35,
+        last = 0xf35,
+    },
+    {
+        first = 0xf37,
+        last = 0xf37,
+    },
+    {
+        first = 0xf39,
+        last = 0xf39,
+    },
+    {
+        first = 0xf3e,
+        last = 0xf3f,
+    },
+    {
+        first = 0xf71,
+        last = 0xf84,
+    },
+    {
+        first = 0xf86,
+        last = 0xf87,
+    },
+    {
+        first = 0xf8d,
+        last = 0xf97,
+    },
+    {
+        first = 0xf99,
+        last = 0xfbc,
+    },
+    {
+        first = 0xfc6,
+        last = 0xfc6,
+    },
+    {
+        first = 0x102d,
+        last = 0x1037,
+    },
+    {
+        first = 0x1039,
+        last = 0x103e,
+    },
+    {
+        first = 0x1056,
+        last = 0x1059,
+    },
+    {
+        first = 0x105e,
+        last = 0x1060,
+    },
+    {
+        first = 0x1071,
+        last = 0x1074,
+    },
+    {
+        first = 0x1082,
+        last = 0x1082,
+    },
+    {
+        first = 0x1084,
+        last = 0x1086,
+    },
+    {
+        first = 0x108d,
+        last = 0x108d,
+    },
+    {
+        first = 0x109d,
+        last = 0x109d,
+    },
+    {
+        first = 0x135d,
+        last = 0x135f,
+    },
+    {
+        first = 0x1712,
+        last = 0x1715,
+    },
+    {
+        first = 0x1732,
+        last = 0x1734,
+    },
+    {
+        first = 0x1752,
+        last = 0x1753,
+    },
+    {
+        first = 0x1772,
+        last = 0x1773,
+    },
+    {
+        first = 0x17b4,
+        last = 0x17d3,
+    },
+    {
+        first = 0x17dd,
+        last = 0x17dd,
+    },
+    {
+        first = 0x180b,
+        last = 0x180d,
+    },
+    {
+        first = 0x180f,
+        last = 0x180f,
+    },
+    {
+        first = 0x1885,
+        last = 0x1886,
+    },
+    {
+        first = 0x18a9,
+        last = 0x18a9,
+    },
+    {
+        first = 0x1920,
+        last = 0x192b,
+    },
+    {
+        first = 0x1930,
+        last = 0x193b,
+    },
+    {
+        first = 0x1a17,
+        last = 0x1a1b,
+    },
+    {
+        first = 0x1a55,
+        last = 0x1a5e,
+    },
+    {
+        first = 0x1a60,
+        last = 0x1a60,
+    },
+    {
+        first = 0x1a62,
+        last = 0x1a62,
+    },
+    {
+        first = 0x1a65,
+        last = 0x1a7c,
+    },
+    {
+        first = 0x1a7f,
+        last = 0x1a7f,
+    },
+    {
+        first = 0x1ab0,
+        last = 0x1add,
+    },
+    {
+        first = 0x1ae0,
+        last = 0x1aeb,
+    },
+    {
+        first = 0x1b00,
+        last = 0x1b04,
+    },
+    {
+        first = 0x1b34,
+        last = 0x1b44,
+    },
+    {
+        first = 0x1b6b,
+        last = 0x1b73,
+    },
+    {
+        first = 0x1b80,
+        last = 0x1b82,
+    },
+    {
+        first = 0x1ba1,
+        last = 0x1bad,
+    },
+    {
+        first = 0x1be6,
+        last = 0x1bf3,
+    },
+    {
+        first = 0x1c24,
+        last = 0x1c37,
+    },
+    {
+        first = 0x1cd0,
+        last = 0x1cd2,
+    },
+    {
+        first = 0x1cd4,
+        last = 0x1ce8,
+    },
+    {
+        first = 0x1ced,
+        last = 0x1ced,
+    },
+    {
+        first = 0x1cf4,
+        last = 0x1cf4,
+    },
+    {
+        first = 0x1cf7,
+        last = 0x1cf9,
+    },
+    {
+        first = 0x1dc0,
+        last = 0x1dff,
+    },
+    {
+        first = 0x200c,
+        last = 0x200d,
+    },
+    {
+        first = 0x20d0,
+        last = 0x20f0,
+    },
+    {
+        first = 0x2cef,
+        last = 0x2cf1,
+    },
+    {
+        first = 0x2d7f,
+        last = 0x2d7f,
+    },
+    {
+        first = 0x2de0,
+        last = 0x2dff,
+    },
+    {
+        first = 0x302a,
+        last = 0x302f,
+    },
+    {
+        first = 0x3099,
+        last = 0x309a,
+    },
+    {
+        first = 0xa66f,
+        last = 0xa672,
+    },
+    {
+        first = 0xa674,
+        last = 0xa67d,
+    },
+    {
+        first = 0xa69e,
+        last = 0xa69f,
+    },
+    {
+        first = 0xa6f0,
+        last = 0xa6f1,
+    },
+    {
+        first = 0xa802,
+        last = 0xa802,
+    },
+    {
+        first = 0xa806,
+        last = 0xa806,
+    },
+    {
+        first = 0xa80b,
+        last = 0xa80b,
+    },
+    {
+        first = 0xa823,
+        last = 0xa827,
+    },
+    {
+        first = 0xa82c,
+        last = 0xa82c,
+    },
+    {
+        first = 0xa880,
+        last = 0xa881,
+    },
+    {
+        first = 0xa8b4,
+        last = 0xa8c5,
+    },
+    {
+        first = 0xa8e0,
+        last = 0xa8f1,
+    },
+    {
+        first = 0xa8ff,
+        last = 0xa8ff,
+    },
+    {
+        first = 0xa926,
+        last = 0xa92d,
+    },
+    {
+        first = 0xa947,
+        last = 0xa953,
+    },
+    {
+        first = 0xa980,
+        last = 0xa983,
+    },
+    {
+        first = 0xa9b3,
+        last = 0xa9c0,
+    },
+    {
+        first = 0xa9e5,
+        last = 0xa9e5,
+    },
+    {
+        first = 0xaa29,
+        last = 0xaa36,
+    },
+    {
+        first = 0xaa43,
+        last = 0xaa43,
+    },
+    {
+        first = 0xaa4c,
+        last = 0xaa4d,
+    },
+    {
+        first = 0xaa7c,
+        last = 0xaa7c,
+    },
+    {
+        first = 0xaab0,
+        last = 0xaab0,
+    },
+    {
+        first = 0xaab2,
+        last = 0xaab4,
+    },
+    {
+        first = 0xaab7,
+        last = 0xaab8,
+    },
+    {
+        first = 0xaabe,
+        last = 0xaabf,
+    },
+    {
+        first = 0xaac1,
+        last = 0xaac1,
+    },
+    {
+        first = 0xaaeb,
+        last = 0xaaef,
+    },
+    {
+        first = 0xaaf5,
+        last = 0xaaf6,
+    },
+    {
+        first = 0xabe3,
+        last = 0xabea,
+    },
+    {
+        first = 0xabec,
+        last = 0xabed,
+    },
+    {
+        first = 0xfb1e,
+        last = 0xfb1e,
+    },
+    {
+        first = 0xfe00,
+        last = 0xfe0f,
+    },
+    {
+        first = 0xfe20,
+        last = 0xfe2f,
+    },
+    {
+        first = 0xff9e,
+        last = 0xff9f,
+    },
+    {
+        first = 0x101fd,
+        last = 0x101fd,
+    },
+    {
+        first = 0x102e0,
+        last = 0x102e0,
+    },
+    {
+        first = 0x10376,
+        last = 0x1037a,
+    },
+    {
+        first = 0x10a01,
+        last = 0x10a03,
+    },
+    {
+        first = 0x10a05,
+        last = 0x10a06,
+    },
+    {
+        first = 0x10a0c,
+        last = 0x10a0f,
+    },
+    {
+        first = 0x10a38,
+        last = 0x10a3a,
+    },
+    {
+        first = 0x10a3f,
+        last = 0x10a3f,
+    },
+    {
+        first = 0x10ae5,
+        last = 0x10ae6,
+    },
+    {
+        first = 0x10d24,
+        last = 0x10d27,
+    },
+    {
+        first = 0x10d69,
+        last = 0x10d6d,
+    },
+    {
+        first = 0x10eab,
+        last = 0x10eac,
+    },
+    {
+        first = 0x10efa,
+        last = 0x10eff,
+    },
+    {
+        first = 0x10f46,
+        last = 0x10f50,
+    },
+    {
+        first = 0x10f82,
+        last = 0x10f85,
+    },
+    {
+        first = 0x11000,
+        last = 0x11002,
+    },
+    {
+        first = 0x11038,
+        last = 0x11046,
+    },
+    {
+        first = 0x11070,
+        last = 0x11070,
+    },
+    {
+        first = 0x11073,
+        last = 0x11074,
+    },
+    {
+        first = 0x1107f,
+        last = 0x11082,
+    },
+    {
+        first = 0x110b0,
+        last = 0x110ba,
+    },
+    {
+        first = 0x110c2,
+        last = 0x110c2,
+    },
+    {
+        first = 0x11100,
+        last = 0x11102,
+    },
+    {
+        first = 0x11127,
+        last = 0x11134,
+    },
+    {
+        first = 0x11145,
+        last = 0x11146,
+    },
+    {
+        first = 0x11173,
+        last = 0x11173,
+    },
+    {
+        first = 0x11180,
+        last = 0x11182,
+    },
+    {
+        first = 0x111b3,
+        last = 0x111c0,
+    },
+    {
+        first = 0x111c9,
+        last = 0x111cc,
+    },
+    {
+        first = 0x111ce,
+        last = 0x111cf,
+    },
+    {
+        first = 0x1122c,
+        last = 0x11237,
+    },
+    {
+        first = 0x1123e,
+        last = 0x1123e,
+    },
+    {
+        first = 0x11241,
+        last = 0x11241,
+    },
+    {
+        first = 0x112df,
+        last = 0x112ea,
+    },
+    {
+        first = 0x11300,
+        last = 0x11303,
+    },
+    {
+        first = 0x1133b,
+        last = 0x1133c,
+    },
+    {
+        first = 0x1133e,
+        last = 0x11344,
+    },
+    {
+        first = 0x11347,
+        last = 0x11348,
+    },
+    {
+        first = 0x1134b,
+        last = 0x1134d,
+    },
+    {
+        first = 0x11357,
+        last = 0x11357,
+    },
+    {
+        first = 0x11362,
+        last = 0x11363,
+    },
+    {
+        first = 0x11366,
+        last = 0x1136c,
+    },
+    {
+        first = 0x11370,
+        last = 0x11374,
+    },
+    {
+        first = 0x113b8,
+        last = 0x113c0,
+    },
+    {
+        first = 0x113c2,
+        last = 0x113c2,
+    },
+    {
+        first = 0x113c5,
+        last = 0x113c5,
+    },
+    {
+        first = 0x113c7,
+        last = 0x113ca,
+    },
+    {
+        first = 0x113cc,
+        last = 0x113d0,
+    },
+    {
+        first = 0x113d2,
+        last = 0x113d2,
+    },
+    {
+        first = 0x113e1,
+        last = 0x113e2,
+    },
+    {
+        first = 0x11435,
+        last = 0x11446,
+    },
+    {
+        first = 0x1145e,
+        last = 0x1145e,
+    },
+    {
+        first = 0x114b0,
+        last = 0x114c3,
+    },
+    {
+        first = 0x115af,
+        last = 0x115b5,
+    },
+    {
+        first = 0x115b8,
+        last = 0x115c0,
+    },
+    {
+        first = 0x115dc,
+        last = 0x115dd,
+    },
+    {
+        first = 0x11630,
+        last = 0x11640,
+    },
+    {
+        first = 0x116ab,
+        last = 0x116b7,
+    },
+    {
+        first = 0x1171d,
+        last = 0x1171f,
+    },
+    {
+        first = 0x11722,
+        last = 0x1172b,
+    },
+    {
+        first = 0x1182c,
+        last = 0x1183a,
+    },
+    {
+        first = 0x11930,
+        last = 0x11935,
+    },
+    {
+        first = 0x11937,
+        last = 0x11938,
+    },
+    {
+        first = 0x1193b,
+        last = 0x1193e,
+    },
+    {
+        first = 0x11940,
+        last = 0x11940,
+    },
+    {
+        first = 0x11942,
+        last = 0x11943,
+    },
+    {
+        first = 0x119d1,
+        last = 0x119d7,
+    },
+    {
+        first = 0x119da,
+        last = 0x119e0,
+    },
+    {
+        first = 0x119e4,
+        last = 0x119e4,
+    },
+    {
+        first = 0x11a01,
+        last = 0x11a0a,
+    },
+    {
+        first = 0x11a33,
+        last = 0x11a39,
+    },
+    {
+        first = 0x11a3b,
+        last = 0x11a3e,
+    },
+    {
+        first = 0x11a47,
+        last = 0x11a47,
+    },
+    {
+        first = 0x11a51,
+        last = 0x11a5b,
+    },
+    {
+        first = 0x11a8a,
+        last = 0x11a99,
+    },
+    {
+        first = 0x11b60,
+        last = 0x11b67,
+    },
+    {
+        first = 0x11c2f,
+        last = 0x11c36,
+    },
+    {
+        first = 0x11c38,
+        last = 0x11c3f,
+    },
+    {
+        first = 0x11c92,
+        last = 0x11ca7,
+    },
+    {
+        first = 0x11ca9,
+        last = 0x11cb6,
+    },
+    {
+        first = 0x11d31,
+        last = 0x11d36,
+    },
+    {
+        first = 0x11d3a,
+        last = 0x11d3a,
+    },
+    {
+        first = 0x11d3c,
+        last = 0x11d3d,
+    },
+    {
+        first = 0x11d3f,
+        last = 0x11d45,
+    },
+    {
+        first = 0x11d47,
+        last = 0x11d47,
+    },
+    {
+        first = 0x11d8a,
+        last = 0x11d8e,
+    },
+    {
+        first = 0x11d90,
+        last = 0x11d91,
+    },
+    {
+        first = 0x11d93,
+        last = 0x11d97,
+    },
+    {
+        first = 0x11ef3,
+        last = 0x11ef6,
+    },
+    {
+        first = 0x11f00,
+        last = 0x11f01,
+    },
+    {
+        first = 0x11f03,
+        last = 0x11f03,
+    },
+    {
+        first = 0x11f34,
+        last = 0x11f3a,
+    },
+    {
+        first = 0x11f3e,
+        last = 0x11f42,
+    },
+    {
+        first = 0x11f5a,
+        last = 0x11f5a,
+    },
+    {
+        first = 0x13440,
+        last = 0x13440,
+    },
+    {
+        first = 0x13447,
+        last = 0x13455,
+    },
+    {
+        first = 0x1611e,
+        last = 0x1612f,
+    },
+    {
+        first = 0x16af0,
+        last = 0x16af4,
+    },
+    {
+        first = 0x16b30,
+        last = 0x16b36,
+    },
+    {
+        first = 0x16f4f,
+        last = 0x16f4f,
+    },
+    {
+        first = 0x16f51,
+        last = 0x16f87,
+    },
+    {
+        first = 0x16f8f,
+        last = 0x16f92,
+    },
+    {
+        first = 0x16fe4,
+        last = 0x16fe4,
+    },
+    {
+        first = 0x16ff0,
+        last = 0x16ff1,
+    },
+    {
+        first = 0x1bc9d,
+        last = 0x1bc9e,
+    },
+    {
+        first = 0x1cf00,
+        last = 0x1cf2d,
+    },
+    {
+        first = 0x1cf30,
+        last = 0x1cf46,
+    },
+    {
+        first = 0x1d165,
+        last = 0x1d169,
+    },
+    {
+        first = 0x1d16d,
+        last = 0x1d172,
+    },
+    {
+        first = 0x1d17b,
+        last = 0x1d182,
+    },
+    {
+        first = 0x1d185,
+        last = 0x1d18b,
+    },
+    {
+        first = 0x1d1aa,
+        last = 0x1d1ad,
+    },
+    {
+        first = 0x1d242,
+        last = 0x1d244,
+    },
+    {
+        first = 0x1da00,
+        last = 0x1da36,
+    },
+    {
+        first = 0x1da3b,
+        last = 0x1da6c,
+    },
+    {
+        first = 0x1da75,
+        last = 0x1da75,
+    },
+    {
+        first = 0x1da84,
+        last = 0x1da84,
+    },
+    {
+        first = 0x1da9b,
+        last = 0x1da9f,
+    },
+    {
+        first = 0x1daa1,
+        last = 0x1daaf,
+    },
+    {
+        first = 0x1e000,
+        last = 0x1e006,
+    },
+    {
+        first = 0x1e008,
+        last = 0x1e018,
+    },
+    {
+        first = 0x1e01b,
+        last = 0x1e021,
+    },
+    {
+        first = 0x1e023,
+        last = 0x1e024,
+    },
+    {
+        first = 0x1e026,
+        last = 0x1e02a,
+    },
+    {
+        first = 0x1e08f,
+        last = 0x1e08f,
+    },
+    {
+        first = 0x1e130,
+        last = 0x1e136,
+    },
+    {
+        first = 0x1e2ae,
+        last = 0x1e2ae,
+    },
+    {
+        first = 0x1e2ec,
+        last = 0x1e2ef,
+    },
+    {
+        first = 0x1e4ec,
+        last = 0x1e4ef,
+    },
+    {
+        first = 0x1e5ee,
+        last = 0x1e5ef,
+    },
+    {
+        first = 0x1e6e3,
+        last = 0x1e6e3,
+    },
+    {
+        first = 0x1e6e6,
+        last = 0x1e6e6,
+    },
+    {
+        first = 0x1e6ee,
+        last = 0x1e6ef,
+    },
+    {
+        first = 0x1e6f5,
+        last = 0x1e6f5,
+    },
+    {
+        first = 0x1e8d0,
+        last = 0x1e8d6,
+    },
+    {
+        first = 0x1e944,
+        last = 0x1e94a,
+    },
+    {
+        first = 0x1f3fb,
+        last = 0x1f3ff,
+    },
+    {
+        first = 0xe0020,
+        last = 0xe007f,
+    },
+    {
+        first = 0xe0100,
+        last = 0xe01ef,
+    },
 }
 
 // Report whether one scalar has the generated Unicode property.

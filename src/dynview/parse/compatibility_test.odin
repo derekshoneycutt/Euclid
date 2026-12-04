@@ -12,22 +12,41 @@ Tex_Math_Plain_Test_Case :: struct {
 @(test)
 tex_parse_math_matches_remaining_success_fixtures :: proc(t: ^testing.T) {
     cases := [?]Tex_Math_Plain_Test_Case{
-        {"\\oint_C f+\\iint_D g+\\coprod_i A_i+\\bigcup_i S_i",
-            "∮_{C}f+∬_{D}g+∐_{i}{A}_{i}+⋃_{i}{S}_{i}"},
-        {"\\sqrt[n]{x+1}", "\\sqrt[n]{x+1}"},
-        {"\\left(\\frac{a}{b}\\right)", "\\left({a}/{b}\\right)"},
-        {"\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}",
-            "\\left[\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right]"},
-        {"\\begin{Bmatrix}a&b\\\\c&d\\end{Bmatrix}+" +
-            "\\begin{Vmatrix}1&0\\\\0&1\\end{Vmatrix}",
-            "\\left\\{\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right\\}+" +
-            "\\left\\|\\begin{matrix}1&0\\\\0&1\\end{matrix}\\right\\|"},
-        {"\\overline{AB}+\\underline{CD}",
-            "\\overline{AB}+\\underline{CD}"},
-        {"\\frac{1}{1+\\frac{1}{x^2}}", "{1}/{1+{1}/{{x}^{2}}}"},
-        {"\\begin{array}{||c|c||}\\hline a&b\\\\[1.5em]c&d" +
-            "\\\\[-2pt]\\hline\\hline\\end{array}",
-            "\\begin{array}{||c|c||}a&b\\\\c&d\\end{array}"},
+        {
+            source = "\\oint_C f+\\iint_D g+\\coprod_i A_i+\\bigcup_i S_i",
+            expected = "∮_{C}f+∬_{D}g+∐_{i}{A}_{i}+⋃_{i}{S}_{i}",
+        },
+        {
+            source = "\\sqrt[n]{x+1}",
+            expected = "\\sqrt[n]{x+1}",
+        },
+        {
+            source = "\\left(\\frac{a}{b}\\right)",
+            expected = "\\left({a}/{b}\\right)",
+        },
+        {
+            source = "\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}",
+            expected = "\\left[\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right]",
+        },
+        {
+            source = "\\begin{Bmatrix}a&b\\\\c&d\\end{Bmatrix}+" +
+                "\\begin{Vmatrix}1&0\\\\0&1\\end{Vmatrix}",
+            expected = "\\left\\{\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right\\}+" +
+                "\\left\\|\\begin{matrix}1&0\\\\0&1\\end{matrix}\\right\\|",
+        },
+        {
+            source = "\\overline{AB}+\\underline{CD}",
+            expected = "\\overline{AB}+\\underline{CD}",
+        },
+        {
+            source = "\\frac{1}{1+\\frac{1}{x^2}}",
+            expected = "{1}/{1+{1}/{{x}^{2}}}",
+        },
+        {
+            source = "\\begin{array}{||c|c||}\\hline a&b\\\\[1.5em]c&d" +
+                "\\\\[-2pt]\\hline\\hline\\end{array}",
+            expected = "\\begin{array}{||c|c||}a&b\\\\c&d\\end{array}",
+        },
     }
     output := tex_math_test_output()
     defer free(output)
@@ -44,11 +63,26 @@ tex_parse_math_matches_remaining_success_fixtures :: proc(t: ^testing.T) {
 @(test)
 tex_parse_math_matches_recoverable_fixtures :: proc(t: ^testing.T) {
     cases := [?]Tex_Math_Plain_Test_Case{
-        {"\\unsupported{readable}", "\\unsupportedreadable"},
-        {"\\frac{a}", "{a}/{}"},
-        {"\\begin{matrix}a&b\\\\c\\end{matrix}", "\\begin"},
-        {"x^{", "x"},
-        {"\\left(x", "\\left(x\\right."},
+        {
+            source = "\\unsupported{readable}",
+            expected = "\\unsupportedreadable",
+        },
+        {
+            source = "\\frac{a}",
+            expected = "{a}/{}",
+        },
+        {
+            source = "\\begin{matrix}a&b\\\\c\\end{matrix}",
+            expected = "\\begin",
+        },
+        {
+            source = "x^{",
+            expected = "x",
+        },
+        {
+            source = "\\left(x",
+            expected = "\\left(x\\right.",
+        },
     }
     output := tex_math_test_output()
     defer free(output)

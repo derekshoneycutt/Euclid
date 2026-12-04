@@ -1311,8 +1311,13 @@ emit_shape_world_arc_burst :: proc(
         return
     }
     emission: Circle_Dust_Emission = {
-        center, arc.radius, arc.start_theta, arc.sweep_theta, ctx.color,
-        1}
+        center = center,
+        radius = arc.radius,
+        start_theta = arc.start_theta,
+        sweep_theta = arc.sweep_theta,
+        color = ctx.color,
+        orientation = 1,
+    }
     pose, has_pose := shapemodel.shape_component_get(
         &ctx.world.orientations, &ctx.world.registry, entity)
     if has_pose {

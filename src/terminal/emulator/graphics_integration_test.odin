@@ -749,6 +749,21 @@ graphics_test_kitty_animation_mutations :: proc(t: ^testing.T) {
     testing.expect(t, composition_refresh_present)
 }
 
+// Verify the chunked upload acknowledges and appends the frame on completion.
+graphics_test_kitty_append_chunked_frame :: proc(
+    t: ^testing.T, targets: Graphics_Test_Targets,
+    producer: Terminal_Producer, id: termattachment.Attachment_Id) {
+    testing.expect(t, interpreter_write(targets.interpreter,
+        "\e_Ga=f,f=32,s=1,v=1,i=7,m=1;AP8A\e\\", producer))
+    _, partial_response_present :=
+        gfxprotocol.graphics_parser_take_kitty_response(targets.graphics)
+    testing.expect(t, !partial_response_present)
+    graphics_test_write_kitty_status(t, targets, "\e_Gm=0;/w==\e\\", producer, .Ok)
+    chunked, chunked_found := termattachment.animation_view(targets.store, id)
+    testing.expect(t, chunked_found)
+    testing.expect_value(t, chunked.timeline.frame_count, 2)
+}
+
 // Verify Kitty controls, deletion, and continuation chunks retain ordered effects.
 @(test)
 graphics_test_kitty_animation_control_delete_chunk :: proc(t: ^testing.T) {
@@ -757,10 +772,15 @@ graphics_test_kitty_animation_control_delete_chunk :: proc(t: ^testing.T) {
     title: Terminal_Title_State
     grid: termgrid.Grid
     interpreter: Interpreter
-    producer, id := graphics_test_kitty_animation_setup(
-        t, {&store, &graphics, &title, &grid, &interpreter})
+    targets: Graphics_Test_Targets = {
+        store = &store,
+        graphics = &graphics,
+        title = &title,
+        grid = &grid,
+        interpreter = &interpreter,
+    }
+    producer, id := graphics_test_kitty_animation_setup(t, targets)
     defer graphics_test_destroy(&store, &graphics, &grid)
-    targets: Graphics_Test_Targets = {&store, &graphics, &title, &grid, &interpreter}
     graphics_test_write_kitty_status(t, targets,
         "\e_Ga=a,i=7,s=3,c=2,v=2;\e\\", producer, .Ok)
     control, control_present := gfxprotocol.graphics_parser_take_animation_command(
@@ -776,18 +796,7 @@ graphics_test_kitty_animation_control_delete_chunk :: proc(t: ^testing.T) {
     testing.expect(t, reduced_found)
     testing.expect_value(t, reduced.timeline.frame_count, 1)
 
-    testing.expect(t, interpreter_write(&interpreter,
-        "\e_Ga=f,f=32,s=1,v=1,i=7,m=1;AP8A\e\\", producer))
-    _, partial_response_present :=
-        gfxprotocol.graphics_parser_take_kitty_response(&graphics)
-    testing.expect(t, !partial_response_present)
-    testing.expect(t, interpreter_write(&interpreter,
-        "\e_Gm=0;/w==\e\\", producer))
-    graphics_test_expect_kitty_status(
-        t, &graphics, gfxprotocol.Kitty_Graphics_Response_Status.Ok)
-    chunked, chunked_found := termattachment.animation_view(&store, id)
-    testing.expect(t, chunked_found)
-    testing.expect_value(t, chunked.timeline.frame_count, 2)
+    graphics_test_kitty_append_chunked_frame(t, targets, producer, id)
 }
 
 // Verify animation replies preserve exact status classes and Kitty quiet modes.
@@ -800,13 +809,24 @@ graphics_test_kitty_animation_response_matrix :: proc(t: ^testing.T) {
     interpreter: Interpreter
     limits := graphics_test_kitty_animation_limits()
     limits.placement_capacity = 2
-    testing.expect(t, graphics_test_init_with_limits(
-        {&store, &graphics, &title, &grid, &interpreter}, limits))
+    testing.expect(t, graphics_test_init_with_limits({
+        store = &store,
+        graphics = &graphics,
+        title = &title,
+        grid = &grid,
+        interpreter = &interpreter,
+    }, limits))
     defer graphics_test_destroy(&store, &graphics, &grid)
     gfxsemantics.graphics_semantics_enable(&graphics)
     producer: Terminal_Producer = {.Terminal_Session, 20, 2}
 
-    targets: Graphics_Test_Targets = {&store, &graphics, &title, &grid, &interpreter}
+    targets: Graphics_Test_Targets = {
+        store = &store,
+        graphics = &graphics,
+        title = &title,
+        grid = &grid,
+        interpreter = &interpreter,
+    }
     graphics_test_write_kitty_status(t, targets,
         "\e_Ga=a,i=99,s=3;\e\\", producer, .Not_Found)
     graphics_test_write_kitty_status(t, targets,
@@ -903,7 +923,10 @@ graphics_test_kitty_identity_replacement_and_delete :: proc(t: ^testing.T) {
         &store, &graphics, &title, &grid, &interpreter))
     defer graphics_test_destroy(&store, &graphics, &grid)
     gfxsemantics.graphics_semantics_enable(&graphics)
-    targets: Graphics_Test_Write_Targets = {&interpreter, &store}
+    targets: Graphics_Test_Write_Targets = {
+        interpreter = &interpreter,
+        store = &store,
+    }
 
     graphics_test_expect_write_counts(t, targets,
         "\e_Ga=t,f=24,s=1,v=1,i=7;AQID\e\\", 1, 0)
@@ -1128,7 +1151,7 @@ graphics_test_expect_sixel_timg_frames :: proc(
             targets.graphics)
         testing.expect(t, available)
         if frame_index == 0 {
-            expected_row = request.geometry.logical_row 
+            expected_row = request.geometry.logical_row
         }
         testing.expect_value(t, request.geometry.logical_row, expected_row)
         testing.expect_value(t, targets.grid.cursor.row, 9)
@@ -1163,7 +1186,13 @@ graphics_test_sixel_reset_decsdm_redraw :: proc(t: ^testing.T) {
         cell_height = 16,
         valid = true,
     }
-    targets: Graphics_Test_Targets = {&store, &graphics, &title, &grid, &interpreter}
+    targets: Graphics_Test_Targets = {
+        store = &store,
+        graphics = &graphics,
+        title = &title,
+        grid = &grid,
+        interpreter = &interpreter,
+    }
 
     first := graphics_test_expect_sixel_frame(
         t, targets, "\e[?80l\ePq\"1;1;4;32!4~\e\\\n", 2, 1)
