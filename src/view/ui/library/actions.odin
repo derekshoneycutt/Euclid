@@ -409,19 +409,31 @@ tree_actions_layout :: proc(
     item_index := tree_projection_find(ctx.projection, item^.key)
     result.toggle_id = tree_actions_control_id(item_index, 0)
     scale := ctx.row_height / f32(theme.TREE_ROW_HEIGHT)
-    result.toggle_rect = {ctx.panel.width - TREE_ACTION_TOGGLE_WIDTH * scale,
-        content_y, TREE_ACTION_TOGGLE_WIDTH * scale, ctx.row_height}
+    result.toggle_rect = {
+        x = ctx.panel.width - TREE_ACTION_TOGGLE_WIDTH * scale,
+        y = content_y,
+        width = TREE_ACTION_TOGGLE_WIDTH * scale,
+        height = ctx.row_height,
+    }
     label_x := (f32(depth) * theme.TREE_INDENT +
         theme.TREE_ROW_LABEL_OFFSET_X) * scale
-    result.label_clip = {label_x, content_y,
-        max(result.toggle_rect.x - label_x, 0), ctx.row_height}
+    result.label_clip = {
+        x = label_x,
+        y = content_y,
+        width = max(result.toggle_rect.x - label_x, 0),
+        height = ctx.row_height,
+    }
     if ctx.drawer.entry_id != item^.key || ctx.drawer.height <= 0 {
         return result
     }
     result.open = ctx.drawer.open
     result.height = ctx.drawer.height
-    result.drawer_rect = {0, content_y + ctx.row_height,
-        ctx.panel.width, ctx.drawer.height}
+    result.drawer_rect = {
+        x = 0,
+        y = content_y + ctx.row_height,
+        width = ctx.panel.width,
+        height = ctx.drawer.height,
+    }
     if item^.kind == .Placement || item^.kind == .Collection {
         tree_actions_layout_buttons(ctx.collections, ctx.projection, item, &result)
     }
@@ -471,14 +483,26 @@ tree_actions_layout_move_rectangles :: proc(
     button_height := TREE_ACTION_BUTTON_HEIGHT * scale
     if available >= TREE_ACTION_HORIZONTAL_MIN_WIDTH * scale {
         width := (inner.width - button_gap) * 0.5
-        layout^.move_up_rect = {inner.x, inner.y, width, inner.height}
-        layout^.move_down_rect = {inner.x + width + button_gap,
-            inner.y, width, inner.height}
+        layout^.move_up_rect = {
+            x = inner.x,
+            y = inner.y,
+            width = width,
+            height = inner.height,
+        }
+        layout^.move_down_rect = {
+            x = inner.x + width + button_gap,
+            y = inner.y,
+            width = width,
+            height = inner.height,
+        }
     } else {
         layout^.move_up_rect = inner
-        layout^.move_down_rect = {inner.x,
-            inner.y + button_height + button_gap,
-            inner.width, button_height}
+        layout^.move_down_rect = {
+            x = inner.x,
+            y = inner.y + button_height + button_gap,
+            width = inner.width,
+            height = button_height,
+        }
     }
 }
 
@@ -498,7 +522,12 @@ tree_actions_layout_note_buttons :: proc(
     if available < TREE_ACTION_HORIZONTAL_MIN_WIDTH * scale {
         notes_row = inner.y + (button_height + button_gap) * 2
     }
-    layout^.notes_rect = {inner.x, notes_row, inner.width, button_height}
+    layout^.notes_rect = {
+        x = inner.x,
+        y = notes_row,
+        width = inner.width,
+        height = button_height,
+    }
 }
 
 // tree_actions_neighbor_exists derives disabled state from the authoritative sibling model.

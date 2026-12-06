@@ -307,9 +307,18 @@ operation_storage_circle_modifier_requires_compass_claims :: proc(t: ^testing.T)
         modifier_request = request,
     }
     submission.claim_count = 3
-    submission.claims[0] = {ACTIVE_OPERATION_CLAIM_ENTITY, 42}
-    submission.claims[1] = {ACTIVE_OPERATION_CLAIM_ENTITY, 101}
-    submission.claims[2] = {ACTIVE_OPERATION_CLAIM_ENTITY, 102}
+    submission.claims[0] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 42,
+    }
+    submission.claims[1] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 101,
+    }
+    submission.claims[2] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 102,
+    }
     testing.expect(t, active_operation_modifier_request_valid(
         &storage, submission))
     submission.claim_count = 1
@@ -338,7 +347,10 @@ operation_storage_expect_retained_outcome :: proc(
         animation_generation = 4,
     }
     duplicate.claim_count = 1
-    duplicate.claims[0] = {1, 42}
+    duplicate.claims[0] = {
+        kind = 1,
+        identity = 42,
+    }
     _, duplicate_status := active_operation_reserve_modifier(storage, duplicate)
     testing.expect_value(t, duplicate_status, Active_Operation_Status.Conflict)
     testing.expect_value(t, active_operation_mark_outcome_sent(storage, handle),

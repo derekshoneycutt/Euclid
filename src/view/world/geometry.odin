@@ -1047,7 +1047,11 @@ curve_visible_append_point :: #force_inline proc(input: Curve_Visible_Run_Input,
 curve_visible_finish_run :: #force_inline proc(buffers: Curve_Visible_Run_Buffers,
     first_point, point_count: int, topology: shapemodel.Curve_Topology,
     run_count: ^int) {
-    buffers.runs[run_count^] = {first_point, point_count - first_point, topology}
+    buffers.runs[run_count^] = {
+        first_point = first_point,
+        point_count = point_count - first_point,
+        topology = topology,
+    }
     run_count^ += 1
 }
 
@@ -1352,7 +1356,11 @@ reduce_projected_curve_visible_runs :: proc(
         first := destination
         destination += curve_reduction_apply_run(
             buffers, run, destination, width, budget)
-        buffers.runs[run_index] = {first, destination - first, run.topology}
+        buffers.runs[run_index] = {
+            first_point = first,
+            point_count = destination - first,
+            topology = run.topology,
+        }
     }
     return {
         candidate_count = visible.point_count,

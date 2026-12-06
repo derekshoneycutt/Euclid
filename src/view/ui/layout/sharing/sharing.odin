@@ -103,9 +103,10 @@ sharing_layout_collections :: proc(
         metrics.width, f32(options.export_count) * layout^.collection_row_height,
     }
     layout^.export_buttons = {
-        collection_x,
-        layout^.export_list.y + layout^.export_list.height + metrics.gap,
-        metrics.width, metrics.button_height,
+        x = collection_x,
+        y = layout^.export_list.y + layout^.export_list.height + metrics.gap,
+        width = metrics.width,
+        height = metrics.button_height,
     }
     if !options.has_import {
         layout^.collections_status_y =
@@ -115,23 +116,29 @@ sharing_layout_collections :: proc(
     layout^.import_heading_y =
         layout^.export_buttons.y + metrics.button_height + metrics.gap
     layout^.import_list = {
-        collection_x, layout^.import_heading_y + metrics.row, metrics.width,
-        f32(options.importable_count + options.warning_count) *
+        x = collection_x,
+        y = layout^.import_heading_y + metrics.row,
+        width = metrics.width,
+        height = f32(options.importable_count + options.warning_count) *
             layout^.collection_row_height,
     }
     next_y := layout^.import_list.y + layout^.import_list.height + metrics.gap
     if options.non_importable_count > 0 {
         layout^.not_importable_heading_y = next_y
         layout^.not_importable_list = {
-            collection_x, next_y + metrics.row, metrics.width,
-            f32(options.non_importable_count) *
-                layout^.collection_row_height * 2,
+            x = collection_x,
+            y = next_y + metrics.row,
+            width = metrics.width,
+            height = f32(options.non_importable_count)*layout^.collection_row_height*2,
         }
         next_y = layout^.not_importable_list.y +
             layout^.not_importable_list.height + metrics.gap
     }
     layout^.import_buttons = {
-        collection_x, next_y, metrics.width, metrics.button_height,
+        x = collection_x,
+        y = next_y,
+        width = metrics.width,
+        height = metrics.button_height,
     }
     layout^.collections_status_y =
         layout^.import_buttons.y + metrics.button_height + metrics.gap

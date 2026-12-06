@@ -2032,9 +2032,21 @@ polygon_fill_cached_triangles_skips_degenerate_and_invalid_indices :: proc(
     cache.polygon_vertices[0] = {0, 0, 0}
     cache.polygon_vertices[1] = {1, 0, 0}
     cache.polygon_vertices[2] = {0, 1, 0}
-    cache.polygon_triangles[0] = {0, 1, 2}
-    cache.polygon_triangles[1] = {0, 0, 1}
-    cache.polygon_triangles[2] = {0, 1, MAX_DEPARTURE_MATERIAL_SAMPLES}
+    cache.polygon_triangles[0] = {
+        a = 0,
+        b = 1,
+        c = 2,
+    }
+    cache.polygon_triangles[1] = {
+        a = 0,
+        b = 0,
+        c = 1,
+    }
+    cache.polygon_triangles[2] = {
+        a = 0,
+        b = 1,
+        c = MAX_DEPARTURE_MATERIAL_SAMPLES,
+    }
     cache.polygon_vertex_count = 3
     cache.polygon_triangle_count = 3
 

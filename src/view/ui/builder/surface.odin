@@ -495,10 +495,10 @@ builder_palette_layout :: proc(
     palette: [4]geometry.Rectangle
     for index in 0..<4 {
         palette[index] = {
-            x + f32(index) * (width + gap),
-            y,
-            width,
-            height,
+            x = x + f32(index) * (width + gap),
+            y = y,
+            width = width,
+            height = height,
         }
     }
     return palette

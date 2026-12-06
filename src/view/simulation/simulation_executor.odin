@@ -255,8 +255,12 @@ prose_shaping_service :: proc(
             return {}
         }
         result.fonts[key_index] = {
-            identity.key, identity.generation, raster_metrics.ascent,
-            f32(face.space_advance)*result.base_pixel_size/f32(face.base_size)}
+            effective_key = identity.key,
+            generation = identity.generation,
+            raster_ascent = raster_metrics.ascent,
+            column_advance =
+                f32(face.space_advance)*result.base_pixel_size/f32(face.base_size),
+        }
     }
     return result
 }

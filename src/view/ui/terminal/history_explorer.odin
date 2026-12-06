@@ -208,10 +208,17 @@ terminal_explorer_prepare_caret :: proc(
     }
     caret.x = clamp(caret.x, rect.x, rect.x + max(0, rect.width - 1))
     prepared^.editable_geometry = {
-        control = {rect, rect},
+        control = {
+            bounds = rect,
+            clip_bounds = rect,
+        },
         caret = caret,
-        selection = {rect.x + f32(min(cursor, anchor))*cell, rect.y,
-            f32(abs(cursor - anchor))*cell, rect.height},
+        selection = {
+            x = rect.x + f32(min(cursor, anchor))*cell,
+            y = rect.y,
+            width = f32(abs(cursor - anchor))*cell,
+            height = rect.height,
+        },
         cursor_column = cursor,
         anchor_column = anchor,
     }

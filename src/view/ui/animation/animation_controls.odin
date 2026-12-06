@@ -194,15 +194,16 @@ animation_control_layout_slots :: proc(
     result.speed.x +=
         button_size + button_gap
     result.eye = {
-        world_rect.x + world_rect.width - edge_inset - button_size,
-        world_rect.y + edge_inset,
-        button_size, button_size,
+        x = world_rect.x + world_rect.width - edge_inset - button_size,
+        y = world_rect.y + edge_inset,
+        width = button_size,
+        height = button_size,
     }
     result.inspection_view = {
-        result.eye.x,
-        result.eye.y + button_size + button_gap,
-        button_size,
-        button_size,
+        x = result.eye.x,
+        y = result.eye.y + button_size + button_gap,
+        width = button_size,
+        height = button_size,
     }
     if favorite_visible {
         animation_collection_layout_slots(

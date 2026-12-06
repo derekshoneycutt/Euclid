@@ -67,7 +67,9 @@ append_animation_time_interval :: proc(
         return false
     }
     service^.animation_accumulated_intervals[count] = {
-        step, generation, authored_seconds,
+        step = step,
+        generation = generation,
+        authored_seconds = authored_seconds,
     }
     service^.animation_accumulated_interval_count += 1
     return true

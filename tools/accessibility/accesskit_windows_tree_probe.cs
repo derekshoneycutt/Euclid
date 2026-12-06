@@ -12,27 +12,54 @@ using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
 
+/// <summary>
+/// Probes the Windows UI Automation surface exposed by Euclid and writes a
+/// repeatability report for the tested accessibility interactions.
+/// </summary>
 internal static class Program
 {
+    /// <summary>Identifies the restart-animation button.</summary>
     private const string RestartLabel = "Restart animation";
+    /// <summary>Identifies the pause-animation button.</summary>
     private const string PauseLabel = "Pause animation";
+    /// <summary>Identifies the resume-animation button.</summary>
     private const string ResumeLabel = "Resume animation";
+    /// <summary>Identifies the settings accordion header.</summary>
     private const string SettingsLabel = "Settings";
+    /// <summary>Identifies the Display FPS checkbox.</summary>
     private const string CheckboxLabel = "Display FPS";
+    /// <summary>Identifies the maximum-dust slider.</summary>
     private const string SliderLabel = "Maximum Dust particles";
+    /// <summary>Identifies the vertical pane splitter.</summary>
     private const string VerticalSplitterLabel = "Resize left and right panes";
+    /// <summary>Identifies the horizontal pane splitter.</summary>
     private const string HorizontalSplitterLabel = "Resize upper and lower panes";
+    /// <summary>Identifies the GIF capture accordion header.</summary>
     private const string GifHeaderLabel = "Save GIF";
+    /// <summary>Identifies the idle GIF capture status element.</summary>
     private const string GifStatusLabel = "GIF capture idle";
+    /// <summary>Identifies the animation-library search field.</summary>
     private const string SearchLabel = "Search animations";
+    /// <summary>Identifies the animation-library tree.</summary>
     private const string TreeLabel = "Animation library";
+    /// <summary>Provides a standard search query.</summary>
     private const string SearchQuery = "Elements";
+    /// <summary>Provides a search query containing a multibyte character.</summary>
     private const string MultibyteSearchQuery = "a\u03b2c";
+    /// <summary>Provides a query that retires the initially retained tree item.</summary>
     private const string RetirementQuery = "algebra";
+    /// <summary>Identifies the tree item expected to survive initial filtering.</summary>
     private const string SurvivingItemLabel = "Euclid's Elements";
+    /// <summary>Identifies the first item expected to be retired by filtering.</summary>
     private const string FirstRetiredItemLabel = "Terminal";
+    /// <summary>Identifies the result expected from the retirement query.</summary>
     private const string RetirementResultLabel = "Algebra";
 
+    /// <summary>
+    /// Runs the Windows accessibility probe and reports failures on the error stream.
+    /// </summary>
+    /// <param name="arguments">The optional application binary override.</param>
+    /// <returns>Zero when the probe succeeds; otherwise, one.</returns>
     [STAThread]
     private static int Main(string[] arguments)
     {
@@ -48,6 +75,8 @@ internal static class Program
         }
     }
 
+    /// <summary>Runs both probe sessions and writes the aggregate JSON report.</summary>
+    /// <param name="arguments">The command-line arguments supplied to the probe.</param>
     private static void Run(string[] arguments)
     {
         if (!Environment.UserInteractive)
@@ -109,6 +138,10 @@ internal static class Program
         Console.WriteLine(json);
     }
 
+    /// <summary>Resolves and validates the Euclid binary path.</summary>
+    /// <param name="root">The repository root used for relative paths.</param>
+    /// <param name="arguments">The optional binary override arguments.</param>
+    /// <returns>The absolute path to the application binary.</returns>
     private static string ResolveBinary(string root, string[] arguments)
     {
         if (arguments.Length == 0)
@@ -127,6 +160,19 @@ internal static class Program
         return Path.GetFullPath(candidate, root);
     }
 
+    /// <summary>
+    /// Starts Euclid, exercises its UI Automation contract, and captures the resulting
+    /// accessibility observations.
+    /// </summary>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="root">The repository root.</param>
+    /// <param name="binary">The application binary to launch.</param>
+    /// <param name="scenario">The scenario path passed to debug builds.</param>
+    /// <param name="artifactRoot">The root directory for session artifacts.</param>
+    /// <param name="scenarioEnabled">
+    /// Whether the binary should be launched with the checked-in scenario.
+    /// </param>
+    /// <returns>The observations collected from the completed session.</returns>
     private static SessionRecord InvokeEuclidSession(
         int index, string root, string binary, string scenario, string artifactRoot,
         bool scenarioEnabled)
@@ -309,6 +355,11 @@ internal static class Program
         }
     }
 
+    /// <summary>Exercises the pause button and verifies that resume restores it.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The button states observed before, during, and after invocation.</returns>
     private static ButtonActionRecord ExercisePause(
         AutomationElement root, Process process, int index)
     {
@@ -336,6 +387,11 @@ internal static class Program
         return new ButtonActionRecord(before, invoked, after, 2);
     }
 
+    /// <summary>Captures the search field, tree, and initial tree descendants.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The initial library accessibility snapshot.</returns>
     private static LibrarySnapshotRecord CaptureLibrarySnapshot(
         AutomationElement root, Process process, int index)
     {
@@ -353,6 +409,13 @@ internal static class Program
             GetElementRecord(search), GetElementRecord(tree), descendants);
     }
 
+    /// <summary>
+    /// Exercises value changes and text selections on the animation search field.
+    /// </summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The observed search states and selection behavior.</returns>
     private static SearchActionRecord ExerciseSearch(
         AutomationElement root, Process process, int index)
     {
@@ -390,6 +453,14 @@ internal static class Program
             partialSelection, filtered, selected);
     }
 
+    /// <summary>
+    /// Exercises expansion, collapse, selection, and scrolling on the initial tree item.
+    /// </summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="branch">The tree item to exercise.</param>
+    /// <returns>The tree interaction observations.</returns>
     private static TreeInteractionRecord ExerciseInitialTree(
         AutomationElement root, Process process, int index,
         AutomationElement branch)
@@ -473,6 +544,15 @@ internal static class Program
             topLevelBefore, branchChildren, true, rangeBefore, requested, observed);
     }
 
+    /// <summary>
+    /// Exercises tree filtering, retained-element retirement, and topology restoration.
+    /// </summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="survivingItem">The tree item retained by initial filtering.</param>
+    /// <param name="retirementItem">The tree item retired by the later query.</param>
+    /// <returns>The filtering and retirement observations.</returns>
     private static TreeFilterRecord ExerciseTreeFiltering(
         AutomationElement root, Process process, int index,
         AutomationElement survivingItem, AutomationElement retirementItem)
@@ -525,6 +605,11 @@ internal static class Program
             retiredIdWasNotReused, retirementText, restoredText);
     }
 
+    /// <summary>Scrolls the filtered tree and restores its original range value.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The range values and outcome of the scroll operation.</returns>
     private static TreeScrollRecord ExerciseFilteredTreeScroll(
         AutomationElement root, Process process, int index)
     {
@@ -559,6 +644,11 @@ internal static class Program
         return new TreeScrollRecord(before, requested, observed, restored, "operated");
     }
 
+    /// <summary>Gets a named element's ExpandCollapse UI Automation pattern.</summary>
+    /// <param name="element">The element that should expose the pattern.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="name">The element name used in failure messages.</param>
+    /// <returns>The supported ExpandCollapse pattern.</returns>
     private static ExpandCollapsePattern GetExpandCollapsePattern(
         AutomationElement element, int index, string name)
     {
@@ -572,6 +662,11 @@ internal static class Program
         return expandCollapse;
     }
 
+    /// <summary>Gets the current expansion state of a named element.</summary>
+    /// <param name="element">The element that should expose ExpandCollapse.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="name">The element name used in failure messages.</param>
+    /// <returns>The current expansion state.</returns>
     private static ExpandCollapseState GetExpandCollapseState(
         AutomationElement element, int index, string name)
     {
@@ -579,6 +674,13 @@ internal static class Program
             .Current.ExpandCollapseState;
     }
 
+    /// <summary>Waits for a named tree item to reach an expansion state.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="name">The tree-item name.</param>
+    /// <param name="expected">The required expansion state.</param>
+    /// <returns>The observed expansion state.</returns>
     private static ExpandCollapseState WaitForExpandCollapseState(
         AutomationElement root, Process process, int index,
         string name, ExpandCollapseState expected)
@@ -598,6 +700,12 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>Waits for the animation tree range value to reach a target.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="expected">The expected range value.</param>
+    /// <returns>The observed range value.</returns>
     private static double WaitForTreeRangeValue(
         AutomationElement root, Process process, int index, double expected)
     {
@@ -616,6 +724,13 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>Waits for a required tree topology and absence condition.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="required">The descendant name that must be present.</param>
+    /// <param name="absent">The descendant name that must be absent.</param>
+    /// <returns>The descendant names in the observed topology.</returns>
     private static string[] WaitForTreeTopology(
         AutomationElement root, Process process, int index,
         string required, string absent)
@@ -641,6 +756,14 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>
+    /// Probes a retained automation element after its tree item is expected to retire.
+    /// </summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="element">The retained element reference.</param>
+    /// <param name="removedName">The retired tree-item name.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The availability and rejection facts for the retained element.</returns>
     private static RetainedElementRecord ProbeRetainedTreeItem(
         AutomationElement root, AutomationElement element,
         string removedName, int index)
@@ -706,6 +829,10 @@ internal static class Program
             propertyAvailable, actionRejected, removedFromTree);
     }
 
+    /// <summary>Sets the search field's UI Automation value.</summary>
+    /// <param name="search">The search automation element.</param>
+    /// <param name="value">The value to assign.</param>
+    /// <param name="index">The one-based session number.</param>
     private static void SetSearchValue(
         AutomationElement search, string value, int index)
     {
@@ -719,6 +846,12 @@ internal static class Program
         valuePattern.SetValue(value);
     }
 
+    /// <summary>Waits until both Value and Text expose the expected search text.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="expected">The expected search value.</param>
+    /// <returns>The search facts observed at the expected value.</returns>
     private static SearchTextRecord WaitForSearchValue(
         AutomationElement root, Process process, int index, string expected)
     {
@@ -737,6 +870,9 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>Selects the entire search document.</summary>
+    /// <param name="search">The search automation element.</param>
+    /// <param name="index">The one-based session number.</param>
     private static void SelectSearchDocument(
         AutomationElement search, int index)
     {
@@ -750,6 +886,11 @@ internal static class Program
         textPattern.DocumentRange.Select();
     }
 
+    /// <summary>Selects a character range in the search document.</summary>
+    /// <param name="search">The search automation element.</param>
+    /// <param name="start">The inclusive UTF-16 starting offset.</param>
+    /// <param name="end">The exclusive UTF-16 ending offset.</param>
+    /// <param name="index">The one-based session number.</param>
     private static void SelectSearchRange(
         AutomationElement search, int start, int end, int index)
     {
@@ -785,6 +926,14 @@ internal static class Program
         range.Select();
     }
 
+    /// <summary>Waits for a search selection with exact text and offsets.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="expected">The expected selected text.</param>
+    /// <param name="expectedStart">The expected inclusive starting offset.</param>
+    /// <param name="expectedEnd">The expected exclusive ending offset.</param>
+    /// <returns>The search facts observed with the expected selection.</returns>
     private static SearchTextRecord WaitForSearchSelection(
         AutomationElement root, Process process, int index,
         string expected, int expectedStart, int expectedEnd)
@@ -810,6 +959,18 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>
+    /// Observes whether a partial text-selection request is applied, mutates the value,
+    /// returns another range, or is treated as a no-op.
+    /// </summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="before">The search facts before the selection request.</param>
+    /// <param name="expected">The expected selected text.</param>
+    /// <param name="expectedStart">The expected inclusive starting offset.</param>
+    /// <param name="expectedEnd">The expected exclusive ending offset.</param>
+    /// <returns>The partial-selection request and its observed outcome.</returns>
     private static PartialTextSelectionRecord WaitForPartialSearchSelection(
         AutomationElement root, Process process, int index,
         SearchTextRecord before, string expected, int expectedStart,
@@ -862,6 +1023,10 @@ internal static class Program
             expectedStart, expectedEnd, expected, before, observed, outcome);
     }
 
+    /// <summary>Captures the search field's Value, Text, and selection facts.</summary>
+    /// <param name="search">The search automation element.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The current search facts.</returns>
     private static SearchTextRecord GetSearchTextRecord(
         AutomationElement search, int index)
     {
@@ -889,6 +1054,10 @@ internal static class Program
             ranges);
     }
 
+    /// <summary>Captures one text selection as text and document offsets.</summary>
+    /// <param name="textPattern">The search field's Text pattern.</param>
+    /// <param name="selectionIndex">The zero-based selection index.</param>
+    /// <returns>The selected text and its inclusive-exclusive offsets.</returns>
     private static TextSelectionRecord GetTextSelectionRecord(
         TextPattern textPattern, int selectionIndex)
     {
@@ -910,6 +1079,11 @@ internal static class Program
             endPrefix.GetText(-1).Length);
     }
 
+    /// <summary>Expands Settings and verifies its panel relationship.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The accordion states and ControllerFor relationship facts.</returns>
     private static AccordionRecord ExerciseSettings(
         AutomationElement root, Process process, int index)
     {
@@ -934,6 +1108,11 @@ internal static class Program
             controlsPanel, relationType, controlledNames);
     }
 
+    /// <summary>Toggles Display FPS twice and verifies state restoration.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The checkbox states and invocation count.</returns>
     private static ToggleActionRecord ExerciseCheckbox(
         AutomationElement root, Process process, int index)
     {
@@ -957,6 +1136,13 @@ internal static class Program
             restored.ToString(), 2);
     }
 
+    /// <summary>
+    /// Exercises incremental, direct, invalid, and restored values on the dust slider.
+    /// </summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The slider range facts and interaction outcomes.</returns>
     private static RangeActionRecord ExerciseSlider(
         AutomationElement root, Process process, int index)
     {
@@ -1040,6 +1226,11 @@ internal static class Program
             afterInvalid, restored);
     }
 
+    /// <summary>Expands the idle GIF section and captures its controls.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The idle GIF accessibility observations.</returns>
     private static GifIdleRecord ExerciseGifIdle(
         AutomationElement root, Process process, int index)
     {
@@ -1073,6 +1264,10 @@ internal static class Program
                 root, process, "Use recorded timing", ControlType.Button, index)));
     }
 
+    /// <summary>Captures an element's element identity and RangeValue facts.</summary>
+    /// <param name="element">The range-capable automation element.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The current range facts.</returns>
     private static RangeFactsRecord GetRangeFacts(
         AutomationElement element, int index)
     {
@@ -1090,6 +1285,13 @@ internal static class Program
             current.IsReadOnly);
     }
 
+    /// <summary>Waits for a descendant with an exact name and control type.</summary>
+    /// <param name="root">The automation root to search.</param>
+    /// <param name="process">The process whose exit state is monitored.</param>
+    /// <param name="name">The exact accessible name.</param>
+    /// <param name="controlType">The required UI Automation control type.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The matching automation element.</returns>
     private static AutomationElement WaitForNamedControl(
         AutomationElement root, Process process, string name,
         ControlType controlType, int index)
@@ -1104,6 +1306,12 @@ internal static class Program
             $"Session {index} did not expose {name} as {controlType.ProgrammaticName}.");
     }
 
+    /// <summary>Waits for a descendant with an exact accessible name.</summary>
+    /// <param name="root">The automation root to search.</param>
+    /// <param name="process">The process whose exit state is monitored.</param>
+    /// <param name="name">The exact accessible name.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The matching automation element.</returns>
     private static AutomationElement WaitForNamedElement(
         AutomationElement root, Process process, string name, int index)
     {
@@ -1115,6 +1323,15 @@ internal static class Program
             $"Session {index} did not expose {name} through UIA.");
     }
 
+    /// <summary>
+    /// Waits for a named descendant that supports a required UI Automation pattern.
+    /// </summary>
+    /// <param name="root">The automation root to search.</param>
+    /// <param name="process">The process whose exit state is monitored.</param>
+    /// <param name="name">The exact accessible name.</param>
+    /// <param name="requiredPattern">The UI Automation pattern that must be supported.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The matching automation element.</returns>
     private static AutomationElement WaitForPatternElement(
         AutomationElement root, Process process, string name,
         AutomationPattern requiredPattern, int index)
@@ -1131,6 +1348,9 @@ internal static class Program
             $"Session {index} did not expose {name} with {requiredPattern.ProgrammaticName}.");
     }
 
+    /// <summary>Invokes an automation element through its Invoke pattern.</summary>
+    /// <param name="element">The element to invoke.</param>
+    /// <param name="description">The description used in failure messages.</param>
     private static void Invoke(AutomationElement element, string description)
     {
         if (!element.TryGetCurrentPattern(
@@ -1142,6 +1362,9 @@ internal static class Program
         invoke.Invoke();
     }
 
+    /// <summary>Toggles the Display FPS checkbox.</summary>
+    /// <param name="element">The checkbox automation element.</param>
+    /// <param name="index">The one-based session number.</param>
     private static void Toggle(AutomationElement element, int index)
     {
         if (!element.TryGetCurrentPattern(
@@ -1154,11 +1377,18 @@ internal static class Program
         toggle.Toggle();
     }
 
+    /// <summary>Expands the Settings accordion header.</summary>
+    /// <param name="element">The settings header automation element.</param>
+    /// <param name="index">The one-based session number.</param>
     private static void Expand(AutomationElement element, int index)
     {
         ExpandNamedHeader(element, index, SettingsLabel);
     }
 
+    /// <summary>Expands a named accordion header.</summary>
+    /// <param name="element">The header automation element.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="name">The header name used in failure messages.</param>
     private static void ExpandNamedHeader(
         AutomationElement element, int index, string name)
     {
@@ -1172,6 +1402,10 @@ internal static class Program
         expandCollapse.Expand();
     }
 
+    /// <summary>Gets the Settings header's current expansion state.</summary>
+    /// <param name="element">The settings header automation element.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The current expansion state.</returns>
     private static ExpandCollapseState GetExpandCollapseState(
         AutomationElement element, int index)
     {
@@ -1185,6 +1419,10 @@ internal static class Program
         return expandCollapse.Current.ExpandCollapseState;
     }
 
+    /// <summary>Gets the Display FPS checkbox's current toggle state.</summary>
+    /// <param name="element">The checkbox automation element.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The current toggle state.</returns>
     private static ToggleState GetToggleState(AutomationElement element, int index)
     {
         if (!element.TryGetCurrentPattern(
@@ -1197,6 +1435,12 @@ internal static class Program
         return toggle.Current.ToggleState;
     }
 
+    /// <summary>Waits for the Display FPS checkbox to reach a toggle state.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="expected">The expected toggle state.</param>
+    /// <returns>The observed toggle state.</returns>
     private static ToggleState WaitForToggleState(
         AutomationElement root, Process process, int index, ToggleState expected)
     {
@@ -1215,6 +1459,12 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>Waits for the maximum-dust slider to reach a value.</summary>
+    /// <param name="root">The application root automation element.</param>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="expected">The expected slider value.</param>
+    /// <returns>The observed slider value.</returns>
     private static double WaitForRangeValue(
         AutomationElement root, Process process, int index, double expected)
     {
@@ -1233,6 +1483,10 @@ internal static class Program
         return observed;
     }
 
+    /// <summary>Gets the maximum-dust slider's current range value.</summary>
+    /// <param name="element">The slider automation element.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <returns>The current slider value.</returns>
     private static double GetRangeValue(AutomationElement element, int index)
     {
         if (!element.TryGetCurrentPattern(
@@ -1245,6 +1499,9 @@ internal static class Program
         return range.Current.Value;
     }
 
+    /// <summary>Gets the accessible names of an element's immediate children.</summary>
+    /// <param name="root">The parent automation element.</param>
+    /// <returns>The immediate child names.</returns>
     private static string[] GetChildNames(AutomationElement root)
     {
         return root.FindAll(TreeScope.Children, Condition.TrueCondition)
@@ -1253,6 +1510,12 @@ internal static class Program
             .ToArray();
     }
 
+    /// <summary>Resolves an element's ControllerFor relationship targets.</summary>
+    /// <param name="element">The controlling automation element.</param>
+    /// <param name="relationType">
+    /// When this method returns, contains the resolved property value type name.
+    /// </param>
+    /// <returns>The accessible names of the controlled targets.</returns>
     private static string[] ControllerForNames(
         AutomationElement element, out string relationType)
     {
@@ -1277,6 +1540,11 @@ internal static class Program
         return [];
     }
 
+    /// <summary>Waits for Euclid to publish a main window handle.</summary>
+    /// <param name="process">The Euclid process.</param>
+    /// <param name="index">The one-based session number.</param>
+    /// <param name="timeout">The maximum wait duration.</param>
+    /// <returns>The process's main window handle.</returns>
     private static IntPtr WaitForWindow(
         Process process, int index, TimeSpan timeout)
     {
@@ -1299,6 +1567,12 @@ internal static class Program
             $"Session {index} did not create a visible HWND.");
     }
 
+    /// <summary>Waits for a UI Automation query to return an element.</summary>
+    /// <param name="query">The element query to repeat.</param>
+    /// <param name="process">The process whose exit state is monitored.</param>
+    /// <param name="timeout">The maximum wait duration.</param>
+    /// <param name="failure">The timeout failure message.</param>
+    /// <returns>The first non-null query result.</returns>
     private static AutomationElement WaitForElement(
         Func<AutomationElement?> query,
         Process process,
@@ -1323,6 +1597,11 @@ internal static class Program
         throw new TimeoutException(failure);
     }
 
+    /// <summary>Waits until a condition becomes true or the process exits.</summary>
+    /// <param name="predicate">The condition to evaluate repeatedly.</param>
+    /// <param name="process">The process whose exit state is monitored.</param>
+    /// <param name="timeout">The maximum wait duration.</param>
+    /// <param name="failure">The timeout failure message.</param>
     private static void WaitFor(
         Func<bool> predicate,
         Process process,
@@ -1346,6 +1625,9 @@ internal static class Program
         throw new TimeoutException(failure);
     }
 
+    /// <summary>Captures the common accessibility facts for an automation element.</summary>
+    /// <param name="element">The automation element to record.</param>
+    /// <returns>The element's accessibility facts.</returns>
     private static ElementRecord GetElementRecord(AutomationElement element)
     {
         System.Windows.Rect bounds = element.Current.BoundingRectangle;
@@ -1368,16 +1650,28 @@ internal static class Program
                 Height: bounds.Height));
     }
 
+    /// <summary>Gets an element's runtime identity without propagating a null result.</summary>
+    /// <param name="element">The automation element to inspect.</param>
+    /// <returns>The runtime identifier, or an empty array when unavailable.</returns>
     private static int[] GetRuntimeId(AutomationElement element)
     {
         return element.GetRuntimeId() ?? [];
     }
 
+    /// <summary>Compares two UI Automation runtime identifiers.</summary>
+    /// <param name="left">The first runtime identifier.</param>
+    /// <param name="right">The second runtime identifier.</param>
+    /// <returns><see langword="true"/> when the identifiers are equal.</returns>
     private static bool RuntimeIdentityEqual(int[] left, int[] right)
     {
         return left.SequenceEqual(right);
     }
 
+    /// <summary>Checks whether UI Automation no longer resolves a window handle.</summary>
+    /// <param name="hwnd">The window handle to inspect.</param>
+    /// <returns>
+    /// <see langword="true"/> when the provider has been removed or is unavailable.
+    /// </returns>
     private static bool ProviderWasRemoved(IntPtr hwnd)
     {
         try
@@ -1395,8 +1689,23 @@ internal static class Program
     }
 }
 
+/// <summary>Records the screen-space bounds of an automation element.</summary>
+/// <param name="X">The horizontal position.</param>
+/// <param name="Y">The vertical position.</param>
+/// <param name="Width">The horizontal extent.</param>
+/// <param name="Height">The vertical extent.</param>
 internal sealed record BoundsRecord(double X, double Y, double Width, double Height);
 
+/// <summary>Records common UI Automation properties for one element.</summary>
+/// <param name="Name">The accessible name.</param>
+/// <param name="ControlType">The programmatic control-type name.</param>
+/// <param name="RuntimeId">The runtime identity.</param>
+/// <param name="Patterns">The supported UI Automation pattern names.</param>
+/// <param name="Orientation">The reported orientation.</param>
+/// <param name="Enabled">Whether the element is enabled.</param>
+/// <param name="KeyboardFocusable">Whether the element can receive keyboard focus.</param>
+/// <param name="HasKeyboardFocus">Whether the element currently has keyboard focus.</param>
+/// <param name="Bounds">The element's screen-space bounds.</param>
 internal sealed record ElementRecord(
     string Name,
     string ControlType,
@@ -1408,6 +1717,30 @@ internal sealed record ElementRecord(
     bool HasKeyboardFocus,
     BoundsRecord Bounds);
 
+/// <summary>Records all accessibility observations from one Euclid session.</summary>
+/// <param name="Session">The one-based session number.</param>
+/// <param name="ProcessId">The process identifier.</param>
+/// <param name="Hwnd">The main window handle.</param>
+/// <param name="Root">The application root element facts.</param>
+/// <param name="RestartButton">The restart button facts.</param>
+/// <param name="InitialChildren">The initial root-child names.</param>
+/// <param name="Library">The initial library snapshot.</param>
+/// <param name="Search">The search interaction observations.</param>
+/// <param name="TreeInteraction">The initial tree interaction observations.</param>
+/// <param name="TreeFilter">The tree filtering observations.</param>
+/// <param name="PauseButton">The pause/resume observations.</param>
+/// <param name="VerticalSplitter">The vertical splitter range facts.</param>
+/// <param name="HorizontalSplitter">The horizontal splitter range facts.</param>
+/// <param name="Settings">The Settings accordion observations.</param>
+/// <param name="Checkbox">The Display FPS checkbox observations.</param>
+/// <param name="Slider">The maximum-dust slider observations.</param>
+/// <param name="Gif">The idle GIF control observations.</param>
+/// <param name="FocusGain">Whether focus gain was observed.</param>
+/// <param name="FocusLoss">Whether focus loss was observed.</param>
+/// <param name="InvokeCount">The number of restart invocations performed.</param>
+/// <param name="ResetObserved">Whether the scenario observed the reset.</param>
+/// <param name="ExitCode">The Euclid process exit code.</param>
+/// <param name="ProviderRemoved">Whether the UI Automation provider was removed.</param>
 internal sealed record SessionRecord(
     int Session,
     int ProcessId,
@@ -1433,11 +1766,23 @@ internal sealed record SessionRecord(
     int ExitCode,
     bool ProviderRemoved);
 
+/// <summary>Records the initial animation-library accessibility surface.</summary>
+/// <param name="Search">The search field facts.</param>
+/// <param name="Tree">The library tree facts.</param>
+/// <param name="Descendants">The sampled tree-descendant facts.</param>
 internal sealed record LibrarySnapshotRecord(
     ElementRecord Search,
     ElementRecord Tree,
     ElementRecord[] Descendants);
 
+/// <summary>Records the outcomes of search value and selection interactions.</summary>
+/// <param name="Element">The search element facts.</param>
+/// <param name="Initial">The initial search facts.</param>
+/// <param name="Multibyte">The search facts after entering multibyte text.</param>
+/// <param name="Collapsed">The search facts after collapsing the selection.</param>
+/// <param name="PartialSelection">The partial-selection observation.</param>
+/// <param name="Filtered">The search facts after applying the filter query.</param>
+/// <param name="Selected">The search facts after selecting the document.</param>
 internal sealed record SearchActionRecord(
     ElementRecord Element,
     SearchTextRecord Initial,
@@ -1447,6 +1792,13 @@ internal sealed record SearchActionRecord(
     SearchTextRecord Filtered,
     SearchTextRecord Selected);
 
+/// <summary>Records the outcome of a partial text-selection request.</summary>
+/// <param name="RequestedStart">The requested inclusive starting offset.</param>
+/// <param name="RequestedEnd">The requested exclusive ending offset.</param>
+/// <param name="ExpectedText">The expected selected text.</param>
+/// <param name="Before">The search facts before the request.</param>
+/// <param name="After">The search facts after the request.</param>
+/// <param name="Outcome">The classified selection outcome.</param>
 internal sealed record PartialTextSelectionRecord(
     int RequestedStart,
     int RequestedEnd,
@@ -1455,6 +1807,12 @@ internal sealed record PartialTextSelectionRecord(
     SearchTextRecord After,
     string Outcome);
 
+/// <summary>Records a search field's value, text, help, and selections.</summary>
+/// <param name="Value">The Value pattern value.</param>
+/// <param name="Text">The Text pattern document content.</param>
+/// <param name="HelpText">The accessible help text.</param>
+/// <param name="Selections">The selected text values.</param>
+/// <param name="SelectionRanges">The selections with document offsets.</param>
 internal sealed record SearchTextRecord(
     string Value,
     string Text,
@@ -1462,11 +1820,25 @@ internal sealed record SearchTextRecord(
     string[] Selections,
     TextSelectionRecord[] SelectionRanges);
 
+/// <summary>Records selected text and its document offsets.</summary>
+/// <param name="Text">The selected text.</param>
+/// <param name="Start">The inclusive starting offset.</param>
+/// <param name="End">The exclusive ending offset.</param>
 internal sealed record TextSelectionRecord(
     string Text,
     int Start,
     int End);
 
+/// <summary>Records interactions with one animation-library tree branch.</summary>
+/// <param name="Branch">The branch element facts before interaction.</param>
+/// <param name="InitialState">The initial expansion state.</param>
+/// <param name="RestoredState">The restored expansion state.</param>
+/// <param name="TopLevelChildren">The initial tree-level child names.</param>
+/// <param name="ExpandedChildren">The branch-child names while expanded.</param>
+/// <param name="Selected">Whether selection was observed.</param>
+/// <param name="RangeBefore">The tree range facts before scrolling.</param>
+/// <param name="RequestedScrollValue">The requested scroll position.</param>
+/// <param name="ObservedScrollValue">The observed scroll position.</param>
 internal sealed record TreeInteractionRecord(
     ElementRecord Branch,
     string InitialState,
@@ -1478,6 +1850,21 @@ internal sealed record TreeInteractionRecord(
     double RequestedScrollValue,
     double ObservedScrollValue);
 
+/// <summary>Records tree filtering and retained-element retirement facts.</summary>
+/// <param name="FilteredNames">The names after initial filtering.</param>
+/// <param name="RetirementNames">The names after the retirement query.</param>
+/// <param name="RestoredNames">The names after clearing the query.</param>
+/// <param name="SurvivingIdentityContinuous">
+/// Whether the surviving item retained its runtime identity.
+/// </param>
+/// <param name="Scroll">The filtered-tree scroll observations.</param>
+/// <param name="FirstRetired">The first stale retained-element observations.</param>
+/// <param name="SurvivorRetired">The surviving item retirement observations.</param>
+/// <param name="RetiredIdWasNotReused">
+/// Whether the restored item did not reuse the retired runtime identity.
+/// </param>
+/// <param name="RetirementText">The search facts for the retirement query.</param>
+/// <param name="RestoredText">The search facts after clearing the query.</param>
 internal sealed record TreeFilterRecord(
     string[] FilteredNames,
     string[] RetirementNames,
@@ -1490,6 +1877,12 @@ internal sealed record TreeFilterRecord(
     SearchTextRecord RetirementText,
     SearchTextRecord RestoredText);
 
+/// <summary>Records a filtered-tree range-value operation.</summary>
+/// <param name="Before">The range facts before scrolling.</param>
+/// <param name="Requested">The requested range value.</param>
+/// <param name="Observed">The observed changed range value.</param>
+/// <param name="Restored">The restored range value.</param>
+/// <param name="Outcome">The classified operation outcome.</param>
 internal sealed record TreeScrollRecord(
     RangeFactsRecord Before,
     double Requested,
@@ -1497,17 +1890,39 @@ internal sealed record TreeScrollRecord(
     double Restored,
     string Outcome);
 
+/// <summary>Records the behavior of an automation element after retirement.</summary>
+/// <param name="PropertyAvailable">
+/// Whether a current property could be read from the retained element.
+/// </param>
+/// <param name="ActionRejected">
+/// Whether an operation on the retained element was rejected.
+/// </param>
+/// <param name="RemovedFromTree">Whether the retired item was absent from the tree.</param>
 internal sealed record RetainedElementRecord(
     bool PropertyAvailable,
     bool ActionRejected,
     bool RemovedFromTree);
 
+/// <summary>Records a button's state across invocation and restoration.</summary>
+/// <param name="Before">The element facts before invocation.</param>
+/// <param name="Invoked">The element facts during the invoked state.</param>
+/// <param name="Restored">The element facts after restoration.</param>
+/// <param name="InvokeCount">The number of invocations performed.</param>
 internal sealed record ButtonActionRecord(
     ElementRecord Before,
     ElementRecord Invoked,
     ElementRecord Restored,
     int InvokeCount);
 
+/// <summary>Records an accordion's expansion and relationship facts.</summary>
+/// <param name="Before">The header facts before expansion.</param>
+/// <param name="After">The header facts after expansion.</param>
+/// <param name="Panel">The expanded panel facts.</param>
+/// <param name="BeforeState">The expansion state before interaction.</param>
+/// <param name="AfterState">The expansion state after interaction.</param>
+/// <param name="ControlsPanel">Whether the header controls the expected panel.</param>
+/// <param name="RelationValueType">The ControllerFor property value type.</param>
+/// <param name="ControlledNames">The names of controlled automation elements.</param>
 internal sealed record AccordionRecord(
     ElementRecord Before,
     ElementRecord After,
@@ -1518,6 +1933,12 @@ internal sealed record AccordionRecord(
     string RelationValueType,
     string[] ControlledNames);
 
+/// <summary>Records a checkbox's states across two toggles.</summary>
+/// <param name="Element">The checkbox element facts.</param>
+/// <param name="Before">The toggle state before interaction.</param>
+/// <param name="Toggled">The state after the first toggle.</param>
+/// <param name="Restored">The state after restoration.</param>
+/// <param name="ToggleCount">The number of toggles performed.</param>
 internal sealed record ToggleActionRecord(
     ElementRecord Element,
     string Before,
@@ -1525,6 +1946,19 @@ internal sealed record ToggleActionRecord(
     string Restored,
     int ToggleCount);
 
+/// <summary>Records range interactions including invalid-value rejection.</summary>
+/// <param name="Element">The range element facts.</param>
+/// <param name="Minimum">The minimum supported value.</param>
+/// <param name="Maximum">The maximum supported value.</param>
+/// <param name="Initial">The initial range value.</param>
+/// <param name="Step">The requested incremental step.</param>
+/// <param name="StepDirection">Whether the first step increased or decreased.</param>
+/// <param name="Stepped">The observed stepped value.</param>
+/// <param name="Returned">The value after returning from the step.</param>
+/// <param name="DirectlySet">The directly assigned value.</param>
+/// <param name="OutOfRangeRejection">The invalid-value rejection classification.</param>
+/// <param name="AfterInvalid">The value after the invalid assignment.</param>
+/// <param name="Restored">The final restored value.</param>
 internal sealed record RangeActionRecord(
     ElementRecord Element,
     double Minimum,
@@ -1539,6 +1973,14 @@ internal sealed record RangeActionRecord(
     double AfterInvalid,
     double Restored);
 
+/// <summary>Records the current facts exposed by a RangeValue pattern.</summary>
+/// <param name="Element">The range element facts.</param>
+/// <param name="Minimum">The minimum supported value.</param>
+/// <param name="Maximum">The maximum supported value.</param>
+/// <param name="Value">The current value.</param>
+/// <param name="SmallChange">The small-change increment.</param>
+/// <param name="LargeChange">The large-change increment.</param>
+/// <param name="IsReadOnly">Whether the range is read-only.</param>
 internal sealed record RangeFactsRecord(
     ElementRecord Element,
     double Minimum,
@@ -1548,6 +1990,14 @@ internal sealed record RangeFactsRecord(
     double LargeChange,
     bool IsReadOnly);
 
+/// <summary>Records the accessibility surface of the idle GIF controls.</summary>
+/// <param name="Header">The GIF accordion header facts.</param>
+/// <param name="CaptureButton">The GIF capture button facts.</param>
+/// <param name="Status">The GIF status element facts.</param>
+/// <param name="Downsample">The downsample range facts.</param>
+/// <param name="CaptureEvery">The capture-interval range facts.</param>
+/// <param name="AnimationTiming">The animation-timing control facts.</param>
+/// <param name="RecordedTiming">The recorded-timing control facts.</param>
 internal sealed record GifIdleRecord(
     ElementRecord Header,
     ElementRecord CaptureButton,
@@ -1557,6 +2007,18 @@ internal sealed record GifIdleRecord(
     ElementRecord AnimationTiming,
     ElementRecord RecordedTiming);
 
+/// <summary>Represents the aggregate Windows accessibility probe report.</summary>
+/// <param name="SchemaVersion">The report schema version.</param>
+/// <param name="Platform">The normalized platform name.</param>
+/// <param name="OperatingSystem">The operating-system description.</param>
+/// <param name="Architecture">The process architecture.</param>
+/// <param name="AccessKitWindowsVersion">The AccessKit Windows version under test.</param>
+/// <param name="AutomatedScope">The automated accessibility scope.</param>
+/// <param name="Result">The aggregate probe result.</param>
+/// <param name="Limitations">The known probe limitations.</param>
+/// <param name="SessionCount">The number of executed sessions.</param>
+/// <param name="RepeatedTeardown">Whether every session removed its provider.</param>
+/// <param name="Sessions">The individual session observations.</param>
 internal sealed record Report(
     int SchemaVersion,
     string Platform,

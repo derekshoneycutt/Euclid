@@ -590,8 +590,12 @@ presentation_prepare_visual_selection :: proc(
     layout := preparation^.note_layout
     panel := preparation^.text_panel
     preparation^.selection_view = {
-        panel = {layout.original_panel.x, panel.y,
-            layout.original_panel.width, preparation^.scroll.view_rect.height},
+        panel = {
+            x = layout.original_panel.x,
+            y = panel.y,
+            width = layout.original_panel.width,
+            height = preparation^.scroll.view_rect.height,
+        },
         scroll_y = preparation^.scroll.scroll_y_out-
             (layout.original_panel.y-panel.y),
         text_padding = text_padding,

@@ -766,9 +766,15 @@ reflow_checkpoint_copy_source_rows :: proc(
         if !found {
             return false
         }
-        source[index] = {row.cells, row.logical_id, row.wrapped,
-            row.shell_markers, row.logical_line_id, row.grapheme_offset,
-            row.head_truncated}
+        source[index] = {
+            cells = row.cells,
+            logical_row_id = row.logical_id,
+            wrapped = row.wrapped,
+            shell_markers = row.shell_markers,
+            logical_line_id = row.logical_line_id,
+            grapheme_offset = row.grapheme_offset,
+            head_truncated = row.head_truncated,
+        }
     }
     for row_index in 0..<grid_count {
         cells, found := display_checkpoint_grid_row(checkpoint, row_index)
@@ -777,8 +783,13 @@ reflow_checkpoint_copy_source_rows :: proc(
         }
         row := checkpoint.grid_rows[row_index]
         source[checkpoint.scrollback_count + row_index] = {
-            cells, row.logical_id, row.wrapped, row.shell_markers,
-            row.logical_line_id, row.grapheme_offset, row.head_truncated,
+            cells = cells,
+            logical_row_id = row.logical_id,
+            wrapped = row.wrapped,
+            shell_markers = row.shell_markers,
+            logical_line_id = row.logical_line_id,
+            grapheme_offset = row.grapheme_offset,
+            head_truncated = row.head_truncated,
         }
     }
     return true

@@ -1167,7 +1167,10 @@ scenario_builder_control_action_select :: proc(
         return 0, false
     }
     command^.kind = .Builder_Control
-    command^.builder_control = {control, action}
+    command^.builder_control = {
+        control = control,
+        action = action,
+    }
     return 1, true
 }
 

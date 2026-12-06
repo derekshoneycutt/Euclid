@@ -13,9 +13,18 @@ math_kern_test_table :: proc(corner: u8) -> fontmodel.Font_Math_Kern_Table {
         corner = corner,
         count = 3,
     }
-    table.entries[0] = {-64, -12}
-    table.entries[1] = {64, 7}
-    table.entries[2] = {192, 21}
+    table.entries[0] = {
+        max_correction_height = -64,
+        kern_value = -12,
+    }
+    table.entries[1] = {
+        max_correction_height = 64,
+        kern_value = 7,
+    }
+    table.entries[2] = {
+        max_correction_height = 192,
+        kern_value = 21,
+    }
     return table
 }
 

@@ -330,7 +330,10 @@ line_consider_candidate :: proc(
     if !selection^.found || dot > selection^.direction_dot ||
         (dot == selection^.direction_dot &&
             line_point_precedes(candidate, selection^.geometry.second)) {
-        selection^.geometry = {anchor, candidate}
+        selection^.geometry = {
+            first = anchor,
+            second = candidate,
+        }
         selection^.direction_dot = dot
         selection^.found = true
     }

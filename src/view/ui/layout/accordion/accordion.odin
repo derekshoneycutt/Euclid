@@ -220,10 +220,19 @@ accordion_layout :: proc(
     active_index := accordion_section_index(sections, active)
     for section_index in 0..<sections.count {
         result.headers[section_index] = {
-            inner.x, cursor_y, inner.width, header_height}
+            x = inner.x,
+            y = cursor_y,
+            width = inner.width,
+            height = header_height,
+        }
         cursor_y += header_height
         if section_index == active_index {
-            result.content = {inner.x, cursor_y, inner.width, content_height}
+            result.content = {
+                x = inner.x,
+                y = cursor_y,
+                width = inner.width,
+                height = content_height,
+            }
             result.contents[int(active)] = result.content
             result.clips[int(active)] = result.content
             cursor_y += content_height
@@ -312,11 +321,24 @@ accordion_visual_layout :: proc(
         descriptor := sections.items[index]
         section := int(descriptor.section)
         result.headers[index] = {
-            inner.x, cursor_y, inner.width, header_height}
+            x = inner.x,
+            y = cursor_y,
+            width = inner.width,
+            height = header_height,
+        }
         cursor_y += header_height
-        result.contents[section] = {inner.x, cursor_y, inner.width, content_height}
+        result.contents[section] = {
+            x = inner.x,
+            y = cursor_y,
+            width = inner.width,
+            height = content_height,
+        }
         result.clips[section] = {
-            inner.x, cursor_y, inner.width, transition^.heights[section]}
+            x = inner.x,
+            y = cursor_y,
+            width = inner.width,
+            height = transition^.heights[section],
+        }
         cursor_y += transition^.heights[section]
     }
     result.content = result.contents[int(transition^.selected)]

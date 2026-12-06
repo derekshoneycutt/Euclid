@@ -24,7 +24,10 @@ terminal_explorer_matches_follow_safe_fragments :: proc(t: ^testing.T) {
             end_byte = offset + 1,
         }}
         testing.expect(t, terminal_explorer_fragment_matches(fragment, ranges[:]))
-        ranges[0] = {fragment.source_end, fragment.source_end + 1}
+        ranges[0] = {
+            start_byte = fragment.source_end,
+            end_byte = fragment.source_end + 1,
+        }
         testing.expect(t, !terminal_explorer_fragment_matches(fragment, ranges[:]))
     }
     buffer: [32]u8

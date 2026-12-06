@@ -58,9 +58,19 @@ prose_shaping_test_service :: proc(
         glyph_workspace = workspace,
     }
     for index in 0..<DOCUMENT_PROSE_FONT_COUNT {
-        result.fonts[index] = {.Regular, 7, 24, 16}
+        result.fonts[index] = {
+            effective_key = .Regular,
+            generation = 7,
+            raster_ascent = 24,
+            column_advance = 16,
+        }
     }
-    result.fonts[int(fontmodel.Font_Key.Bold)] = {.Bold, 11, 25, 16}
+    result.fonts[int(fontmodel.Font_Key.Bold)] = {
+        effective_key = .Bold,
+        generation = 11,
+        raster_ascent = 25,
+        column_advance = 16,
+    }
     return result
 }
 

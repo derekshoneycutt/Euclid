@@ -524,7 +524,10 @@ proc(t: ^testing.T) {
         "{query}: {count} again {query}", arguments, storage[:])
     testing.expect_value(t, status, Content_Message_Status.Ok)
     testing.expect_value(t, string(storage[:count]), "Elements: 42 again Elements")
-    arguments[1] = {"query", string("duplicate")}
+    arguments[1] = {
+        name = "query",
+        value = string("duplicate"),
+    }
     testing.expect_value(t,
         content_message_validate_arguments(generation, &message, arguments),
         Content_Message_Status.Signature_Mismatch)

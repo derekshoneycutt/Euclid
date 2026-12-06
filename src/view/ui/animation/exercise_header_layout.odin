@@ -147,8 +147,10 @@ exercise_header_expand_layout :: proc(
     viewport_height := min(content_height, max_text_height)
     layout^.slots.panel.height = row_height + metrics.padding*2 + viewport_height
     layout^.slots.scroll = {
-        panel.x+metrics.padding, panel.y+row_height+metrics.padding,
-        body_width, viewport_height,
+        x = panel.x+metrics.padding,
+        y = panel.y+row_height+metrics.padding,
+        width = body_width,
+        height = viewport_height,
     }
     layout^.slots.content = body_text_rect
     layout^.slots.content.height = viewport_height
@@ -170,13 +172,19 @@ exercise_header_row_slots :: proc(
     }
     text_x := panel.x+padding
     if overflow {
-        result.disclosure = {text_x, panel.y+(panel.height-button_size)*0.5,
-            button_size, button_size}
+        result.disclosure = {
+            x = text_x,
+            y = panel.y+(panel.height-button_size)*0.5,
+            width = button_size,
+            height = button_size,
+        }
         text_x += button_size+gap
     }
     result.text = {
-        text_x, panel.y,
-        max(0, result.close.x-gap-text_x), panel.height,
+        x = text_x,
+        y = panel.y,
+        width = max(0, result.close.x-gap-text_x),
+        height = panel.height,
     }
     return result
 }

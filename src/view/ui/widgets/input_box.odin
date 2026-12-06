@@ -640,6 +640,28 @@ input_box_apply_edit_event :: proc(
     input_box_apply_key_edit(state, target, event, result, options)
 }
 
+// Resolve the composition range, rejecting commits from stale content revisions.
+input_box_commit_range :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, result: ^Input_Box_Update) ->
+    (Input_Box_Edit_Range, bool) {
+    range: Input_Box_Edit_Range = {
+        first = min(state^.anchor_byte, state^.cursor_byte),
+        last = max(state^.anchor_byte, state^.cursor_byte),
+    }
+    if !state^.preedit_active {
+        return range, true
+    }
+    if state^.preedit_content_revision != state^.content_revision {
+        result^.edit_rejected = true
+        return {}, false
+    }
+    range = {
+        first = state^.preedit_replace_start,
+        last = state^.preedit_replace_end,
+    }
+    return range, true
+}
+
 // input_box_apply_commit_event replaces the active selection atomically.
 input_box_apply_commit_event :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
@@ -662,17 +684,10 @@ input_box_apply_commit_event :: proc(
         }
         replacement = normalized_replacement
     }
-    range: Input_Box_Edit_Range = {
-        first = min(state^.anchor_byte, state^.cursor_byte),
-        last = max(state^.anchor_byte, state^.cursor_byte),
-    }
-    if state^.preedit_active {
-        if state^.preedit_content_revision != state^.content_revision {
-            result^.edit_rejected = true
-            input_box_clear_preedit(state)
-            return
-        }
-        range = {state^.preedit_replace_start, state^.preedit_replace_end}
+    range, valid := input_box_commit_range(state, result)
+    if !valid {
+        input_box_clear_preedit(state)
+        return
     }
     input_box_clear_preedit(state)
     result^.changed = input_box_replace_range(state, target, {
@@ -1335,8 +1350,12 @@ input_box_multiline_text_geometry :: proc(
     if cursor.row == anchor.row {
         start_column := min(cursor.column, anchor.column)
         end_column := max(cursor.column, anchor.column)
-        selection = {inner.x + f32(start_column) * params.column_advance, y,
-            f32(end_column - start_column) * params.column_advance, line_height}
+        selection = {
+            x = inner.x + f32(start_column) * params.column_advance,
+            y = y,
+            width = f32(end_column - start_column) * params.column_advance,
+            height = line_height,
+        }
     }
     return {
         control = {

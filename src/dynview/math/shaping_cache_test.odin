@@ -81,13 +81,23 @@ math_shaping_test_variants :: proc(
     request.output[0] = {
         glyph_id = request.glyph_id,
         advance = 1024,
-        extents = {0, 896, 768, -1024},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 896,
+            width = 768,
+            height = -1024,
+        },
         italic_correction = 64,
     }
     request.output[1] = {
         glyph_id = request.glyph_id + 1,
         advance = 1536,
-        extents = {0, 1280, 1024, -1536},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 1280,
+            width = 1024,
+            height = -1536,
+        },
         italic_correction = 96,
     }
     return {
@@ -110,7 +120,12 @@ math_shaping_test_assembly :: proc(
         glyph_id = request.glyph_id,
         end_connector_length = 128,
         full_advance = 640,
-        extents = {0, 640, 512, -640},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 640,
+            width = 512,
+            height = -640,
+        },
     }
     request.output[1] = {
         glyph_id = request.glyph_id + 1,
@@ -118,13 +133,23 @@ math_shaping_test_assembly :: proc(
         end_connector_length = 128,
         full_advance = 512,
         extender = true,
-        extents = {0, 512, 512, -512},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 512,
+            width = 512,
+            height = -512,
+        },
     }
     request.output[2] = {
         glyph_id = request.glyph_id + 2,
         start_connector_length = 128,
         full_advance = 640,
-        extents = {0, 640, 512, -640},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 640,
+            width = 512,
+            height = -640,
+        },
     }
     return {
         count = 3,

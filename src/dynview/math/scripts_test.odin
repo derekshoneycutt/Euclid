@@ -37,8 +37,14 @@ math_script_test_kern_table :: proc(
         corner = corner,
         count = 2,
     }
-    table.entries[0] = {maximum, low}
-    table.entries[1] = {maximum + 1, high}
+    table.entries[0] = {
+        max_correction_height = maximum,
+        kern_value = low,
+    }
+    table.entries[1] = {
+        max_correction_height = maximum + 1,
+        kern_value = high,
+    }
     return table
 }
 

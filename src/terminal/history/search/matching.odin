@@ -273,7 +273,10 @@ history_search_append_range :: proc(
     if count^ >= len(ranges) || count^ >= HISTORY_SEARCH_RANGE_MAX {
         return false
     }
-    ranges[count^] = {start, end}
+    ranges[count^] = {
+        start_byte = start,
+        end_byte = end,
+    }
     count^ += 1
     return true
 }

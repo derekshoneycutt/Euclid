@@ -721,7 +721,12 @@ measure_shaped_glyph_include :: proc(
     right := left + metrics.extents.width
     bottom := top + metrics.extents.height
     if glyph_index == 0 {
-        accumulator^.bounds = {left, right, top, bottom}
+        accumulator^.bounds = {
+            left = left,
+            right = right,
+            top = top,
+            bottom = bottom,
+        }
         accumulator^.top_accent = metrics.top_accent_attachment
     } else {
         shaped_ink_bounds_include(&accumulator^.bounds, left, right, top, bottom)

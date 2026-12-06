@@ -659,9 +659,11 @@ scenario_issue_transport_action :: proc(
         uianimation.apply_animation_control_hit(state, {
             cycle_speed_requested = true,
         })
-        identity^ = {.Animation_Tick,
-            state^.julia_runtime_service^.animation_tick_sequence + 1,
-            state^.julia_runtime_service^.animation_generation}
+        identity^ = {
+            kind = .Animation_Tick,
+            id = state^.julia_runtime_service^.animation_tick_sequence + 1,
+            generation = state^.julia_runtime_service^.animation_generation,
+        }
         return true, playback^.completion_requested
     case:
         return false, false

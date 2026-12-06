@@ -277,8 +277,11 @@ copy_user_exercise_reply :: proc(
         count = user_exercise_result_count(task)
     }
     metadata^ = {
-        u32(operation.status), count, task.page.total_count,
-        u32(task.page.more_available), 0,
+        status = u32(operation.status),
+        count = count,
+        total = task.page.total_count,
+        more = u32(task.page.more_available),
+        text_count = 0,
     }
     if task.operation == .List {
         copy_user_exercise_page_rows(operation, rows)

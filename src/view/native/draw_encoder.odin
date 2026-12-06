@@ -475,7 +475,12 @@ draw_encoder_begin :: proc(
         encoder^.dust_expanded_vertices = storage.custom^.dust_expanded_vertices
         encoder^.dust_expanded_draws = storage.custom^.dust_expanded_draws
     }
-    encoder^.scissors[0] = {0, 0, logical_extent.x, logical_extent.y}
+    encoder^.scissors[0] = {
+        x = 0,
+        y = 0,
+        width = logical_extent.x,
+        height = logical_extent.y,
+    }
     return true
 }
 
@@ -676,12 +681,32 @@ draw_encoder_expand_dust :: proc(
     left, right := f32(tile_x) * unit_u, f32(tile_x + 1) * unit_u
     top, bottom := f32(tile_y) * unit_v, f32(tile_y + 1) * unit_v
     tint := draw_encoder_dust_color(instance)
-    destination[0] = {{center_x - radius, center_y - radius}, {left, top}, tint, {}}
-    destination[1] = {{center_x - radius, center_y + radius}, {left, bottom}, tint, {}}
-    destination[2] = {{center_x + radius, center_y + radius}, {right, bottom}, tint, {}}
+    destination[0] = {
+        position = {center_x - radius, center_y - radius},
+        texcoord = {left, top},
+        color = tint,
+        padding = {},
+    }
+    destination[1] = {
+        position = {center_x - radius, center_y + radius},
+        texcoord = {left, bottom},
+        color = tint,
+        padding = {},
+    }
+    destination[2] = {
+        position = {center_x + radius, center_y + radius},
+        texcoord = {right, bottom},
+        color = tint,
+        padding = {},
+    }
     destination[3] = destination[0]
     destination[4] = destination[2]
-    destination[5] = {{center_x + radius, center_y - radius}, {right, top}, tint, {}}
+    destination[5] = {
+        position = {center_x + radius, center_y - radius},
+        texcoord = {right, top},
+        color = tint,
+        padding = {},
+    }
 }
 
 // draw_encoder_finish_dust publishes shared command statistics after admission.

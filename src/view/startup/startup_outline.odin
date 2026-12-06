@@ -44,7 +44,11 @@ startup_outline_append_segment :: proc(
     if length <= 0 {
         return
     }
-    outline^.segments[outline^.segment_count] = {first, second, length}
+    outline^.segments[outline^.segment_count] = {
+        first = first,
+        second = second,
+        length = length,
+    }
     outline^.segment_count += 1
     outline^.total_length += length
 }

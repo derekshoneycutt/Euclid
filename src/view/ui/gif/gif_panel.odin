@@ -380,9 +380,12 @@ gif_timing_button_rects :: proc(
         panel.width, text_size_percent, control_size_percent) {
         stacked_width := max(f32(0), panel.width - inset * 2)
         animation.width = stacked_width
-        recorded = {animation.x,
-            animation.y + height + button_gap,
-            stacked_width, height}
+        recorded = {
+            x = animation.x,
+            y = animation.y + height + button_gap,
+            width = stacked_width,
+            height = height,
+        }
     }
     return animation, recorded
 }

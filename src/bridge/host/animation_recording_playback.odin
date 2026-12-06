@@ -1191,7 +1191,10 @@ animation_recording_playback_predict_entities :: proc(
         if generation == shapemodel.SHAPE_ENTITY_INVALID_GENERATION {
             generation = 1
         }
-        entities[offset] = {u32(index + 1), generation}
+        entities[offset] = {
+            slot = u32(index + 1),
+            generation = generation,
+        }
     }
     return entities, true
 }

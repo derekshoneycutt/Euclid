@@ -160,8 +160,13 @@ copy_exercise_query_reply :: proc(
     if result.kind != .List && result.kind != .Children && result.status == .Ready {
         count = 1
     }
-    metadata^ = {u32(result.status), count, result.total_count,
-        u32(result.more_available), u32(result.instructions_length)}
+    metadata^ = {
+        status = u32(result.status),
+        count = count,
+        total = result.total_count,
+        more = u32(result.more_available),
+        text_count = u32(result.instructions_length),
+    }
     for index in 0..<int(count) {
         rows[index] = {}
         if result.kind == .Children {

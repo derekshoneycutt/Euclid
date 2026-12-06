@@ -51,7 +51,12 @@ terminal_explorer_layout_scales_without_overlap :: proc(t: ^testing.T) {
             draw.padded_bounds.y + draw.padded_bounds.height)
         draw.padded_bounds.height = 8*draw.line_height
         testing.expect(t, terminal_explorer_layout(draw, "").compact)
-        draw.padded_bounds = {0, 0, 35*draw.column_width, 30*draw.line_height}
+        draw.padded_bounds = {
+            x = 0,
+            y = 0,
+            width = 35*draw.column_width,
+            height = 30*draw.line_height,
+        }
         testing.expect(t, terminal_explorer_layout(draw, "").compact)
     }
 }

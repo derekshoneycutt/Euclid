@@ -1067,7 +1067,10 @@ ui_router_claims_exercise_header_input_before_terminal :: proc(t: ^testing.T) {
         id = uianimation.EXERCISE_HEADER_SCROLLBAR_ID,
     }
     frame.mouse_pressed = {}
-    frame.mouse_position = {expanded.slots.scroll.x+1, expanded.slots.scroll.y+1}
+    frame.mouse_position = {
+        x = expanded.slots.scroll.x+1,
+        y = expanded.slots.scroll.y+1,
+    }
     routed = ui_route_interaction_frame(&runtime, {
         frame = frame,
         terminal_present = true,
@@ -1767,8 +1770,12 @@ portrait_view_hide_and_reopen_preserves_content_state :: proc(t: ^testing.T) {
     runtime.presentation.selection = {
         mode = .Wrapped_Text,
         revision = 7,
-        anchor = {2},
-        head = {5},
+        anchor = {
+            unit_index = 2,
+        },
+        head = {
+            unit_index = 5,
+        },
         active = true,
         dragging = true,
     }

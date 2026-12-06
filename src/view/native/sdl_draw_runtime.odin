@@ -434,9 +434,20 @@ sdl_draw_runtime_allocate_core_storage :: proc(
         shadow_command_error != nil {
         return false
     }
-    runtime^.storage = {vertices, indices, batches, commands, nil}
+    runtime^.storage = {
+        vertices = vertices,
+        indices = indices,
+        batches = batches,
+        commands = commands,
+        custom = nil,
+    }
     runtime^.shadow_storage = {
-        shadow_vertices, shadow_indices, shadow_batches, shadow_commands, nil}
+        vertices = shadow_vertices,
+        indices = shadow_indices,
+        batches = shadow_batches,
+        commands = shadow_commands,
+        custom = nil,
+    }
     return true
 }
 

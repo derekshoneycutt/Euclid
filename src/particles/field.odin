@@ -133,7 +133,13 @@ dust_field_include_stencil :: proc(
     x := i32(base % DUST_FIELD_DIM)
     y := i32(base / DUST_FIELD_DIM)
     if !field^.support_bounds.valid {
-        field^.support_bounds = {x, y, x + 1, y + 1, true}
+        field^.support_bounds = {
+            min_x = x,
+            min_y = y,
+            max_x = x + 1,
+            max_y = y + 1,
+            valid = true,
+        }
         return
     }
     bounds := &field^.support_bounds

@@ -62,6 +62,11 @@ scenario_terminal_editor_select :: proc(
     }
     command^.kind = .Assert_Terminal_Editor
     command^.text = text
-    command^.terminal_editor = {mode, cursor, anchor, u64(requests)}
+    command^.terminal_editor = {
+        mode = mode,
+        cursor = cursor,
+        anchor = anchor,
+        evaluation_requests = u64(requests),
+    }
     return 1, true
 }

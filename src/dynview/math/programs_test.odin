@@ -12,11 +12,20 @@ math_table_boundaries_resolve_typed_lengths_and_rules :: proc(t: ^testing.T) {
         rows = 2,
         columns = 2,
     }
-    descriptor.column_boundary_gaps[0] = {0, .Zero}
-    descriptor.column_boundary_gaps[1] = {0.5, .Em}
+    descriptor.column_boundary_gaps[0] = {
+        value = 0,
+        unit = .Zero,
+    }
+    descriptor.column_boundary_gaps[1] = {
+        value = 0.5,
+        unit = .Em,
+    }
     descriptor.vertical_rule_counts[0] = 2
     descriptor.vertical_rule_counts[1] = 2
-    descriptor.row_extra_gaps[0] = {0.5, .Ex}
+    descriptor.row_extra_gaps[0] = {
+        value = 0.5,
+        unit = .Ex,
+    }
     descriptor.horizontal_rule_counts[1] = 1
 
     thickness := math_table_rule_thickness(20)
