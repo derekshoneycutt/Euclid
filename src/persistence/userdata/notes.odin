@@ -2,7 +2,6 @@ package userdata
 
 import sqlite "../../sqlite"
 import collections "../../collections"
-import uuid "core:encoding/uuid"
 import "core:unicode/utf8"
 
 COLLECTION_NOTE_MAX_BYTES :: 4096
@@ -123,7 +122,7 @@ store_validate_note_placement :: proc(
     writing: bool) -> Store_Error {
     placement, policy := collections.placement_resolve(snapshot, identity)
     if policy != .None || placement.kind != .Animation ||
-        placement.animation_id == (uuid.Identifier{}) {
+        placement.animation_id == {} {
         return {
             kind = .Invalid_Batch,
         }

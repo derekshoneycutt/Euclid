@@ -59,7 +59,9 @@ artifact_reclamation_preserves_json_contract :: proc(t: ^testing.T) {
     text := artifact_state_json({
         presentation_effects = effects,
     }, {}, {})
-    decoded: struct {presentation_effects: observe.Presentation_Effects}
+    decoded: struct {
+        presentation_effects: observe.Presentation_Effects,
+    }
     testing.expect(t,
         json.unmarshal_string(text, &decoded, allocator = context.allocator) == nil)
     testing.expect_value(t, decoded.presentation_effects, effects)

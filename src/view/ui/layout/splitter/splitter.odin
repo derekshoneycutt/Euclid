@@ -127,7 +127,11 @@ splitter_axis_preparation :: proc(
         present = layout^.current_layout_mode == .Landscape
     }
     window_rect: geometry.Rectangle = {
-        0, 0, f32(layout^.window.width), f32(layout^.window.height)}
+        x = 0,
+        y = 0,
+        width = f32(layout^.window.width),
+        height = f32(layout^.window.height),
+    }
     return {{geometry.Rectangle(shape.hit_rect), window_rect},
         shape.visible_rect, value, minimum, maximum, 8, value != original,
         sources, orientation, vertical ? layout^.vertical_split_hover :

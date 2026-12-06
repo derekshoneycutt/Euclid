@@ -159,8 +159,8 @@ sdl_event_inbox_test_service_retains_edges :: proc(t: ^testing.T) {
     testing.expect_value(t, accumulation.mouse_left_clicks, u8(2))
     testing.expect(t, .Left not_in accumulation.mouse_down)
     next := sdl_event_inbox_drain(&platform, &runtime, inbox)
-    testing.expect_value(t, next.mouse_pressed, input.Input_Mouse_Buttons{})
-    testing.expect_value(t, next.mouse_released, input.Input_Mouse_Buttons{})
+    testing.expect_value(t, next.mouse_pressed, {})
+    testing.expect_value(t, next.mouse_released, {})
 }
 
 // Verify device overflow becomes a retained ordered prefix, not portable input loss.

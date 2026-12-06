@@ -186,10 +186,15 @@ draw_encoded_tooltip :: proc(
         return
     }
     window := state^.ui_runtime.layout.window
-    box := tooltip_place(geometry.Rectangle(tooltip^.shown.anchor),
-        {width + TOOLTIP_PADDING_X * 2, TOOLTIP_HEIGHT},
-        {0, 0, f32(window.width), f32(window.height)},
-        tooltip^.shown.prefer_above)
+    box := tooltip_place(tooltip^.shown.anchor, {
+        width + TOOLTIP_PADDING_X * 2,
+        TOOLTIP_HEIGHT,
+    }, {
+        x = 0,
+        y = 0,
+        width = f32(window.width),
+        height = f32(window.height),
+    }, tooltip^.shown.prefer_above)
     draw_encoded_tooltip_panel(encoder, box)
     viewtext.draw_encoded_label(
         &state^.font_cache, encoder, text, box.x + TOOLTIP_PADDING_X,

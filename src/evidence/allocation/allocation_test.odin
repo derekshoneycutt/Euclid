@@ -44,7 +44,7 @@ allocation_test_bad_free_is_evidence :: proc(t: ^testing.T) {
 // Verify absent process instrumentation is reported as unavailable evidence.
 @(test)
 allocation_test_nil_domain_is_unavailable :: proc(t: ^testing.T) {
-    testing.expect_value(t, domain_snapshot(nil), Snapshot{})
+    testing.expect_value(t, domain_snapshot(nil), {})
     testing.expect(t, !domain_has_no_bad_frees(nil))
 }
 

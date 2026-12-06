@@ -28,7 +28,12 @@ ui_dust_test_emit_line :: proc(system: ^Ui_Dust_System, count: int) -> int {
 // Verify emission is deterministic, bounded by fixed capacity, and moves downward.
 @(test)
 ui_dust_departure_is_deterministic_and_bounded :: proc(t: ^testing.T) {
-    viewport: geometry.Rectangle = {0, 0, 5000, 100}
+    viewport: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 5000,
+        height = 100,
+    }
     first := ui_dust_test_system(viewport)
     second := ui_dust_test_system(viewport)
     defer free(first, context.allocator)
@@ -58,7 +63,12 @@ ui_dust_departure_is_deterministic_and_bounded :: proc(t: ^testing.T) {
 // Verify fragments come to rest on the viewport floor and fade after landing.
 @(test)
 ui_dust_departure_rests_at_floor_before_fading :: proc(t: ^testing.T) {
-    viewport: geometry.Rectangle = {0, 0, 100, 120}
+    viewport: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 120,
+    }
     system := ui_dust_test_system(viewport)
     defer free(system, context.allocator)
     ui_dust_begin_departure(system, 71)
@@ -95,7 +105,12 @@ ui_dust_arrival_fades_and_settles :: proc(t: ^testing.T) {
 ui_dust_context_invalidation_retires_effects :: proc(t: ^testing.T) {
     system := new(Ui_Dust_System, context.allocator)
     defer free(system, context.allocator)
-    viewport: geometry.Rectangle = {10, 20, 200, 120}
+    viewport: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 120,
+    }
     ui_dust_validate_context(system, {
         visible = true,
         viewport = viewport,

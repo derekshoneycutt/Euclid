@@ -131,7 +131,10 @@ exercise_header_expand_layout :: proc(
     body_width := max(f32(0), panel.width-metrics.padding*2)
     text_width := max(f32(0), body_width-scrollbar_width)
     body_text_rect: geometry.Rectangle = {
-        panel.x+metrics.padding, panel.y+row_height+metrics.padding, text_width, 0,
+        x = panel.x+metrics.padding,
+        y = panel.y+row_height+metrics.padding,
+        width = text_width,
+        height = 0,
     }
     max_chars := dyncore.chars_per_text_row(
         max(f32(0), body_text_rect.width-metrics.padding*2), metrics.wrap_advance)

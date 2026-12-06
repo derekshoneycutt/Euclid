@@ -399,8 +399,12 @@ publish_accessibility_controls :: proc(
         return
     }
     defer native_accessibility.adapter_projection_release(&platform^.accessibility)
-    root_bounds: accessibility.Bounds = {0, 0,
-        f64(platform^.metrics.logical_width), f64(platform^.metrics.logical_height)}
+    root_bounds: accessibility.Bounds = {
+        x0 = 0,
+        y0 = 0,
+        x1 = f64(platform^.metrics.logical_width),
+        y1 = f64(platform^.metrics.logical_height),
+    }
     if !native.sdl_platform_publish_accessibility_controls(platform,
         {
             root_bounds = root_bounds,

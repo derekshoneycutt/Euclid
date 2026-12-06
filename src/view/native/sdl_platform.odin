@@ -513,8 +513,12 @@ sdl_platform_present_draw :: proc(
         }
         return .Unavailable
     }
-    if !sdl_draw_submit(platform, runtime, encoder,
-        {command_buffer, image, clear_color, magnifier}) {
+    if !sdl_draw_submit(platform, runtime, encoder, {
+        command_buffer = command_buffer,
+        image = image,
+        clear_color = clear_color,
+        magnifier = magnifier,
+    }) {
         return .Failed
     }
     return .Presented

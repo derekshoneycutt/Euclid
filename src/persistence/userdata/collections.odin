@@ -554,7 +554,7 @@ store_bind_nullable_entry_uuid :: proc(
     if !store_sqlite_error_is_clear(failure) {
         return failure
     }
-    if value != (uuid.Identifier{}) {
+    if value != {} {
         identifier := value
         return sqlite.statement_bind_blob(statement, column, identifier[:])
     }

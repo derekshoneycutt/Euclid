@@ -741,7 +741,12 @@ context_menu_draw_exercise_label :: proc(
     face := view_font.cache_borrow(&state^.font_cache, .Regular)
     font_size := theme.ui_font_size(menu^.text_size_percent)
     inset := context_menu_padding(menu)
-    panel: geometry.Rectangle = {row.x, row.y+inset, row.width, row.height-2*inset}
+    panel: geometry.Rectangle = {
+        x = row.x,
+        y = row.y+inset,
+        width = row.width,
+        height = row.height-2*inset,
+    }
     viewtext.draw_wrapped_text_content(label, {
         encoder = encoder,
         panel = panel,

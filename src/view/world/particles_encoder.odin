@@ -175,11 +175,12 @@ encode_low_particles :: proc(
     ps: ^particlemodel.Particle_System, state: ^core.Euclid_General_State,
     encoder: ^native.Draw_Encoder, texture: rawptr) {
     projected_count := projection.iso_to_cartesian_components_batch_selected({
-        ps.low_particles.pos_x[:ps^.use_max_dust_particles],
-        ps.low_particles.pos_y[:ps^.use_max_dust_particles],
-        ps.low_particles.pos_z[:ps^.use_max_dust_particles],
-        ps.low_particle_screens[:], state^.iso_scale},
-        state^.ui_runtime.rendering.use_simd_batch_projection)
+        xs = ps.low_particles.pos_x[:ps^.use_max_dust_particles],
+        ys = ps.low_particles.pos_y[:ps^.use_max_dust_particles],
+        zs = ps.low_particles.pos_z[:ps^.use_max_dust_particles],
+        out = ps.low_particle_screens[:],
+        scale = state^.iso_scale,
+    }, state^.ui_runtime.rendering.use_simd_batch_projection)
     staging := native.draw_encoder_dust_staging(encoder)
     count := 0
     for screen, index in ps.low_particle_screens[:projected_count] {
@@ -267,9 +268,13 @@ encode_formation_lights :: proc(
         if visual.light <= 0.01 || count >= len(staging) {
             continue
         }
-        staging[count] = leaper_light_instance({visual.position,
-            visual.screen_offset, visual.diameter, visual.light, visual.lift},
-            state)
+        staging[count] = leaper_light_instance({
+            position = visual.position,
+            offset = visual.screen_offset,
+            diameter = visual.diameter,
+            light = visual.light,
+            lift = visual.lift,
+        }, state)
         count += 1
     }
     _ = native.draw_encoder_commit_light(encoder, count)
@@ -293,15 +298,30 @@ encode_mid_particles :: proc(
             }
             screen := projection.iso_to_cartesian(visual.position, state^.iso_scale)
             diameter := max(visual.diameter, 1)
-            if native.draw_encoder_texture_quad(encoder,
-                {screen.x - diameter * 0.5, screen.y - diameter * 0.5,
-                    diameter, diameter}, {0, 0, 1.0 / DUST_ATLAS_COLUMNS,
-                    1.0 / DUST_ATLAS_ROWS}, visual.color, {texture, .Linear}) {
+            if native.draw_encoder_texture_quad(encoder, {
+                x = screen.x - diameter * 0.5,
+                y = screen.y - diameter * 0.5,
+                width = diameter,
+                height = diameter,
+            }, {
+                x = 0,
+                y = 0,
+                width = 1.0 / DUST_ATLAS_COLUMNS,
+                height = 1.0 / DUST_ATLAS_ROWS,
+            }, visual.color, {
+                texture = texture,
+                sampler = .Linear,
+            }) {
                 count += 1
             }
             if visual.light > 0.01 && light_count < len(lights) {
-                lights[light_count] = leaper_light_instance({visual.position, {},
-                    visual.diameter, visual.light, visual.lift}, state)
+                lights[light_count] = leaper_light_instance({
+                    position = visual.position,
+                    offset = {},
+                    diameter = visual.diameter,
+                    light = visual.light,
+                    lift = visual.lift,
+                }, state)
                 light_count += 1
             }
         }

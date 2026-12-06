@@ -64,19 +64,20 @@ terminal_syntax_test_history :: proc(
     terminal_highlight_observe_history(term, 0, terminal_line_count(term))
     request, ready := terminal_highlight_take_request(term, 1)
     testing.expect(t, ready)
-    runs: [1]protocol.Highlight_Run = {
-        {
-            end_byte = u32(len(source)),
-            foreground_kind = .Rgb,
-            foreground = 0x123456,
-            weight = .Bold,
-            italic = 1,
-            underline = .Double,
-            strikethrough = 1,
-        },
-    }
-    testing.expect(t, terminal_highlight_publish(term,
-        {request.identity, request.source, runs[:]}))
+    runs: [1]protocol.Highlight_Run = {{
+        end_byte = u32(len(source)),
+        foreground_kind = .Rgb,
+        foreground = 0x123456,
+        weight = .Bold,
+        italic = 1,
+        underline = .Double,
+        strikethrough = 1,
+    }}
+    testing.expect(t, terminal_highlight_publish(term, {
+        identity = request.identity,
+        source = request.source,
+        runs = runs[:],
+    }))
 }
 
 // Style color and weight resolution preserves exact RGB and current palette values.
@@ -99,9 +100,9 @@ terminal_test_syntax_style_resolution :: proc(t: ^testing.T) {
         strikethrough = 1,
     }
     style := terminal_syntax_style(run, &palette, theme)
-    testing.expect_value(t, style.foreground, Color{0x99, 0x88, 0x77, 255})
-    testing.expect_value(t, style.background, Color{1, 2, 3, 255})
-    testing.expect_value(t, style.underline_color, Color{4, 5, 6, 255})
+    testing.expect_value(t, style.foreground, {0x99, 0x88, 0x77, 255})
+    testing.expect_value(t, style.background, {1, 2, 3, 255})
+    testing.expect_value(t, style.underline_color, {4, 5, 6, 255})
     testing.expect_value(t, style.key, font.Font_Key.Bold_Italic)
     testing.expect(t, style.strike && style.underline == .Curly)
     run.weight = .Dim
@@ -211,11 +212,10 @@ terminal_test_syntax_history_copy_and_prefix :: proc(t: ^testing.T) {
     cells: [TERMINAL_MAX_COLUMNS]termgrid.Cell
     styles: [TERMINAL_MAX_COLUMNS]Terminal_Syntax_Style
     original, _ := terminal_output_row(&term, 0)
-    testing.expect(t, terminal_syntax_prepare_history_row(&term, 0,
-        {
-            cells = original,
-            theme = terminal_syntax_test_theme(),
-        }, cells[:], styles[:]))
+    testing.expect(t, terminal_syntax_prepare_history_row(&term, 0, {
+        cells = original,
+        theme = terminal_syntax_test_theme(),
+    }, cells[:], styles[:]))
     testing.expect_value(t, cells[0].style, original[0].style)
     testing.expect_value(t, original[7].style, termgrid.Cell_Style{})
     testing.expect_value(t, terminal_font_key_for_cell(cells[7].style),
@@ -224,11 +224,10 @@ terminal_test_syntax_history_copy_and_prefix :: proc(t: ^testing.T) {
     testing.expect_value(t, styles[0].foreground.a, u8(0))
     second, _ := terminal_output_row(&term, 1)
     styles = {}
-    testing.expect(t, terminal_syntax_prepare_history_row(&term, 1,
-        {
-            cells = second,
-            theme = terminal_syntax_test_theme(),
-        }, cells[:], styles[:]))
+    testing.expect(t, terminal_syntax_prepare_history_row(&term, 1, {
+        cells = second,
+        theme = terminal_syntax_test_theme(),
+    }, cells[:], styles[:]))
     testing.expect_value(t, cells[0].style, second[0].style)
     testing.expect_value(t, styles[7].key, font.Font_Key.Bold_Italic)
 }
@@ -246,11 +245,10 @@ terminal_test_syntax_history_wrapping_unicode :: proc(t: ^testing.T) {
     cells: [TERMINAL_MAX_COLUMNS]termgrid.Cell
     styles: [TERMINAL_MAX_COLUMNS]Terminal_Syntax_Style
     wrapped, _ := terminal_output_row(&term, 1)
-    testing.expect(t, terminal_syntax_prepare_history_row(&term, 1,
-        {
-            cells = wrapped,
-            theme = terminal_syntax_test_theme(),
-        }, cells[:], styles[:]))
+    testing.expect(t, terminal_syntax_prepare_history_row(&term, 1, {
+        cells = wrapped,
+        theme = terminal_syntax_test_theme(),
+    }, cells[:], styles[:]))
     testing.expect_value(t, styles[0].key, font.Font_Key.Bold_Italic)
     wide, combining := false, false
     for &cell, column in wrapped {
@@ -303,8 +301,13 @@ terminal_test_syntax_decoration_commands :: proc(t: ^testing.T) {
     batches: [128]native.Draw_Batch
     commands: [128]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil}, {400, 200}, {400, 200}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {400, 200}, {400, 200}))
     style: Terminal_Syntax_Style = {
         foreground = {1, 2, 3, 255},
         background = {4, 5, 6, 255},
@@ -336,8 +339,13 @@ terminal_test_syntax_cursor_selection_precedence :: proc(t: ^testing.T) {
     batches: [32]native.Draw_Batch
     commands: [32]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil}, {400, 200}, {400, 200}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {400, 200}, {400, 200}))
     theme := terminal_syntax_test_theme()
     terminal_syntax_background(&encoder, {
         background = {1, 2, 3, 255},

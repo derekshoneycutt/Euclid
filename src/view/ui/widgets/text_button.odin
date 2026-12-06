@@ -136,9 +136,14 @@ update_text_button :: proc(
         hovered,
         &owns_press)
 
-    action := button_resolve_action({params.semantics,
-        geometry.Rectangle(button_rect), press_owner, .Text_Button,
-        params.id, clicked})
+    action := button_resolve_action({
+        semantics = params.semantics,
+        bounds = button_rect,
+        press_owner = press_owner,
+        press_kind = .Text_Button,
+        press_id = params.id,
+        pointer_activated = clicked,
+    })
     return Text_Button_Result{
         button_drawn_rect = button_rect,
         control_geometry = {

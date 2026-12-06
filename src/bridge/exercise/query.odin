@@ -73,7 +73,10 @@ begin_exercise_query :: proc "c" (
         animation_id, reference = value, ""
     }
     query, valid := contentdata.exercise_query_request_make(
-        0, query_kind, animation_id, reference, {input.offset, input.limit})
+        0, query_kind, animation_id, reference, {
+            offset = input.offset,
+            limit = input.limit,
+        })
     if !valid ||
        (input.load && query_kind != .Resolve_Alias && query_kind != .Resolve_Uuid) {
         return bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT

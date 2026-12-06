@@ -38,7 +38,12 @@ animation_controls_test_state :: proc(
     animation^.name = "Animation"
     ji^.selected_animation = animation
     state^.julia_interface = ji
-    state^.ui_runtime.layout.ui_regions.world_rect = {0, 0, 640, 480}
+    state^.ui_runtime.layout.ui_regions.world_rect = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
     return
 }
 
@@ -46,18 +51,20 @@ animation_controls_test_state :: proc(
 animation_controls_test_click_favorite :: proc(
     state: ^app_core.Euclid_General_State) {
     slots := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(state^.ui_runtime.layout.ui_regions.world_rect), true)
+        state^.ui_runtime.layout.ui_regions.world_rect, true)
     _ = uianimation.prepare_animation_controls(state, {
         mouse_position = {
-            slots.favorite.x + slots.favorite.width * 0.5,
-            slots.favorite.y + slots.favorite.height * 0.5,
+            x = slots.favorite.x + slots.favorite.width * 0.5,
+            y = slots.favorite.y + slots.favorite.height * 0.5,
         },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     })
     _ = uianimation.prepare_animation_controls(state, {
-        mouse_position = {slots.favorite.x + slots.favorite.width * 0.5,
-            slots.favorite.y + slots.favorite.height * 0.5},
+        mouse_position = {
+            x = slots.favorite.x + slots.favorite.width * 0.5,
+            y = slots.favorite.y + slots.favorite.height * 0.5,
+        },
         mouse_released = {.Left},
     })
 }
@@ -187,9 +194,9 @@ animation_controls_exclude_ineligible_favorite_targets :: proc(t: ^testing.T) {
     prepared := uianimation.prepare_animation_controls(state, {})
     testing.expect(t, !prepared.favorite_visible)
     slots := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(state^.ui_runtime.layout.ui_regions.world_rect), false)
+        state^.ui_runtime.layout.ui_regions.world_rect, false)
     id, hit := uianimation.animation_control_hit_test(
-        geometry.Rectangle(state^.ui_runtime.layout.ui_regions.world_rect),
+        state^.ui_runtime.layout.ui_regions.world_rect,
         state^.gif_capture_status.gif_capture_phase,
         {slots.favorite.x + 1, slots.favorite.y + 1}, {})
     testing.expect(t, !hit)
@@ -217,9 +224,8 @@ animation_controls_inspection_view_eligibility_and_geometry :: proc(t: ^testing.
     testing.expect(t, prepared.inspection_view_status.visible)
     testing.expect(t, prepared.inspection_view_status.enabled)
     testing.expect_value(t, prepared.slots.inspection_view.x, prepared.slots.eye.x)
-    testing.expect(t,
-        prepared.slots.inspection_view.y > prepared.slots.eye.y +
-            prepared.slots.eye.height)
+    testing.expect(t, prepared.slots.inspection_view.y > prepared.slots.eye.y +
+        prepared.slots.eye.height)
     testing.expect_value(t, prepared.inspection_view.control_geometry.bounds,
         prepared.slots.inspection_view)
 }
@@ -247,8 +253,7 @@ animation_controls_inspection_view_semantics_and_activation :: proc(t: ^testing.
     _ = uianimation.prepare_animation_controls(state, {})
     testing.expect_value(t, uisemantics.semantic_publish(focus),
         viewmodel.Ui_Semantic_Status.Ok)
-    index := uisemantics.semantic_node_index(
-        uisemantics.semantic_snapshot(focus), id)
+    index := uisemantics.semantic_node_index(uisemantics.semantic_snapshot(focus), id)
     testing.expect(t, index >= 0)
     node := uisemantics.semantic_snapshot(focus)^.nodes[index]
     testing.expect(t, .Focusable in node.states && .Tab_Stop in node.states)
@@ -346,7 +351,12 @@ animation_controls_inspection_view_retires_stale_ownership :: proc(t: ^testing.T
 @(test)
 animation_inspection_view_glyph_morphs_between_projection_endpoints :: proc(
     t: ^testing.T) {
-    rectangle: geometry.Rectangle = {10, 20, 40, 40}
+    rectangle: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 40,
+        height = 40,
+    }
     diamond := uianimation.animation_inspection_view_glyph_points(rectangle, 0)
     square := uianimation.animation_inspection_view_glyph_points(rectangle, 1)
     testing.expect_value(t, diamond[0].x, f32(30))
@@ -391,14 +401,31 @@ animation_controls_favorite_semantics_use_separate_panel :: proc(t: ^testing.T) 
 @(test)
 animation_controls_separate_panels_follow_world_bounds :: proc(t: ^testing.T) {
     worlds: [3]geometry.Rectangle = {
-        {40, 70, 640, 480}, {20, 30, 360, 640}, {5, 10, 320, 240},
+        {
+            x = 40,
+            y = 70,
+            width = 640,
+            height = 480,
+        },
+        {
+            x = 20,
+            y = 30,
+            width = 360,
+            height = 640,
+        },
+        {
+            x = 5,
+            y = 10,
+            width = 320,
+            height = 240,
+        },
     }
     for world in worlds {
         slots := uianimation.animation_control_layout_slots(world, true)
         hidden := uianimation.animation_control_layout_slots(world, false)
         testing.expect_value(t, slots.panel, hidden.panel)
-        testing.expect_value(t, hidden.favorite_panel, geometry.Rectangle{})
-        testing.expect_value(t, hidden.favorite, geometry.Rectangle{})
+        testing.expect_value(t, hidden.favorite_panel, {})
+        testing.expect_value(t, hidden.favorite, {})
         testing.expect_value(t, slots.panel.x,
             world.x + theme.ANIMATION_CONTROL_EDGE_INSET)
         testing.expect_value(t, slots.favorite_panel.x + slots.favorite_panel.width,
@@ -410,11 +437,11 @@ animation_controls_separate_panels_follow_world_bounds :: proc(t: ^testing.T) {
         testing.expect_value(t, slots.favorite.x - slots.favorite_panel.x,
             slots.refresh.x - slots.panel.x)
         id, hit := uianimation.animation_control_hit_test(world, .Idle, {
-                slots.panel.x + slots.panel.width + 10,
-                slots.favorite.y + 1,
-            }, {
-                favorite = true,
-            })
+            slots.panel.x + slots.panel.width + 10,
+            slots.favorite.y + 1,
+        }, {
+            favorite = true,
+        })
         testing.expect(t, !hit)
         testing.expect_value(t, id, 0)
     }
@@ -430,34 +457,45 @@ animation_controls_draw_separate_matching_panels :: proc(t: ^testing.T) {
         free(store, context.allocator)
         destroy_shell_test_state(state)
     }
+    eligibility: [2]bool = {true, false}
+    for eligible in eligibility {
+        animation_controls_test_draw_case(t, state, &animation, eligible)
+    }
+}
+
+// Encode and verify one eligible animation-control chrome ownership case.
+animation_controls_test_draw_case :: proc(
+    t: ^testing.T, state: ^app_core.Euclid_General_State,
+    animation: ^bridgemodel.Euclid_Julia_Animation_Interface, eligible: bool) {
     vertices: [1024]native.Draw_Vertex
     indices: [2048]u32
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    eligibility: [2]bool = {true, false}
-    for eligible in eligibility {
-        animation.node_kind = .Animation if eligible else .Terminal
-        prepared := uianimation.prepare_animation_controls(state, {})
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {640, 480}, {640, 480}))
-        uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
-        panels := 0
-        for vertex in vertices[:encoder.vertex_count] {
-            if vertex.color == theme.UI_COMPONENT_BACKGROUND_COLOR {
-                panels += 1
-            }
+    animation^.node_kind = .Animation if eligible else .Terminal
+    prepared := uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {640, 480}, {640, 480}))
+    uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
+    panels := 0
+    for vertex in vertices[:encoder.vertex_count] {
+        if vertex.color == theme.UI_COMPONENT_BACKGROUND_COLOR {
+            panels += 1
         }
-        testing.expect_value(t, panels, int(8 if eligible else 4))
-        testing.expect_value(t,
-            animation_controls_shadow_vertex_count(vertices[:encoder.vertex_count]),
-            int(40 if eligible else 20))
-        testing.expect(t, animation_controls_shadow_origin_present(
-            vertices[:encoder.vertex_count], prepared.slots.panel))
-        testing.expect_value(t, animation_controls_shadow_origin_present(
-            vertices[:encoder.vertex_count], prepared.slots.favorite_panel), eligible)
     }
+    testing.expect_value(t, panels, int(8 if eligible else 4))
+    testing.expect_value(t,
+        animation_controls_shadow_vertex_count(vertices[:encoder.vertex_count]),
+        int(40 if eligible else 20))
+    testing.expect(t, animation_controls_shadow_origin_present(
+        vertices[:encoder.vertex_count], prepared.slots.panel))
+    testing.expect_value(t, animation_controls_shadow_origin_present(
+        vertices[:encoder.vertex_count], prepared.slots.favorite_panel), eligible)
 }
 
 // animation_controls_shadow_vertex_count counts vertices owned by shadow tint.
@@ -506,18 +544,26 @@ animation_controls_shadows_follow_independent_visibility :: proc(t: ^testing.T) 
     encoder: native.Draw_Encoder
     prepared := uianimation.prepare_animation_controls(state, {})
 
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {640, 480}, {640, 480}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {640, 480}, {640, 480}))
     prepared.visible = false
     uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
     testing.expect_value(t, encoder.vertex_count, 0)
 
     prepared = uianimation.prepare_animation_controls(state, {})
     prepared.favorite_visible = false
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {640, 480}, {640, 480}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {640, 480}, {640, 480}))
     uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
     testing.expect_value(t,
         animation_controls_shadow_vertex_count(vertices[:encoder.vertex_count]), 20)
@@ -527,13 +573,17 @@ animation_controls_shadows_follow_independent_visibility :: proc(t: ^testing.T) 
 @(test)
 animation_controls_scale_geometry_without_scaling_animation_content :: proc(
     t: ^testing.T) {
-    world: geometry.Rectangle = {0, 0, 640, 480}
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
     baseline := uianimation.animation_control_layout_slots(world, true, true, 100)
     enlarged := uianimation.animation_control_layout_slots(world, true, true, 200)
-    testing.expect_value(t, baseline.refresh.width,
-        theme.ANIMATION_CONTROL_BUTTON_SIZE)
-    testing.expect_value(t, enlarged.refresh.width,
-        theme.ANIMATION_CONTROL_BUTTON_SIZE * 2)
+    testing.expect_value(t, baseline.refresh.width, theme.ANIMATION_CONTROL_BUTTON_SIZE)
+    testing.expect_value(t,
+        enlarged.refresh.width, theme.ANIMATION_CONTROL_BUTTON_SIZE * 2)
     testing.expect_value(t, enlarged.panel.width, baseline.panel.width * 2)
     testing.expect_value(t, enlarged.favorite.width, baseline.favorite.width * 2)
 }
@@ -541,7 +591,12 @@ animation_controls_scale_geometry_without_scaling_animation_content :: proc(
 // Rounded hover backing stays inside the existing control hit rectangle.
 @(test)
 animation_controls_hover_geometry_preserves_hit_bounds :: proc(t: ^testing.T) {
-    slots := uianimation.animation_control_layout_slots({0, 0, 640, 480}, true)
+    slots := uianimation.animation_control_layout_slots({
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }, true)
     rectangles: [3]geometry.Rectangle = {
         slots.refresh, slots.pause, slots.favorite,
     }
@@ -554,13 +609,17 @@ animation_controls_hover_geometry_preserves_hit_bounds :: proc(t: ^testing.T) {
             testing.expect(t, point.y >= rectangle.y)
             testing.expect(t, point.y <= rectangle.y + rectangle.height)
         }
-        id, hit := uianimation.animation_control_hit_test(
-            {0, 0, 640, 480}, .Idle, {
-                rectangle.x + rectangle.width * 0.5,
-                rectangle.y + rectangle.height * 0.5,
-            }, {
-                favorite = true,
-            })
+        id, hit := uianimation.animation_control_hit_test({
+            x = 0,
+            y = 0,
+            width = 640,
+            height = 480,
+        }, .Idle, {
+            rectangle.x + rectangle.width * 0.5,
+            rectangle.y + rectangle.height * 0.5,
+        }, {
+            favorite = true,
+        })
         testing.expect(t, hit)
         expected_id := uianimation.ANIMATION_REFRESH_BUTTON_ID
         if index == 1 {
@@ -580,10 +639,19 @@ animation_controls_hover_draws_rounded_light_highlight :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {640, 480}, {640, 480}))
-    rectangle: geometry.Rectangle = {10, 20, 30, 30}
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {640, 480}, {640, 480}))
+    rectangle: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 30,
+    }
     draw_color := uianimation.draw_encoded_animation_control_backing(
         &encoder, rectangle, true, false, false)
     highlight := theme.UI_HOVER_COLOR
@@ -613,15 +681,22 @@ animation_controls_active_backing_uses_contrasting_pair :: proc(t: ^testing.T) {
     }
 
     for flags in loop_flags {
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {100, 100}, {100, 100}))
-        tint := uianimation.draw_encoded_animation_control_backing(
-            &encoder, {10, 20, 30, 30}, flags[0], flags[1], flags[2])
+        testing.expect(t, native.draw_encoder_begin(&encoder, {
+            vertices = vertices[:],
+            indices = indices[:],
+            batches = batches[:],
+            commands = commands[:],
+            custom = nil,
+        }, {100, 100}, {100, 100}))
+        tint := uianimation.draw_encoded_animation_control_backing(&encoder, {
+            x = 10,
+            y = 20,
+            width = 30,
+            height = 30,
+        }, flags[0], flags[1], flags[2])
         testing.expect_value(t, tint, theme.UI_SELECTION_TEXT_COLOR)
         testing.expect(t, encoder.vertex_count >= 4)
-        testing.expect_value(t,
-            vertices[encoder.vertex_count - 1].color,
+        testing.expect_value(t, vertices[encoder.vertex_count - 1].color,
             theme.UI_SELECTION_BACKGROUND_COLOR)
     }
 }
@@ -640,13 +715,16 @@ exercise_header_obeys_animation_control_visibility :: proc(t: ^testing.T) {
     testing.expect(t, exerciseheader.show(&state^.exercise_header, header_text[:]))
     exercise_header_eye_toggle_preserves_prompt(t, state, len(header_text))
     slots := uianimation.exercise_header_layout_slots(
-        geometry.Rectangle(state^.ui_runtime.layout.ui_regions.world_rect))
+        state^.ui_runtime.layout.ui_regions.world_rect)
     close_point: geometry.Vector2 = {
         slots.close.x + slots.close.width * 0.5,
         slots.close.y + slots.close.height * 0.5,
     }
     _ = uianimation.prepare_animation_controls(state, {
-        mouse_position = {close_point.x, close_point.y},
+        mouse_position = {
+            x = close_point.x,
+            y = close_point.y,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     })
@@ -654,7 +732,10 @@ exercise_header_obeys_animation_control_visibility :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.exercise_header.count, 0)
     testing.expect(t, !state^.ui_runtime.input.press_owner.active)
     close_release := uianimation.prepare_animation_controls(state, {
-        mouse_position = {close_point.x, close_point.y},
+        mouse_position = {
+            x = close_point.x,
+            y = close_point.y,
+        },
     })
     testing.expect(t, !close_release.exercise_header.visible)
     eye_point: geometry.Vector2 = {
@@ -662,7 +743,10 @@ exercise_header_obeys_animation_control_visibility :: proc(t: ^testing.T) {
         close_release.slots.eye.y + close_release.slots.eye.height * 0.5,
     }
     _ = uianimation.prepare_animation_controls(state, {
-        mouse_position = {eye_point.x, eye_point.y},
+        mouse_position = {
+            x = eye_point.x,
+            y = eye_point.y,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     })
@@ -680,7 +764,10 @@ exercise_header_eye_toggle_preserves_prompt :: proc(
     }
 
     prepared = uianimation.prepare_animation_controls(state, {
-        mouse_position = {eye_point.x, eye_point.y},
+        mouse_position = {
+            x = eye_point.x,
+            y = eye_point.y,
+        },
         mouse_pressed = {.Left},
     })
     testing.expect(t, state^.ui_runtime.playback.controls_hidden)
@@ -711,8 +798,7 @@ exercise_header_hidden_pointer_routes_to_world :: proc(
         slots.close.y + slots.close.height * 0.5,
     }
     hit_id, hit := uianimation.animation_control_hit_test(
-        geometry.Rectangle(state^.ui_runtime.layout.ui_regions.world_rect),
-        .Idle, close_point, {
+        state^.ui_runtime.layout.ui_regions.world_rect, .Idle, close_point, {
             hidden = true,
             exercise_header_visible = true,
         })
@@ -722,17 +808,21 @@ exercise_header_hidden_pointer_routes_to_world :: proc(
         slots.text.x + slots.text.width * 0.5,
         slots.text.y + slots.text.height * 0.5,
     }
-    target := ui_world_hover_target(
-        &state^.ui_runtime, body_point, .Recording, {
-            exercise_header_visible = true,
-        })
+    target := ui_world_hover_target(&state^.ui_runtime, body_point, .Recording, {
+        exercise_header_visible = true,
+    })
     testing.expect_value(t, target.kind, viewmodel.Ui_Interaction_Target_Kind.World)
 }
 
 // Exact-fit text stays collapsed; the first wrapped row exposes disclosure.
 @(test)
 exercise_header_disclosure_uses_measured_overflow :: proc(t: ^testing.T) {
-    world: geometry.Rectangle = {0, 0, 640, 480}
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
     baseline := uianimation.exercise_header_layout(world, "x", false)
     maximum := int(baseline.slots.text.width /
         theme.ui_scaled_metric(theme.TEXT_WRAP_ADVANCE, 100))
@@ -740,10 +830,8 @@ exercise_header_disclosure_uses_measured_overflow :: proc(t: ^testing.T) {
     for index in 0..<maximum+1 {
         text[index] = 'x'
     }
-    exact := uianimation.exercise_header_layout(
-        world, string(text[:maximum]), false)
-    overflow := uianimation.exercise_header_layout(
-        world, string(text[:maximum+1]), false)
+    exact := uianimation.exercise_header_layout(world, string(text[:maximum]), false)
+    overflow := uianimation.exercise_header_layout(world, string(text[:maximum+1]), false)
     testing.expect(t, !exact.overflow)
     testing.expect_value(t, exact.preview_rows, 1)
     testing.expect(t, overflow.overflow)
@@ -755,7 +843,12 @@ exercise_header_disclosure_uses_measured_overflow :: proc(t: ^testing.T) {
 // Expanded geometry stays within one third of compact boards and clamps scroll.
 @(test)
 exercise_header_expansion_caps_height_and_clamps_scroll :: proc(t: ^testing.T) {
-    world: geometry.Rectangle = {0, 0, 320, 240}
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 240,
+    }
     text: [512]u8
     for index in 0..<256 {
         text[index] = 'x'
@@ -776,8 +869,7 @@ exercise_header_expansion_caps_height_and_clamps_scroll :: proc(t: ^testing.T) {
         control_size_percent = 100,
         press_owner = &owner,
     })
-    testing.expect_value(t, result.scroll_y_out,
-        result.maximum)
+    testing.expect_value(t, result.scroll_y_out, result.maximum)
 }
 
 // Semantic disclosure and close commands control the header and expose its text.
@@ -859,8 +951,10 @@ animation_controls_expect_uniform_coverage :: proc(
     rectangle: geometry.Rectangle) {
     for y in 0..<30 {
         for x in 0..<30 {
-            point: geometry.Vector2 = {rectangle.x + f32(x) + 0.37,
-                rectangle.y + f32(y) + 0.61}
+            point: geometry.Vector2 = {
+                rectangle.x + f32(x) + 0.37,
+                rectangle.y + f32(y) + 0.61,
+            }
             coverage := 0
             for index := 0; index < len(indices); index += 3 {
                 first := vertices[indices[index]].position

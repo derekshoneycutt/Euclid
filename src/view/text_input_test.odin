@@ -35,9 +35,24 @@ sdl_text_input_collection_name_qualified_focus :: proc(t: ^testing.T) {
             id = id,
             role = .Input,
             states = {.Visible, .Enabled, .Focusable},
-            bounds = {0, 0, 200, 30},
-            clip_bounds = {0, 0, 200, 30},
-            text_input_area = {f32(index + 10), 2, 1, 20},
+            bounds = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 30,
+            },
+            clip_bounds = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 30,
+            },
+            text_input_area = {
+                x = f32(index + 10),
+                y = 2,
+                width = 1,
+                height = 20,
+            },
         }), viewmodel.Ui_Semantic_Status.Ok)
     }
     testing.expect_value(t, uisemantics.semantic_publish(semantic),
@@ -68,27 +83,46 @@ sdl_text_input_terminal_caret_target :: proc(t: ^testing.T) {
         },
         editable_geometry = {
             control = {
-                clip_bounds = {20, 30, 200, 120},
+                clip_bounds = {
+                    x = 20,
+                    y = 30,
+                    width = 200,
+                    height = 120,
+                },
             },
-            caret = {80, 90, 2, 20},
+            caret = {
+                x = 80,
+                y = 90,
+                width = 2,
+                height = 20,
+            },
         },
     }
     target := sdl_frame_resolve_text_input_target(state, true, terminal_frame)
     testing.expect_value(t, target.kind, input.Input_Text_Target_Kind.Terminal)
-    testing.expect_value(t, target.area, geometry.Rectangle{80, 90, 2, 20})
-    testing.expect_value(t, target.clip_bounds, geometry.Rectangle{20, 30, 200, 120})
+    testing.expect_value(t, target.area, {
+        x = 80,
+        y = 90,
+        width = 2,
+        height = 20,
+    })
+    testing.expect_value(t, target.clip_bounds, {
+        x = 20,
+        y = 30,
+        width = 200,
+        height = 120,
+    })
 
-    locked := viewmagnifier.magnifier_prepare(
-        &state^.ui_runtime.magnifier, {
-            enabled = true,
-            input_lock = true,
-            caret_anchor = target.area,
-            caret_clip = target.clip_bounds,
-            caret_valid = target.kind != .None,
-            window_focused = true,
-            width = 320,
-            height = 240,
-        })
+    locked := viewmagnifier.magnifier_prepare(&state^.ui_runtime.magnifier, {
+        enabled = true,
+        input_lock = true,
+        caret_anchor = target.area,
+        caret_clip = target.clip_bounds,
+        caret_valid = target.kind != .None,
+        window_focused = true,
+        width = 320,
+        height = 240,
+    })
     testing.expect(t, locked.visible)
     testing.expect_value(t, locked.source, geometry.Vector2{81, 100})
 }
@@ -100,24 +134,38 @@ sdl_text_input_test_name_target :: proc(
     target := sdl_frame_resolve_text_input_target(state, true, {})
     testing.expect_value(t, target.kind, input.Input_Text_Target_Kind.Input_Box)
     testing.expect_value(t, target.id, uilibrary.TREE_ENTRY_NAME_INPUT_ID)
-    testing.expect_value(t, target.area, geometry.Rectangle{10, 2, 1, 20})
-    testing.expect_value(t, target.clip_bounds, geometry.Rectangle{0, 0, 200, 30})
-    locked := viewmagnifier.magnifier_prepare(
-        &state^.ui_runtime.magnifier, {
-            enabled = true,
-            input_lock = true,
-            caret_anchor = target.area,
-            caret_clip = target.clip_bounds,
-            caret_valid = target.kind != .None,
-            window_focused = true,
-            width = 320,
-            height = 240,
-        })
+    testing.expect_value(t, target.area, {
+        x = 10,
+        y = 2,
+        width = 1,
+        height = 20,
+    })
+    testing.expect_value(t, target.clip_bounds, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 30,
+    })
+    locked := viewmagnifier.magnifier_prepare(&state^.ui_runtime.magnifier, {
+        enabled = true,
+        input_lock = true,
+        caret_anchor = target.area,
+        caret_clip = target.clip_bounds,
+        caret_valid = target.kind != .None,
+        window_focused = true,
+        width = 320,
+        height = 240,
+    })
     testing.expect(t, locked.visible)
-    testing.expect_value(t, locked.source, geometry.Vector2{10.5, 12})
+    testing.expect_value(t, locked.source, {10.5, 12})
     semantic^.logical_focus.stable_id[0] += 1
     target = sdl_frame_resolve_text_input_target(state, true, {})
-    testing.expect_value(t, target.area, geometry.Rectangle{11, 2, 1, 20})
+    testing.expect_value(t, target.area, {
+        x = 11,
+        y = 2,
+        width = 1,
+        height = 20,
+    })
     snapshot := uisemantics.semantic_snapshot(semantic)
     snapshot^.nodes[1].states += {.Read_Only}
     testing.expect_value(t, sdl_frame_resolve_text_input_target(state, true, {}).kind,

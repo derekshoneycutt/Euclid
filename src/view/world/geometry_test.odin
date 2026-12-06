@@ -22,15 +22,15 @@ animation_authored_ink_reads_live_preferences :: proc(t: ^testing.T) {
     testing.expect_value(t, resolve_animation_authored_ink(state, original), original)
 
     state^.ui_runtime.preferences.values.animation.monochrome = true
-    testing.expect_value(t, resolve_animation_authored_ink(state, original),
-        color.Color_RGBA8{185, 185, 185, 91})
+    testing.expect_value(t,
+        resolve_animation_authored_ink(state, original), {185, 185, 185, 91})
     state^.ui_runtime.preferences.values.interface.increased_contrast = true
-    testing.expect_value(t, resolve_animation_authored_ink(state, original),
-        color.Color_RGBA8{212, 212, 212, 91})
+    testing.expect_value(t,
+        resolve_animation_authored_ink(state, original), {212, 212, 212, 91})
     state^.ui_runtime.preferences.values.interface.increased_contrast = false
     state^.ui_runtime.platform_increased_contrast = true
-    testing.expect_value(t, resolve_animation_authored_ink(state, original),
-        color.Color_RGBA8{212, 212, 212, 91})
+    testing.expect_value(t,
+        resolve_animation_authored_ink(state, original), {212, 212, 212, 91})
 }
 
 // Verify forming-label topology uses the same fitted font size as crisp labels.
@@ -52,8 +52,7 @@ formation_label_signature_tracks_effective_font_size :: proc(t: ^testing.T) {
     iso.x_offset += 40
     iso.y_offset -= 20
     testing.expect_value(t,
-        formation_label_signature("ABC",
-            projection.effective_ink_size(20, iso), 1),
+        formation_label_signature("ABC", projection.effective_ink_size(20, iso), 1),
         fitted_signature)
 }
 
@@ -75,9 +74,18 @@ curve_visible_runs_clip_one_crossing :: proc(t: ^testing.T) {
     output_kinds: [4]shapemodel.Curve_Point_Kind
     runs: [2]Curve_Visible_Run
     input: Curve_Visible_Run_Input = {
-        scale, points[:], kinds[:], .Cusp_Closed, true, false}
-    result := build_projected_curve_visible_runs(
-        input, {output_points[:], output_kinds[:], runs[:]})
+        scale = scale,
+        points = points[:],
+        kinds = kinds[:],
+        topology = .Cusp_Closed,
+        keep_above = true,
+        shadow = false,
+    }
+    result := build_projected_curve_visible_runs(input, {
+        points = output_points[:],
+        kinds = output_kinds[:],
+        runs = runs[:],
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, result.point_count, 3)
@@ -98,9 +106,19 @@ curve_visible_runs_split_exit_and_reentry :: proc(t: ^testing.T) {
     output_points: [8]geometry.Vector2
     output_kinds: [8]shapemodel.Curve_Point_Kind
     runs: [3]Curve_Visible_Run
-    input: Curve_Visible_Run_Input = {scale, points[:], kinds[:], .Closed, true, false}
-    result := build_projected_curve_visible_runs(
-        input, {output_points[:], output_kinds[:], runs[:]})
+    input: Curve_Visible_Run_Input = {
+        scale = scale,
+        points = points[:],
+        kinds = kinds[:],
+        topology = .Closed,
+        keep_above = true,
+        shadow = false,
+    }
+    result := build_projected_curve_visible_runs(input, {
+        points = output_points[:],
+        kinds = output_kinds[:],
+        runs = runs[:],
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, result.point_count, 6)
@@ -122,9 +140,18 @@ curve_visible_runs_preserve_unclipped_closure :: proc(t: ^testing.T) {
     output_kinds: [4]shapemodel.Curve_Point_Kind
     runs: [1]Curve_Visible_Run
     input: Curve_Visible_Run_Input = {
-        scale, points[:], kinds[:], .Cusp_Closed, true, false}
-    result := build_projected_curve_visible_runs(
-        input, {output_points[:], output_kinds[:], runs[:]})
+        scale = scale,
+        points = points[:],
+        kinds = kinds[:],
+        topology = .Cusp_Closed,
+        keep_above = true,
+        shadow = false,
+    }
+    result := build_projected_curve_visible_runs(input, {
+        points = output_points[:],
+        kinds = output_kinds[:],
+        runs = runs[:],
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, result.run_count, 1)
@@ -140,9 +167,19 @@ curve_visible_runs_reject_insufficient_capacity :: proc(t: ^testing.T) {
     output_points: [2]geometry.Vector2
     output_kinds: [2]shapemodel.Curve_Point_Kind
     runs: [1]Curve_Visible_Run
-    input: Curve_Visible_Run_Input = {scale, points[:], kinds[:], .Open, true, false}
-    result := build_projected_curve_visible_runs(
-        input, {output_points[:], output_kinds[:], runs[:]})
+    input: Curve_Visible_Run_Input = {
+        scale = scale,
+        points = points[:],
+        kinds = kinds[:],
+        topology = .Open,
+        keep_above = true,
+        shadow = false,
+    }
+    result := build_projected_curve_visible_runs(input, {
+        points = output_points[:],
+        kinds = output_kinds[:],
+        runs = runs[:],
+    })
 
     testing.expect(t, !result.ok)
     testing.expect_value(t, result.point_count, 0)
@@ -162,10 +199,25 @@ curve_reduction_retains_cusps :: proc(t: ^testing.T) {
     points: [5]geometry.Vector2 = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}}
     kinds: [5]shapemodel.Curve_Point_Kind = {
         .Ordinary, .Ordinary, .Cusp, .Ordinary, .Ordinary}
-    runs: [1]Curve_Visible_Run = {{0, 5, .Open}}
-    buffers: Curve_Visible_Run_Buffers = {points[:], kinds[:], runs[:]}
-    result := reduce_projected_curve_visible_runs(
-        buffers, {5, 1, true}, 2, {0.1, 0.1, 4})
+    runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 5,
+        topology = .Open,
+    }}
+    buffers: Curve_Visible_Run_Buffers = {
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }
+    result := reduce_projected_curve_visible_runs(buffers, {
+        point_count = 5,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 0.1,
+        stroke_error = 0.1,
+        miter_limit = 4,
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, result.candidate_count, 5)
@@ -180,18 +232,23 @@ curve_reduction_thick_stroke_rejects_join :: proc(t: ^testing.T) {
     previous: geometry.Vector2 = {0, 0}
     current: geometry.Vector2 = {1, 0}
     next: geometry.Vector2 = {2, 0.3}
-    budget: Curve_Reduction_Budget = {1, 0.05, 4}
-    testing.expect(t, curve_reduction_join_passes(
-        previous, current, next, 1, budget))
-    testing.expect(t, !curve_reduction_join_passes(
-        previous, current, next, 20, budget))
+    budget: Curve_Reduction_Budget = {
+        center_error = 1,
+        stroke_error = 0.05,
+        miter_limit = 4,
+    }
+    testing.expect(t, curve_reduction_join_passes(previous, current, next, 1, budget))
+    testing.expect(t, !curve_reduction_join_passes(previous, current, next, 20, budget))
 }
 
 // Verify near reversal cannot become bevel fallback through reduction.
 @(test)
 curve_reduction_rejects_unbounded_miter :: proc(t: ^testing.T) {
-    testing.expect(t, !curve_reduction_join_passes(
-        {0, 0}, {1, 0}, {0.01, 0.01}, 2, {10, 10, 4}))
+    testing.expect(t, !curve_reduction_join_passes({0, 0}, {1, 0}, {0.01, 0.01}, 2, {
+        center_error = 10,
+        stroke_error = 10,
+        miter_limit = 4,
+    }))
 }
 
 // Verify extension changes only the prior frontier after a committed anchor.
@@ -199,20 +256,48 @@ curve_reduction_rejects_unbounded_miter :: proc(t: ^testing.T) {
 curve_reduction_reveal_prefix_is_stable :: proc(t: ^testing.T) {
     prefix_points: [5]geometry.Vector2 = {{0, 0}, {1, 0}, {2, 1}, {3, 1}, {4, 1}}
     prefix_kinds: [5]shapemodel.Curve_Point_Kind
-    prefix_runs: [1]Curve_Visible_Run = {{0, 5, .Open}}
+    prefix_runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 5,
+        topology = .Open,
+    }}
     prefix_buffers: Curve_Visible_Run_Buffers = {
-        prefix_points[:], prefix_kinds[:], prefix_runs[:]}
-    first := reduce_projected_curve_visible_runs(
-        prefix_buffers, {5, 1, true}, 2, {0.1, 1, 4})
+        points = prefix_points[:],
+        kinds = prefix_kinds[:],
+        runs = prefix_runs[:],
+    }
+    first := reduce_projected_curve_visible_runs(prefix_buffers, {
+        point_count = 5,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 0.1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
 
     extended_points: [6]geometry.Vector2 = {
         {0, 0}, {1, 0}, {2, 1}, {3, 1}, {4, 1}, {5, 1}}
     extended_kinds: [6]shapemodel.Curve_Point_Kind
-    extended_runs: [1]Curve_Visible_Run = {{0, 6, .Open}}
+    extended_runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 6,
+        topology = .Open,
+    }}
     extended_buffers: Curve_Visible_Run_Buffers = {
-        extended_points[:], extended_kinds[:], extended_runs[:]}
-    second := reduce_projected_curve_visible_runs(
-        extended_buffers, {6, 1, true}, 2, {0.1, 1, 4})
+        points = extended_points[:],
+        kinds = extended_kinds[:],
+        runs = extended_runs[:],
+    }
+    second := reduce_projected_curve_visible_runs(extended_buffers, {
+        point_count = 6,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 0.1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
 
     testing.expect(t, first.ok && second.ok)
     testing.expect(t, first.retained_count >= 3 && second.retained_count >= 3)
@@ -225,10 +310,25 @@ curve_reduction_closed_anchor_is_stable :: proc(t: ^testing.T) {
     points: [9]geometry.Vector2 = {{0, 0}, {1, 0}, {2, 0}, {2, 1}, {2, 2},
         {1, 2}, {0, 2}, {0, 1}, {0, 0}}
     kinds: [9]shapemodel.Curve_Point_Kind
-    runs: [1]Curve_Visible_Run = {{0, 9, .Closed}}
-    buffers: Curve_Visible_Run_Buffers = {points[:], kinds[:], runs[:]}
-    result := reduce_projected_curve_visible_runs(
-        buffers, {9, 1, true}, 1, {0.1, 1, 4})
+    runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 9,
+        topology = .Closed,
+    }}
+    buffers: Curve_Visible_Run_Buffers = {
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }
+    result := reduce_projected_curve_visible_runs(buffers, {
+        point_count = 9,
+        run_count = 1,
+        ok = true,
+    }, 1, {
+        center_error = 0.1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, points[0], geometry.Vector2{0, 0})
@@ -255,10 +355,25 @@ curve_reduction_all_mandatory_is_identity :: proc(t: ^testing.T) {
     points: [4]geometry.Vector2 = {{0, 0}, {1, 0}, {2, 0}, {3, 0}}
     kinds: [4]shapemodel.Curve_Point_Kind = {
         .Ordinary, .Cusp, .Cusp, .Ordinary}
-    runs: [1]Curve_Visible_Run = {{0, 4, .Open}}
-    buffers: Curve_Visible_Run_Buffers = {points[:], kinds[:], runs[:]}
-    result := reduce_projected_curve_visible_runs(
-        buffers, {4, 1, true}, 2, {1, 1, 4})
+    runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 4,
+        topology = .Open,
+    }}
+    buffers: Curve_Visible_Run_Buffers = {
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }
+    result := reduce_projected_curve_visible_runs(buffers, {
+        point_count = 4,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, result.retained_count, 4)
@@ -270,16 +385,46 @@ curve_reduction_all_mandatory_is_identity :: proc(t: ^testing.T) {
 curve_reduction_center_error_boundary_is_inclusive :: proc(t: ^testing.T) {
     accepted_points: [3]geometry.Vector2 = {{0, 0}, {1, 1}, {2, 0}}
     accepted_kinds: [3]shapemodel.Curve_Point_Kind
-    accepted_runs: [1]Curve_Visible_Run = {{0, 3, .Open}}
-    accepted := reduce_projected_curve_visible_runs({accepted_points[:],
-        accepted_kinds[:], accepted_runs[:]}, {3, 1, true}, 1, {1, 1, 4})
+    accepted_runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 3,
+        topology = .Open,
+    }}
+    accepted := reduce_projected_curve_visible_runs({
+        points = accepted_points[:],
+        kinds = accepted_kinds[:],
+        runs = accepted_runs[:],
+    }, {
+        point_count = 3,
+        run_count = 1,
+        ok = true,
+    }, 1, {
+        center_error = 1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
     testing.expect_value(t, accepted.retained_count, 2)
 
     rejected_points: [3]geometry.Vector2 = {{0, 0}, {1, 1}, {2, 0}}
     rejected_kinds: [3]shapemodel.Curve_Point_Kind
-    rejected_runs: [1]Curve_Visible_Run = {{0, 3, .Open}}
-    rejected := reduce_projected_curve_visible_runs({rejected_points[:],
-        rejected_kinds[:], rejected_runs[:]}, {3, 1, true}, 1, {0.99, 1, 4})
+    rejected_runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 3,
+        topology = .Open,
+    }}
+    rejected := reduce_projected_curve_visible_runs({
+        points = rejected_points[:],
+        kinds = rejected_kinds[:],
+        runs = rejected_runs[:],
+    }, {
+        point_count = 3,
+        run_count = 1,
+        ok = true,
+    }, 1, {
+        center_error = 0.99,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
     testing.expect_value(t, rejected.retained_count, 3)
 }
 
@@ -289,9 +434,24 @@ curve_reduction_reverse_domain_retains_cusp :: proc(t: ^testing.T) {
     points: [5]geometry.Vector2 = {{4, 0}, {3, 0}, {2, 0}, {1, 0}, {0, 0}}
     kinds: [5]shapemodel.Curve_Point_Kind = {
         .Ordinary, .Ordinary, .Cusp, .Ordinary, .Ordinary}
-    runs: [1]Curve_Visible_Run = {{0, 5, .Open}}
-    result := reduce_projected_curve_visible_runs(
-        {points[:], kinds[:], runs[:]}, {5, 1, true}, 2, {0.1, 0.1, 4})
+    runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 5,
+        topology = .Open,
+    }}
+    result := reduce_projected_curve_visible_runs({
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }, {
+        point_count = 5,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 0.1,
+        stroke_error = 0.1,
+        miter_limit = 4,
+    })
     testing.expect_value(t, result.retained_count, 3)
     testing.expect_value(t, points[1], geometry.Vector2{2, 0})
     testing.expect_value(t, kinds[1], shapemodel.Curve_Point_Kind.Cusp)
@@ -301,17 +461,32 @@ curve_reduction_reverse_domain_retains_cusp :: proc(t: ^testing.T) {
 @(test)
 curve_reduction_clipped_reentry_stays_partitioned :: proc(t: ^testing.T) {
     scale := curve_visible_test_scale()
-    world: [5]geometry.Vector3 = {{0, 0, 1}, {1, 0, 1}, {2, 0, -1},
-        {3, 0, 1}, {4, 0, 1}}
+    world: [5]geometry.Vector3 = {
+        {0, 0, 1}, {1, 0, 1}, {2, 0, -1},
+        {3, 0, 1}, {4, 0, 1},
+    }
     source_kinds: [5]shapemodel.Curve_Point_Kind
     points: [8]geometry.Vector2
     kinds: [8]shapemodel.Curve_Point_Kind
     runs: [3]Curve_Visible_Run
-    buffers: Curve_Visible_Run_Buffers = {points[:], kinds[:], runs[:]}
-    visible := build_projected_curve_visible_runs({scale, world[:],
-        source_kinds[:], .Closed, true, false}, buffers)
-    result := reduce_projected_curve_visible_runs(
-        buffers, visible, 2, {1, 1, 4})
+    buffers: Curve_Visible_Run_Buffers = {
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }
+    visible := build_projected_curve_visible_runs({
+        scale = scale,
+        points = world[:],
+        kinds = source_kinds[:],
+        topology = .Closed,
+        keep_above = true,
+        shadow = false,
+    }, buffers)
+    result := reduce_projected_curve_visible_runs(buffers, visible, 2, {
+        center_error = 1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
 
     testing.expect(t, result.ok)
     testing.expect_value(t, visible.run_count, 2)
@@ -326,9 +501,24 @@ curve_reduction_duplicate_projected_cusp_survives :: proc(t: ^testing.T) {
     points: [4]geometry.Vector2 = {{0, 0}, {1, 0}, {1, 0}, {2, 0}}
     kinds: [4]shapemodel.Curve_Point_Kind = {
         .Ordinary, .Ordinary, .Cusp, .Ordinary}
-    runs: [1]Curve_Visible_Run = {{0, 4, .Open}}
-    result := reduce_projected_curve_visible_runs(
-        {points[:], kinds[:], runs[:]}, {4, 1, true}, 2, {1, 1, 4})
+    runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 4,
+        topology = .Open,
+    }}
+    result := reduce_projected_curve_visible_runs({
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }, {
+        point_count = 4,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
     testing.expect(t, result.ok)
     cusp_retained := false
     for kind in kinds[:result.retained_count] {
@@ -342,9 +532,24 @@ curve_reduction_duplicate_projected_cusp_survives :: proc(t: ^testing.T) {
 curve_reduction_invalid_capacity_is_atomic :: proc(t: ^testing.T) {
     points: [2]geometry.Vector2 = {{3, 4}, {5, 6}}
     kinds: [2]shapemodel.Curve_Point_Kind
-    runs: [1]Curve_Visible_Run = {{0, 3, .Open}}
-    result := reduce_projected_curve_visible_runs(
-        {points[:], kinds[:], runs[:]}, {3, 1, true}, 2, {1, 1, 4})
+    runs: [1]Curve_Visible_Run = {{
+        first_point = 0,
+        point_count = 3,
+        topology = .Open,
+    }}
+    result := reduce_projected_curve_visible_runs({
+        points = points[:],
+        kinds = kinds[:],
+        runs = runs[:],
+    }, {
+        point_count = 3,
+        run_count = 1,
+        ok = true,
+    }, 2, {
+        center_error = 1,
+        stroke_error = 1,
+        miter_limit = 4,
+    })
     testing.expect(t, !result.ok)
     testing.expect_value(t, points[0], geometry.Vector2{3, 4})
     testing.expect_value(t, points[1], geometry.Vector2{5, 6})
@@ -364,9 +569,13 @@ encoded_tool_segment_emits_native_stroke :: proc(t: ^testing.T) {
         stroke_draws = stroke_draws[:],
     }
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {draw_vertices[:], indices[:], batches[:], commands[:], &custom},
-        {100, 50}, {200, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = draw_vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = &custom,
+    }, {100, 50}, {200, 100}))
     native.draw_encoder_enable_strokes(&encoder, true)
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
@@ -378,11 +587,14 @@ encoded_tool_segment_emits_native_stroke :: proc(t: ^testing.T) {
         first = {10, 20},
         second = {30, 20},
         thickness = 4,
-        color = color.Color_RGBA8{255, 0, 0, 255},
+        color = {255, 0, 0, 255},
     })
     testing.expect_value(t, encoder.stroke_vertex_count, 6)
     testing.expect_value(t, encoder.stroke_draw_count, 1)
-    testing.expect_value(t, commands[0], native.Draw_Command{.Tool, 0})
+    testing.expect_value(t, commands[0], {
+        kind = .Tool,
+        index = 0,
+    })
     testing.expect_value(t, stroke_draws[0].fragment_uniforms.segment_p0,
         [2]f32{20, 40})
     testing.expect_value(t, stroke_draws[0].fragment_uniforms.radius, f32(4))
@@ -402,9 +614,13 @@ parabola_tool_uses_straight_rods_and_flat_contact :: proc(t: ^testing.T) {
         stroke_draws = stroke_draws[:],
     }
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], &custom},
-        {1280, 720}, {1280, 720}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = &custom,
+    }, {1280, 720}, {1280, 720}))
     native.draw_encoder_enable_strokes(&encoder, true)
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
@@ -430,7 +646,7 @@ parabola_tool_uses_straight_rods_and_flat_contact :: proc(t: ^testing.T) {
     draw_encoded_parabola_tool(state, &encoder, &tool)
     testing.expect_value(t, encoder.stroke_draw_count, 8)
     testing.expect(t, encoder.vertex_count > 0)
-    testing.expect_value(t, vertices[0].color, color.Color_RGBA8{70, 130, 180, 255})
+    testing.expect_value(t, vertices[0].color, {70, 130, 180, 255})
     expected_top := projection.iso_to_cartesian(
         tool.nib + geometry.Vector3{0, 0, CONIC_MARKER_HEIGHT}, state.iso_scale)
     testing.expect_value(t, stroke_draws[7].fragment_uniforms.segment_p1,
@@ -496,11 +712,15 @@ hyperbola_tool_uses_straight_rods_and_flat_contacts :: proc(t: ^testing.T) {
         stroke_draws = stroke_draws[:],
     }
     storage: native.Draw_Storage = {
-        vertices[:], indices[:], batches[:], commands[:], &custom,
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = &custom,
     }
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder, storage,
-        {1280, 720}, {1280, 720}))
+    testing.expect(t,
+        native.draw_encoder_begin(&encoder, storage, {1280, 720}, {1280, 720}))
     native.draw_encoder_enable_strokes(&encoder, true)
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
@@ -692,7 +912,7 @@ tool_brush_light_to_view_preserves_basis_and_length :: proc(t: ^testing.T) {
     top_forward: geometry.Vector3 = {0, 0, 1}
     top_light := tool_brush_light_to_view(
         top_forward, top_right, top_up, top_forward)
-    testing.expect_value(t, top_light, geometry.Vector3{0, 0, 1})
+    testing.expect_value(t, top_light, {0, 0, 1})
     testing.expect_value(t, tool_brush_view_depth(top_forward, top_forward), f32(1))
 }
 

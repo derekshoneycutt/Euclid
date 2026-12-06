@@ -155,7 +155,12 @@ phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
         {
             native_id = 2,
             role = .Button,
-            bounds = {10, 10, 40, 30},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 40,
+                y1 = 30,
+            },
             label = "Restart animation",
             actions = {.Focus, .Activate},
             enabled = true,
@@ -165,7 +170,12 @@ phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
         {
             native_id = 3,
             role = .Checkbox,
-            bounds = {10, 40, 160, 64},
+            bounds = {
+                x0 = 10,
+                y0 = 40,
+                x1 = 160,
+                y1 = 64,
+            },
             label = "Limit frame rate",
             actions = {.Focus, .Toggle},
             enabled = true,
@@ -175,11 +185,23 @@ phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
         {
             native_id = 4,
             role = .Slider,
-            bounds = {10, 70, 180, 94},
+            bounds = {
+                x0 = 10,
+                y0 = 70,
+                x1 = 180,
+                y1 = 94,
+            },
             label = "Maximum dust",
             value = "50000",
             actions = {.Focus, .Increment, .Decrement, .Set_To_Bound},
-            range = {0, 100000, 50000, 1000, false, true},
+            range = {
+                minimum = 0,
+                maximum = 100000,
+                current = 50000,
+                step = 1000,
+                vertical = false,
+                present = true,
+            },
             enabled = true,
             focusable = true,
         },
@@ -187,7 +209,12 @@ phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
             native_id = 5,
             controls_native_id = 6,
             role = .Accordion_Header,
-            bounds = {200, 10, 360, 34},
+            bounds = {
+                x0 = 200,
+                y0 = 10,
+                x1 = 360,
+                y1 = 34,
+            },
             label = "Save GIF",
             actions = {.Focus, .Activate},
             enabled = true,
@@ -197,7 +224,12 @@ phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
         {
             native_id = 6,
             role = .Panel,
-            bounds = {200, 40, 360, 120},
+            bounds = {
+                x0 = 200,
+                y0 = 40,
+                x1 = 360,
+                y1 = 120,
+            },
             label = "GIF capture settings",
             enabled = true,
         },
@@ -205,7 +237,12 @@ phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
             native_id = 7,
             parent_native_id = 6,
             role = .Status,
-            bounds = {210, 80, 350, 104},
+            bounds = {
+                x0 = 210,
+                y0 = 80,
+                x1 = 350,
+                y1 = 104,
+            },
             label = "GIF capture saving",
             enabled = true,
             busy = true,
@@ -224,7 +261,12 @@ control_tree_builds_mixed_ordinary_controls :: proc(t: ^testing.T) {
     controls := phase_two_control_fixture()
     value: Control_Tree_Publication
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         window_focused = true,
         controls = controls[:],
     }, &memory), Publication_Status.Ok)
@@ -252,7 +294,12 @@ control_tree_builds_search_and_tree_hierarchy :: proc(t: ^testing.T) {
             native_id = 2,
             controls_native_id = 3,
             role = .Search_Input,
-            bounds = {10, 10, 220, 40},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 220,
+                y1 = 40,
+            },
             label = "Search animations",
             enabled = true,
             focusable = true,
@@ -262,7 +309,12 @@ control_tree_builds_search_and_tree_hierarchy :: proc(t: ^testing.T) {
             native_id = 6,
             parent_native_id = 2,
             role = .Text_Run,
-            bounds = {14, 14, 216, 36},
+            bounds = {
+                x0 = 14,
+                y0 = 14,
+                x1 = 216,
+                y1 = 36,
+            },
             value = "axiom",
             enabled = true,
             text_present = true,
@@ -270,7 +322,12 @@ control_tree_builds_search_and_tree_hierarchy :: proc(t: ^testing.T) {
         {
             native_id = 3,
             role = .Tree,
-            bounds = {10, 48, 280, 400},
+            bounds = {
+                x0 = 10,
+                y0 = 48,
+                x1 = 280,
+                y1 = 400,
+            },
             label = "Animation library",
             active_descendant_native_id = 5,
             enabled = true,
@@ -280,7 +337,12 @@ control_tree_builds_search_and_tree_hierarchy :: proc(t: ^testing.T) {
             native_id = 4,
             parent_native_id = 3,
             role = .Tree_Item,
-            bounds = {10, 48, 280, 72},
+            bounds = {
+                x0 = 10,
+                y0 = 48,
+                x1 = 280,
+                y1 = 72,
+            },
             label = "Elements",
             enabled = true,
         },
@@ -288,7 +350,12 @@ control_tree_builds_search_and_tree_hierarchy :: proc(t: ^testing.T) {
             native_id = 5,
             parent_native_id = 4,
             role = .Tree_Item,
-            bounds = {26, 72, 280, 96},
+            bounds = {
+                x0 = 26,
+                y0 = 72,
+                x1 = 280,
+                y1 = 96,
+            },
             label = "Proposition I",
             enabled = true,
             selected = true,
@@ -296,7 +363,12 @@ control_tree_builds_search_and_tree_hierarchy :: proc(t: ^testing.T) {
     }
     value: Control_Tree_Publication
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), Publication_Status.Ok)
     testing.expect_value(t, value.controls[0].parent_native_id, value.root_id)
@@ -318,7 +390,12 @@ control_tree_builds_utf8_editable_text :: proc(t: ^testing.T) {
     controls: [1]Control_Publication_Input = {{
         native_id = 2,
         role = .Search_Input,
-        bounds = {10, 10, 220, 40},
+        bounds = {
+            x0 = 10,
+            y0 = 10,
+            x1 = 220,
+            y1 = 40,
+        },
         label = "Search animations",
         value = "aβc",
         placeholder = "Search",
@@ -330,7 +407,12 @@ control_tree_builds_utf8_editable_text :: proc(t: ^testing.T) {
     }}
     value: Control_Tree_Publication
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), Publication_Status.Ok)
     text := value.controls[0]
@@ -357,7 +439,12 @@ control_tree_rejects_non_boundary_text_selection :: proc(t: ^testing.T) {
     controls: [1]Control_Publication_Input = {{
         native_id = 2,
         role = .Search_Input,
-        bounds = {10, 10, 220, 40},
+        bounds = {
+            x0 = 10,
+            y0 = 10,
+            x1 = 220,
+            y1 = 40,
+        },
         value = "aβc",
         text_present = true,
         text_cursor_byte = 2,
@@ -365,7 +452,12 @@ control_tree_rejects_non_boundary_text_selection :: proc(t: ^testing.T) {
     }}
     value: Control_Tree_Publication
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), Publication_Status.Invalid_Utf8)
 }
@@ -383,7 +475,12 @@ control_tree_rejects_dangling_cycles_and_unrelated_active_descendants :: proc(
         {
             native_id = 2,
             role = .Tree,
-            bounds = {0, 0, 200, 200},
+            bounds = {
+                x0 = 0,
+                y0 = 0,
+                x1 = 200,
+                y1 = 200,
+            },
             label = "Library",
             enabled = true,
         },
@@ -391,7 +488,12 @@ control_tree_rejects_dangling_cycles_and_unrelated_active_descendants :: proc(
             native_id = 3,
             parent_native_id = 2,
             role = .Tree_Item,
-            bounds = {0, 0, 200, 24},
+            bounds = {
+                x0 = 0,
+                y0 = 0,
+                x1 = 200,
+                y1 = 24,
+            },
             label = "Item",
             enabled = true,
         },
@@ -399,20 +501,35 @@ control_tree_rejects_dangling_cycles_and_unrelated_active_descendants :: proc(
     value: Control_Tree_Publication
     controls[1].parent_native_id = 99
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), Publication_Status.Missing_Parent)
     controls[0].parent_native_id = 3
     controls[1].parent_native_id = 2
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), Publication_Status.Cycle)
     controls[0].parent_native_id = 0
     controls[0].active_descendant_native_id = 3
     controls[1].parent_native_id = 0
     testing.expect_value(t, control_tree_build(&value, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), Publication_Status.Unreachable_Node)
 }
@@ -428,10 +545,22 @@ protected_control_tree_suppresses_and_preserves :: proc(t: ^testing.T) {
     controls: [1]Control_Publication_Input = {{
         native_id = 2,
         role = .Slider,
-        bounds = {10, 10, 180, 34},
+        bounds = {
+            x0 = 10,
+            y0 = 10,
+            x1 = 180,
+            y1 = 34,
+        },
         label = "Output scale",
         actions = {.Focus, .Increment, .Decrement},
-        range = {1, 8, 2, 1, false, true},
+        range = {
+            minimum = 1,
+            maximum = 8,
+            current = 2,
+            step = 1,
+            vertical = false,
+            present = true,
+        },
         enabled = true,
         focusable = true,
     }}
@@ -439,7 +568,12 @@ protected_control_tree_suppresses_and_preserves :: proc(t: ^testing.T) {
         memory = &memory,
     }
     input: Tree_Publication_Input = {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }
     testing.expect_value(t, protected_publish_controls(&protected, input),
@@ -475,8 +609,18 @@ protected_button_publication_differences_complete_records :: proc(t: ^testing.T)
     input: Button_Publication_Input = {
         present = true,
         child_id = 2,
-        root_bounds = {0, 0, 800, 600},
-        child_bounds = {16, 520, 48, 552},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
+        child_bounds = {
+            x0 = 16,
+            y0 = 520,
+            x1 = 48,
+            y1 = 552,
+        },
         label = "Restart animation",
         window_focused = true,
         child_enabled = true,
@@ -506,8 +650,18 @@ publication_builds_real_button :: proc(t: ^testing.T) {
     status := publication_build_button(&value, {
         present = true,
         child_id = 12,
-        root_bounds = {0, 0, 800, 600},
-        child_bounds = {16, 520, 48, 552},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
+        child_bounds = {
+            x0 = 16,
+            y0 = 520,
+            x1 = 48,
+            y1 = 552,
+        },
         label = "Restart animation",
         window_focused = true,
         child_enabled = true,

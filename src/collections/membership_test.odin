@@ -162,8 +162,11 @@ collections_test_nested_membership_remove :: proc(
     testing.expect_value(t, apply_mutation(set, remove), Mutation_Error.None)
     testing.expect_value(t, find_entry(set, group.id), 0)
     testing.expect_value(t, validate(set), Validation_Error.None)
-    _, policy := make_collection_animation_remove_mutation(
-        set, {group.collection_id, {}, group.id})
+    _, policy := make_collection_animation_remove_mutation(set, {
+        collection_id = group.collection_id,
+        parent_entry_id = {},
+        entry_id = group.id,
+    })
     testing.expect_value(t, policy, Policy_Error.Invalid_Identity)
 }
 
@@ -178,8 +181,11 @@ collections_membership_validation_rejects_duplicate_loaded_shape :: proc(
     set.entries[1].animation_id = collections_test_id(90)
     testing.expect_value(t,
         validate(set), Validation_Error.Duplicate_Collection_Animation)
-    _, failure := make_collection_animation_remove_mutation(
-        set, {collections_test_id(70), {}, collections_test_id(80)})
+    _, failure := make_collection_animation_remove_mutation(set, {
+        collection_id = collections_test_id(70),
+        parent_entry_id = {},
+        entry_id = collections_test_id(80),
+    })
     testing.expect_value(t, failure, Policy_Error.Invalid_Set)
 }
 

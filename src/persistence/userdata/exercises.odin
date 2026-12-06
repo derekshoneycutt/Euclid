@@ -46,7 +46,7 @@ store_user_exercise_read_by_identity :: proc(
     if !store_error_is_clear(failure) {
         return {}, failure
     }
-    if identity == (uuid.Identifier{}) {
+    if identity == {} {
         return {}, {
             kind = .Invalid_Exercise,
         }
@@ -133,7 +133,7 @@ store_user_exercise_list_count :: proc(
     identity := animation_id
     failure := sqlite.statement_reset(statement)
     if store_sqlite_error_is_clear(failure) {
-        if identity == (uuid.Identifier{}) {
+        if identity == {} {
             failure = sqlite.statement_bind_null(statement, 1)
         } else {
             failure = sqlite.statement_bind_blob(statement, 1, identity[:])
@@ -206,7 +206,7 @@ store_user_exercise_list_rows_bind :: proc(
     identity := animation_id
     failure := sqlite.statement_reset(statement)
     if store_sqlite_error_is_clear(failure) {
-        if identity == (uuid.Identifier{}) {
+        if identity == {} {
             failure = sqlite.statement_bind_null(statement, 1)
         } else {
             failure = sqlite.statement_bind_blob(statement, 1, identity[:])
@@ -298,7 +298,7 @@ store_user_exercise_update :: proc(
     if !store_error_is_clear(failure) {
         return {}, failure
     }
-    if identity == (uuid.Identifier{}) {
+    if identity == {} {
         return {}, {
             kind = .Invalid_Exercise,
         }
@@ -353,7 +353,7 @@ store_user_exercise_delete :: proc(
     if !store_error_is_clear(failure) {
         return failure
     }
-    if identity == (uuid.Identifier{}) {
+    if identity == {} {
         return {
             kind = .Invalid_Exercise,
         }
@@ -436,7 +436,7 @@ store_user_exercise_read_preflight :: proc(store: ^Store) -> Store_Error {
 
 // Validate the required animation identity and each exact UTF-8 byte limit.
 store_user_exercise_draft_is_valid :: proc(draft: User_Exercise_Draft) -> bool {
-    return draft.animation_id != (uuid.Identifier{}) &&
+    return draft.animation_id != {} &&
         store_user_exercise_reference_is_valid(draft.reference) &&
         store_user_exercise_text_is_valid(
             draft.title, USER_EXERCISE_TITLE_MAX_BYTES) &&
@@ -585,7 +585,7 @@ store_user_exercise_make_new_record :: proc(
     for _ in 0..<USER_EXERCISE_ID_GENERATION_ATTEMPTS {
         context.random_generator = crypto.random_generator()
         identity := uuid.generate_v4()
-        if identity == (uuid.Identifier{}) {
+        if identity == {} {
             continue
         }
         taken, failure := store_user_exercise_identity_is_taken(store, identity)
@@ -815,7 +815,7 @@ store_user_exercise_read_uuid :: proc(
     column: int) -> User_Exercise_Uuid_Result {
     identity: uuid.Identifier
     count, failure := sqlite.column_blob_copy(statement, column, identity[:])
-    valid := count == len(identity) && identity != (uuid.Identifier{})
+    valid := count == len(identity) && identity != {}
     return {
         identity = identity,
         valid = valid,
@@ -1204,13 +1204,13 @@ store_user_exercise_task_is_valid :: proc(task: User_Exercise_Task) -> bool {
             return false
         }
         if task_copy.operation == .Update &&
-           task_copy.identity == (uuid.Identifier{}) {
+           task_copy.identity == {} {
             return false
         }
         return store_user_exercise_draft_is_valid(
             store_user_exercise_task_draft(&task_copy))
     case .Read_Identity, .Delete:
-        return task_copy.identity != (uuid.Identifier{})
+        return task_copy.identity != {}
     case .Read_Reference:
         if task_copy.reference_length > len(task_copy.reference) {
             return false

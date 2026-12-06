@@ -19,8 +19,11 @@ bridge_shape_orientation_transport_and_lifetime :: proc(t: ^testing.T) {
     world := &state.shape_world
     testing.expect_value(t, shapemodel.shape_world_freeze_baseline(world),
         shapemodel.Shape_World_Status.Ok)
-    arc := bridge_scene.shape_create_arc(
-        state, {}, {1, 0.25, 2}, bridge_shape_test_input({}).style)
+    arc := bridge_scene.shape_create_arc(state, {}, {
+        radius = 1,
+        start_theta = 0.25,
+        sweep_theta = 2,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, bridge_scene.shape_get_view(state, arc.shape).kind, i32(2))
     testing.expect_value(t,
         bridge_scene.shape_get_orientation(state, arc.shape).orientation,
@@ -43,7 +46,11 @@ bridge_shape_orientation_transport_and_lifetime :: proc(t: ^testing.T) {
     bridge_shape_orientation_assert_rejections(t, state, arc.shape)
 
     testing.expect_value(t, bridge_scene.shape_get_arc(state, arc.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{1, 0.25, 2})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 1,
+            start_theta = 0.25,
+            sweep_theta = 2,
+        })
     testing.expect_value(t, shapemodel.shape_world_rewind_animation(world),
         shapemodel.Shape_World_Status.Ok)
     testing.expect_value(t, world.orientations.count, u16(0))
@@ -69,8 +76,11 @@ bridge_native_plane_transactions_validate_proposed_outputs :: proc(t: ^testing.T
     state.julia_interface = new(bridgemodel.Euclid_Julia_Interface, context.allocator)
     defer free(state.julia_interface, context.allocator)
     state.julia_interface.current_animation = &state.julia_interface.null_animation
-    region := bridge_scene.shape_create_circle_region(state, {}, {1, 0, 0},
-        {0, 1, 1}, bridge_shape_test_input({}).style)
+    region := bridge_scene.shape_create_circle_region(state, {}, {1, 0, 0}, {
+        operation = 0,
+        first_radius = 1,
+        second_radius = 1,
+    }, bridge_shape_test_input({}).style)
     rotation: modifier.Modifier_Request = {
         kind = .Rotate_Point,
         entity = region.second_center,
@@ -112,8 +122,11 @@ bridge_native_orientation_obeys_direct_order_and_identity :: proc(t: ^testing.T)
     state.julia_interface = new(bridgemodel.Euclid_Julia_Interface, context.allocator)
     defer free(state.julia_interface, context.allocator)
     state.julia_interface.current_animation = &state.julia_interface.null_animation
-    arc := bridge_scene.shape_create_arc(
-        state, {}, {0.1, 0, 1}, bridge_shape_test_input({}).style)
+    arc := bridge_scene.shape_create_arc(state, {}, {
+        radius = 0.1,
+        start_theta = 0,
+        sweep_theta = 1,
+    }, bridge_shape_test_input({}).style)
     state.evidence_session.enabled = true
     state.evidence_session.lanes = {.Domain}
     trace.ring_init(&state.evidence_ring, .Display)
@@ -144,7 +157,7 @@ bridge_native_orientation_obeys_direct_order_and_identity :: proc(t: ^testing.T)
     bridge_scene.end_scene_command_batch(state)
     testing.expect(t, !bridge_scene.commit_scene_command_batch(state, &batch))
     testing.expect_value(t,
-        bridge_scene.shape_get_view(state, arc.shape).position, geometry.Vector3{})
+        bridge_scene.shape_get_view(state, arc.shape).position, {})
     testing.expect_value(t, state.evidence_ring.count, 2)
     testing.expect_value(t,
         state.evidence_ring.events[0].kind, trace.Kind.Shape_Orientation_Committed)
@@ -169,8 +182,11 @@ bridge_shape_orientation_transactions_validate_final_plane :: proc(t: ^testing.T
     state.julia_interface = new(bridgemodel.Euclid_Julia_Interface, context.allocator)
     defer free(state.julia_interface, context.allocator)
     state.julia_interface.current_animation = &state.julia_interface.null_animation
-    region := bridge_scene.shape_create_circle_region(state, {}, {1, 0, 0},
-        {0, 1, 1}, bridge_shape_test_input({}).style)
+    region := bridge_scene.shape_create_circle_region(state, {}, {1, 0, 0}, {
+        operation = 0,
+        first_radius = 1,
+        second_radius = 1,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, region.status, i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t,
         bridge_scene.shape_set_position(state, region.second_center, {0, 0, -1}),
@@ -220,14 +236,33 @@ bridge_cycloid_transactions_validate_final_metric :: proc(t: ^testing.T) {
     state.julia_interface = new(bridgemodel.Euclid_Julia_Interface, context.allocator)
     defer free(state.julia_interface, context.allocator)
     state.julia_interface.current_animation = &state.julia_interface.null_animation
-    cycloid := bridge_scene.shape_create_cycloid(state, {}, {1, 0, 0},
-        {0.1, 0.1, 0, 0, 5, 5}, bridge_shape_test_input({}).style)
+    cycloid := bridge_scene.shape_create_cycloid(state, {}, {1, 0, 0}, {
+        rolling_radius = 0.1,
+        tracer_distance = 0.1,
+        tracer_phase = 0,
+        parameter_start = 0,
+        parameter_finish = 5,
+        draw_parameter = 5,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, cycloid.status, i32(bridgemodel.BRIDGE_STATUS_OK))
-    testing.expect_value(t, bridge_scene.shape_set_cycloid(state, cycloid.shape,
-        {0.3, 0.1, 0, 0, 5, 5}), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
+    testing.expect_value(t, bridge_scene.shape_set_cycloid(state, cycloid.shape, {
+        rolling_radius = 0.3,
+        tracer_distance = 0.1,
+        tracer_phase = 0,
+        parameter_start = 0,
+        parameter_finish = 5,
+        draw_parameter = 5,
+    }), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
     batch: bridge_scene.Scene_Command_Batch
     bridge_scene.begin_native_scene_command_batch(state, &batch)
-    _ = bridge_scene.shape_set_cycloid(state, cycloid.shape, {0.3, 0.1, 0, 0, 5, 5})
+    _ = bridge_scene.shape_set_cycloid(state, cycloid.shape, {
+        rolling_radius = 0.3,
+        tracer_distance = 0.1,
+        tracer_phase = 0,
+        parameter_start = 0,
+        parameter_finish = 5,
+        draw_parameter = 5,
+    })
     _ = bridge_scene.shape_set_position(state, cycloid.second, {2, 0, 0})
     bridge_scene.end_scene_command_batch(state)
     testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
@@ -236,9 +271,16 @@ bridge_cycloid_transactions_validate_final_metric :: proc(t: ^testing.T) {
         f32(0.3))
     bridge_scene.begin_native_scene_command_batch(state, &batch)
     _ = bridge_scene.shape_set_position(state, cycloid.second, {1, 0, 0})
-    _ = bridge_scene.shape_set_cycloid(state, cycloid.shape, {0.4, 0.1, 0, 0, 5, 5})
+    _ = bridge_scene.shape_set_cycloid(state, cycloid.shape, {
+        rolling_radius = 0.4,
+        tracer_distance = 0.1,
+        tracer_phase = 0,
+        parameter_start = 0,
+        parameter_finish = 5,
+        draw_parameter = 5,
+    })
     bridge_scene.end_scene_command_batch(state)
     testing.expect(t, !bridge_scene.commit_scene_command_batch(state, &batch))
-    testing.expect_value(t, bridge_scene.shape_get_view(state, cycloid.second).position,
-        geometry.Vector3{2, 0, 0})
+    testing.expect_value(t,
+        bridge_scene.shape_get_view(state, cycloid.second).position, {2, 0, 0})
 }

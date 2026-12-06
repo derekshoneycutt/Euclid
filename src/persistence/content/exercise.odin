@@ -46,8 +46,8 @@ content_admission_validate_exercise_row :: proc(
     title_ok := content_admission_exercise_title(statement, 3)
     order, order_ok := search_column_i64(statement, 4)
     instructions_ok := content_admission_exercise_instructions(statement, 5)
-    return exercise_ok && animation_ok && exercise_id != (uuid.Identifier{}) &&
-        animation_id != (uuid.Identifier{}) &&
+    return exercise_ok && animation_ok && exercise_id != {} &&
+        animation_id != {} &&
         reference_ok && title_ok && order_ok && order >= 0 &&
         order <= i64(max(i32)) &&
         instructions_ok && content_admission_animation_exists(generation, animation_id)
@@ -137,7 +137,7 @@ content_admission_validate_retired_exercise_row :: proc(
     retired, retired_ok := search_column_i64(statement, 2)
     identity_live, identity_ok := search_column_i64(statement, 3)
     reference_live, reference_live_ok := search_column_i64(statement, 4)
-    return id_ok && exercise_id != (uuid.Identifier{}) && reference_ok &&
+    return id_ok && exercise_id != {} && reference_ok &&
         retired_ok && (retired == 0 || retired == 1) &&
         identity_ok && identity_live == 1-retired &&
         reference_live_ok && reference_live == 0

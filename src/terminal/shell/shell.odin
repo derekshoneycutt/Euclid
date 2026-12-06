@@ -470,7 +470,10 @@ shell_parser_parse_interpolation :: proc(
     }
     return shell_parser_append_interpolation(parser, word, {
         kind = .Interpolation_Identifier,
-        source_span = {start, parser.cursor},
+        source_span = {
+            start = start,
+            end = parser.cursor,
+        },
         text_start = text_start,
     })
 }

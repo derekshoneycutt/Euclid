@@ -242,7 +242,10 @@ document_append_measured_run :: proc(
         font.column_advance
     measured_run.ascent = metrics.ascent
     measured_run.descent = metrics.descent
-    return document_shaped_builder_append(builder, {measured_run, append.glyphs})
+    return document_shaped_builder_append(builder, {
+        run = measured_run,
+        glyphs = append.glyphs,
+    })
 }
 
 // Resolve one nonempty inline text span without escaping snapshot-owned bytes.

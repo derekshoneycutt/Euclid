@@ -285,8 +285,8 @@ scenario_collection_note_text_is_bounded :: proc(t: ^testing.T) {
 // Verify transition predicates distinguish concurrent motion from settled tree geometry.
 @(test)
 scenario_tree_motion_predicates :: proc(t: ^testing.T) {
-    testing.expect(t, state_matches("tree_settled", observe.Display{}))
-    testing.expect(t, !state_matches("tree_transitioning", observe.Display{}))
+    testing.expect(t, state_matches("tree_settled", {}))
+    testing.expect(t, !state_matches("tree_transitioning", {}))
     display: observe.Display = {
         tree_transition_count = 2,
     }

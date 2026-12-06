@@ -161,8 +161,11 @@ presentation_note_edit_layout :: proc(
     original_height := presentation_note_original_split_height(
         available, ratio, text_percent)
     splitter: geometry.Rectangle = {
-        panel.x, panel.y + original_height, panel.width,
-        min(splitter_height, max(0, panel.height-original_height))}
+        x = panel.x,
+        y = panel.y + original_height,
+        width = panel.width,
+        height = min(splitter_height, max(0, panel.height-original_height)),
+    }
     editor_y := splitter.y + splitter.height
     editor_height := max(0, panel.y+panel.height-editor_y)
     footer_rows := f32(2) if panel.width <
@@ -173,15 +176,16 @@ presentation_note_edit_layout :: proc(
     done_width := min(theme.ui_scaled_metric(156, text_percent),
         max(0, panel.width-padding*2))
     editor: geometry.Rectangle = {
-        panel.x+padding,
-        editor_y+padding,
-        max(0, panel.width-padding*2),
-        max(0, editor_height-padding-footer_height),
+        x = panel.x+padding,
+        y = editor_y+padding,
+        width = max(0, panel.width-padding*2),
+        height = max(0, editor_height-padding-footer_height),
     }
     done: geometry.Rectangle = {
-        panel.x+max(padding, panel.width-padding-done_width),
-        editor_y+editor_height-done_height,
-        done_width, done_height,
+        x = panel.x+max(padding, panel.width-padding-done_width),
+        y = editor_y+editor_height-done_height,
+        width = done_width,
+        height = done_height,
     }
     return {
         active = true,
@@ -398,7 +402,12 @@ presentation_link_indicator :: proc(
         x = min(rect.x+rect.width-width, right-width)
         y = rect.y+rect.height-height
     }
-    return presentation_intersection({x, y, width, height}, clip)
+    return presentation_intersection({
+        x = x,
+        y = y,
+        width = width,
+        height = height,
+    }, clip)
 }
 
 // Draw a non-document adornment; copy and semantic text remain unchanged.
@@ -701,7 +710,9 @@ draw_encoded_presentation_text :: proc(
     _ = native.draw_encoder_push_scissor(
         encoder, geometry.Rectangle(presentation.text_panel))
     fallback: ui_dynview.Fallback_Text_Content = {
-        presentation.view_text, theme.draw_color(encoder, .Text)}
+        text = presentation.view_text,
+        color = theme.draw_color(encoder, .Text),
+    }
     text_percent := state^.ui_runtime.preferences.values.interface.text_size_percent
     params: ui_dynview.Presentation_Draw_Params = {
         encoder = encoder,
@@ -720,7 +731,11 @@ draw_encoded_presentation_text :: proc(
     ui_dynview.draw_presentation_styled_or_fallback(
         state, &state^.ui_runtime, fallback, params)
     selected: ui_dynview.Presentation_Selection_Draw = {
-        state, &state^.ui_runtime, fallback, params}
+        state = state,
+        ui_runtime = &state^.ui_runtime,
+        fallback = fallback,
+        params = params,
+    }
     ui_dynview.draw_presentation_selection(&selected, {
         encoder = encoder,
         runtime = &state^.dynview,

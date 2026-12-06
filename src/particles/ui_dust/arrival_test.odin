@@ -14,7 +14,12 @@ ui_dust_test_formation :: proc(
 // Verify particles start above their targets and land exactly on them.
 @(test)
 ui_dust_arrival_converges_onto_targets :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     target: geometry.Vector2 = {50, 80}
     testing.expect(t, ui_dust_test_formation(system, 5, target))
@@ -34,7 +39,12 @@ ui_dust_arrival_converges_onto_targets :: proc(t: ^testing.T) {
 // Verify the handoff cross-fades particles into the exact drawing, then retires them.
 @(test)
 ui_dust_arrival_hands_off_to_drawing :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_formation(system, 6, {10, 10}))
     testing.expect_value(t, ui_dust_arrival_alpha(system, 0), f32(0))
@@ -52,8 +62,18 @@ ui_dust_arrival_hands_off_to_drawing :: proc(t: ^testing.T) {
 // Verify formation is deterministic per generation and bounded by its own budget.
 @(test)
 ui_dust_arrival_is_deterministic_and_bounded :: proc(t: ^testing.T) {
-    first := ui_dust_test_system({0, 0, 5000, 100})
-    second := ui_dust_test_system({0, 0, 5000, 100})
+    first := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 5000,
+        height = 100,
+    })
+    second := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 5000,
+        height = 100,
+    })
     defer free(first, context.allocator)
     defer free(second, context.allocator)
     for system in ([2]^Ui_Dust_System{first, second}) {
@@ -77,7 +97,12 @@ ui_dust_arrival_is_deterministic_and_bounded :: proc(t: ^testing.T) {
 // Verify content stays hidden while awaiting targets and degrades to the fade.
 @(test)
 ui_dust_arrival_without_targets_falls_back_to_fade :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     ui_dust_begin_arrival(system, 7, .Falling_Ink)
     testing.expect(t, ui_dust_arrival_awaiting_targets(system))
@@ -94,7 +119,12 @@ ui_dust_arrival_without_targets_falls_back_to_fade :: proc(t: ^testing.T) {
 // Verify departure, viewport invalidation, and reduced motion cancel formation.
 @(test)
 ui_dust_arrival_cancellation_retires_particles :: proc(t: ^testing.T) {
-    viewport: geometry.Rectangle = {0, 0, 200, 200}
+    viewport: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    }
     system := ui_dust_test_system(viewport)
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_formation(system, 1, {10, 10}))
@@ -104,7 +134,12 @@ ui_dust_arrival_cancellation_retires_particles :: proc(t: ^testing.T) {
     testing.expect(t, ui_dust_test_formation(system, 3, {10, 10}))
     ui_dust_validate_context(system, {
         visible = true,
-        viewport = {0, 0, 210, 200},
+        viewport = {
+            x = 0,
+            y = 0,
+            width = 210,
+            height = 200,
+        },
     })
     testing.expect_value(t, system^.arrival_count, 0)
     testing.expect(t, ui_dust_test_formation(system, 4, {10, 10}))

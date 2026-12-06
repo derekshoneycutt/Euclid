@@ -391,7 +391,10 @@ math_shaping_copy_kern_table :: proc(
         if direct != entry.kern_value {
             return false
         }
-        output[index] = {entry.max_correction_height, entry.kern_value}
+        output[index] = {
+            max_correction_height = entry.max_correction_height,
+            kern_value = entry.kern_value,
+        }
         previous_height = entry.max_correction_height
     }
     for index in 0..<len(native)-1 {
@@ -432,7 +435,10 @@ math_shaping_glyph_kern_table :: proc(
         font, glyph_id, corner, native[:count], output) {
         return {}
     }
-    return {int(count), true}
+    return {
+        count = int(count),
+        ok = true,
+    }
 }
 
 //   Copy one glyph's directional MATH variants into caller-owned bounded storage.
@@ -464,7 +470,11 @@ math_shaping_directional_variants :: proc(
     }
     extended := hb.hb_ot_math_is_glyph_extended_shape(
         cast(^Harfbuzz_Face)capability.resource.face, glyph_id) != 0
-    return {int(count), extended, true}
+    return {
+        count = int(count),
+        extended_shape = extended,
+        ok = true,
+    }
 }
 
 //   Copy one glyph's vertical MATH variants into caller-owned bounded storage.
@@ -539,7 +549,12 @@ math_shaping_directional_assembly :: proc(
     if !math_shaping_copy_assembly_parts(native[:count], output) {
         return {}
     }
-    return {int(count), min_overlap, italic_correction, true}
+    return {
+        count = int(count),
+        min_connector_overlap = min_overlap,
+        italic_correction = italic_correction,
+        ok = true,
+    }
 }
 
 //   Copy one glyph's vertical MATH assembly into caller-owned bounded storage.

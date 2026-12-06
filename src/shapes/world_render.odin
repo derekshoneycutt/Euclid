@@ -215,8 +215,14 @@ world_cache_push_label :: proc(
     if !has_slot {
         return
     }
-    slot^ = Shapes_Label_Draw{world_make_draw_base(source, .Label),
-        position, label.mime, label.byte_offset, label.byte_count, label.revision}
+    slot^ = Shapes_Label_Draw{
+        base = world_make_draw_base(source, .Label),
+        point1 = position,
+        mime = label.mime,
+        source_offset = label.byte_offset,
+        source_count = label.byte_count,
+        source_revision = label.revision,
+    }
 }
 
 // Resolve one world label packet item while its joined canonical generation is live.
@@ -246,7 +252,10 @@ world_cache_push_point :: proc(
     }
     slot, has_slot := draw_cache_next_item_slot_storage(&world.draw_cache)
     if has_slot {
-        slot^ = Shapes_Point_Draw{world_make_draw_base(source, .Point), position}
+        slot^ = Shapes_Point_Draw{
+            base = world_make_draw_base(source, .Point),
+            point1 = position,
+        }
     }
 }
 
@@ -263,7 +272,11 @@ world_cache_push_line :: proc(
     }
     slot, has_slot := draw_cache_next_item_slot_storage(&world.draw_cache)
     if has_slot {
-        slot^ = Shapes_Line_Draw{world_make_draw_base(source, .Line), first, second}
+        slot^ = Shapes_Line_Draw{
+            base = world_make_draw_base(source, .Line),
+            point1 = first,
+            point2 = second,
+        }
     }
 }
 
@@ -302,14 +315,23 @@ world_cache_push_arc :: proc(
         return
     }
     if kind == .Arc {
-        slot^ = Shapes_Circle_Draw{world_make_draw_base(source, .Circle),
-            lerped.center, lerped.arc.radius, lerped.arc.start_theta,
-            lerped.arc.sweep_theta, world_lerped_orientation(world, source.entity, alpha)}
+        slot^ = Shapes_Circle_Draw{
+            base = world_make_draw_base(source, .Circle),
+            center = lerped.center,
+            radius = lerped.arc.radius,
+            start_theta = lerped.arc.start_theta,
+            sweep_theta = lerped.arc.sweep_theta,
+            orientation = world_lerped_orientation(world, source.entity, alpha),
+        }
     } else {
         slot^ = Shapes_Filled_Circle_Draw{
-            world_make_draw_base(source, .Filled_Circle),
-            lerped.center, lerped.arc.radius, lerped.arc.start_theta,
-            lerped.arc.sweep_theta, world_lerped_orientation(world, source.entity, alpha)}
+            base = world_make_draw_base(source, .Filled_Circle),
+            center = lerped.center,
+            radius = lerped.arc.radius,
+            start_theta = lerped.arc.start_theta,
+            sweep_theta = lerped.arc.sweep_theta,
+            orientation = world_lerped_orientation(world, source.entity, alpha),
+        }
     }
 }
 
@@ -396,9 +418,13 @@ world_cache_commit_circle_region :: proc(
     if region.value.operation == .Difference {
         kind = .Lune
     }
-    slot^ = Shapes_Polygon_Draw{world_make_draw_base(source, kind),
-        reservation.first_vertex, CIRCLE_REGION_VERTEX_COUNT,
-        reservation.first_triangle, triangle_count}
+    slot^ = Shapes_Polygon_Draw{
+        base = world_make_draw_base(source, kind),
+        first_vertex = reservation.first_vertex,
+        vertex_count = CIRCLE_REGION_VERTEX_COUNT,
+        first_triangle = reservation.first_triangle,
+        triangle_count = triangle_count,
+    }
 }
 
 // Push one analytic circle region through shared polygon packet triangulation.
@@ -562,9 +588,15 @@ world_cache_push_trochoid_tool :: proc(
         math.sin(pose.rolling_orientation), 0}
     handle_start := pose.rolling_center + handle_direction * lerped.value.rolling_radius
     handle_finish := handle_start - handle_direction * lerped.value.rolling_radius * 0.30
-    draw: Shapes_Trochoid_Tool_Draw = {world_make_draw_base(source, .Trochoid_Tool),
-        pose.fixed_center, pose.rolling_center, lerped.value.fixed_radius,
-        lerped.value.rolling_radius, handle_start, handle_finish}
+    draw: Shapes_Trochoid_Tool_Draw = {
+        base = world_make_draw_base(source, .Trochoid_Tool),
+        fixed_center = pose.fixed_center,
+        rolling_center = pose.rolling_center,
+        fixed_radius = lerped.value.fixed_radius,
+        rolling_radius = lerped.value.rolling_radius,
+        handle_start = handle_start,
+        handle_finish = handle_finish,
+    }
     world.draw_cache.trochoid_tool = draw
     world.draw_cache.draw_trochoid_tool = true
     slot, has_slot := draw_cache_next_item_slot_storage(&world.draw_cache)
@@ -681,9 +713,15 @@ world_cache_push_cycloid_tool :: proc(world: ^shapemodel.Shape_World,
         handle_direction * lerped.value.rolling_radius
     handle_finish := handle_start -
         handle_direction * lerped.value.rolling_radius * 0.30
-    draw: Shapes_Cycloid_Tool_Draw = {world_make_draw_base(source, .Cycloid_Tool),
-        pose.baseline_start, pose.baseline_finish, pose.rolling_center,
-        lerped.value.rolling_radius, handle_start, handle_finish}
+    draw: Shapes_Cycloid_Tool_Draw = {
+        base = world_make_draw_base(source, .Cycloid_Tool),
+        baseline_start = pose.baseline_start,
+        baseline_finish = pose.baseline_finish,
+        rolling_center = pose.rolling_center,
+        rolling_radius = lerped.value.rolling_radius,
+        handle_start = handle_start,
+        handle_finish = handle_finish,
+    }
     world.draw_cache.cycloid_tool = draw
     world.draw_cache.draw_cycloid_tool = true
     slot, has_slot := draw_cache_next_item_slot_storage(&world.draw_cache)
@@ -743,9 +781,13 @@ world_cache_push_polygon :: proc(
             &world.draw_cache, len(entities), triangle_count)
         return
     }
-    slot^ = Shapes_Polygon_Draw{world_make_draw_base(source, .Triangle),
-        reservation.first_vertex, len(entities),
-        reservation.first_triangle, triangle_count}
+    slot^ = Shapes_Polygon_Draw{
+        base = world_make_draw_base(source, .Triangle),
+        first_vertex = reservation.first_vertex,
+        vertex_count = len(entities),
+        first_triangle = reservation.first_triangle,
+        triangle_count = triangle_count,
+    }
 }
 
 // Push one visible pen using its direct joint references.
@@ -760,7 +802,10 @@ world_cache_push_pen :: proc(
         return
     }
     draw: Shapes_Pen_Draw = {
-        world_make_draw_base(source, .Pen), first, second}
+        base = world_make_draw_base(source, .Pen),
+        joint1 = first,
+        joint2 = second,
+    }
     world.draw_cache.pen = draw
     world.draw_cache.draw_pen = true
     slot, has_slot := draw_cache_next_item_slot_storage(&world.draw_cache)
@@ -782,7 +827,11 @@ world_cache_push_compass :: proc(
         return
     }
     draw: Shapes_Compass_Draw = {
-        world_make_draw_base(source, .Compass), joint1, pivot, joint2}
+        base = world_make_draw_base(source, .Compass),
+        joint1 = joint1,
+        pivot = pivot,
+        joint2 = joint2,
+    }
     world.draw_cache.compass = draw
     world.draw_cache.draw_compass = true
     slot, has_slot := draw_cache_next_item_slot_storage(&world.draw_cache)

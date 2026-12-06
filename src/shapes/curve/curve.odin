@@ -482,8 +482,15 @@ cycloid_explicate_internal :: proc(first, second: Vector3,
     parameter_count, capacity_limited := cycloid_full_domain_parameters(
         first, second, value, &parameters, &kinds)
     finalization := cycloid_emit_frontier_samples({
-        first, second, value, parameters[:], kinds[:], parameter_count,
-        capacity_limited, vertices, output_kinds,
+        first = first,
+        second = second,
+        value = value,
+        parameters = parameters[:],
+        kinds = kinds[:],
+        parameter_count = parameter_count,
+        capacity_limited = capacity_limited,
+        vertices = vertices,
+        output_kinds = output_kinds,
     })
     return curve_explication_result(vertices, kinds[:], {
         vertex_count = finalization.vertex_count,
@@ -634,8 +641,14 @@ trochoid_explicate_internal :: proc(
     parameter_count, capacity_limited := trochoid_full_domain_parameters(
         center, value, &parameters, &kinds)
     finalization := trochoid_emit_frontier_samples({
-        center, value, parameters[:], kinds[:], parameter_count,
-        capacity_limited, vertices, output_kinds,
+        center = center,
+        value = value,
+        parameters = parameters[:],
+        kinds = kinds[:],
+        parameter_count = parameter_count,
+        capacity_limited = capacity_limited,
+        vertices = vertices,
+        output_kinds = output_kinds,
     })
     return curve_explication_result(vertices, kinds[:], {
         vertex_count = finalization.vertex_count,

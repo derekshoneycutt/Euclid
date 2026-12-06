@@ -166,9 +166,12 @@ userdata_recording_test_task :: proc(
 // Build one valid point for journal codec and reference tests.
 userdata_recording_test_point :: proc(
     sequence, identity: u64) -> recording.Recording_Action {
-    return recording.recording_action_point(
-        sequence, identity,
-        recording.Recording_Point_Payload{{0.25, 0.5, 0}, 1, 5, 0xff102030})
+    return recording.recording_action_point(sequence, identity, {
+        position = {0.25, 0.5, 0},
+        duration = 1,
+        brush = 5,
+        color_packed = 0xff102030,
+    })
 }
 
 // Build one line introducing a host and its two defining-point identities.
@@ -176,9 +179,12 @@ userdata_recording_test_line :: proc(
     sequence, identity: u64,
     first_identity, second_identity: u64) -> recording.Recording_Action {
     return recording.recording_action_line(
-        sequence, identity, first_identity, second_identity,
-        recording.Recording_Line_Payload{
-            {0.1, 0.2, 0}, {0.8, 0.2, 0}, 2, 3, 0xffabcdef,
+        sequence, identity, first_identity, second_identity, {
+            first_position = {0.1, 0.2, 0},
+            second_position = {0.8, 0.2, 0},
+            duration = 2,
+            brush = 3,
+            color_packed = 0xffabcdef,
         })
 }
 

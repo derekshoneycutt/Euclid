@@ -75,7 +75,10 @@ bridge_cycloid_tool_line :: proc(source: ^Bridge_Shape_Query_Source,
     if !first_ok || !second_ok {
         return {}, false
     }
-    return {first.position, second.position}, true
+    return {
+        first = first.position,
+        second = second.position,
+    }, true
 }
 
 // Enable drawing for the process-global literal-line Cycloid guide.
@@ -965,6 +968,8 @@ emit_trailing_particle :: proc "c" (
         return
     }
     context = state^.saved_context
-    particles.emit_trail_particles(
-        &state^.particle_system, state^.current_delta_time, {pos, color})
+    particles.emit_trail_particles(&state^.particle_system, state^.current_delta_time, {
+        origin = pos,
+        color = color,
+    })
 }

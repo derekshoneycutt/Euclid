@@ -42,23 +42,42 @@ bridge_conic_abi_layouts_match_contract :: proc(t: ^testing.T) {
 bridge_conic_queries_read_immutable_snapshot :: proc(t: ^testing.T) {
     state := bridge_conic_test_state()
     defer bridge_conic_test_destroy(state)
-    parabola := bridge_scene.shape_create_parabola(state, {},
-        {0.075, 0, -1.6, 1.6, -1.6}, bridge_shape_test_input({}).style)
-    hyperbola := bridge_scene.shape_create_hyperbola(state, {},
-        {0.12, 0.1, 0, -1.35, 1.35, -1.35}, bridge_shape_test_input({}).style)
+    parabola := bridge_scene.shape_create_parabola(state, {}, {
+        focal_distance = 0.075,
+        rotation = 0,
+        parameter_start = -1.6,
+        parameter_finish = 1.6,
+        draw_parameter = -1.6,
+    }, bridge_shape_test_input({}).style)
+    hyperbola := bridge_scene.shape_create_hyperbola(state, {}, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1.35,
+        parameter_finish = 1.35,
+        draw_parameter = -1.35,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, parabola.status, i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t, hyperbola.status, i32(bridgemodel.BRIDGE_STATUS_OK))
     snapshot := new(bridge_scene.Animation_Query_Snapshot, context.allocator)
     defer free(snapshot, context.allocator)
     bridge_scene.capture_animation_query_snapshot(state, snapshot)
     state.animation_query_snapshot_target = snapshot
-    testing.expect_value(t,
-        bridge_scene.shape_set_parabola(state, parabola.shape, {0.08, 0.2, -1, 1, 0}),
-        i32(bridgemodel.BRIDGE_STATUS_OK))
-    testing.expect_value(t,
-        bridge_scene.shape_set_hyperbola(
-            state, hyperbola.shape, {0.14, 0.11, 0.2, -1, 1, 0}),
-        i32(bridgemodel.BRIDGE_STATUS_OK))
+    testing.expect_value(t, bridge_scene.shape_set_parabola(state, parabola.shape, {
+        focal_distance = 0.08,
+        rotation = 0.2,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = 0,
+    }), i32(bridgemodel.BRIDGE_STATUS_OK))
+    testing.expect_value(t, bridge_scene.shape_set_hyperbola(state, hyperbola.shape, {
+        semimajor = 0.14,
+        semiminor = 0.11,
+        rotation = 0.2,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = 0,
+    }), i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t,
         bridge_scene.shape_get_parabola(state, parabola.shape).geometry.focal_distance,
         f32(0.075))
@@ -79,10 +98,21 @@ bridge_conic_queries_read_immutable_snapshot :: proc(t: ^testing.T) {
 bridge_conic_frontiers_commit_with_typed_events :: proc(t: ^testing.T) {
     state := bridge_conic_test_state()
     defer bridge_conic_test_destroy(state)
-    parabola := bridge_scene.shape_create_parabola(state, {},
-        {0.075, 0, -1.6, 1.6, -1.6}, bridge_shape_test_input({}).style)
-    hyperbola := bridge_scene.shape_create_hyperbola(state, {},
-        {0.12, 0.1, 0, -1.35, 1.35, -1.35}, bridge_shape_test_input({}).style)
+    parabola := bridge_scene.shape_create_parabola(state, {}, {
+        focal_distance = 0.075,
+        rotation = 0,
+        parameter_start = -1.6,
+        parameter_finish = 1.6,
+        draw_parameter = -1.6,
+    }, bridge_shape_test_input({}).style)
+    hyperbola := bridge_scene.shape_create_hyperbola(state, {}, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1.35,
+        parameter_finish = 1.35,
+        draw_parameter = -1.35,
+    }, bridge_shape_test_input({}).style)
     batch: bridge_scene.Scene_Command_Batch
     bridge_scene.begin_scene_command_batch(state, &batch)
     testing.expect_value(t, bridge_scene.shape_set_parabola_frontier(
@@ -113,13 +143,28 @@ bridge_conic_frontiers_commit_with_typed_events :: proc(t: ^testing.T) {
 bridge_conic_invalid_frontier_rolls_back_scene_batch :: proc(t: ^testing.T) {
     state := bridge_conic_test_state()
     defer bridge_conic_test_destroy(state)
-    parabola := bridge_scene.shape_create_parabola(state, {},
-        {0.075, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
-    hyperbola := bridge_scene.shape_create_hyperbola(state, {},
-        {0.12, 0.1, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
-    testing.expect_value(t,
-        bridge_scene.shape_set_parabola(state, parabola.shape, {0.075, 0, 1, 1, 1}),
-        i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
+    parabola := bridge_scene.shape_create_parabola(state, {}, {
+        focal_distance = 0.075,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
+    hyperbola := bridge_scene.shape_create_hyperbola(state, {}, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
+    testing.expect_value(t, bridge_scene.shape_set_parabola(state, parabola.shape, {
+        focal_distance = 0.075,
+        rotation = 0,
+        parameter_start = 1,
+        parameter_finish = 1,
+        draw_parameter = 1,
+    }), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
     batch: bridge_scene.Scene_Command_Batch
     bridge_scene.begin_scene_command_batch(state, &batch)
     testing.expect_value(t, bridge_scene.shape_set_parabola_frontier(
@@ -141,11 +186,24 @@ bridge_conic_invalid_frontier_rolls_back_scene_batch :: proc(t: ^testing.T) {
 bridge_conic_evidence_identifies_complete_hyperbola :: proc(t: ^testing.T) {
     state := bridge_conic_test_state()
     defer bridge_conic_test_destroy(state)
-    shape := bridge_scene.shape_create_hyperbola(state, {},
-        {0.12, 0.1, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
+    shape := bridge_scene.shape_create_hyperbola(state, {}, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
     batch: bridge_scene.Scene_Command_Batch
     bridge_scene.begin_scene_command_batch(state, &batch)
-    _ = bridge_scene.shape_set_hyperbola(state, shape.shape, {0.12, 0.1, 0, -1, 1, -1})
+    _ = bridge_scene.shape_set_hyperbola(state, shape.shape, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    })
     _ = bridge_scene.shape_set_hyperbola_frontier(state, shape.shape, 0.5)
     bridge_scene.end_scene_command_batch(state)
     testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
@@ -166,12 +224,22 @@ bridge_conic_stale_handles_reject_queries_and_commands :: proc(t: ^testing.T) {
     defer bridge_conic_test_destroy(state)
     testing.expect_value(t, shapemodel.shape_world_freeze_baseline(
         &state.shape_world), shapemodel.Shape_World_Status.Ok)
-    stale := bridge_scene.shape_create_parabola(state, {},
-        {0.075, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
+    stale := bridge_scene.shape_create_parabola(state, {}, {
+        focal_distance = 0.075,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, shapemodel.shape_world_rewind_animation(
         &state.shape_world), shapemodel.Shape_World_Status.Ok)
-    current := bridge_scene.shape_create_parabola(state, {},
-        {0.08, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
+    current := bridge_scene.shape_create_parabola(state, {}, {
+        focal_distance = 0.08,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
     testing.expect(t, stale.shape != current.shape)
     testing.expect_value(t,
         bridge_scene.shape_get_parabola(state, stale.shape).status,
@@ -194,7 +262,14 @@ bridge_hyperbola_stale_identity_rejects_reused_slot :: proc(t: ^testing.T) {
     state := bridge_conic_test_state()
     defer bridge_conic_test_destroy(state)
     _ = shapemodel.shape_world_freeze_baseline(&state.shape_world)
-    geometry: shapemodel.Bridge_Hyperbola_Geometry = {0.12, 0.1, 0, -1, 1, -1}
+    geometry: shapemodel.Bridge_Hyperbola_Geometry = {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }
     stale := bridge_scene.shape_create_hyperbola(
         state, {}, geometry, bridge_shape_test_input({}).style)
     _ = shapemodel.shape_world_rewind_animation(&state.shape_world)
@@ -228,8 +303,14 @@ bridge_conic_construction_evidence_uses_host_owned_ring :: proc(t: ^testing.T) {
     service.evidence_session = &state.evidence_session
     service.animation_generation = 7
     evidence_trace.ring_init(&service.evidence_ring, .Julia_Host)
-    shape := bridge_scene.shape_create_hyperbola(state, {},
-        {0.12, 0.1, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
+    shape := bridge_scene.shape_create_hyperbola(state, {}, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, service.evidence_ring.count, 1)
     testing.expect_value(t, state.evidence_ring.count, 0)
     first := service.evidence_ring.events[0]
@@ -276,10 +357,23 @@ bridge_conic_tool_commands_preserve_contact_and_snapshot_state :: proc(t: ^testi
     state.animation_query_snapshot_target = snapshot
     _ = bridge_scene.set_parabola_tool_active(state, 1, {200, 30, 40, 255})
     _ = bridge_scene.set_hyperbola_tool_active(state, 1, {200, 30, 40, 255})
-    _ = bridge_scene.set_parabola_tool_geometry(
-        state, {0.075, 0.16, 0.2, -1.6, 1.6, 0})
-    _ = bridge_scene.set_hyperbola_tool_geometry(
-        state, {0.12, 0.1, 0.2, -1.35, 1.35, 0, 0.4})
+    _ = bridge_scene.set_parabola_tool_geometry(state, {
+        focal_distance = 0.075,
+        link_length = 0.16,
+        rotation = 0.2,
+        parameter_start = -1.6,
+        parameter_finish = 1.6,
+        parameter = 0,
+    })
+    _ = bridge_scene.set_hyperbola_tool_geometry(state, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0.2,
+        parameter_start = -1.35,
+        parameter_finish = 1.35,
+        parameter = 0,
+        rail_half_length = 0.4,
+    })
     testing.expect_value(t,
         bridge_scene.set_parabola_tool_parameter(state, 0.5),
         i32(bridgemodel.BRIDGE_STATUS_OK))
@@ -326,16 +420,28 @@ bridge_hyperbola_selection_is_immutable :: proc(t: ^testing.T) {
     defer bridge_conic_test_destroy(state)
     selections := [?]shapemodel.Hyperbola_Branches{.Both, .Positive, .Negative}
     for selection in selections {
-        shape := bridge_scene.shape_create_hyperbola(state, {},
-            {0.12, 0.1, 0, -1, 1, -1}, bridge_shape_test_input({}).style, selection)
+        shape := bridge_scene.shape_create_hyperbola(state, {}, {
+            semimajor = 0.12,
+            semiminor = 0.1,
+            rotation = 0,
+            parameter_start = -1,
+            parameter_finish = 1,
+            draw_parameter = -1,
+        }, bridge_shape_test_input({}).style, selection)
         testing.expect_value(t, shape.status, i32(bridgemodel.BRIDGE_STATUS_OK))
         testing.expect_value(t,
             bridge_scene.shape_get_hyperbola(state, shape.shape).branches, selection)
         snapshot := new(bridge_scene.Animation_Query_Snapshot, context.allocator)
         bridge_scene.capture_animation_query_snapshot(state, snapshot)
         state.animation_query_snapshot_target = snapshot
-        _ = bridge_scene.shape_set_hyperbola(
-            state, shape.shape, {0.14, 0.11, 0.4, 1, -1, 0.5})
+        _ = bridge_scene.shape_set_hyperbola(state, shape.shape, {
+            semimajor = 0.14,
+            semiminor = 0.11,
+            rotation = 0.4,
+            parameter_start = 1,
+            parameter_finish = -1,
+            draw_parameter = 0.5,
+        })
         testing.expect_value(t,
             bridge_scene.shape_get_hyperbola(state, shape.shape).branches, selection)
         testing.expect_value(t,
@@ -345,8 +451,14 @@ bridge_hyperbola_selection_is_immutable :: proc(t: ^testing.T) {
         free(snapshot, context.allocator)
         batch: bridge_scene.Scene_Command_Batch
         bridge_scene.begin_scene_command_batch(state, &batch)
-        _ = bridge_scene.shape_set_hyperbola(
-            state, shape.shape, {0.16, 0.12, 0.8, 1, -1, 0.5})
+        _ = bridge_scene.shape_set_hyperbola(state, shape.shape, {
+            semimajor = 0.16,
+            semiminor = 0.12,
+            rotation = 0.8,
+            parameter_start = 1,
+            parameter_finish = -1,
+            draw_parameter = 0.5,
+        })
         _ = bridge_scene.shape_set_hyperbola_frontier(state, shape.shape, -0.5)
         bridge_scene.end_scene_command_batch(state)
         testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
@@ -368,8 +480,15 @@ bridge_hyperbola_contact_selection_survives_geometry :: proc(t: ^testing.T) {
         batch: bridge_scene.Scene_Command_Batch
         bridge_scene.begin_scene_command_batch(state, &batch)
         _ = bridge_scene.set_hyperbola_tool_active(state, 1, {}, selection)
-        _ = bridge_scene.set_hyperbola_tool_geometry(
-            state, {0.12, 0.1, 0.4, -1, 1, 0.5, 0.4})
+        _ = bridge_scene.set_hyperbola_tool_geometry(state, {
+            semimajor = 0.12,
+            semiminor = 0.1,
+            rotation = 0.4,
+            parameter_start = -1,
+            parameter_finish = 1,
+            parameter = 0.5,
+            rail_half_length = 0.4,
+        })
         bridge_scene.end_scene_command_batch(state)
         testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
         testing.expect_value(t,
@@ -399,8 +518,14 @@ bridge_test_hyperbola_departure_selection :: proc(
     state := bridge_conic_test_state()
     defer bridge_conic_test_destroy(state)
     state.particle_system.use_max_dust_particles = 256
-    shape := bridge_scene.shape_create_hyperbola(state, {0.5, 0.5, 0},
-        {0.12, 0.1, 0, -1.35, 1.35, 1.35}, bridge_shape_test_input({}).style, selection)
+    shape := bridge_scene.shape_create_hyperbola(state, {0.5, 0.5, 0}, {
+        semimajor = 0.12,
+        semiminor = 0.1,
+        rotation = 0,
+        parameter_start = -1.35,
+        parameter_finish = 1.35,
+        draw_parameter = .35,
+    }, bridge_shape_test_input({}).style, selection)
     testing.expect_value(t, bridge_scene.shape_set_visible(
         state, shape.shape, 1), i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t, bridge_scene.shape_set_visible(

@@ -676,8 +676,10 @@ tex_document_parse_prose_control :: proc(
     }
     source_start := parser.offset
     parser.offset += 2
-    return tex_document_append_semantic_space(
-        parser, {source_start, 2}, .Controlled, font_flags, color), true
+    return tex_document_append_semantic_space(parser, {
+        offset = source_start,
+        length = 2,
+    }, .Controlled, font_flags, color), true
 }
 
 //   Normalize one source newline run to a space or a blank line.
@@ -699,9 +701,10 @@ tex_document_parse_newlines :: proc(
         if parser.active_paragraph < 0 {
             return .Ok
         }
-        return tex_document_append_semantic_space(parser,
-            {source_start, parser.offset - source_start},
-            .Breakable, font_flags, color)
+        return tex_document_append_semantic_space(parser, {
+            offset = source_start,
+            length = parser.offset - source_start,
+        }, .Breakable, font_flags, color)
     }
     if inline_only {
         return .Unexpected_Token
@@ -746,10 +749,10 @@ tex_document_append_semantic_prose_space :: proc(
     if status != .Ok {
         return status
     }
-    return tex_document_append_semantic_space(parser,
-        {input.source_start + input.space_start,
-            input.space_end - input.space_start},
-        input.kind, input.font_flags, input.color)
+    return tex_document_append_semantic_space(parser, {
+        offset = input.source_start + input.space_start,
+        length = input.space_end - input.space_start,
+    }, input.kind, input.font_flags, input.color)
 }
 
 //   Lower one prose source span to text and semantic space nodes.
@@ -1199,7 +1202,10 @@ tex_document_parse_description_label :: proc(
     }
     start := parser.offset
     parser.offset += 1
-    block_index := tex_document_begin_list_label(parser, {start, 1})
+    block_index := tex_document_begin_list_label(parser, {
+        offset = start,
+        length = 1,
+    })
     if block_index < 0 {
         return .Work_Limit
     }
@@ -1277,7 +1283,10 @@ tex_document_parse_list_item :: proc(
     }
     source_start := parser.offset
     parser.offset += len("\\item")
-    label_source: Tex_Source_Span = {source_start, len("\\item")}
+    label_source: Tex_Source_Span = {
+        offset = source_start,
+        length = len("\\item"),
+    }
     ordinal := int(parser.paragraph_format.item_ordinal)+1
     parser.paragraph_format.item_ordinal += 1
     parser.list_item_started = true

@@ -34,8 +34,10 @@ math_table_boundaries_resolve_typed_lengths_and_rules :: proc(t: ^testing.T) {
     testing.expect_value(t, row_height, f32(5) + thickness)
     testing.expect_value(t, rule_offset, f32(5))
     testing.expect_value(t, unruled_row_height, matrix_row_gap(20) + f32(5))
-    testing.expect_value(t,
-        math_table_length_px({3, .Point}, 20, 0), f32(4))
+    testing.expect_value(t, math_table_length_px({
+        value = 3,
+        unit = .Point,
+    }, 20, 0), f32(4))
     tight_ascent, tight_descent := math_table_row_strut(.Tight, 20)
     testing.expect_value(t, tight_ascent, f32(12))
     testing.expect_value(t, tight_descent, f32(4))

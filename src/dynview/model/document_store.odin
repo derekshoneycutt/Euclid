@@ -98,7 +98,7 @@ dynview_document_store_init :: proc(
         byte_quota = DYNVIEW_DOCUMENT_TOTAL_BLOB_BYTES,
         initialized = true,
     }
-    return store.allocator != (runtime.Allocator{})
+    return store.allocator != {}
 }
 
 //   Clear generation identity before the owner retires shared allocations.

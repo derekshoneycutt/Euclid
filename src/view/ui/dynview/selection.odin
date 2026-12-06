@@ -478,7 +478,12 @@ dynview_draw_document_selection_group :: proc(
             x1 = content_right
         }
         y := draw.view.panel.y + draw.view.text_padding - draw.view.scroll_y + line.top
-        dynview_draw_selection_rect(draw, {x0, y, x1-x0, line.bottom-line.top})
+        dynview_draw_selection_rect(draw, {
+            x = x0,
+            y = y,
+            width = x1-x0,
+            height = line.bottom-line.top,
+        })
     }
     return group_end
 }
@@ -526,7 +531,12 @@ dynview_draw_wrapped_selection :: proc(draw: Dynview_Selection_Draw) {
                 x1 = content_right
             }
             y := view.panel.y+view.text_padding+f32(row)*view.row_height-view.scroll_y
-            dynview_draw_selection_rect(draw, {x0, y, x1-x0, view.row_height})
+            dynview_draw_selection_rect(draw, {
+                x = x0,
+                y = y,
+                width = x1-x0,
+                height = view.row_height,
+            })
         }
         if span.next_start <= byte_start {
             break

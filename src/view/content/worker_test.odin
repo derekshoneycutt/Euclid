@@ -140,7 +140,10 @@ content_worker_reads_bounded_builtin_exercises :: proc(t: ^testing.T) {
 exercise_test_list_page :: proc(t: ^testing.T, service: ^Content_Service) {
     animation_id := "00000000-0000-0000-0000-000000000001"
     list_request, list_valid := contentdata.exercise_query_request_make(
-        7, .List, animation_id, "", {0, 4})
+        7, .List, animation_id, "", {
+            offset = 0,
+            limit = 4,
+        })
     testing.expect(t, list_valid)
     listed := exercise_test_query(t, service, list_request)
     testing.expect_value(t, listed.status, Exercise_Query_Status.Ready)
@@ -192,8 +195,10 @@ exercise_test_resolve_and_read :: proc(t: ^testing.T, service: ^Content_Service)
 
 // Assert hierarchy paging, successful empty windows, and unavailable associations differ.
 exercise_test_catalogue_pages :: proc(t: ^testing.T, service: ^Content_Service) {
-    root, root_valid := contentdata.exercise_query_request_make(
-        13, .Children, "", "", {0, 1})
+    root, root_valid := contentdata.exercise_query_request_make(13, .Children, "", "", {
+        offset = 0,
+        limit = 1,
+    })
     testing.expect(t, root_valid)
     roots := exercise_test_query(t, service, root)
     testing.expect_value(t, roots.status, Exercise_Query_Status.Ready)
@@ -204,14 +209,20 @@ exercise_test_catalogue_pages :: proc(t: ^testing.T, service: ^Content_Service) 
     testing.expect_value(t, empty_roots.returned_count, u16(0))
     testing.expect(t, !empty_roots.more_available)
     list, valid := contentdata.exercise_query_request_make(
-        14, .List, "00000000-0000-0000-0000-000000000001", "", {1, 1})
+        14, .List, "00000000-0000-0000-0000-000000000001", "", {
+            offset = 1,
+            limit = 1,
+        })
     testing.expect(t, valid)
     empty := exercise_test_query(t, service, list)
     testing.expect_value(t, empty.status, Exercise_Query_Status.Ready)
     testing.expect_value(t, empty.total_count, u32(1))
     testing.expect_value(t, empty.returned_count, u16(0))
     missing, missing_valid := contentdata.exercise_query_request_make(
-        15, .List, "00000000-0000-0000-0000-999999999999", "", {0, 1})
+        15, .List, "00000000-0000-0000-0000-999999999999", "", {
+            offset = 0,
+            limit = 1,
+        })
     testing.expect(t, missing_valid)
     unavailable := exercise_test_query(t, service, missing)
     testing.expect_value(t, unavailable.status, Exercise_Query_Status.Missing_Animation)
@@ -272,7 +283,10 @@ content_worker_pages_exercises_at_the_exact_bound :: proc(t: ^testing.T) {
         &service, fixture.path, contentfixture.SEARCH_TEST_FINGERPRINT))
     defer content_service_destroy(&service)
     request, valid := contentdata.exercise_query_request_make(
-        1, .List, "00000000-0000-0000-0000-000000000001", "", {0, 16})
+        1, .List, "00000000-0000-0000-0000-000000000001", "", {
+            offset = 0,
+            limit = 16,
+        })
     testing.expect(t, valid)
     first := exercise_test_query(t, &service, request)
     testing.expect_value(t, first.status, Exercise_Query_Status.Ready)

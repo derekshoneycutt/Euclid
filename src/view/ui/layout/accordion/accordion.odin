@@ -298,10 +298,12 @@ accordion_visual_layout :: proc(
     transition: ^viewmodel.Ui_Accordion_Transition) -> Accordion_Layout {
     inset := theme.ACCORDION_PANEL_INSET * transition^.scale
     header_height := theme.ACCORDION_HEADER_HEIGHT * transition^.scale
-    inner: geometry.Rectangle = {panel.x + inset,
-        panel.y + inset,
-        max(f32(0), panel.width - inset * 2),
-        max(f32(0), panel.height - inset * 2)}
+    inner: geometry.Rectangle = {
+        x = panel.x + inset,
+        y = panel.y + inset,
+        width = max(f32(0), panel.width - inset * 2),
+        height = max(f32(0), panel.height - inset * 2),
+    }
     content_height := max(f32(0),
         inner.height - header_height * f32(sections.count))
     result: Accordion_Layout

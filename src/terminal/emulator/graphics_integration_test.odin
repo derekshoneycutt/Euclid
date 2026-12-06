@@ -1304,8 +1304,12 @@ graphics_test_kitty_geometry_and_z_delete :: proc(t: ^testing.T) {
     testing.expect_value(t, metadata.geometry.row_span, 3)
     testing.expect_value(t, metadata.geometry.content_offset_x, 2)
     testing.expect_value(t, metadata.geometry.content_offset_y, 3)
-    testing.expect_value(t, metadata.geometry.source,
-        termattachment.Pixel_Rectangle{0, 0, 1, 1})
+    testing.expect_value(t, metadata.geometry.source, {
+        x = 0,
+        y = 0,
+        width = 1,
+        height = 1,
+    })
     testing.expect_value(t, metadata.geometry.z_index, i32(-4))
 
     testing.expect(t, interpreter_write(

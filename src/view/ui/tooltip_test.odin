@@ -8,7 +8,12 @@ import uioverlay "overlay"
 import native "../native"
 import theme "theme"
 
-TOOLTIP_TEST_WINDOW :: geometry.Rectangle{0, 0, 400, 300}
+TOOLTIP_TEST_WINDOW :: geometry.Rectangle{
+    x = 0,
+    y = 0,
+    width = 400,
+    height = 300,
+}
 
 // tooltip_test_offer constructs one bounded offer for an animation-control owner.
 tooltip_test_offer :: proc(
@@ -17,7 +22,12 @@ tooltip_test_offer :: proc(
     return {
         owner = semantic_test_id(.Animation_Control, local_id),
         source = source,
-        anchor = {100, 100, 24, 24},
+        anchor = {
+            x = 100,
+            y = 100,
+            width = 24,
+            height = 24,
+        },
         text = text,
     }
 }
@@ -45,15 +55,45 @@ tooltip_test_frame :: proc(
 @(test)
 tooltip_place_prefers_below_and_flips_above :: proc(t: ^testing.T) {
     size: geometry.Vector2 = {80, 22}
-    below := uioverlay.tooltip_place({100, 100, 24, 24}, size, TOOLTIP_TEST_WINDOW)
-    testing.expect_value(t, below, geometry.Rectangle{72, 130, 80, 22})
+    below := uioverlay.tooltip_place({
+        x = 100,
+        y = 100,
+        width = 24,
+        height = 24,
+    }, size, TOOLTIP_TEST_WINDOW)
+    testing.expect_value(t, below, {
+        x = 72,
+        y = 130,
+        width = 80,
+        height = 22,
+    })
 
-    above := uioverlay.tooltip_place({100, 270, 24, 24}, size, TOOLTIP_TEST_WINDOW)
-    testing.expect_value(t, above, geometry.Rectangle{72, 242, 80, 22})
+    above := uioverlay.tooltip_place({
+        x = 100,
+        y = 270,
+        width = 24,
+        height = 24,
+    }, size, TOOLTIP_TEST_WINDOW)
+    testing.expect_value(t, above, {
+        x = 72,
+        y = 242,
+        width = 80,
+        height = 22,
+    })
 
-    left := uioverlay.tooltip_place({0, 100, 24, 24}, size, TOOLTIP_TEST_WINDOW)
+    left := uioverlay.tooltip_place({
+        x = 0,
+        y = 100,
+        width = 24,
+        height = 24,
+    }, size, TOOLTIP_TEST_WINDOW)
     testing.expect_value(t, left.x, uioverlay.TOOLTIP_WINDOW_MARGIN)
-    right := uioverlay.tooltip_place({390, 100, 10, 24}, size, TOOLTIP_TEST_WINDOW)
+    right := uioverlay.tooltip_place({
+        x = 390,
+        y = 100,
+        width = 10,
+        height = 24,
+    }, size, TOOLTIP_TEST_WINDOW)
     testing.expect_value(t, right.x, f32(400) - uioverlay.TOOLTIP_WINDOW_MARGIN - 80)
 }
 
@@ -61,32 +101,75 @@ tooltip_place_prefers_below_and_flips_above :: proc(t: ^testing.T) {
 @(test)
 tooltip_place_prefers_above_with_fallback :: proc(t: ^testing.T) {
     size: geometry.Vector2 = {80, 22}
-    above := uioverlay.tooltip_place(
-        {100, 100, 24, 24}, size, TOOLTIP_TEST_WINDOW, true)
-    testing.expect_value(t, above, geometry.Rectangle{72, 72, 80, 22})
+    above := uioverlay.tooltip_place({
+        x = 100,
+        y = 100,
+        width = 24,
+        height = 24,
+    }, size, TOOLTIP_TEST_WINDOW, true)
+    testing.expect_value(t, above, {
+        x = 72,
+        y = 72,
+        width = 80,
+        height = 22,
+    })
 
-    below := uioverlay.tooltip_place(
-        {100, 10, 24, 24}, size, TOOLTIP_TEST_WINDOW, true)
-    testing.expect_value(t, below, geometry.Rectangle{72, 40, 80, 22})
+    below := uioverlay.tooltip_place({
+        x = 100,
+        y = 10,
+        width = 24,
+        height = 24,
+    }, size, TOOLTIP_TEST_WINDOW, true)
+    testing.expect_value(t, below, {
+        x = 72,
+        y = 40,
+        width = 80,
+        height = 22,
+    })
 }
 
 // Verify an anchor with no room on either side clamps into the window margins.
 @(test)
 tooltip_place_clamps_when_neither_side_fits :: proc(t: ^testing.T) {
-    window: geometry.Rectangle = {0, 0, 200, 60}
-    box := uioverlay.tooltip_place({10, 10, 20, 40}, {40, 22}, window)
+    window: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 60,
+    }
+    box := uioverlay.tooltip_place({
+        x = 10,
+        y = 10,
+        width = 20,
+        height = 40,
+    }, {40, 22}, window)
     testing.expect(t, box.y >= uioverlay.TOOLTIP_WINDOW_MARGIN)
     testing.expect(t, box.y + box.height <= 60 - uioverlay.TOOLTIP_WINDOW_MARGIN)
 
-    oversized := uioverlay.tooltip_place({10, 10, 20, 20}, {500, 22}, window)
+    oversized := uioverlay.tooltip_place({
+        x = 10,
+        y = 10,
+        width = 20,
+        height = 20,
+    }, {500, 22}, window)
     testing.expect_value(t, oversized.x, uioverlay.TOOLTIP_WINDOW_MARGIN)
 }
 
 // Verify preferred-side placement remains inside the window when neither side fits.
 @(test)
 tooltip_place_clamps_preferred_side_when_neither_fits :: proc(t: ^testing.T) {
-    window: geometry.Rectangle = {0, 0, 200, 60}
-    box := uioverlay.tooltip_place({10, 10, 20, 40}, {40, 22}, window, true)
+    window: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 60,
+    }
+    box := uioverlay.tooltip_place({
+        x = 10,
+        y = 10,
+        width = 20,
+        height = 40,
+    }, {40, 22}, window, true)
     testing.expect_value(t, box.y, f32(34))
 }
 
@@ -108,21 +191,31 @@ tooltip_panel_shadow_preserves_bounds_and_scissor :: proc(t: ^testing.T) {
     batches: [4]native.Draw_Batch
     commands: [4]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {400, 300}, {800, 600}))
-    box := uioverlay.tooltip_place({100, 100, 24, 24}, {80, 22},
-        TOOLTIP_TEST_WINDOW)
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {400, 300}, {800, 600}))
+    box := uioverlay.tooltip_place({
+        x = 100,
+        y = 100,
+        width = 24,
+        height = 24,
+    }, {80, 22}, TOOLTIP_TEST_WINDOW)
 
     uioverlay.draw_encoded_tooltip_panel(&encoder, box)
-    testing.expect_value(t, vertices[20].position,
-        geometry.Vector2{box.x, box.y})
-    testing.expect_value(t, vertices[20].color,
-        theme.UI_COMPONENT_BACKGROUND_COLOR)
+    testing.expect_value(t, vertices[20].position, {box.x, box.y})
+    testing.expect_value(t, vertices[20].color, theme.UI_COMPONENT_BACKGROUND_COLOR)
     testing.expect_value(t, encoder.scissor_count, 1)
     testing.expect_value(t, encoder.statistics.scissor_overflows, u32(0))
-    testing.expect_value(t, batches[0].scissor,
-        native.Draw_Scissor{0, 0, 800, 600})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 0,
+        y = 0,
+        width = 800,
+        height = 600,
+    })
 }
 
 // Verify bounded text storage never splits a UTF-8 codepoint.
@@ -152,8 +245,8 @@ tooltip_pointer_hover_delay_and_warm_switching :: proc(t: ^testing.T) {
 
     tooltip_test_frame(&tooltip, tooltip_test_offer(2, .Pointer, "Pause"), 1.6)
     testing.expect(t, tooltip.visible)
-    testing.expect_value(t, string(tooltip.shown.text[:tooltip.shown.text_length]),
-        "Pause")
+    testing.expect_value(t,
+        string(tooltip.shown.text[:tooltip.shown.text_length]), "Pause")
 
     tooltip_test_frame(&tooltip, nil, 1.7)
     testing.expect(t, !tooltip.visible)
@@ -172,8 +265,7 @@ tooltip_keyboard_immediate_and_pointer_precedence :: proc(t: ^testing.T) {
     uioverlay.tooltip_offer(&tooltip, tooltip_test_offer(2, .Pointer, "Pause"))
     uioverlay.tooltip_offer(&tooltip, tooltip_test_offer(1, .Keyboard))
     testing.expect_value(t, tooltip.offer.source, viewmodel.Ui_Tooltip_Source.Pointer)
-    testing.expect_value(t, tooltip.offer.owner,
-        semantic_test_id(.Animation_Control, 2))
+    testing.expect_value(t, tooltip.offer.owner, semantic_test_id(.Animation_Control, 2))
 }
 
 // Verify dismissal persists for the same owner and clears when the owner changes.

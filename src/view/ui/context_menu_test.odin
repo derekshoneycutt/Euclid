@@ -2,7 +2,6 @@
 package ui
 
 import viewmodel "model"
-import geometry "../../core/geometry"
 import core "../../core"
 import bridgemodel "../../bridge/model"
 import dynviewmodel "../../dynview/model"
@@ -179,8 +178,8 @@ context_menu_opens_from_exercise_chevron_click :: proc(t: ^testing.T) {
     indicator := uipresentation.presentation_link_indicator(
         state, visual.selection_view, visual.text_panel, 0)
     point: input.Input_Position = {
-        indicator.x + indicator.width * 0.5,
-        indicator.y + indicator.height * 0.5,
+        x = indicator.x + indicator.width * 0.5,
+        y = indicator.y + indicator.height * 0.5,
     }
     content: ui_dynview.Dynview_Selection_Content = {
         mode = .Semantic_Document,
@@ -399,8 +398,16 @@ context_menu_rejects_stale_content_and_geometry :: proc(t: ^testing.T) {
 // Verify placement is bounded at window edges and reserved chords are exact.
 @(test)
 context_menu_placement_and_opening_chords :: proc(t: ^testing.T) {
-    box := uioverlay.context_menu_place({639, 399}, {160, 72}, {640, 400})
-    testing.expect_value(t, box, geometry.Rectangle{480, 328, 160, 72})
+    box := uioverlay.context_menu_place({639, 399}, {160, 72}, {
+        width = 640,
+        height = 400,
+    })
+    testing.expect_value(t, box, {
+        x = 480,
+        y = 328,
+        width = 160,
+        height = 72,
+    })
     testing.expect(t, uioverlay.context_menu_opening_key({
         kind = .Press,
         key = .Menu,
@@ -433,17 +440,29 @@ context_menu_shadow_precedes_content_scissor :: proc(t: ^testing.T) {
     batches: [4]native.Draw_Batch
     commands: [4]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {640, 400}, {640, 400}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {640, 400}, {640, 400}))
 
     uioverlay.draw_encoded_context_menu(state, &encoder)
     testing.expect_value(t, encoder.scissor_count, 1)
     testing.expect_value(t, encoder.statistics.scissor_overflows, u32(0))
-    testing.expect_value(t, batches[0].scissor,
-        native.Draw_Scissor{0, 0, 640, 400})
-    testing.expect_value(t, batches[1].scissor,
-        native.Draw_Scissor{120, 120, 160, 72})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 400,
+    })
+    testing.expect_value(t, batches[1].scissor, {
+        x = 120,
+        y = 120,
+        width = 160,
+        height = 72,
+    })
     testing.expect_value(t, vertices[20].color,
         theme.UI_COMPONENT_BACKGROUND_COLOR)
 }

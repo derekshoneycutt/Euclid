@@ -29,18 +29,30 @@ animation_model_test_animation_value_store_overwrites_bound_key :: proc(t: ^test
     store: Animation_Value_Store
     testing.expect(t, animation_value_store_test_init(&memory, &store, 1))
     defer animation_value_store_test_destroy(&memory, &store)
-    testing.expect_value(t, animation_value_store_set(
-        &store, {1, 7, 11, 12}, []u8{1, 2}), Animation_Value_Status.Ok)
+    testing.expect_value(t, animation_value_store_set(&store, {
+        generation = 1,
+        key = 7,
+        schema_low = 11,
+        schema_high = 12,
+    }, []u8{1, 2}), Animation_Value_Status.Ok)
     before := animation_value_store_diagnostics(&store)
 
-    testing.expect_value(t, animation_value_store_set(
-        &store, {1, 7, 11, 12}, []u8{3, 4}), Animation_Value_Status.Ok)
+    testing.expect_value(t, animation_value_store_set(&store, {
+        generation = 1,
+        key = 7,
+        schema_low = 11,
+        schema_high = 12,
+    }, []u8{3, 4}), Animation_Value_Status.Ok)
     after := animation_value_store_diagnostics(&store)
     testing.expect_value(t, after.entry_count, 1)
     testing.expect_value(t, after.arena.current_used, before.arena.current_used)
     destination: [2]u8
-    testing.expect_value(t, animation_value_store_copy(
-        &store, {1, 7, 11, 12}, destination[:]), Animation_Value_Status.Ok)
+    testing.expect_value(t, animation_value_store_copy(&store, {
+        generation = 1,
+        key = 7,
+        schema_low = 11,
+        schema_high = 12,
+    }, destination[:]), Animation_Value_Status.Ok)
     testing.expect(t, mem.compare(destination[:], []u8{3, 4}) == 0)
 }
 
@@ -51,15 +63,32 @@ animation_model_test_animation_value_store_rejects_schema_drift :: proc(t: ^test
     store: Animation_Value_Store
     testing.expect(t, animation_value_store_test_init(&memory, &store, 3))
     defer animation_value_store_test_destroy(&memory, &store)
-    _ = animation_value_store_set(&store, {3, 1, 5, 6}, []u8{9, 8})
+    _ = animation_value_store_set(&store, {
+        generation = 3,
+        key = 1,
+        schema_low = 5,
+        schema_high = 6,
+    }, []u8{9, 8})
 
-    testing.expect_value(t, animation_value_store_set(
-        &store, {3, 1, 5, 7}, []u8{1, 2}), Animation_Value_Status.Schema_Mismatch)
-    testing.expect_value(t, animation_value_store_set(
-        &store, {3, 1, 5, 6}, []u8{1}), Animation_Value_Status.Schema_Mismatch)
+    testing.expect_value(t, animation_value_store_set(&store, {
+        generation = 3,
+        key = 1,
+        schema_low = 5,
+        schema_high = 7,
+    }, []u8{1, 2}), Animation_Value_Status.Schema_Mismatch)
+    testing.expect_value(t, animation_value_store_set(&store, {
+        generation = 3,
+        key = 1,
+        schema_low = 5,
+        schema_high = 6,
+    }, []u8{1}), Animation_Value_Status.Schema_Mismatch)
     destination: [2]u8
-    testing.expect_value(t, animation_value_store_copy(
-        &store, {3, 1, 5, 6}, destination[:]), Animation_Value_Status.Ok)
+    testing.expect_value(t, animation_value_store_copy(&store, {
+        generation = 3,
+        key = 1,
+        schema_low = 5,
+        schema_high = 6,
+    }, destination[:]), Animation_Value_Status.Ok)
     testing.expect(t, mem.compare(destination[:], []u8{9, 8}) == 0)
 }
 
@@ -72,16 +101,28 @@ animation_model_test_animation_value_store_rejects_quota_overflow :: proc(
     testing.expect(t, animation_value_store_test_init(&memory, &store, 4))
     defer animation_value_store_test_destroy(&memory, &store)
     oversized: [ANIMATION_VALUE_MAX_PAYLOAD_BYTES + 1]u8
-    testing.expect_value(t, animation_value_store_set(
-        &store, {4, 1, 1, 1}, oversized[:]), Animation_Value_Status.Invalid_Argument)
+    testing.expect_value(t, animation_value_store_set(&store, {
+        generation = 4,
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }, oversized[:]), Animation_Value_Status.Invalid_Argument)
 
     payload: [ANIMATION_VALUE_MAX_PAYLOAD_BYTES]u8
     for key in u64(1)..=u64(4) {
-        testing.expect_value(t, animation_value_store_set(
-            &store, {4, key, 1, key}, payload[:]), Animation_Value_Status.Ok)
+        testing.expect_value(t, animation_value_store_set(&store, {
+            generation = 4,
+            key = key,
+            schema_low = 1,
+            schema_high = key,
+        }, payload[:]), Animation_Value_Status.Ok)
     }
-    testing.expect_value(t, animation_value_store_set(
-        &store, {4, 5, 1, 5}, []u8{1}), Animation_Value_Status.Out_Of_Capacity)
+    testing.expect_value(t, animation_value_store_set(&store, {
+        generation = 4,
+        key = 5,
+        schema_low = 1,
+        schema_high = 5,
+    }, []u8{1}), Animation_Value_Status.Out_Of_Capacity)
     diagnostics := animation_value_store_diagnostics(&store)
     testing.expect_value(t, diagnostics.entry_count, 4)
     testing.expect_value(
@@ -95,7 +136,12 @@ animation_model_test_animation_value_store_resets_generation :: proc(t: ^testing
     store: Animation_Value_Store
     testing.expect(t, animation_value_store_test_init(&memory, &store, 8))
     defer animation_value_store_test_destroy(&memory, &store)
-    _ = animation_value_store_set(&store, {8, 9, 2, 3}, []u8{4, 5, 6})
+    _ = animation_value_store_set(&store, {
+        generation = 8,
+        key = 9,
+        schema_low = 2,
+        schema_high = 3,
+    }, []u8{4, 5, 6})
     before := animation_value_store_diagnostics(&store)
 
     testing.expect_value(t, animation_memory_begin_generation(
@@ -111,10 +157,18 @@ animation_model_test_animation_value_store_resets_generation :: proc(t: ^testing
     testing.expect_value(
         t, after.arena.current_reserved, before.arena.current_reserved)
     destination: [3]u8
-    testing.expect_value(t, animation_value_store_copy(
-        &store, {9, 9, 2, 3}, destination[:]), Animation_Value_Status.Not_Found)
-    testing.expect_value(t, animation_value_store_copy(
-        &store, {8, 9, 2, 3}, destination[:]), Animation_Value_Status.Illegal_State)
+    testing.expect_value(t, animation_value_store_copy(&store, {
+        generation = 9,
+        key = 9,
+        schema_low = 2,
+        schema_high = 3,
+    }, destination[:]), Animation_Value_Status.Not_Found)
+    testing.expect_value(t, animation_value_store_copy(&store, {
+        generation = 8,
+        key = 9,
+        schema_low = 2,
+        schema_high = 3,
+    }, destination[:]), Animation_Value_Status.Illegal_State)
 }
 
 //   Verify destruction releases backing storage and retains terminal high waters.
@@ -124,7 +178,12 @@ animation_model_test_animation_value_store_destroy_preserves_diagnostics :: proc
     memory: Animation_Memory
     store: Animation_Value_Store
     testing.expect(t, animation_value_store_test_init(&memory, &store, 12))
-    _ = animation_value_store_set(&store, {12, 1, 1, 2}, []u8{3})
+    _ = animation_value_store_set(&store, {
+        generation = 12,
+        key = 1,
+        schema_low = 1,
+        schema_high = 2,
+    }, []u8{3})
     before := animation_value_store_diagnostics(&store)
 
     animation_value_store_destroy(&store)
@@ -145,7 +204,12 @@ animation_model_test_animation_value_snapshot_is_immutable :: proc(t: ^testing.T
     store: Animation_Value_Store
     testing.expect(t, animation_value_store_test_init(&memory, &store, 4))
     defer animation_value_store_test_destroy(&memory, &store)
-    identity: Animation_Value_Identity = {4, 2, 7, 8}
+    identity: Animation_Value_Identity = {
+        generation = 4,
+        key = 2,
+        schema_low = 7,
+        schema_high = 8,
+    }
     _ = animation_value_store_set(&store, identity, []u8{1, 2})
     snapshot: Animation_Value_Snapshot
     testing.expect_value(t, animation_value_store_pack(
@@ -162,7 +226,12 @@ animation_model_test_animation_value_snapshot_is_immutable :: proc(t: ^testing.T
 @(test)
 animation_model_test_animation_value_pending_reads_newest_write :: proc(t: ^testing.T) {
     pending: Animation_Value_Pending_Writes
-    identity: Animation_Value_Identity = {5, 3, 9, 10}
+    identity: Animation_Value_Identity = {
+        generation = 5,
+        key = 3,
+        schema_low = 9,
+        schema_high = 10,
+    }
     testing.expect_value(t, animation_value_pending_append(
         &pending, identity, []u8{1, 2}), Animation_Value_Status.Ok)
     testing.expect_value(t, animation_value_pending_append(
@@ -179,10 +248,19 @@ animation_model_test_animation_value_pending_reads_newest_write :: proc(t: ^test
 animation_model_test_animation_value_pending_rejection_is_terminal :: proc(
     t: ^testing.T) {
     pending: Animation_Value_Pending_Writes
-    identity: Animation_Value_Identity = {6, 1, 2, 3}
+    identity: Animation_Value_Identity = {
+        generation = 6,
+        key = 1,
+        schema_low = 2,
+        schema_high = 3,
+    }
     _ = animation_value_pending_append(&pending, identity, []u8{1})
-    testing.expect_value(t, animation_value_pending_append(
-        &pending, {6, 1, 2, 4}, []u8{2}), Animation_Value_Status.Schema_Mismatch)
+    testing.expect_value(t, animation_value_pending_append(&pending, {
+        generation = 6,
+        key = 1,
+        schema_low = 2,
+        schema_high = 4,
+    }, []u8{2}), Animation_Value_Status.Schema_Mismatch)
     testing.expect(t, pending.invalid)
     testing.expect_value(t, animation_value_pending_append(
         &pending, identity, []u8{3}), Animation_Value_Status.Illegal_State)
@@ -202,7 +280,11 @@ animation_model_test_animation_value_snapshot_rejects_malformed_span :: proc(
         payload_size = 2,
     }
     destination: [2]u8 = {8, 9}
-    testing.expect_value(t, animation_value_snapshot_copy(
-        &snapshot, {1, 1, 2, 3}, destination[:]), Animation_Value_Status.Illegal_State)
+    testing.expect_value(t, animation_value_snapshot_copy(&snapshot, {
+        generation = 1,
+        key = 1,
+        schema_low = 2,
+        schema_high = 3,
+    }, destination[:]), Animation_Value_Status.Illegal_State)
     testing.expect(t, mem.compare(destination[:], []u8{8, 9}) == 0)
 }

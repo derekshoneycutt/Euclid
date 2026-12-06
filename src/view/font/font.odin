@@ -1903,7 +1903,11 @@ cache_raster_fallback_optional :: proc(
         distance := font_raster_height_distance(height, request.pixel_height)
         if distance < candidate.distance ||
             distance == candidate.distance && height > candidate.height {
-            candidate^ = {glyph, distance, height}
+            candidate^ = {
+                glyph = glyph,
+                distance = distance,
+                height = height,
+            }
         }
     }
     return candidate^

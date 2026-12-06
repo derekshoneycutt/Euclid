@@ -222,7 +222,12 @@ presentation_departure_survives_blank_frame_and_scroll_reset :: proc(
     defer presentation_test_fixture_destroy(fixture)
     state, presentation := fixture.state, fixture.presentation
     state^.ui_runtime.presentation.visible = true
-    viewport: geometry.Rectangle = {10, 20, 200, 120}
+    viewport: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 120,
+    }
     uidust.ui_dust_validate_context(&presentation^.dust, {
         visible = true,
         viewport = viewport,
@@ -409,7 +414,12 @@ presentation_completed_form_preserves_departure_dust :: proc(t: ^testing.T) {
     defer presentation_test_fixture_destroy(fixture)
     state, presentation := fixture.state, fixture.presentation
     state^.ui_runtime.presentation.visible = true
-    viewport: geometry.Rectangle = {10, 20, 200, 120}
+    viewport: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 120,
+    }
     uidust.ui_dust_validate_context(&presentation^.dust, {
         visible = true,
         viewport = viewport,
@@ -439,7 +449,12 @@ presentation_particle_policy_clears_without_resurrection :: proc(t: ^testing.T) 
     defer presentation_test_fixture_destroy(fixture)
     state, presentation := fixture.state, fixture.presentation
     state^.ui_runtime.presentation.visible = true
-    viewport: geometry.Rectangle = {10, 20, 200, 120}
+    viewport: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 120,
+    }
     uidust.ui_dust_validate_context(&presentation^.dust, {
         visible = true,
         viewport = viewport,

@@ -35,26 +35,57 @@ recording_action_codec_round_trips_supported_data :: proc(t: ^testing.T) {
 // Build primitive and analytic construction actions for codec round-trip coverage.
 recording_codec_test_basic_actions :: proc() -> [5]Recording_Action {
     return {
-        recording_action_point(1, 11,
-            Recording_Point_Payload{{0.25, 0.4, 0}, 1, 5, 0xff00ff00}),
-        recording_action_line(2, 21, 22, 23,
-            Recording_Line_Payload{
-                {0.1, 0.2, 0}, {0.9, 0.2, 0}, 2, 3, 0xff112233,
-            }),
-        recording_action_circle(3, 31,
-            Recording_Circle_Payload{
-                {0.5, 0.5, 0}, 0.2, 0.25, -6.2831855, 3, 2, 0xffabcdef, true,
-            }),
-        recording_action_cycloid(4, 41, 42, 43,
-            Recording_Cycloid_Payload{
-                {0, 0, 0}, {6, 0, 0}, 0.25, 0.1, 0.5, 0,
-                12.566371, 1.25, 3, 2, 0xff123456,
-            }),
-        recording_action_trochoid(5, 51,
-            Recording_Trochoid_Payload{
-                {0.5, 0.5, 0}, .Internal, 2, 0.5, 0.3, 0.25,
-                0.4, 12.566371, 0, 6.2831855, 4, 3, 0xffabcdef,
-            }),
+        recording_action_point(1, 11, Recording_Point_Payload{
+            position = {0.25, 0.4, 0},
+            duration = 1,
+            brush = 5,
+            color_packed = 0xff00ff00,
+        }),
+        recording_action_line(2, 21, 22, 23, Recording_Line_Payload{
+            first_position = {0.1, 0.2, 0},
+            second_position = {0.9, 0.2, 0},
+            duration = 2,
+            brush = 3,
+            color_packed = 0xff112233,
+        }),
+        recording_action_circle(3, 31, Recording_Circle_Payload{
+            center = {0.5, 0.5, 0},
+            radius = 0.2,
+            start_theta = 0.25,
+            sweep_theta = -6.2831855,
+            duration = 3,
+            brush = 2,
+            color_packed = 0xffabcdef,
+            filled = true,
+        }),
+        recording_action_cycloid(4, 41, 42, 43, Recording_Cycloid_Payload{
+            first_position = {0, 0, 0},
+            second_position = {6, 0, 0},
+            rolling_radius = 0.25,
+            tracer_distance = 0.1,
+            tracer_phase = 0.5,
+            parameter_start = 0,
+            parameter_finish = 12.566371,
+            draw_parameter = 1.25,
+            duration = 3,
+            brush = 2,
+            color_packed = 0xff123456,
+        }),
+        recording_action_trochoid(5, 51, Recording_Trochoid_Payload{
+            center = {0.5, 0.5, 0},
+            mode = .Internal,
+            fixed_radius = 2,
+            rolling_radius = 0.5,
+            tracer_distance = 0.3,
+            tracer_phase = 0.25,
+            rotation = 0.4,
+            parameter_start = 12.566371,
+            parameter_finish = 0,
+            draw_parameter = 6.2831855,
+            duration = 4,
+            brush = 3,
+            color_packed = 0xffabcdef,
+        }),
     }
 }
 
@@ -267,8 +298,12 @@ recording_action_validates_polygon_and_circle_region_geometry :: proc(
 @(test)
 recording_action_codec_rejects_malformed_and_unresolved_data :: proc(
     t: ^testing.T) {
-    point := recording_action_point(
-        1, 1, Recording_Point_Payload{{0.2, 0.3, 0}, 1, 5, 0})
+    point := recording_action_point(1, 1, Recording_Point_Payload{
+        position = {0.2, 0.3, 0},
+        duration = 1,
+        brush = 5,
+        color_packed = 0,
+    })
     encoded: [RECORDING_ACTION_ENCODED_BYTES]u8
     testing.expect(t, recording_action_encode(point, encoded[:]))
     encoded[RECORDING_PAYLOAD_OFFSET + 24] = 1
@@ -300,8 +335,13 @@ recording_action_codec_rejects_malformed_and_unresolved_data :: proc(
 @(test)
 recording_action_validation_rejects_invalid_identity_shapes :: proc(
     t: ^testing.T) {
-    line := recording_action_line(1, 10, 11, 12,
-        Recording_Line_Payload{{0, 0, 0}, {1, 0, 0}, 1, 1, 0})
+    line := recording_action_line(1, 10, 11, 12, Recording_Line_Payload{
+        first_position = {0, 0, 0},
+        second_position = {1, 0, 0},
+        duration = 1,
+        brush = 1,
+        color_packed = 0,
+    })
     wrong_role := line
     wrong_role.identity_roles[1] = .Target
     testing.expect_value(t,
@@ -312,16 +352,29 @@ recording_action_validation_rejects_invalid_identity_shapes :: proc(
     testing.expect_value(t,
         recording_action_valid(duplicate), Validation_Error.Invalid_Identity)
 
-    too_many := recording_action_point(
-        1, 20, Recording_Point_Payload{{0, 0, 0}, 0, 1, 0})
+    too_many := recording_action_point(1, 20, Recording_Point_Payload{
+        position = {0, 0, 0},
+        duration = 0,
+        brush = 1,
+        color_packed = 0,
+    })
     too_many.identity_count = u8(RECORDING_MAX_IDENTITIES_PER_ACTION + 1)
     testing.expect_value(t, recording_action_valid(too_many), Validation_Error.Capacity)
 
     actions: [2]Recording_Action = {
-        recording_action_point(
-            1, 7, Recording_Point_Payload{{0, 0, 0}, 0, 1, 0}),
-        recording_action_line(2, 7, 8, 9,
-            Recording_Line_Payload{{0, 0, 0}, {1, 0, 0}, 1, 1, 0}),
+        recording_action_point(1, 7, Recording_Point_Payload{
+            position = {0, 0, 0},
+            duration = 0,
+            brush = 1,
+            color_packed = 0,
+        }),
+        recording_action_line(2, 7, 8, 9, Recording_Line_Payload{
+            first_position = {0, 0, 0},
+            second_position = {1, 0, 0},
+            duration = 1,
+            brush = 1,
+            color_packed = 0,
+        }),
     }
     testing.expect_value(t,
         recording_actions_valid(actions[:]), Validation_Error.Duplicate_Identity)
@@ -351,10 +404,13 @@ recording_action_bridge_copies_typed_values_and_rejects_malformed_roles :: proc(
     bridge.color_packed = 0xffabcdef
     action, valid := recording_action_from_bridge(bridge)
     testing.expect(t, valid)
-    expected := recording_action_line(1, 31, 32, 33,
-        Recording_Line_Payload{
-            {0.1, 0.2, 0}, {0.8, 0.2, 0}, 2, 3, 0xffabcdef,
-        })
+    expected := recording_action_line(1, 31, 32, 33, Recording_Line_Payload{
+        first_position = {0.1, 0.2, 0},
+        second_position = {0.8, 0.2, 0},
+        duration = 2,
+        brush = 3,
+        color_packed = 0xffabcdef,
+    })
     testing.expect_value(t, action, expected)
 
     bridge.identity_roles[1] = u8(Identity_Role.Target)

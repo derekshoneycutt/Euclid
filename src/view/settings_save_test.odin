@@ -877,10 +877,12 @@ settings_save_test_queue_point_recording_save :: proc(
     journal := &state^.animation_recording_journal
     status, _ := recording.journal_begin(journal, 601)
     testing.expect_value(t, status, recording.Journal_Admission_Result.Accepted)
-    action := recording.recording_action_point(
-        1, 602, recording.Recording_Point_Payload{
-            {0.25, 0.5, 0}, 1, 5, 0xff102030,
-        })
+    action := recording.recording_action_point(1, 602, {
+        position = {0.25, 0.5, 0},
+        duration = 1,
+        brush = 5,
+        color_packed = 0xff102030,
+    })
     status, _ = recording.journal_append(journal, 601, action)
     testing.expect_value(t, status, recording.Journal_Admission_Result.Accepted)
     status, _ = recording.journal_close(journal, 601)
@@ -982,9 +984,12 @@ settings_save_recording_playback_loads_a_committed_snapshot :: proc(
     testing.expect(t, settings_save_test_wait_terminal(state, &pool))
 
     testing.expect_value(t,
-        recording.playback_request_load(
-            &state^.animation_recording_playback,
-            {710, 711, 712, 713}, "Worker save", nil),
+        recording.playback_request_load(&state^.animation_recording_playback, {
+            request_id = 710,
+            session_generation = 711,
+            runtime_generation = 712,
+            animation_generation = 713,
+        }, "Worker save", nil),
         recording.Playback_Admission_Result.Accepted)
     testing.expect(t, settings_save_test_wait_terminal(state, &pool))
     snapshot := recording.playback_status(

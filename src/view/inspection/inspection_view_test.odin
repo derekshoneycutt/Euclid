@@ -3,7 +3,6 @@ package inspectionview
 
 import core "../../core"
 import bridgemodel "../../bridge/model"
-import geometry "../../core/geometry"
 import viewmodel "../ui/model"
 import capturemodel "../capture/model"
 import "core:testing"
@@ -37,8 +36,8 @@ inspection_view_motion_reverses_while_simulation_is_paused :: proc(t: ^testing.T
     }
     testing.expect(t, !state^.iso_scale.view_transition_active)
     testing.expect_value(t, state^.iso_scale.view_progress, f32(1))
-    testing.expect_value(t, state^.iso_scale.view_up, geometry.Vector3{0, 1, 0})
-    testing.expect_value(t, state^.iso_scale.view_forward, geometry.Vector3{0, 0, 1})
+    testing.expect_value(t, state^.iso_scale.view_up, {0, 1, 0})
+    testing.expect_value(t, state^.iso_scale.view_forward, {0, 0, 1})
     testing.expect(t, state^.ui_runtime.playback.simulation_paused)
 }
 

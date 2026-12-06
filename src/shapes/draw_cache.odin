@@ -487,11 +487,10 @@ emit_polygon_triangle :: #force_inline proc(
     a, b, c: int) {
 
     write_index := triangulation.triangle_start + triangulation.triangle_count^
-    triangulation.cache.polygon_triangles[write_index] =
-        Shapes_Polygon_Triangle{
-        triangulation.base_vertex + a,
-        triangulation.base_vertex + b,
-        triangulation.base_vertex + c,
+    triangulation.cache.polygon_triangles[write_index] = {
+        a = triangulation.base_vertex + a,
+        b = triangulation.base_vertex + b,
+        c = triangulation.base_vertex + c,
     }
     triangulation.triangle_count^ += 1
 }
@@ -512,7 +511,11 @@ init_polygon_ring_nodes :: #force_inline proc(
             next = 0
         }
 
-        ring[i] = Shapes_Polygon_Ring_Node{ prev, next, true }
+        ring[i] = {
+            prev = prev,
+            next = next,
+            active = true,
+        }
     }
 }
 

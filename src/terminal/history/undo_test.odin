@@ -138,7 +138,7 @@ termhist_test_undo_initialization_failures :: proc(t: ^testing.T) {
         state: Termhist_State
         testing.expect(t, !termhist_init_with_allocator(
             &state, 1, mem.arena_allocator(&arena)))
-        testing.expect_value(t, state.borrowed_allocator, mem.Allocator{})
+        testing.expect_value(t, state.borrowed_allocator, {})
         testing.expect_value(t, len(state.text), 0)
         testing.expect_value(t, len(state.undo.snapshots), 0)
         testing.expect_value(t, len(state.undo.bytes), 0)

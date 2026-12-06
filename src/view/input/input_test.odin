@@ -483,8 +483,14 @@ input_test_pointer_filter_replaces_hidden_coordinates :: proc(t: ^testing.T) {
             row = 50,
         },
         terminal_mouse_position_valid = true,
-    }, {}, {-1, -2})
-    testing.expect_value(t, filtered.mouse_position, Input_Position{-1, -2})
+    }, {}, {
+        x = -1,
+        y = -2,
+    })
+    testing.expect_value(t, filtered.mouse_position, {
+        x = -1,
+        y = -2,
+    })
     testing.expect_value(t, filtered.terminal_mouse_position,
         Input_Terminal_Position{})
     testing.expect_value(t, filtered.terminal_mouse_pixel_position,
@@ -1911,7 +1917,11 @@ input_test_init_response_encoding :: proc(
     t: ^testing.T, runtime: ^Input_Runtime,
     interpreter: ^termemulator.Interpreter,
     retained: ^termemulator.Terminal_Title_State) -> termmodel.Terminal_Producer {
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 6, 9}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 6,
+        generation = 9,
+    }
     testing.expect(t, input_runtime_set_owner(runtime, {
         kind = .Terminal_Session,
         id = 6,
@@ -1979,7 +1989,11 @@ input_test_terminal_query_response_encodings :: proc(t: ^testing.T) {
 @(test)
 input_test_terminal_geometry_response_encodings :: proc(t: ^testing.T) {
     runtime: Input_Runtime
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 6, 9}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 6,
+        generation = 9,
+    }
     testing.expect(t, input_runtime_set_owner(&runtime, {
         kind = .Terminal_Session,
         id = 6,
@@ -2269,7 +2283,11 @@ input_test_kitty_graphics_response_delivery :: proc(t: ^testing.T) {
     interpreter: termemulator.Interpreter = {
         title_state = &retained,
     }
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 3, 4}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 3,
+        generation = 4,
+    }
     testing.expect(t, gfxprotocol.graphics_parser_queue_kitty_response(&graphics, {
         producer = producer,
         image_id = 7,

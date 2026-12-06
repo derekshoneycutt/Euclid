@@ -145,10 +145,12 @@ scroll_container_refresh_semantic_geometry :: proc(
     if scroll_y == before_semantic {
         return
     }
-    interaction^.scrollbar = build_vertical_scrollbar(
-        {params.rect, params.content_height, scroll_y,
-            max(0.0, params.content_height - params.rect.height)},
-        theme.SCROLLBAR_WIDTH * scroll_container_scale(params),
+    interaction^.scrollbar = build_vertical_scrollbar({
+        panel = params.rect,
+        content_h = params.content_height,
+        scroll_y = scroll_y,
+        max_scroll = max(0.0, params.content_height - params.rect.height),
+    }, theme.SCROLLBAR_WIDTH * scroll_container_scale(params),
         theme.SCROLLBAR_THUMB_MIN_HEIGHT * scroll_container_scale(params))
 }
 
@@ -181,9 +183,12 @@ scroll_container_update_thumb_drag :: proc(
         scroll_y^ = clamp((thumb_y - input.params.rect.y) / thumb_range, 0, 1) *
             input.max_scroll
     }
-    return build_vertical_scrollbar(
-        {input.params.rect, input.params.content_height, scroll_y^, input.max_scroll},
-        theme.SCROLLBAR_WIDTH * scroll_container_scale(input.params),
+    return build_vertical_scrollbar(Vertical_Scrollbar_Input{
+        panel = input.params.rect,
+        content_h = input.params.content_height,
+        scroll_y = scroll_y^,
+        max_scroll = input.max_scroll,
+    }, theme.SCROLLBAR_WIDTH * scroll_container_scale(input.params),
         theme.SCROLLBAR_THUMB_MIN_HEIGHT * scroll_container_scale(input.params))
 }
 
@@ -199,10 +204,12 @@ scroll_container_update_interaction :: proc(
         state = {}
     }
     if input.initial.has_scrollbar && !state.is_dragging_thumb {
-        scroll_container_try_capture_press(params.press_owner, params.id,
-            {params.mouse_input, input.hovered_thumb, input.local_mouse,
-                input.initial.thumb_rect},
-            &state.is_dragging_thumb, &state.drag_offset_y)
+        scroll_container_try_capture_press(params.press_owner, params.id, {
+            mouse_input = params.mouse_input,
+            hovered_thumb = input.hovered_thumb,
+            local_mouse = input.local_mouse,
+            thumb_rect = input.initial.thumb_rect,
+        }, &state.is_dragging_thumb, &state.drag_offset_y)
     }
     owns_press = scroll_container_owns_press(params.press_owner, params.id)
     owned_for_frame = owned_for_frame || owns_press
@@ -266,22 +273,37 @@ scroll_container_update :: proc(
     wheel_consumed := scroll_container_update_wheel(
         params, hovered_view, max_scroll, &scroll_y)
     sources := range_action_source(scroll_y != initial_scroll, .Pointer)
-    scrollbar := build_vertical_scrollbar(
-        {view_rect, params.content_height, scroll_y, max_scroll},
-        theme.SCROLLBAR_WIDTH * scroll_container_scale(params),
+    scrollbar := build_vertical_scrollbar({
+        panel = view_rect,
+        content_h = params.content_height,
+        scroll_y = scroll_y,
+        max_scroll = max_scroll,
+    }, theme.SCROLLBAR_WIDTH * scroll_container_scale(params),
         theme.SCROLLBAR_THUMB_MIN_HEIGHT * scroll_container_scale(params))
     hovered_thumb := scrollbar.has_scrollbar && in_interaction &&
         geometry.rectangle_contains(scrollbar.thumb_rect, local_mouse)
-    interaction := scroll_container_update_interaction(
-        {params, local_mouse, hovered_thumb, max_scroll, scrollbar}, &scroll_y)
+    interaction := scroll_container_update_interaction({
+        params = params,
+        local_mouse = local_mouse,
+        hovered_thumb = hovered_thumb,
+        max_scroll = max_scroll,
+        initial = scrollbar,
+    }, &scroll_y)
     sources += range_action_source(scroll_y != initial_scroll, .Pointer)
     before_semantic := scroll_y
     _ = scroll_container_apply_semantic(params, max_scroll, &scroll_y)
     sources += range_action_source(scroll_y != before_semantic, .Semantic)
     scroll_container_refresh_semantic_geometry(
         params, before_semantic, scroll_y, &interaction)
-    return scroll_container_result(params, {view_rect, scroll_y, interaction,
-        wheel_consumed, initial_scroll, max_scroll, sources})
+    return scroll_container_result(params, {
+        view_rect = view_rect,
+        scroll_y = scroll_y,
+        interaction = interaction,
+        wheel_consumed = wheel_consumed,
+        initial_scroll = initial_scroll,
+        max_scroll = max_scroll,
+        sources = sources,
+    })
 }
 
 // scroll_container_visual builds a draw-only scroll result without ownership or commands.
@@ -289,7 +311,7 @@ scroll_container_visual :: proc(
     rect: geometry.Rectangle,
     content_height, retained_scroll, step: f32,
     control_size_percent := theme.CONTROL_SIZE_DEFAULT_PERCENT) ->
-    Scroll_Container_Update_Result {
+        Scroll_Container_Update_Result {
     panel := uilayout.clamp_non_negative_rect(rect)
     maximum := max(f32(0), content_height - panel.height)
     scroll := clamp(retained_scroll, 0, maximum)
@@ -301,12 +323,11 @@ scroll_container_visual :: proc(
         step = step,
         orientation = .Vertical,
         scrollbar = build_vertical_scrollbar({
-            panel,
-            content_height,
-            scroll,
-            maximum,
-        }, theme.ui_control_size_metric(
-                theme.SCROLLBAR_WIDTH, control_size_percent),
+            panel = panel,
+            content_h = content_height,
+            scroll_y = scroll,
+            max_scroll = maximum,
+        }, theme.ui_control_size_metric(theme.SCROLLBAR_WIDTH, control_size_percent),
             theme.ui_control_size_metric(
                 theme.SCROLLBAR_THUMB_MIN_HEIGHT, control_size_percent)),
     }
@@ -433,16 +454,21 @@ build_vertical_scrollbar :: proc(
     }
 
     track: geometry.Rectangle = {
-        panel.x + panel.width - scrollbar_width,
-        panel.y,
-        scrollbar_width,
-        panel.height,
+        x = panel.x + panel.width - scrollbar_width,
+        y = panel.y,
+        width = scrollbar_width,
+        height = panel.height,
     }
 
     thumb_h := scrollbar_thumb_height(panel.height, input.content_h, thumb_min_height)
     thumb_y := scrollbar_thumb_y(panel.y, panel.height, thumb_h, input.scroll_y,
         input.max_scroll)
-    thumb: geometry.Rectangle = {track.x, thumb_y, scrollbar_width, thumb_h}
+    thumb: geometry.Rectangle = {
+        x = track.x,
+        y = thumb_y,
+        width = scrollbar_width,
+        height = thumb_h,
+    }
     return Vertical_Scrollbar_Geometry{
         track_rect = track,
         thumb_rect = thumb,

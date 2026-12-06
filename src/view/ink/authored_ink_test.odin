@@ -69,7 +69,7 @@ authored_ink_palette_preserves_alpha :: proc(t: ^testing.T) {
     for alpha in alphas {
         original: color.Color_RGBA8 = {70, 130, 180, alpha}
         actual := resolve_content_ink(original, true, false)
-        testing.expect_value(t, actual, color.Color_RGBA8{185, 185, 185, alpha})
+        testing.expect_value(t, actual, {185, 185, 185, alpha})
     }
 }
 

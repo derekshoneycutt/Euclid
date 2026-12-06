@@ -36,7 +36,11 @@ chalk_loop_segment :: proc(cursor, total, requested: u32) -> Chalk_Loop_Segment 
     }
     offset := min(cursor, total - 1)
     count := min(requested, total - offset)
-    return {offset, count, (offset + count) % total}
+    return {
+        offset = offset,
+        count = count,
+        next = (offset + count) % total,
+    }
 }
 
 // Replace activity with the semantic state of the latest accepted animation tick.
@@ -73,7 +77,10 @@ set_native_drawing_activity :: proc "contextless" (
     if free_index < 0 {
         return false
     }
-    runtime^.native_drawing_sources[free_index] = {identity, true}
+    runtime^.native_drawing_sources[free_index] = {
+        identity = identity,
+        active = true,
+    }
     update_drawing_activity(runtime)
     return true
 }

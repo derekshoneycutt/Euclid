@@ -245,9 +245,16 @@ dust_field_apply_tool_impulse :: proc(
             delta_x := f32(x) * DUST_FIELD_SPACING - position.x
             delta_y := f32(y) * DUST_FIELD_SPACING - position.y
             distance_sq := delta_x * delta_x + delta_y * delta_y
-            dust_field_apply_tool_impulse_node(
-                field, {node, delta_x, delta_y, distance_sq, profile,
-                    direction_length, direction, directional})
+            dust_field_apply_tool_impulse_node(field, {
+                node = node,
+                delta_x = delta_x,
+                delta_y = delta_y,
+                distance_sq = distance_sq,
+                profile = profile,
+                direction_length = direction_length,
+                direction = direction,
+                directional = directional,
+            })
         }
     }
     return visits
@@ -258,8 +265,10 @@ dust_field_apply_tool_point :: proc(
     field: ^Dust_Field_State, position: Vector2,
     radius: f32 = DUST_CONTACT_PUSH_RADIUS,
     push_speed: f32 = DUST_CONTACT_PUSH_SPEED) -> u64 {
-    return dust_field_apply_tool_impulse(
-        field, position, {}, false, {radius, push_speed})
+    return dust_field_apply_tool_impulse(field, position, {}, false, {
+        radius = radius,
+        push_speed = push_speed,
+    })
 }
 
 // Add one motion-directed filled-sweep impulse to nearby occupied nodes.

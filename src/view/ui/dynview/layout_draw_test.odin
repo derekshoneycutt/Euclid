@@ -29,9 +29,10 @@ layout_draw_test_monochrome_maps_explicit_text_and_math_ink :: proc(t: ^testing.
     testing.expect_value(t,
         layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT).color,
         dynviewmodel.Color{185, 185, 185, 77})
-    testing.expect_value(t,
-        document_selected_draw_color(ctx, {true, {255, 130, 171, 33}}),
-        dynviewmodel.Color{230, 230, 230, 33})
+    testing.expect_value(t, document_selected_draw_color(ctx, {
+        present = true,
+        value = {255, 130, 171, 33},
+    }), {230, 230, 230, 33})
     item: dynviewmodel.Dynview_Layout_Item = {
         has_brush_color = true,
         brush_color = {70, 130, 180, 77},
@@ -95,7 +96,10 @@ layout_draw_test_increased_defaults_preserve_authored_color :: proc(t: ^testing.
     }
     testing.expect_value(t, document_selected_draw_color(ctx, {}),
         theme.appearance_color(true, .Text))
-    authored: dynviewmodel.Dynview_Document_Color = {true, dyncore.UI_TEXT_COLOR}
+    authored: dynviewmodel.Dynview_Document_Color = {
+        present = true,
+        value = dyncore.UI_TEXT_COLOR,
+    }
     testing.expect_value(t, document_selected_draw_color(ctx, authored), authored.value)
     for entry in dyncore.STYLE_TABLE {
         style := layout_draw_style(ctx, entry.id)
@@ -124,8 +128,10 @@ layout_draw_test_selection_preserves_style_and_authored_colors :: proc(t: ^testi
         theme.UI_TEXT_SELECTION_FOREGROUND_COLOR)
     colors := [?]dynviewmodel.Color{dyncore.UI_TEXT_COLOR, {120, 200, 90, 255}}
     for authored in colors {
-        testing.expect_value(t,
-            document_selected_draw_color(ctx, {true, authored}), authored)
+        testing.expect_value(t, document_selected_draw_color(ctx, {
+            present = true,
+            value = authored,
+        }), authored)
     }
     testing.expect_value(t, document_selected_draw_color({}, {}), dyncore.UI_TEXT_COLOR)
     item: dynviewmodel.Dynview_Layout_Item = {
@@ -148,9 +154,13 @@ layout_draw_test_selected_fraction_rule_keeps_geometry :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     item: dynviewmodel.Dynview_Layout_Item = {
         fraction_rule_left = 0,
         fraction_rule_right = 30,
@@ -201,8 +211,10 @@ layout_draw_test_stretch_delimiter_preserves_child_style :: proc(t: ^testing.T) 
         math_style_level = u8(dynmath.Math_Style_Level.Text),
         math_style_cramped = true,
     }
-    testing.expect_value(t, stretch_delimiter_child_style(item),
-        dynmath.Math_Style{.Text, true})
+    testing.expect_value(t, stretch_delimiter_child_style(item), {
+        level = .Text,
+        cramped = true,
+    })
 }
 
 // Verify a mathematical construction cannot combine different raster instances.
@@ -253,9 +265,13 @@ layout_draw_test_document_shape_uses_native_encoder :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
     draw_document_item({
         encoder = &encoder,
@@ -293,9 +309,13 @@ layout_draw_test_document_box_encodes_independent_edge_colors :: proc(t: ^testin
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
     encode_inline_item(&encoder, item, 10, 20)
 
@@ -317,9 +337,13 @@ layout_draw_test_triangle_encodes_independent_edge_colors :: proc(t: ^testing.T)
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     item: dynviewmodel.Dynview_Layout_Item = {
         kind = .Inline_Triangle,
         draw_width = 20,
@@ -360,9 +384,13 @@ layout_draw_test_document_perpendicular_encodes_centered_colored_stem :: proc(
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
     encode_inline_item(&encoder, item, 10, 20)
 
@@ -383,9 +411,13 @@ layout_draw_test_document_arcs_encode_outline_and_fill :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     item: dynviewmodel.Dynview_Layout_Item = {
         kind = .Inline_Pie_Section,
         draw_width = 24,

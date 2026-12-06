@@ -72,7 +72,11 @@ animation_value_abi_round_trips_copied_bytes :: proc(t: ^testing.T) {
     testing.expect(t, state != nil)
     defer animation_value_test_state_destroy(state)
     source: [4]u8 = {1, 2, 3, 4}
-    identity: Animation_Value_Abi_Identity = {7, 11, 12}
+    identity: Animation_Value_Abi_Identity = {
+        key = 7,
+        schema_low = 11,
+        schema_high = 12,
+    }
     testing.expect_value(t, set_animation_value(
         state, identity, raw_data(source[:]), 4), i32(bridgemodel.BRIDGE_STATUS_OK))
     source = {9, 9, 9, 9}
@@ -92,16 +96,31 @@ animation_value_abi_rejects_malformed_calls :: proc(t: ^testing.T) {
     payload: [1]u8 = {1}
     pointer := raw_data(payload[:])
 
-    testing.expect_value(t, set_animation_value(
-        nil, {1, 1, 1}, pointer, 1), i32(bridgemodel.BRIDGE_STATUS_ILLEGAL_STATE))
-    testing.expect_value(t, set_animation_value(
-        state, {1, 1, 1}, nil, 1), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
-    testing.expect_value(t, set_animation_value(
-        state, {0, 1, 1}, pointer, 1), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
-    testing.expect_value(t, set_animation_value(
-        state, {1, 0, 0}, pointer, 1), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
-    testing.expect_value(t, set_animation_value(
-        state, {1, 1, 1}, pointer, 0), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
+    testing.expect_value(t, set_animation_value(nil, {
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }, pointer, 1), i32(bridgemodel.BRIDGE_STATUS_ILLEGAL_STATE))
+    testing.expect_value(t, set_animation_value(state, {
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }, nil, 1), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
+    testing.expect_value(t, set_animation_value(state, {
+        key = 0,
+        schema_low = 1,
+        schema_high = 1,
+    }, pointer, 1), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
+    testing.expect_value(t, set_animation_value(state, {
+        key = 1,
+        schema_low = 0,
+        schema_high = 0,
+    }, pointer, 1), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
+    testing.expect_value(t, set_animation_value(state, {
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }, pointer, 0), i32(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT))
 }
 
 //   Verify missing and mismatched reads never alter caller-owned destination bytes.
@@ -111,18 +130,28 @@ animation_value_abi_preserves_destination_on_rejection :: proc(t: ^testing.T) {
     testing.expect(t, state != nil)
     defer animation_value_test_state_destroy(state)
     source: [2]u8 = {4, 5}
-    _ = set_animation_value(state, {1, 2, 3}, raw_data(source[:]), 2)
+    _ = set_animation_value(state, {
+        key = 1,
+        schema_low = 2,
+        schema_high = 3,
+    }, raw_data(source[:]), 2)
     destination: [2]u8 = {8, 9}
 
-    testing.expect_value(t, get_animation_value(
-        state, {2, 2, 3}, raw_data(destination[:]), 2),
-        i32(bridgemodel.BRIDGE_STATUS_NOT_FOUND))
-    testing.expect_value(t, get_animation_value(
-        state, {1, 2, 4}, raw_data(destination[:]), 2),
-        i32(bridgemodel.BRIDGE_STATUS_SCHEMA_MISMATCH))
-    testing.expect_value(t, get_animation_value(
-        state, {1, 2, 3}, raw_data(destination[:]), 1),
-        i32(bridgemodel.BRIDGE_STATUS_SCHEMA_MISMATCH))
+    testing.expect_value(t, get_animation_value(state, {
+        key = 2,
+        schema_low = 2,
+        schema_high = 3,
+    }, raw_data(destination[:]), 2), i32(bridgemodel.BRIDGE_STATUS_NOT_FOUND))
+    testing.expect_value(t, get_animation_value(state, {
+        key = 1,
+        schema_low = 2,
+        schema_high = 4,
+    }, raw_data(destination[:]), 2), i32(bridgemodel.BRIDGE_STATUS_SCHEMA_MISMATCH))
+    testing.expect_value(t, get_animation_value(state, {
+        key = 1,
+        schema_low = 2,
+        schema_high = 3,
+    }, raw_data(destination[:]), 1), i32(bridgemodel.BRIDGE_STATUS_SCHEMA_MISMATCH))
     testing.expect(t, mem.compare(destination[:], []u8{8, 9}) == 0)
 }
 
@@ -145,7 +174,11 @@ animation_value_abi_reads_snapshot_and_newest_pending_write :: proc(t: ^testing.
     state := animation_value_test_state_create()
     testing.expect(t, state != nil)
     defer animation_value_test_state_destroy(state)
-    identity: Animation_Value_Abi_Identity = {1, 1, 1}
+    identity: Animation_Value_Abi_Identity = {
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }
     canonical: [1]u8 = {1}
     _ = set_animation_value(
         state, identity, raw_data(canonical[:]), len(canonical))
@@ -282,8 +315,12 @@ animation_value_batch_rejects_scene_with_invalid_typed_write :: proc(t: ^testing
         entity = shapemodel.shape_entity_pack(entity),
         position = {2, 3, 4},
     }
-    _ = animation_model.animation_value_pending_append(
-        &batch.animation_value_writes, {1, 1, 1, 1}, []u8{2})
+    _ = animation_model.animation_value_pending_append(&batch.animation_value_writes, {
+        generation = 1,
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }, []u8{2})
     batch.animation_value_writes.entries[0].payload_offset =
         i32(animation_model.ANIMATION_VALUE_TOTAL_PAYLOAD_BYTES)
 
@@ -311,7 +348,12 @@ animation_value_stale_tick_does_not_commit_typed_write :: proc(t: ^testing.T) {
     interface.current_animation = animation
     interface.selected_animation = animation
     service.animation_generation = 2
-    identity: animation_model.Animation_Value_Identity = {1, 1, 1, 1}
+    identity: animation_model.Animation_Value_Identity = {
+        generation = 1,
+        key = 1,
+        schema_low = 1,
+        schema_high = 1,
+    }
     _ = animation_model.animation_value_store_set(
         &state^.animation_values, identity, []u8{1})
     slot := &service.animation_tick_slots[0]

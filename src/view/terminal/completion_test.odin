@@ -208,9 +208,13 @@ terminal_test_completion_preview_draw_commands :: proc(t: ^testing.T) {
             replacement_end = len(source),
             insertion = replacements[index],
         }))
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {400, 200}, {400, 200}))
+        testing.expect(t, native.draw_encoder_begin(&encoder, {
+            vertices = vertices[:],
+            indices = indices[:],
+            batches = batches[:],
+            commands = commands[:],
+            custom = nil,
+        }, {400, 200}, {400, 200}))
         terminal_draw_completion_preview(&term, {
             encoder = &encoder,
             font = {

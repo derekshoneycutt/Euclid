@@ -67,10 +67,10 @@ sharing_layout_for_content :: proc(
     header := theme.ui_control_size_metric(
         theme.SETTINGS_HEADER_TOP_OFFSET, control_percent)
     gif_inset: geometry.Rectangle = {
-        layout.gif_panel.x + inset,
-        layout.gif_panel.y + header,
-        max(f32(0), layout.gif_panel.width - inset * 2),
-        layout.gif_panel.height,
+        x = layout.gif_panel.x + inset,
+        y = layout.gif_panel.y + header,
+        width = max(f32(0), layout.gif_panel.width - inset * 2),
+        height = layout.gif_panel.height,
     }
     rows := uigif.gif_view_layout_rows(gif_inset, text_percent, control_percent)
     gif_end_y := rows.status_y +
@@ -183,10 +183,13 @@ png_button_params :: proc(
 png_path_params :: proc(
     state: ^core.Euclid_General_State, rect: geometry.Rectangle,
     frame: input.Input_Frame, text: string) -> uiwidgets.Input_Box_Params {
-    return uigif.saved_path_input_params(state, rect, frame, text, {
-        &state.ui_runtime.png_path_input, PNG_PATH_INPUT_ID,
-        state.png_capture_status.path_revision,
-        viewmessages.shell_message(state, .Png_Saved_Path_Accessible), 1})
+    return uigif.saved_path_input_params(state, rect, frame, text,{
+        state = &state.ui_runtime.png_path_input,
+        id = PNG_PATH_INPUT_ID,
+        revision = state.png_capture_status.path_revision,
+        label = viewmessages.shell_message(state, .Png_Saved_Path_Accessible),
+        order = 1,
+    })
 }
 
 // Prepare both independent save sections; GIF intent wins any same-frame admission conflict.

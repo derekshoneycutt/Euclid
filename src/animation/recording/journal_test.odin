@@ -288,8 +288,13 @@ recording_journal_visibility_references_only_hosts :: proc(t: ^testing.T) {
     journal: Journal
     status, _ := journal_begin(&journal, 21)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
-    line := recording_action_line(1, 61, 62, 63,
-        Recording_Line_Payload{{0, 0, 0}, {1, 0, 0}, 1, 2, 0})
+    line := recording_action_line(1, 61, 62, 63, Recording_Line_Payload{
+        first_position = {0, 0, 0},
+        second_position = {1, 0, 0},
+        duration = 1,
+        brush = 2,
+        color_packed = 0,
+    })
     status, _ = journal_append(&journal, 21, line)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
     hide_point := recording_action_visibility(.Hide, 2, 62)
@@ -308,16 +313,34 @@ recording_journal_admits_curve_identities_for_ordered_transforms :: proc(
     journal: Journal
     status, _ := journal_begin(&journal, 26)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
-    cycloid := recording_action_cycloid(1, 101, 102, 103,
-        Recording_Cycloid_Payload{
-            {0, 0, 0}, {8, 0, 0}, 0.1, 0.08, 0.2,
-            12.566371, 0, 6.2831855, 1, 2, 0xffabcdef,
-        })
-    trochoid := recording_action_trochoid(2, 201,
-        Recording_Trochoid_Payload{
-            {0.5, 0.5, 0}, .External, 2, 0.5, 0.3, 0.25,
-            0.4, 0, 12.566371, 6.2831855, 1, 2, 0xffabcdef,
-        })
+    cycloid := recording_action_cycloid(1, 101, 102, 103, Recording_Cycloid_Payload{
+        first_position = {0, 0, 0},
+        second_position = {8, 0, 0},
+        rolling_radius = 0.1,
+        tracer_distance = 0.08,
+        tracer_phase = 0.2,
+        parameter_start = 12.566371,
+        parameter_finish = 0,
+        draw_parameter = 6.2831855,
+        duration = 1,
+        brush = 2,
+        color_packed = 0xffabcdef,
+    })
+    trochoid := recording_action_trochoid(2, 201, Recording_Trochoid_Payload{
+        center = {0.5, 0.5, 0},
+        mode = .External,
+        fixed_radius = 2,
+        rolling_radius = 0.5,
+        tracer_distance = 0.3,
+        tracer_phase = 0.25,
+        rotation = 0.4,
+        parameter_start = 0,
+        parameter_finish = 12.566371,
+        draw_parameter = 6.2831855,
+        duration = 1,
+        brush = 2,
+        color_packed = 0xffabcdef,
+    })
     status, _ = journal_append(&journal, 26, cycloid)
     testing.expect_value(t, status, Journal_Admission_Result.Accepted)
     status, _ = journal_append(&journal, 26, trochoid)
@@ -464,6 +487,10 @@ recording_journal_retirement_preserves_admitted_save :: proc(t: ^testing.T) {
 // Build one action with stable primitive fields for queue admission tests.
 recording_journal_test_point :: proc(
     sequence, identity: u64) -> Recording_Action {
-    return recording_action_point(sequence, identity,
-        Recording_Point_Payload{{0.25, 0.5, 0}, 1, 5, 0})
+    return recording_action_point(sequence, identity, Recording_Point_Payload{
+        position = {0.25, 0.5, 0},
+        duration = 1,
+        brush = 5,
+        color_packed = 0,
+    })
 }

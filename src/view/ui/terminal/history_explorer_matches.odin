@@ -29,8 +29,10 @@ terminal_explorer_draw_match :: proc(
         return
     }
     rail: geometry.Rectangle = {
-        position.x, position.y,
-        f32(fragment.columns)*draw.prepared.layout.column_width, 1,
+        x = position.x,
+        y = position.y,
+        width = f32(fragment.columns)*draw.prepared.layout.column_width,
+        height = 1,
     }
     _ = native.draw_encoder_rectangle(
         draw.encoder, rail, theme.draw_color(draw.encoder, .Text))

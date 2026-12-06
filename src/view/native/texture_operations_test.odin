@@ -86,9 +86,9 @@ texture_operations_test_typed_upload_and_retire :: proc(t: ^testing.T) {
     queue: Texture_Operation_Queue
     completion: Texture_Completion_Test_State
     texture: Sampled_Texture = {
-        rawptr(uintptr(1)),
-        2,
-        1,
+        handle = rawptr(uintptr(1)),
+        width = 2,
+        height = 1,
     }
     source: [6]u8 = {1, 2, 3, 4, 5, 6}
     testing.expect(t, texture_operation_enqueue_upload(

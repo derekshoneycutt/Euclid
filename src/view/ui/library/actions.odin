@@ -439,10 +439,11 @@ tree_actions_layout_buttons :: proc(
     button_height := TREE_ACTION_BUTTON_HEIGHT * scale
     available := max(layout^.drawer_rect.width - layout^.label_clip.x - padding, 0)
     inner: geometry.Rectangle = {
-        layout^.label_clip.x + padding,
-        layout^.drawer_rect.y + padding,
-        max(available - padding * 2, 0),
-        button_height}
+        x = layout^.label_clip.x + padding,
+        y = layout^.drawer_rect.y + padding,
+        width = max(available - padding * 2, 0),
+        height = button_height,
+    }
     tree_actions_layout_move_rectangles(layout, inner, available, scale)
     layout^.move_up_enabled = tree_actions_neighbor_exists(
         set, item^.key, .Up)
@@ -538,8 +539,12 @@ tree_actions_label_clip :: proc(
     if !layout.eligible {
         return bounds
     }
-    return tree_reveal_intersection({bounds.x + layout.label_clip.x,
-        bounds.y, layout.label_clip.width, bounds.height}, clip)
+    return tree_reveal_intersection({
+        x = bounds.x + layout.label_clip.x,
+        y = bounds.y,
+        width = layout.label_clip.width,
+        height = bounds.height,
+    }, clip)
 }
 
 // tree_actions_screen_rect translates content-space control geometry after scrolling.
@@ -621,8 +626,10 @@ tree_actions_prepare_note_controls :: proc(
     available := ready || current && note.status == .Failed && !note.dirty
     button := tree_actions_screen_rect(row^.actions.notes_rect, ctx.panel, ctx.scroll_y)
     prepared^.actions_notes = uiwidgets.update_text_button(tree_actions_button_params(
-        params, row^.actions.notes_id, {button, clip}, available, ctx.allow_clicks),
-        &params.ui_runtime^.input.press_owner)
+        params, row^.actions.notes_id, {
+            bounds = button,
+            clip_bounds = clip,
+        }, available, ctx.allow_clicks), &params.ui_runtime^.input.press_owner)
     if prepared^.actions_notes.clicked {
         hit^.actions_notes_id = row^.item^.key
     }
@@ -640,13 +647,17 @@ tree_actions_prepare_move_buttons :: proc(
     up := tree_actions_screen_rect(row^.actions.move_up_rect, ctx.panel, ctx.scroll_y)
     down := tree_actions_screen_rect(row^.actions.move_down_rect, ctx.panel, ctx.scroll_y)
     prepared^.actions_up = uiwidgets.update_text_button(tree_actions_button_params(
-        params, row^.actions.move_up_id, {up, clip},
-        row^.actions.move_up_enabled, ctx.allow_clicks),
-        &params.ui_runtime^.input.press_owner)
+        params, row^.actions.move_up_id, {
+            bounds = up,
+            clip_bounds = clip,
+        }, row^.actions.move_up_enabled, ctx.allow_clicks),
+            &params.ui_runtime^.input.press_owner)
     prepared^.actions_down = uiwidgets.update_text_button(tree_actions_button_params(
-        params, row^.actions.move_down_id, {down, clip},
-        row^.actions.move_down_enabled, ctx.allow_clicks),
-        &params.ui_runtime^.input.press_owner)
+        params, row^.actions.move_down_id, {
+            bounds = down,
+            clip_bounds = clip,
+        }, row^.actions.move_down_enabled, ctx.allow_clicks),
+            &params.ui_runtime^.input.press_owner)
     if params.ui_runtime^.input.press_owner.active &&
         (params.ui_runtime^.input.press_owner.id == row^.actions.move_up_id ||
          params.ui_runtime^.input.press_owner.id == row^.actions.move_down_id) {
@@ -915,29 +926,38 @@ draw_tree_actions_toggle :: proc(
     dot_color := theme.draw_color(encoder, .Tree_Text) if
         style.selected else theme.draw_color(encoder, .Text)
     if style.open {
-        _ = native.draw_encoder_rectangle(
-            encoder, rect, theme.UI_TREE_SELECTION_BACKGROUND_COLOR)
+        _ = native.draw_encoder_rectangle( encoder, rect,
+            theme.UI_TREE_SELECTION_BACKGROUND_COLOR)
         dot_color = theme.draw_color(encoder, .Tree_Text)
     } else if result.hovered || result.pressed || result.action.activated {
-        highlight := theme.UI_SELECTED_HOVER_COLOR if
-            style.selected else theme.UI_HOVER_COLOR
+        highlight := theme.UI_SELECTED_HOVER_COLOR if style.selected else
+            theme.UI_HOVER_COLOR
         _ = native.draw_encoder_rectangle(encoder, rect, highlight)
     }
-    center: geometry.Vector2 = {rect.x + rect.width * 0.5,
-        rect.y + rect.height * 0.5}
+    center: geometry.Vector2 = {
+        rect.x + rect.width * 0.5,
+        rect.y + rect.height * 0.5,
+    }
     if style.create {
-        _ = native.draw_encoder_rectangle(encoder,
-            {center.x - 5, center.y - 1, 10, 2}, dot_color)
-        _ = native.draw_encoder_rectangle(encoder,
-            {center.x - 1, center.y - 5, 2, 10}, dot_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = center.x - 5,
+            y = center.y - 1,
+            width = 10,
+            height = 2,
+        }, dot_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = center.x - 1,
+            y = center.y - 5,
+            width = 2,
+            height = 10,
+        }, dot_color)
         return
     }
     radius := f32(1.5)
     spacing := f32(4)
     for dot in -1..=1 {
         _ = native.draw_encoder_circle(encoder,
-            center + geometry.Vector2{0, f32(dot) * spacing}, radius,
-            dot_color)
+            center + geometry.Vector2{0, f32(dot) * spacing}, radius, dot_color)
     }
 }
 
@@ -968,23 +988,25 @@ draw_encoded_tree_actions_text :: proc(
         return
     }
     _ = native.draw_encoder_push_scissor(encoder, clip)
-    draw_tree_actions_button_label(state, encoder,
-        {tree_actions_screen_rect(row.actions.move_up_rect, panel, scroll_y), clip},
-        viewmessages.shell_message(state, .Library_Move_Up),
-        row.actions.move_up_enabled)
-    draw_tree_actions_button_label(state, encoder,
-        {tree_actions_screen_rect(row.actions.move_down_rect, panel, scroll_y), clip},
-        viewmessages.shell_message(state, .Library_Move_Down),
+    draw_tree_actions_button_label(state, encoder, {
+        bounds = tree_actions_screen_rect(row.actions.move_up_rect, panel, scroll_y),
+        clip_bounds = clip,
+    }, viewmessages.shell_message(state, .Library_Move_Up), row.actions.move_up_enabled)
+    draw_tree_actions_button_label(state, encoder, {
+        bounds = tree_actions_screen_rect(row.actions.move_down_rect, panel, scroll_y),
+        clip_bounds = clip,
+    }, viewmessages.shell_message(state, .Library_Move_Down),
         row.actions.move_down_enabled)
     if row.actions.notes_eligible {
         draw_tree_actions_note_labels(
             state, encoder, row, panel, scroll_y)
     }
     if row.item^.kind == .Collection {
-        draw_tree_actions_button_label(state, encoder,
-            {tree_actions_screen_rect(row.actions.delete_rect, panel, scroll_y), clip},
-            viewmessages.shell_message(state,
-                tree_collection_delete_message(&state^.ui_runtime, row.item^.key)),
+        draw_tree_actions_button_label(state, encoder, {
+            bounds = tree_actions_screen_rect(row.actions.delete_rect, panel, scroll_y),
+            clip_bounds = clip,
+        }, viewmessages.shell_message(state,
+            tree_collection_delete_message(&state^.ui_runtime, row.item^.key)),
             row.actions.delete_enabled)
     }
     _ = native.draw_encoder_pop_scissor(encoder)
@@ -1001,11 +1023,11 @@ draw_tree_actions_note_labels :: proc(
     note := state^.ui_runtime.library.collection_note
     current := tree_actions_note_owner_matches(state, row.item)
     ready := current && note.status == .Ready
-    draw_tree_actions_button_label(state, encoder,
-        {tree_actions_screen_rect(row.actions.notes_rect, panel, scroll_y), clip},
-        tree_actions_note_button_label(
-            state, note.status if current else .Loading, ready && note.editing),
-        ready)
+    draw_tree_actions_button_label(state, encoder, {
+        bounds = tree_actions_screen_rect(row.actions.notes_rect, panel, scroll_y),
+        clip_bounds = clip,
+    }, tree_actions_note_button_label(state,
+        note.status if current else .Loading, ready && note.editing), ready)
 }
 
 // draw_tree_actions_button_label centers one bounded label and dims disabled actions.

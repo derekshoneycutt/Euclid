@@ -154,7 +154,7 @@ content_generation_shape_is_valid :: proc(snapshot: ^content.Content_Generation)
 content_generation_record_is_valid :: proc(
     snapshot: ^content.Content_Generation, index: int) -> bool {
     record := &snapshot^.records[index]
-    if record.stable_id == (uuid.Identifier{}) || record.catalog_order != i32(index) ||
+    if record.stable_id == {} || record.catalog_order != i32(index) ||
        record.sibling_order < 0 ||
     !content_generation_record_text_is_valid(snapshot, record) ||
     !content_generation_record_is_unique(snapshot, index) {

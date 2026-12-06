@@ -103,7 +103,9 @@ Orientation :: enum u8 {
 
 Node_Id :: distinct u64
 
-Has_Popup :: enum u8 {Menu = 0}
+Has_Popup :: enum u8 {
+    Menu = 0,
+}
 
 Tree_Id :: struct {
     bytes: [16]u8,

@@ -1,7 +1,6 @@
 package viewpresentation
 
 import testing "core:testing"
-import geometry "../../core/geometry"
 import core "../../core"
 import uidust "../../particles/ui_dust"
 import viewfont "../font"
@@ -16,7 +15,12 @@ presentation_test_reclaim_init :: proc(
     state^.ui_runtime.presentation.visible = true
     uidust.ui_dust_validate_context(&runtime^.dust, {
         visible = true,
-        viewport = {0, 0, 200, 200},
+        viewport = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
         visual_signature = 1,
     })
 }
@@ -36,7 +40,12 @@ presentation_reclaims_only_new_published_ink :: proc(t: ^testing.T) {
     runtime^.arrival_ink_serial = viewfont.cache_visible_ink_serial(&state^.font_cache)
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = {0, 0, 200, 200},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 200,
+            },
         },
     }
     presentation_effects_update(state, runtime, 0, {
@@ -85,7 +94,12 @@ presentation_context_change_precedes_reclamation :: proc(t: ^testing.T) {
     presentation_test_publish_ink(state, {{80, 90}})
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = {0, 0, 100, 100},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 100,
+                height = 100,
+            },
         },
     }
     presentation_effects_update(state, runtime, 0, {
@@ -110,7 +124,10 @@ presentation_replacement_does_not_double_masked_ink :: proc(t: ^testing.T) {
     testing.expect(t, uidust.ui_dust_emit_arrival(&runtime^.dust,
         {80, 90}, {80, 160, 240, 255}, 255))
     uidust.ui_dust_advance(&runtime^.dust, 0.27)
-    visible, _ := uidust.ui_dust_evaluate(&runtime^.dust, {0, 1})
+    visible, _ := uidust.ui_dust_evaluate(&runtime^.dust, {
+        index = 0,
+        generation = 1,
+    })
     presentation_test_publish_ink(state, {{80, 90}})
     presentation_effects_begin_departure(state, runtime, 6)
     testing.expect_value(t, runtime^.dust.particle_count, 2)
@@ -145,7 +162,12 @@ presentation_replacement_without_ink_preserves_forming_material :: proc(
     state^.ui_runtime.presentation.visible = false
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = geometry.Rectangle{0, 0, 200, 200},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 200,
+            },
         },
     }
     presentation_effects_update(state, runtime, 0, {

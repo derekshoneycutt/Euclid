@@ -21,7 +21,7 @@ draw_shadow_test_style :: #force_inline proc() -> Draw_Shadow_Style {
         feather = 5.5,
         contact_opacity = 0.26,
         cast_opacity = 0.20,
-        tint = color.Color_RGBA8{22, 14, 16, 255},
+        tint = {22, 14, 16, 255},
     }
 }
 
@@ -78,16 +78,13 @@ draw_shadow_test_mesh_topology :: proc(
 // draw_shadow_test_mesh_bounds checks surface and finite outer-ring extents.
 draw_shadow_test_mesh_bounds :: proc(
     t: ^testing.T, bounds: geometry.Rectangle, vertices: []Draw_Vertex) {
-    testing.expect_value(t, vertices[0].position,
-        geometry.Vector2{bounds.x, bounds.y})
+    testing.expect_value(t, vertices[0].position, {bounds.x, bounds.y})
     testing.expect_value(t, vertices[16].color[3], u8(0))
     testing.expect_value(t, vertices[17].color[3], u8(0))
     testing.expect_value(t, vertices[18].color[3], u8(0))
     testing.expect_value(t, vertices[19].color[3], u8(0))
-    testing.expect_value(t, vertices[16].position,
-        geometry.Vector2{4.125, 6.125})
-    testing.expect_value(t, vertices[18].position,
-        geometry.Vector2{48.375, 42.375})
+    testing.expect_value(t, vertices[16].position, {4.125, 6.125})
+    testing.expect_value(t, vertices[18].position, {48.375, 42.375})
 }
 
 // Verify bounded shadow topology, stable counts, and a welded seam-free mesh.
@@ -103,17 +100,28 @@ draw_shadow_test_mesh_is_bounded_deterministic_and_welded :: proc(t: ^testing.T)
     commands_b: [1]Draw_Command
     encoder_a: Draw_Encoder
     encoder_b: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder_a,
-        {vertices_a[:], indices_a[:], batches_a[:], commands_a[:], nil},
-        {100, 100}, {200, 200}))
-    testing.expect(t, draw_encoder_begin(&encoder_b,
-        {vertices_b[:], indices_b[:], batches_b[:], commands_b[:], nil},
-        {100, 100}, {200, 200}))
-    bounds: geometry.Rectangle = {10, 12, 30, 20}
-    testing.expect(t, draw_encoder_shadow(
-        &encoder_a, bounds, draw_shadow_test_style()))
-    testing.expect(t, draw_encoder_shadow(
-        &encoder_b, bounds, draw_shadow_test_style()))
+    testing.expect(t, draw_encoder_begin(&encoder_a, {
+        vertices = vertices_a[:],
+        indices = indices_a[:],
+        batches = batches_a[:],
+        commands = commands_a[:],
+        custom = nil,
+    }, {100, 100}, {200, 200}))
+    testing.expect(t, draw_encoder_begin(&encoder_b, {
+        vertices = vertices_b[:],
+        indices = indices_b[:],
+        batches = batches_b[:],
+        commands = commands_b[:],
+        custom = nil,
+    }, {100, 100}, {200, 200}))
+    bounds: geometry.Rectangle = {
+        x = 10,
+        y = 12,
+        width = 30,
+        height = 20,
+    }
+    testing.expect(t, draw_encoder_shadow(&encoder_a, bounds, draw_shadow_test_style()))
+    testing.expect(t, draw_encoder_shadow(&encoder_b, bounds, draw_shadow_test_style()))
     testing.expect_value(t, encoder_a.vertex_count, DRAW_SHADOW_VERTEX_COUNT)
     testing.expect_value(t, encoder_a.index_count, DRAW_SHADOW_INDEX_COUNT)
     testing.expect_value(t, encoder_a.batch_count, 1)
@@ -132,15 +140,32 @@ draw_shadow_test_scissor_is_balanced_and_scaled :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {200, 200}))
-    testing.expect(t, draw_encoder_push_scissor(
-        &encoder, {10, 20, 40, 30}))
-    testing.expect(t, draw_encoder_shadow(
-        &encoder, {12, 22, 20, 10}, draw_shadow_test_style()))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {200, 200}))
+    testing.expect(t, draw_encoder_push_scissor(&encoder, {
+        x = 10,
+        y = 20,
+        width = 40,
+        height = 30,
+    }))
+    testing.expect(t, draw_encoder_shadow(&encoder, {
+        x = 12,
+        y = 22,
+        width = 20,
+        height = 10,
+    }, draw_shadow_test_style()))
     testing.expect_value(t, encoder.scissor_count, 2)
-    testing.expect_value(t, batches[0].scissor, Draw_Scissor{20, 40, 80, 60})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 20,
+        y = 40,
+        width = 80,
+        height = 60,
+    })
     testing.expect(t, draw_encoder_pop_scissor(&encoder))
     testing.expect_value(t, encoder.scissor_count, 1)
     testing.expect_value(t, encoder.statistics.scissor_overflows, u32(0))
@@ -161,10 +186,13 @@ draw_shadow_test_capacity_failure :: proc(
         batches = batches[:batch_capacity],
         commands = commands[:command_capacity],
     }
-    testing.expect(t, draw_encoder_begin(
-        &encoder, storage, {100, 100}, {100, 100}))
-    testing.expect(t, !draw_encoder_shadow(
-        &encoder, {10, 10, 20, 20}, draw_shadow_test_style()))
+    testing.expect(t, draw_encoder_begin(&encoder, storage, {100, 100}, {100, 100}))
+    testing.expect(t, !draw_encoder_shadow(&encoder, {
+        x = 10,
+        y = 10,
+        width = 20,
+        height = 20,
+    }, draw_shadow_test_style()))
     testing.expect_value(t, encoder.vertex_count, 0)
     testing.expect_value(t, encoder.index_count, 0)
     testing.expect_value(t, encoder.batch_count, 0)
@@ -193,11 +221,19 @@ draw_shadow_test_invalid_geometry_is_rejected :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
-    testing.expect(t, !draw_encoder_shadow(
-        &encoder, {10, 10, 0, 20}, draw_shadow_test_style()))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
+    testing.expect(t, !draw_encoder_shadow(&encoder, {
+        x = 10,
+        y = 10,
+        width = 0,
+        height = 20,
+    }, draw_shadow_test_style()))
     testing.expect_value(t, encoder.vertex_count, 0)
     testing.expect_value(t, encoder.index_count, 0)
     testing.expect_value(t, encoder.batch_count, 0)

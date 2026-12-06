@@ -166,8 +166,10 @@ exercise_catalogue_children :: proc(
         return result
     }
     _, valid := exercise_query_request_make(value.generation, value.kind,
-        string(value.animation_id[:value.animation_id_length]),
-        "", {value.result_offset, value.page_limit})
+        string(value.animation_id[:value.animation_id_length]), "", {
+            offset = value.result_offset,
+            limit = value.page_limit,
+        })
     if !valid || value.kind != .Children {
         return result
     }

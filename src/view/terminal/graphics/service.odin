@@ -142,7 +142,7 @@ raster_rectangles_intersect :: proc(
 playback_visibility_record :: proc(
     service: ^Service, id: termattachment.Attachment_Id) {
     if service == nil || id.slot < 0 || id.slot >= len(service.playbacks) {
-        return 
+        return
     }
     entry := &service.playbacks[id.slot]
     if entry.active && entry.attachment_id == id {
@@ -166,7 +166,7 @@ playback_visibility_begin_frame :: proc(service: ^Service, now_ns: u64) {
     }
     if completed_epoch == max(u64) {
         for &entry in service.playbacks {
-            entry.visible_epoch = 0 
+            entry.visible_epoch = 0
         }
         service.visibility_epoch = 1
     } else {
@@ -197,8 +197,10 @@ service_draw_resolved_raster :: proc(
     }
     destination: geometry.Rectangle = {request.destination.x, request.destination.y,
         request.destination.width, request.destination.height}
-    if !native.draw_encoder_texture_quad(service.encoder, destination, uv,
-        color.WHITE, {entry.texture.handle, .Linear}) {
+    if !native.draw_encoder_texture_quad(service.encoder, destination, uv, color.WHITE, {
+        texture = entry.texture.handle,
+        sampler = .Linear,
+    }) {
         return false
     }
     termattachment.residency_touch(service.store, request.attachment_id)
@@ -232,7 +234,7 @@ service_draw_raster :: proc(
 //   Return the borrowing renderer capability for one live display service.
 service_renderer :: proc(service: ^Service) -> termattachment.Raster_Renderer {
     if service == nil || service.store == nil {
-        return {} 
+        return {}
     }
     return {
         user_data = service,
@@ -322,7 +324,7 @@ prepare_task_execute :: proc(
     task := cast(^Prepare_Task)payload
     prepared := termgraphicsprepare.prepare(&task.request, token)
     if taskpool.task_cancellation_requested(token) {
-        return .Cancelled 
+        return .Cancelled
     }
     return .Succeeded if prepared else .Failed
 }
@@ -334,7 +336,7 @@ gif_preflight_task_execute :: proc(
     task.inspection = termgraphicsprepare.inspect_gif_animation(
         task.input, task.limits, token)
     if taskpool.task_cancellation_requested(token) {
-        return .Cancelled 
+        return .Cancelled
     }
     return .Succeeded if task.inspection.valid else .Failed
 }
@@ -363,11 +365,11 @@ service_bind_session :: proc(
 service_record_publication :: proc(
     service: ^Service, id: termattachment.Attachment_Id) {
     if service.trace_ring == nil {
-        return 
+        return
     }
     metrics, found := termattachment.attachment_metrics(service.store, id)
     if !found {
-        return 
+        return
     }
     trace.ring_record(service.trace_ring, trace.Event{
         correlation = u64(id.slot),
@@ -390,11 +392,11 @@ service_record_animation :: proc(
     service: ^Service, id: termattachment.Attachment_Id,
     frame_index: int, completed_cycles: u64, completed: bool) {
     if service.trace_ring == nil || frame_index < 0 {
-        return 
+        return
     }
     cycles := u32(completed_cycles)
     if completed_cycles > u64(max(u32)) {
-        cycles = max(u32) 
+        cycles = max(u32)
     }
     trace.ring_record(service.trace_ring, trace.Event{
         timestamp_ns = service.monotonic_ns,
@@ -460,15 +462,15 @@ operation_prepare :: proc(service: ^Service, operation: ^Operation) -> bool {
     input, input_found := termattachment.transfer_bytes(
         service.store, operation.decode.transfer_id)
     if !input_found {
-        return false 
+        return false
     }
     kind, supported := operation_prepare_kind(operation.decode.kind)
     if !supported {
-        return false 
+        return false
     }
     destination := operation_prepare_output(service, operation, kind)
     if !destination.found {
-        return false 
+        return false
     }
     operation.task = {
         session_generation = service.session_generation,
@@ -495,7 +497,7 @@ operation_preflight_prepare :: proc(
     input, found := termattachment.transfer_bytes(
         service.store, operation.decode.transfer_id)
     if !found {
-        return false 
+        return false
     }
     operation.preflight = {
         session_generation = service.session_generation,
@@ -561,7 +563,7 @@ operation_preflight_admit :: proc(
     attachment_id, reserved := operation_preflight_reserve(
         service, operation, inspection)
     if !reserved {
-        return false 
+        return false
     }
     operation.decode.attachment_id = attachment_id
     if operation.decode.place {
@@ -720,7 +722,7 @@ texture_animation_payload :: proc(
     animation, found := termattachment.animation_view(service.store, id)
     metrics, metrics_found := termattachment.attachment_metrics(service.store, id)
     if !found || !metrics_found || len(animation.frames) == 0 {
-        return {}, false 
+        return {}, false
     }
     frame_index := 0
     playback := &service.playbacks[id.slot]
@@ -728,7 +730,7 @@ texture_animation_payload :: proc(
         frame_index = playback.frame_index
     }
     if frame_index < 0 || frame_index >= len(animation.frames) {
-        return {}, false 
+        return {}, false
     }
     frame := animation.frames[frame_index].pixels
     if frame.offset < 0 || frame.count <= 0 ||
@@ -748,7 +750,7 @@ texture_payload :: proc(
     (termattachment.Payload_View, bool) {
     payload, found := termattachment.attachment_payload(service.store, id)
     if found {
-        return payload, true 
+        return payload, true
     }
     return texture_animation_payload(service, id)
 }
@@ -758,15 +760,15 @@ texture_activate_playback :: proc(
     service: ^Service, id: termattachment.Attachment_Id) -> bool {
     animation, found := termattachment.animation_view(service.store, id)
     if !found {
-        return true 
+        return true
     }
     entry := &service.playbacks[id.slot]
     if entry.active && entry.attachment_id == id {
-        return true 
+        return true
     }
     candidate, valid := playback_begin(id, animation, service.monotonic_ns)
     if !valid {
-        return false 
+        return false
     }
     entry^ = candidate
     return true
@@ -812,11 +814,11 @@ texture_publish :: proc(
     }
     payload, found := texture_payload(service, id)
     if !found {
-        return false 
+        return false
     }
     info, valid := texture_payload_info(payload)
     if !valid {
-        return false 
+        return false
     }
     entry := &service.textures[id.slot]
     if entry.publishing {
@@ -825,7 +827,7 @@ texture_publish :: proc(
     admission := termattachment.residency_admit(
         service.store, id, len(payload.bytes), texture_evict, service)
     if admission.outcome != .Admitted {
-        return false 
+        return false
     }
     candidate := texture_candidate_enqueue(service, id, payload, info)
     if candidate.handle == nil {
@@ -892,7 +894,7 @@ playback_command_candidate :: proc(
     }
     if command.current_frame > 0 {
         if command.current_frame > len(animation.frames) {
-            return entry, false 
+            return entry, false
         }
         candidate.frame_index = command.current_frame - 1
     }
@@ -923,17 +925,17 @@ playback_apply_command :: proc(
     now_ns: u64, upload: Playback_Upload_Handler, user_data: rawptr) {
     id := command.attachment_id
     if id.slot < 0 || id.slot >= len(service.playbacks) {
-        return 
+        return
     }
     animation, found := termattachment.animation_view(service.store, id)
     if !found {
-        return 
+        return
     }
     entry := &service.playbacks[id.slot]
     if !entry.active || entry.attachment_id != id {
         candidate, valid := playback_begin(id, animation, now_ns)
         if !valid {
-            return 
+            return
         }
         candidate.stopped = true
         entry^ = candidate
@@ -941,7 +943,7 @@ playback_apply_command :: proc(
     candidate, valid := playback_command_candidate(
         entry^, command, animation, now_ns)
     if !valid {
-        return 
+        return
     }
     if !playback_upload_frame(
         service, id, animation, candidate.frame_index, {
@@ -1016,7 +1018,7 @@ playback_commit_plan :: proc(
     service.playback_transition_count += u64(plan.transition_count)
     completed_now := !entry.completed && plan.candidate.completed
     if completed_now {
-        service.playback_completion_count += 1 
+        service.playback_completion_count += 1
     }
     entry^ = plan.candidate
     if plan.frame_changed {
@@ -1034,7 +1036,7 @@ playback_update_entry :: proc(
     service: ^Service, entry: ^Playback_Entry, now_ns: u64,
     upload: Playback_Upload_Handler, user_data: rawptr) {
     if !entry.active {
-        return 
+        return
     }
     animation, found := termattachment.animation_view(
         service.store, entry.attachment_id)
@@ -1045,7 +1047,7 @@ playback_update_entry :: proc(
     }
     plan := playback_plan(entry^, animation, now_ns)
     if !plan.valid {
-        return 
+        return
     }
     if plan.frame_changed {
         frame := animation.frames[plan.candidate.frame_index].pixels
@@ -1103,11 +1105,11 @@ texture_publish_prepared_all :: proc(service: ^Service) {
         id, prepared := termattachment.attachment_prepared_id_at(
             service.store, slot)
         if !prepared {
-            continue 
+            continue
         }
         entry := &service.textures[slot]
         if entry.resident && entry.attachment_id == id {
-            continue 
+            continue
         }
         if !texture_publish(service, id) {
             service.failure_count += 1
@@ -1168,12 +1170,12 @@ operation_apply_mutations :: proc(service: ^Service) {
         request, available := gfxprotocol.graphics_parser_take_mutation_request(
             service.parser)
         if !available {
-            return 
+            return
         }
         status := gfxsemantics.graphics_kitty_apply_mutation_request(
             service.parser, request)
         if status != .Ok {
-            service.failure_count += 1 
+            service.failure_count += 1
         }
     }
 }
@@ -1274,16 +1276,16 @@ operation_poll_all :: proc(service: ^Service, pool: ^taskpool.Task_Pool) {
 //   Fill idle operation slots from the terminal decode queue.
 operation_intake :: proc(service: ^Service) {
     if service.unbinding || service.stopped {
-        return 
+        return
     }
     for &operation in service.operations {
         if operation.state != .Idle {
-            continue 
+            continue
         }
         request, available := gfxprotocol.graphics_parser_take_decode_request(
             service.parser)
         if !available {
-            return 
+            return
         }
         operation.decode = request
         if request.kind == .Iterm2_Gif_Preflight &&
@@ -1346,7 +1348,7 @@ texture_service_removals :: proc(service: ^Service) {
 service_update :: proc(
     service: ^Service, pool: ^taskpool.Task_Pool, monotonic_ns: u64) {
     if service == nil || service.store == nil || pool == nil {
-        return 
+        return
     }
     service.monotonic_ns = monotonic_ns
     texture_service_removals(service)
@@ -1383,7 +1385,7 @@ service_cancel_producer :: proc(
         request, available := gfxprotocol.graphics_parser_take_decode_request(
             service.parser)
         if !available {
-            break 
+            break
         }
         if request.producer == producer {
             operation: Operation = {
@@ -1419,7 +1421,7 @@ service_discard_parser_requests :: proc(service: ^Service) {
         request, available := gfxprotocol.graphics_parser_take_decode_request(
             service.parser)
         if !available {
-            return 
+            return
         }
         operation: Operation = {
             decode = request,
@@ -1459,7 +1461,7 @@ service_finish_operations :: proc(
 service_unload_textures :: proc(service: ^Service) {
     for &entry in service.textures {
         if !entry.resident {
-            continue 
+            continue
         }
         id := entry.attachment_id
         texture_evict(service, id)
@@ -1474,7 +1476,7 @@ service_unload_textures :: proc(service: ^Service) {
 //     borrowed session pointers while leaving the service reusable.
 service_unbind_session :: proc(service: ^Service, pool: ^taskpool.Task_Pool) {
     if service == nil || service.store == nil || pool == nil {
-        return 
+        return
     }
     service.unbinding = true
     service_discard_parser_requests(service)
@@ -1500,7 +1502,7 @@ service_unbind_session :: proc(service: ^Service, pool: ^taskpool.Task_Pool) {
 // Permanently stop the graphics service after unbinding its current session.
 service_shutdown :: proc(service: ^Service, pool: ^taskpool.Task_Pool) {
     if service == nil {
-        return 
+        return
     }
     service_unbind_session(service, pool)
     service.stopped = true

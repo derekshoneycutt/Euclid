@@ -427,7 +427,10 @@ shape_create_parabola :: proc "c" (
         }
         record_conic_creation_evidence(state, &command)
     }
-    return {bridge_shape_status(status), shapemodel.shape_entity_pack(entity)}
+    return {
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(entity),
+    }
 }
 
 // Create one analytic hyperbola host owning both branches.
@@ -456,7 +459,10 @@ shape_create_hyperbola :: proc "c" (
         }
         record_conic_creation_evidence(state, &command)
     }
-    return {bridge_shape_status(status), shapemodel.shape_entity_pack(entity)}
+    return {
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(entity),
+    }
 }
 
 // Create one triangle with direct packed ordered vertex handles.
@@ -671,10 +677,21 @@ shape_get_cycloid :: proc "c" (
             shape = packed,
         }
     }
-    geometry: shapemodel.Bridge_Cycloid_Geometry = {value.rolling_radius,
-        value.tracer_distance, value.tracer_phase, value.parameter_start,
-        value.parameter_finish, value.draw_parameter}
-    return {bridgemodel.BRIDGE_STATUS_OK, packed, line.first, line.second, geometry}
+    geometry: shapemodel.Bridge_Cycloid_Geometry = {
+        rolling_radius = value.rolling_radius,
+        tracer_distance = value.tracer_distance,
+        tracer_phase = value.tracer_phase,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        draw_parameter = value.draw_parameter,
+    }
+    return {
+        status = bridgemodel.BRIDGE_STATUS_OK,
+        shape = packed,
+        first = line.first,
+        second = line.second,
+        geometry = geometry,
+    }
 }
 
 // Return one resolved parabola's complete analytic description.
@@ -1159,9 +1176,12 @@ shape_emit_hide_departure :: proc(
         }
         return emitted
     }
-    return particles.emit_shape_world_hide_burst(
-        &state^.particle_system, &state^.shape_world, entity,
-        {kick_dust, state^.iso_scale.scale, opacity})
+    return particles.emit_shape_world_hide_burst(&state^.particle_system,
+        &state^.shape_world, entity, {
+            kick_dust = kick_dust,
+            projected_scale = state^.iso_scale.scale,
+            opacity = opacity,
+        })
 }
 
 // Set one live render style's visibility by packed entity identity.
@@ -1366,7 +1386,10 @@ bridge_collect_label_ink :: proc(
         text = source,
         position = screen,
         color = color.WHITE,
-        font = {view_font.cache_borrow(&state^.font_cache, .Regular), font_size},
+        font = {
+            font = view_font.cache_borrow(&state^.font_cache, .Regular),
+            font_size = font_size,
+        },
     }, output)
 }
 
@@ -1457,9 +1480,12 @@ emit_shape_world_clear_departures :: proc(
             emitted = emit_label_departure_material(
                 state, entity, style.color, style.brush_size, opacity) || emitted
         } else {
-            emitted = particles.emit_shape_world_hide_burst(
-                &state^.particle_system, world, entity,
-                {false, state^.iso_scale.scale, opacity}) || emitted
+            emitted = particles.emit_shape_world_hide_burst(&state^.particle_system,
+                world, entity, {
+                    kick_dust = false,
+                    projected_scale = state^.iso_scale.scale,
+                    opacity = opacity,
+                }) || emitted
         }
     }
     return emitted

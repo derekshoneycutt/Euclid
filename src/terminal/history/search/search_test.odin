@@ -86,11 +86,38 @@ history_search_matches_fuzzy_initialism_and_unicode :: proc(t: ^testing.T) {
 // Positive ranges preserve UTF-8 bytes, duplicates, overlaps, and zero-width progress.
 @(test)
 history_search_collects_exact_and_regex_ranges :: proc(t: ^testing.T) {
-    adjacent := [?]Search_Range{{0, 9}}
-    overlapping := [?]Search_Range{{0, 4}, {2, 4}}
-    duplicate := [?]Search_Range{{0, 4}, {0, 4}}
-    zero_width := [?]Search_Range{{0, 1}}
-    lookbehind := [?]Search_Range{{1, 2}}
+    adjacent := [?]Search_Range{{
+        start_byte = 0,
+        end_byte = 9,
+    }}
+    overlapping := [?]Search_Range{
+        {
+            start_byte = 0,
+            end_byte = 4,
+        },
+        {
+            start_byte = 2,
+            end_byte = 4,
+        },
+    }
+    duplicate := [?]Search_Range{
+        {
+            start_byte = 0,
+            end_byte = 4,
+        },
+        {
+            start_byte = 0,
+            end_byte = 4,
+        },
+    }
+    zero_width := [?]Search_Range{{
+        start_byte = 0,
+        end_byte = 1,
+    }}
+    lookbehind := [?]Search_Range{{
+        start_byte = 1,
+        end_byte = 2,
+    }}
     history_search_expect_ranges(t, "=αβ;=γδ", "αβ γδ", adjacent[:])
     history_search_expect_ranges(t, "=st;=test", "test", overlapping[:])
     history_search_expect_ranges(t, "=test;=test", "test",

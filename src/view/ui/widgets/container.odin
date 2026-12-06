@@ -16,10 +16,10 @@ container_geometry :: proc(
     border := max(0.0, border_thickness)
 
     inner_rect: geometry.Rectangle = {
-        drawn_rect.x + border,
-        drawn_rect.y + border,
-        drawn_rect.width - border * 2,
-        drawn_rect.height - border * 2,
+        x = drawn_rect.x + border,
+        y = drawn_rect.y + border,
+        width = drawn_rect.width - border * 2,
+        height = drawn_rect.height - border * 2,
     }
     inner_rect.width = max(f32(0), inner_rect.width)
     inner_rect.height = max(f32(0), inner_rect.height)

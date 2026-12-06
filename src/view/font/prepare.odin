@@ -619,7 +619,12 @@ prepare_sample_freetype_bitmap :: proc(
         for cell_x in 0..<4 {
             x0 := int(bitmap.width)*cell_x/4
             x1 := int(bitmap.width)*(cell_x+1)/4
-            prepare_sample_bitmap_cell(bitmap, glyph, pitch, {x0, x1, y0, y1})
+            prepare_sample_bitmap_cell(bitmap, glyph, pitch, {
+                x0 = x0,
+                x1 = x1,
+                y0 = y0,
+                y1 = y1,
+            })
         }
     }
 }

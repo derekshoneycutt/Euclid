@@ -477,8 +477,8 @@ reflow_relocate_shell_markers :: proc(
                 continue
             }
             semantic, old_found := reflow_resolve_old(prepared, {
-                source_row.logical_row_id,
-                int(source_row.shell_markers.columns[kind]),
+                logical_row_id = source_row.logical_row_id,
+                column = int(source_row.shell_markers.columns[kind]),
             })
             position, new_found := reflow_resolve_semantic(prepared, semantic)
             if !old_found || !new_found {
@@ -600,8 +600,8 @@ primary_reflow_relocate_cursor :: proc(
     prepared: ^Prepared_Primary_Reflow, old_grid: ^Grid,
     columns, rows: int) {
     semantic, old_found := reflow_resolve_old(&prepared.reflow, {
-        old_grid.rows[old_grid.cursor.row].logical_id,
-        old_grid.cursor.column + int(old_grid.cursor.wrap_pending),
+        logical_row_id = old_grid.rows[old_grid.cursor.row].logical_id,
+        column = old_grid.cursor.column + int(old_grid.cursor.wrap_pending),
     })
     cursor, new_found := reflow_resolve_semantic(&prepared.reflow, semantic)
     if old_found && new_found && cursor.row >= prepared.grid_row_start {
@@ -806,8 +806,10 @@ reflow_checkpoint_placement :: proc(
     user_data: rawptr, geometry: termattachment.Placement_Geometry) ->
     (termattachment.Placement_Geometry, bool) {
     ctx := cast(^Reflow_Checkpoint_Placement_Context)user_data
-    semantic, old_found := reflow_resolve_old(
-        ctx.reflow, {geometry.logical_row, geometry.column})
+    semantic, old_found := reflow_resolve_old(ctx.reflow, {
+        logical_row_id = geometry.logical_row,
+        column = geometry.column,
+    })
     relocated, new_found := reflow_resolve_semantic(ctx.reflow, semantic)
     if !old_found || !new_found {
         return {}, false
@@ -901,8 +903,8 @@ reflow_checkpoint_cursor :: proc(
     destination, source: ^Display_Checkpoint, reflow: ^Prepared_Reflow,
     columns, rows: int) {
     semantic, old_found := reflow_resolve_old(reflow, {
-        source.grid_rows[source.grid_cursor.row].logical_id,
-        source.grid_cursor.column + int(source.grid_cursor.wrap_pending),
+        logical_row_id = source.grid_rows[source.grid_cursor.row].logical_id,
+        column = source.grid_cursor.column + int(source.grid_cursor.wrap_pending),
     })
     cursor, new_found := reflow_resolve_semantic(reflow, semantic)
     grid_start := max(len(reflow.rows) - rows, 0)

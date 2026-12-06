@@ -114,10 +114,10 @@ icon_button_icon_draw_rect :: #force_inline proc(
     center_x := draw_rect.x + draw_rect.width * 0.5
     center_y := draw_rect.y + draw_rect.height * 0.5
     return geometry.Rectangle{
-        center_x - icon_size * 0.5,
-        center_y - icon_size * 0.5,
-        icon_size,
-        icon_size,
+        x = center_x - icon_size * 0.5,
+        y = center_y - icon_size * 0.5,
+        width = icon_size,
+        height = icon_size,
     }
 }
 
@@ -131,9 +131,14 @@ icon_button_complete_result :: proc(
         bounds = geometry.Rectangle(slot_rect),
         clip_bounds = params.semantics.clip_bounds,
     }
-    result^.action = button_resolve_action({params.semantics,
-        result^.control_geometry.bounds, press_owner, .Icon_Button,
-        params.id, result^.clicked})
+    result^.action = button_resolve_action({
+        semantics = params.semantics,
+        bounds = result^.control_geometry.bounds,
+        press_owner = press_owner,
+        press_kind = .Icon_Button,
+        press_id = params.id,
+        pointer_activated = result^.clicked,
+    })
 }
 
 //   Resolve one icon button interaction without issuing drawing commands.

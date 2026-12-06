@@ -34,7 +34,10 @@ history_search_matches_native_conditions :: proc(t: ^testing.T) {
 
 // Exercise the exact query language and retain distinct repeated submissions.
 history_search_test_queries :: proc(t: ^testing.T, store: ^History_Store) {
-    cases := [?]struct {query: string, ids: []u64}{
+    cases := [?]struct {
+        query: string,
+        ids: []u64,
+    }{
         {
             query = "",
             ids = []u64{6, 5, 4, 3, 2, 1},
@@ -327,7 +330,10 @@ history_search_clips_summaries_not_search_or_recall :: proc(t: ^testing.T) {
     }
     defer _ = sqlite.connection_close(&connection)
     defer _ = history_store_destroy(&store)
-    cases := [?]struct {offset: int, cluster: string}{
+    cases := [?]struct {
+        offset: int,
+        cluster: string,
+    }{
         {
             offset = 255,
             cluster = "\u03b1",

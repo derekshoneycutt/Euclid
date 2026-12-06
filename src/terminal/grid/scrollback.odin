@@ -123,7 +123,7 @@ Display_Checkpoint :: struct {
 scrollback_init :: proc(
     scrollback: ^Scrollback, columns, capacity: int,
     allocator: mem.Allocator,
-    options := Scrollback_Init_Options{}) -> bool {
+    options: Scrollback_Init_Options = {}) -> bool {
 
     if scrollback == nil || columns < 1 || capacity < 1 ||
         len(scrollback.cells) != 0 {
@@ -399,7 +399,7 @@ display_checkpoint_capture_shell :: proc(
     checkpoint: ^Display_Checkpoint,
     shell: ^termshellintegration.Shell_Integration_State) {
     if shell == nil {
-        return 
+        return
     }
     copy(checkpoint.shell_command_blocks, shell.command_blocks)
     checkpoint.shell_command_first = shell.command_first
@@ -413,7 +413,7 @@ display_checkpoint_restore_shell :: proc(
     checkpoint: ^Display_Checkpoint,
     shell: ^termshellintegration.Shell_Integration_State) {
     if shell == nil {
-        return 
+        return
     }
     copy(shell.command_blocks, checkpoint.shell_command_blocks)
     shell.command_first = checkpoint.shell_command_first

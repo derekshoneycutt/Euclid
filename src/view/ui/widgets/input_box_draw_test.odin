@@ -61,57 +61,84 @@ input_box_draw_glyph :: proc(
 // Verify partial, full, reversed, scrolled and empty selections preserve whole-run shaping.
 @(test)
 input_box_draw_selection_preserves_shaped_positions :: proc(t: ^testing.T) {
+    selections := [?][3]int{{1, 3, 0}, {3, 1, 8}, {0, 4, 0}, {4, 0, 16}, {1, 1, 0}}
+    for selection in selections {
+        input_box_draw_test_selection(t, selection)
+    }
+}
+
+// Encode and verify whole-run shaping for one selection and scroll position.
+input_box_draw_test_selection :: proc(t: ^testing.T, selection: [3]int) {
+    workspace: [4]view_font.Shaped_Glyph
+    fixture: Input_Box_Draw_Fixture = {
+        complete_source = true,
+    }
+    state: viewmodel.Ui_Input_Box_State = {
+        anchor_byte = selection[0],
+        cursor_byte = selection[1],
+        scroll_x = f32(selection[2]),
+    }
+    params: Input_Box_Params = {
+        rect = {
+            x = 10,
+            y = 20,
+            width = 64,
+            height = 24,
+        },
+        clip_rect = {
+            x = 10,
+            y = 20,
+            width = 64,
+            height = 24,
+        },
+        descriptor = {
+            text = "aβc",
+        },
+        state = &state,
+        column_advance = 8,
+        font = {
+            base_size = 32,
+            space_advance = 16,
+        },
+        resolver = {
+            user_data = &fixture,
+            shape = input_box_draw_shape,
+            resolve_glyph = input_box_draw_glyph,
+            workspace = workspace[:],
+        },
+    }
+    input_box_draw_test_selection_encoded(t, params, &fixture,
+        selection[0] != selection[1])
+}
+
+// Encode one prepared selection and verify its selected and clipped text vertices.
+input_box_draw_test_selection_encoded :: proc(
+    t: ^testing.T, params: Input_Box_Params,
+    fixture: ^Input_Box_Draw_Fixture, expected_selected: bool) {
     vertices: [256]native.Draw_Vertex
     indices: [384]u32
     batches: [16]native.Draw_Batch
     commands: [16]native.Draw_Command
-    workspace: [4]view_font.Shaped_Glyph
     encoder: native.Draw_Encoder
-    selections := [?][3]int{{1, 3, 0}, {3, 1, 8}, {0, 4, 0}, {4, 0, 16}, {1, 1, 0}}
-    for selection in selections {
-        fixture: Input_Box_Draw_Fixture = {
-            complete_source = true,
-        }
-        state: viewmodel.Ui_Input_Box_State = {
-            anchor_byte = selection[0],
-            cursor_byte = selection[1],
-            scroll_x = f32(selection[2]),
-        }
-        params: Input_Box_Params = {
-            rect = {10, 20, 64, 24},
-            clip_rect = {10, 20, 64, 24},
-            descriptor = {
-                text = "aβc",
-            },
-            state = &state,
-            column_advance = 8,
-            font = {
-                base_size = 32,
-                space_advance = 16,
-            },
-            resolver = {
-                user_data = &fixture,
-                shape = input_box_draw_shape,
-                resolve_glyph = input_box_draw_glyph,
-                workspace = workspace[:],
-            },
-        }
-        prepared := input_box_draw_result(params, false)
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {200, 100}, {200, 100}))
-        _ = native.draw_encoder_push_scissor(&encoder, prepared.inner)
-        draw_encoded_input_box_text(&encoder, params, prepared)
-        _ = native.draw_encoder_pop_scissor(&encoder)
-        testing.expect(t, fixture.complete_source && fixture.shape_calls > 0)
-        testing.expect_value(t, encoder.scissor_count, 1)
-        testing.expect_value(t, encoder.statistics.command_overflows, u32(0))
-        testing.expect_value(t,
-            input_box_has_selected_vertices(vertices[:encoder.vertex_count]),
-            selection[0] != selection[1])
-        if encoder.vertex_count >= 24 {
-            testing.expect_value(t, vertices[0].position, vertices[12].position)
-        }
+    prepared := input_box_draw_result(params, false)
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {200, 100}, {200, 100}))
+    _ = native.draw_encoder_push_scissor(&encoder, prepared.inner)
+    draw_encoded_input_box_text(&encoder, params, prepared)
+    _ = native.draw_encoder_pop_scissor(&encoder)
+    testing.expect(t, fixture^.complete_source && fixture^.shape_calls > 0)
+    testing.expect_value(t, encoder.scissor_count, 1)
+    testing.expect_value(t, encoder.statistics.command_overflows, u32(0))
+    testing.expect_value(t,
+        input_box_has_selected_vertices(vertices[:encoder.vertex_count]),
+        expected_selected)
+    if encoder.vertex_count >= 24 {
+        testing.expect_value(t, vertices[0].position, vertices[12].position)
     }
 }
 

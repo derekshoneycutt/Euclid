@@ -118,7 +118,13 @@ dust_tool_point_adds_density_weighted_momentum :: proc(t: ^testing.T) {
 
     field^.density[right + 1] = 1
     field^.momentum_x[right + 1] = field^.momentum_x[right] / 2
-    dust_field_normalize(field, {126, 125, 127, 125, true})
+    dust_field_normalize(field, {
+        min_x = 126,
+        min_y = 125,
+        max_x = 127,
+        max_y = 125,
+        valid = true,
+    })
     test_helpers.expect_close(t, field^.momentum_x[right],
         field^.momentum_x[right + 1], "density-independent velocity increment")
 }
@@ -226,7 +232,13 @@ dust_test_seed_uniform :: proc(field: ^Dust_Field_State,
         field^.momentum_x[node] = density * velocity.x
         field^.momentum_y[node] = density * velocity.y
     }
-    field^.support_bounds = {0, 0, DUST_FIELD_DIM - 1, DUST_FIELD_DIM - 1, true}
+    field^.support_bounds = {
+        min_x = 0,
+        min_y = 0,
+        max_x = DUST_FIELD_DIM - 1,
+        max_y = DUST_FIELD_DIM - 1,
+        valid = true,
+    }
 }
 
 // Resolve one cardinal neighbor with the original flat-index semantics.
@@ -244,8 +256,12 @@ dust_test_reference_evolve :: proc(field: ^Dust_Field_State, dt: f32) {
         right := dust_test_reference_neighbor(node, 1, 0)
         down := dust_test_reference_neighbor(node, 0, -1)
         up := dust_test_reference_neighbor(node, 0, 1)
-        next := dust_field_evolve_node(
-            field, node, {left, right, down, up}, dt)
+        next := dust_field_evolve_node(field, node, {
+            left = left,
+            right = right,
+            down = down,
+            up = up,
+        }, dt)
         field^.solved_velocity_x[node] = next.x
         field^.solved_velocity_y[node] = next.y
     }
@@ -264,7 +280,13 @@ dust_bounded_solve_matches_full_reference :: proc(t: ^testing.T) {
         dust_field_deposit(actual, position, velocity)
         dust_field_deposit(reference, position, velocity)
     }
-    reference^.support_bounds = {0, 0, DUST_FIELD_DIM - 1, DUST_FIELD_DIM - 1, true}
+    reference^.support_bounds = {
+        min_x = 0,
+        min_y = 0,
+        max_x = DUST_FIELD_DIM - 1,
+        max_y = DUST_FIELD_DIM - 1,
+        valid = true,
+    }
 
     dust_field_evolve(actual, f32(1.0 / 60.0))
     dust_test_reference_evolve(reference, f32(1.0 / 60.0))
@@ -400,14 +422,24 @@ dust_solve_bounds_clamp_to_board :: proc(t: ^testing.T) {
     defer free(field)
     dust_field_include_stencil(field, lower)
     bounds := dust_field_solve_bounds(field^.support_bounds)
-    testing.expect_value(t, bounds, Dust_Field_Bounds{0, 0, 2, 2, true})
+    testing.expect_value(t, bounds, {
+        min_x = 0,
+        min_y = 0,
+        max_x = 2,
+        max_y = 2,
+        valid = true,
+    })
 
     field^.support_bounds = {}
     dust_field_include_stencil(field, upper)
     bounds = dust_field_solve_bounds(field^.support_bounds)
-    testing.expect_value(t, bounds, Dust_Field_Bounds{
-        DUST_FIELD_DIM - 3, DUST_FIELD_DIM - 3,
-        DUST_FIELD_DIM - 1, DUST_FIELD_DIM - 1, true})
+    testing.expect_value(t, bounds, {
+        min_x = DUST_FIELD_DIM - 3,
+        min_y = DUST_FIELD_DIM - 3,
+        max_x = DUST_FIELD_DIM - 1,
+        max_y = DUST_FIELD_DIM - 1,
+        valid = true,
+    })
 }
 
 // Verify clearing removes prior values from every fixed physics plane.
@@ -424,5 +456,5 @@ dust_clear_resets_all_planes :: proc(t: ^testing.T) {
 
     dust_field_clear(field)
 
-    testing.expect_value(t, field^, Dust_Field_State{})
+    testing.expect_value(t, field^, {})
 }

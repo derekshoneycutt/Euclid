@@ -51,7 +51,11 @@ graphics_protocol_test_base64_frame :: proc(t: ^testing.T) {
     for byte in transmute([]u8)payload {
         testing.expect(t, graphics_parser_ingest_base64(&state, byte))
     }
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 7, 3}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 3,
+    }
     testing.expect(t, graphics_parser_finish_frame(
         &state, .Kitty, producer, true))
 

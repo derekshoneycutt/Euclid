@@ -17,7 +17,8 @@ Reflow_Mixed_Fixture :: struct {
 
 // Build one occupied single-width reflow fixture cell.
 reflow_test_cell :: proc(
-    text: string, style := Cell_Style{},
+    text: string,
+    style: Cell_Style = {},
     hyperlink := termmodel.Hyperlink_Handle(0),
     protected := false) -> Cell {
     result: Cell = {
@@ -133,13 +134,21 @@ termgrid_test_reflow_mixed_cells_and_hard_boundaries :: proc(t: ^testing.T) {
     testing.expect(t, prepared.rows[0].wrapped && prepared.rows[1].wrapped)
     testing.expect(t, !prepared.rows[2].wrapped && !prepared.rows[3].wrapped)
     reflow_test_expect_mixed_cells(t, &prepared, style, handle)
-    semantic, found := reflow_resolve_old(&prepared, {11, 0})
+    semantic, found := reflow_resolve_old(&prepared, {
+        logical_row_id = 11,
+        column = 0,
+    })
     testing.expect(t, found)
-    testing.expect_value(t, semantic,
-        termmodel.Terminal_Semantic_Position{10, 3})
+    testing.expect_value(t, semantic, {
+        logical_line_id = 10,
+        grapheme_offset = 3,
+    })
     relocated, retained := reflow_resolve_semantic(&prepared, semantic)
     testing.expect(t, retained)
-    testing.expect_value(t, relocated, Reflow_New_Position{1, 2})
+    testing.expect_value(t, relocated, {
+        row = 1,
+        column = 2,
+    })
     reflow_test_expect_mixed_markers(t, &prepared)
 }
 
@@ -162,15 +171,29 @@ termgrid_test_reflow_capacity_retains_newest_line_tail :: proc(t: ^testing.T) {
     testing.expect(t, prepared.rows[0].head_truncated)
     testing.expect_value(t, cell_text(&prepared.rows[0].cells[0]), "c")
     testing.expect_value(t, cell_text(&prepared.rows[1].cells[1]), "f")
-    _, evicted := reflow_resolve_semantic(&prepared, {40, 1})
+    _, evicted := reflow_resolve_semantic(&prepared, {
+        logical_line_id = 40,
+        grapheme_offset = 1,
+    })
     testing.expect(t, !evicted)
-    boundary, retained := reflow_resolve_semantic(&prepared, {40, 2})
+    boundary, retained := reflow_resolve_semantic(&prepared, {
+        logical_line_id = 40,
+        grapheme_offset = 2,
+    })
     testing.expect(t, retained)
-    testing.expect_value(t, boundary, Reflow_New_Position{0, 0})
-    semantic, old_found := reflow_resolve_old(&prepared, {40, 2})
+    testing.expect_value(t, boundary, {
+        row = 0,
+        column = 0,
+    })
+    semantic, old_found := reflow_resolve_old(&prepared, {
+        logical_row_id = 40,
+        column = 2,
+    })
     testing.expect(t, old_found)
-    testing.expect_value(t, semantic,
-        termmodel.Terminal_Semantic_Position{40, 2})
+    testing.expect_value(t, semantic, {
+        logical_line_id = 40,
+        grapheme_offset = 2,
+    })
 }
 
 // Verify one-column ASCII output and impossible wide-cell geometry are explicit.

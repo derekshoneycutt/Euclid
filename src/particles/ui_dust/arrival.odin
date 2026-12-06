@@ -300,8 +300,10 @@ ui_dust_arrival_retire_slots :: proc(system: ^Ui_Dust_System) {
         index := cursor - 1
         cursor = system^.order[index].next
         if ui_dust_phase_is_arrival(system^.particles.phase[index]) {
-            retired := ui_dust_slot_retire(
-                system, {index, system^.order[index].generation})
+            retired := ui_dust_slot_retire(system, {
+                index = index,
+                generation = system^.order[index].generation,
+            })
             assert(retired)
         }
     }

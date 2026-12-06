@@ -10,7 +10,7 @@ import test_helpers "../test_helpers"
 world_constraint_test_point :: proc(
     world: ^shapemodel.Shape_World,
     position: Vector3) -> shapemodel.Shape_Entity {
-    point, status := world_create_point(world, position, Shape_Style{})
+    point, status := world_create_point(world, position, {})
     assert(status == .Ok)
     return point.entity
 }
@@ -78,7 +78,7 @@ world_constraints_reject_invalid_targets_without_append :: proc(t: ^testing.T) {
         enabled = true,
     })
     host, host_status := world_create_line(
-        world, {}, {1, 0, 0}, Shape_Style{})
+        world, {}, {1, 0, 0}, {})
     _, host_target_status := world_create_floor_constraint(world, {
         point = host.shape,
         enabled = true,
@@ -165,7 +165,7 @@ world_constraints_solve_to_allowed_error :: proc(t: ^testing.T) {
     world_apply_all_constraints_to_error(world, 0)
 
     testing.expect_value(t, world_total_constraint_error(world), f32(0))
-    testing.expect_value(t, world_constraint_test_position(world, point), Vector3{})
+    testing.expect_value(t, world_constraint_test_position(world, point), {})
 }
 
 // Verify contradictory constraints exhaust bounded work instead of blocking a frame.

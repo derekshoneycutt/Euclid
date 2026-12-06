@@ -131,8 +131,11 @@ shadow_ground_fragment :: proc(
     }
     for edge in 0..<4 {
         inside, outside: Shadow_Clip_Polygon
-        shadow_clip_edge(remaining, {receivers.board[edge],
-            receivers.board[(edge + 1) % 4], receivers.winding}, &inside, &outside)
+        shadow_clip_edge(remaining, {
+            first = receivers.board[edge],
+            second = receivers.board[(edge + 1) % 4],
+            winding = receivers.winding,
+        }, &inside, &outside)
         shadow_mesh_append(mesh, outside)
         remaining = inside
     }
@@ -151,8 +154,11 @@ shadow_partition_triangle :: proc(
     }
     for edge in 0..<4 {
         inside, outside: Shadow_Clip_Polygon
-        shadow_clip_edge(remaining, {receivers.board[edge],
-            receivers.board[(edge + 1) % 4], receivers.winding}, &inside, &outside)
+        shadow_clip_edge(remaining, {
+            first = receivers.board[edge],
+            second = receivers.board[(edge + 1) % 4],
+            winding = receivers.winding,
+        }, &inside, &outside)
         shadow_ground_fragment(receivers, outside, mesh)
         remaining = inside
     }

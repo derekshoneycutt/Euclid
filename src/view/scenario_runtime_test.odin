@@ -86,7 +86,12 @@ scenario_favorites_pointer_edges_are_one_shot :: proc(t: ^testing.T) {
     runtime: viewscenario.Scenario_Runtime
     testing.expect(t,
         !viewscenario.scenario_favorites_pointer(&runtime, {}, "press"))
-    bounds: geometry.Rectangle = {10, 20, 30, 40}
+    bounds: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 40,
+    }
     testing.expect(t,
         !viewscenario.scenario_favorites_pointer(&runtime, bounds, "unknown"))
     testing.expect(t,
@@ -315,23 +320,35 @@ scenario_builder_observation_matches_line_geometry_and_endpoint_job :: proc(
 scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testing.T) {
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
-    identity: buildermodel.Circle_Identity = {4, 8}
+    identity: buildermodel.Circle_Identity = {
+        generation = 4,
+        id = 8,
+    }
     state^.builder.generation = 4
     state^.builder.circle_count = 1
     state^.builder.selected_circle = identity
     state^.builder.circles[0] = {
         identity = identity,
-        circle_geometry = {{0.4, 0.5, 0}, 0.2},
+        circle_geometry = {
+            center = {0.4, 0.5, 0},
+            radius = 0.2,
+        },
         state = .Ready,
         color = {70, 130, 180, 255},
         brush_size = 5,
         visible = true,
         preview_active = true,
-        preview_geometry = {{0.3, 0.5, 0}, 0.1},
+        preview_geometry = {
+            center = {0.3, 0.5, 0},
+            radius = 0.1,
+        },
     }
     state^.builder.job_count = 1
     state^.builder.jobs[0] = {
-        identity = {4, 12},
+        identity = {
+            generation = 4,
+            id = 12,
+        },
         kind = .Resize_Circle,
         circle = identity,
     }
@@ -344,7 +361,11 @@ scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testi
         queue_count = 1,
         circle_present = true,
         circle = {
-            geometry = {8, {0.4, 0.5, 0}, 0.2},
+            geometry = {
+                id = 8,
+                center = {0.4, 0.5, 0},
+                radius = 0.2,
+            },
             state = .Ready,
             color = {70, 130, 180, 255},
             brush_size = 5,
@@ -762,7 +783,11 @@ scenario_runtime_dust_emission_queues_particle_request :: proc(t: ^testing.T) {
         tertiary_value = 0.2,
         dust_seed = 9,
     }
-    identity: evidence_trace.Identity = {.Scenario_Action, 12, 1}
+    identity: evidence_trace.Identity = {
+        kind = .Scenario_Action,
+        id = 12,
+        generation = 1,
+    }
 
     handled, accepted := viewscenario.scenario_issue_generic_action(
         &runtime, &command, &identity)

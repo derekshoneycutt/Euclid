@@ -343,9 +343,12 @@ document_place_block_contents :: proc(
 
     font_size := ctx.runtime^.compile_cache.last_font_size
     first_line_indent := document_block_first_line_indent(source_block, font_size)
-    document_place_block_horizontally(
-        source_block, lines, ctx.runtime^.content.document_display_rows,
-        {block.content_width, first_line_indent, block.content_origin})
+    document_place_block_horizontally(source_block, lines,
+        ctx.runtime^.content.document_display_rows, {
+            available_width = block.content_width,
+            first_line_indent = first_line_indent,
+            content_origin = block.content_origin,
+        })
     for line, relative_index in lines {
         if !document_place_line_contents(
             ctx.builders, block.line_start+relative_index, line) {

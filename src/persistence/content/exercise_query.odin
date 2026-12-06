@@ -3,7 +3,6 @@ package contentstore
 import contentdata "../../core/content"
 import sqlite "../../sqlite"
 
-import "core:encoding/uuid"
 import "core:unicode/utf8"
 
 // Execute one bounded built-in exercise operation on the content owner thread.
@@ -156,8 +155,8 @@ content_database_exercise_summary :: proc(
     title_count, title_ok := content_admission_copy_text(
         statement, 3, title_storage[:], len(title_storage), false)
     order, order_ok := search_column_i64(statement, 4)
-    if !exercise_ok || !animation_ok || exercise_id == (uuid.Identifier{}) ||
-       animation_id == (uuid.Identifier{}) || !reference_ok ||
+    if !exercise_ok || !animation_ok || exercise_id == {} ||
+       animation_id == {} || !reference_ok ||
        !title_ok || !order_ok || order < 0 || order > i64(max(i32)) {
         return false
     }

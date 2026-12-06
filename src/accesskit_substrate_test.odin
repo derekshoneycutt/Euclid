@@ -27,7 +27,12 @@ accesskit_substrate_calls_pinned_library :: proc(t: ^testing.T) {
     accesskit.accesskit_node_free(node)
 
     rect := accesskit.accesskit_rect_new(1, 2, 3, 4)
-    testing.expect_value(t, rect, accesskit.Rect{1, 2, 3, 4})
+    testing.expect_value(t, rect, accesskit.Rect{
+        x0 = 1,
+        y0 = 2,
+        x1 = 3,
+        y1 = 4,
+    })
 }
 
 // Verify a complete static root and child transfer ownership into one tree update.
@@ -43,7 +48,12 @@ accesskit_substrate_builds_static_tree_update :: proc(t: ^testing.T) {
     }
     accesskit.accesskit_node_set_children(root, 1, &child_id)
     accesskit.accesskit_node_set_value_with_length(child, "Euclid", 6)
-    accesskit.accesskit_node_set_bounds(child, {0, 0, 100, 40})
+    accesskit.accesskit_node_set_bounds(child, {
+        x0 = 0,
+        y0 = 0,
+        x1 = 100,
+        y1 = 40,
+    })
     update := accesskit.accesskit_tree_update_with_capacity_and_focus(2, root_id)
     testing.expect(t, update != nil)
     if update == nil {

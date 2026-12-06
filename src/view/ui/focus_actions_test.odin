@@ -45,7 +45,12 @@ library_name_test_native_edit :: proc(t: ^testing.T, params: uilibrary.Tree_List
     before_length := draft^.value_length
     draft^.input.anchor_byte = 0
     draft^.input.cursor_byte = before_length
-    rect: geometry.Rectangle = {0, 0, 320, 30}
+    rect: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 30,
+    }
     event: input.Input_Event = {
         kind = .Text_Preedit,
         text_length = 3,
@@ -146,7 +151,12 @@ library_entry_name_test_complete_unicode_name :: proc(
             kind = .Press,
             key = .Right,
         }}
-    rect: geometry.Rectangle = {0, 0, 320, 30}
+    rect: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 30,
+    }
     input_params := uilibrary.library_entry_name_input_params(
         params, selected, rect, rect, {
             events = edit_events[:],
@@ -183,7 +193,12 @@ library_entry_name_unicode_completion_saves_within_byte_limit :: proc(t: ^testin
     expected: [collections.ENTRY_NAME_MAX_BYTES]u8
     expected_length := library_entry_name_test_complete_unicode_name(
         t, params, selected, expected[:])
-    rect: geometry.Rectangle = {0, 0, 320, 30}
+    rect: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 30,
+    }
     enter: [1]input.Input_Event = {{
         kind = .Press,
         key = .Enter,

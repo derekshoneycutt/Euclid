@@ -84,8 +84,7 @@ screenshake_apply_origin_shifts_and_restores_fitted_origin :: proc(t: ^testing.T
 
     expect_vec2_close(t, base, fitted, "apply returns unshaken origin")
     expect_vec2_close(t, {scale.x_offset, scale.y_offset},
-        fitted + geometry.Vector2{
-            scale.screenshake_offset_x, scale.screenshake_offset_y} * 2,
+        fitted + {scale.screenshake_offset_x, scale.screenshake_offset_y} * 2,
         "shake scales with viewport fit")
     screenshake_restore_origin(&scale, base)
     expect_vec2_close(t, {scale.x_offset, scale.y_offset}, fitted, "restore")
@@ -197,7 +196,7 @@ iso_to_cartesian_components_inline_matches_projection_formula :: proc(t: ^testin
 
     projected := iso_to_cartesian_components_inline(2, -1, 3, iso)
 
-    expect_vec2_close(t, projected, geometry.Vector2{1650, -950},
+    expect_vec2_close(t, projected, {1650, -950},
         "components inline projection should match formula")
 }
 
@@ -268,11 +267,9 @@ iso_to_cartesian_components_batch_respects_shortest_input_length :: proc(t: ^tes
     count := iso_to_cartesian_components_batch(xs, ys, zs, out[:], iso)
 
     testing.expect_value(t, count, 2)
-    expect_vec2_close(t, out[0],
-        iso_to_cartesian_components_inline(0, 0, 0, iso),
+    expect_vec2_close(t, out[0], iso_to_cartesian_components_inline(0, 0, 0, iso),
         "batch projection index 0")
-    expect_vec2_close(t, out[1],
-        iso_to_cartesian_components_inline(1, 1, 0, iso),
+    expect_vec2_close(t, out[1], iso_to_cartesian_components_inline(1, 1, 0, iso),
         "batch projection index 1")
 }
 
@@ -289,10 +286,14 @@ iso_to_cartesian_components_batch_selected_scalar_path_matches_batch :: proc(
     out_batch: [4]geometry.Vector2
     out_selected: [4]geometry.Vector2
 
-    batch_count := iso_to_cartesian_components_batch(
-        xs, ys, zs, out_batch[:], iso)
-    selected_count := iso_to_cartesian_components_batch_selected(
-        Iso_Batch_Projection{xs, ys, zs, out_selected[:], iso}, false)
+    batch_count := iso_to_cartesian_components_batch(xs, ys, zs, out_batch[:], iso)
+    selected_count := iso_to_cartesian_components_batch_selected({
+        xs = xs,
+        ys = ys,
+        zs = zs,
+        out = out_selected[:],
+        scale = iso,
+    }, false)
 
     testing.expect_value(t, selected_count, batch_count)
     for i in 0..<batch_count {
@@ -350,8 +351,7 @@ top_projection_fit_contains_board_margin_and_keeps_anchor_centered :: proc(
     fit_iso_scale_to_viewport(&scale, 1200, 650, 0.05)
 
     testing.expect_value(t, scale.view_progress, f32(1))
-    expect_vec2_close(t, scale.projection_anchor, {600, 325},
-        "resized top-view anchor")
+    expect_vec2_close(t, scale.projection_anchor, {600, 325}, "resized top-view anchor")
 }
 
 // Verify intermediate affine poses invert the same board-plane mapping.
@@ -383,8 +383,7 @@ intermediate_projection_scalar_and_simd_batches_match :: proc(t: ^testing.T) {
     scalar: [5]geometry.Vector2
     simd_output: [5]geometry.Vector2
 
-    scalar_count := iso_to_cartesian_components_batch(
-        xs, ys, zs, scalar[:], scale)
+    scalar_count := iso_to_cartesian_components_batch(xs, ys, zs, scalar[:], scale)
     simd_count := iso_to_cartesian_components_batch_simd(
         xs, ys, zs, simd_output[:], scale)
 

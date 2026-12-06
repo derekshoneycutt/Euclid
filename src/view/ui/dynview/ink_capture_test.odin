@@ -17,9 +17,13 @@ Ink_Encoding_Test :: struct {
 
 // ink_encoding_test_begin reuses fixed storage and resets only the current frame.
 ink_encoding_test_begin :: proc(t: ^testing.T, draw: ^Ink_Encoding_Test) {
-    testing.expect(t, native.draw_encoder_begin(&draw^.encoder,
-        {draw^.vertices[:], draw^.indices[:], draw^.batches[:], draw^.commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&draw^.encoder, {
+        vertices = draw^.vertices[:],
+        indices = draw^.indices[:],
+        batches = draw^.batches[:],
+        commands = draw^.commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 }
 
 // Verify real geometry captures original edge ink while defaults and live toggles stay independent.

@@ -45,13 +45,13 @@ content_generation_read_record_identity :: proc(
         return false
     }
     stable_id, id_ok := content_generation_read_uuid_column(statement, 1)
-    if !id_ok || stable_id == (uuid.Identifier{}) {
+    if !id_ok || stable_id == {} {
         return false
     }
     record.stable_id = stable_id
     if search_column_type(statement, 2) != .Null {
         parent_id, parent_ok := content_generation_read_uuid_column(statement, 2)
-        if !parent_ok || parent_id == (uuid.Identifier{}) {
+        if !parent_ok || parent_id == {} {
             return false
         }
         record.parent_stable_id = parent_id

@@ -3,7 +3,9 @@ package termgrid
 
 UNICODE_PROPERTY_VERSION :: "17.0.0"
 
-Unicode_Range :: struct { first, last: rune }
+Unicode_Range :: struct {
+    first, last: rune,
+}
 
 @(rodata)
 unicode_ambiguous_ranges := [?]Unicode_Range{

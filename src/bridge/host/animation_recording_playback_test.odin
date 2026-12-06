@@ -69,9 +69,12 @@ animation_recording_playback_test_activate :: proc(
     request_id: u64,
     clear_host_ids: []u64 = nil) {
     playback := &state^.animation_recording_playback
-    testing.expect_value(t, recording.playback_request_load(
-        playback, {request_id, 2, 3, 4}, "Native test", clear_host_ids),
-        recording.Playback_Admission_Result.Accepted)
+    testing.expect_value(t, recording.playback_request_load(playback, {
+        request_id = request_id,
+        session_generation = 2,
+        runtime_generation = 3,
+        animation_generation = 4,
+    }, "Native test", clear_host_ids), recording.Playback_Admission_Result.Accepted)
     testing.expect(t, recording.playback_mark_loading(playback, request_id))
     testing.expect(t, recording.playback_complete_load(
         playback, request_id, actions, true))
@@ -109,7 +112,9 @@ native_recording_playback_advances_more_than_thirty_two_waits_and_pauses :: proc
     actions := animation_recording_playback_test_wait_actions()
     animation_recording_playback_test_activate(
         t, state, actions[:], 71, clear_hosts[:])
-    actions[0].payload = recording.Recording_Wait_Payload{9}
+    actions[0].payload = recording.Recording_Wait_Payload{
+        duration = 9,
+    }
     loaded_wait, loaded_wait_valid :=
         state^.animation_recording_playback.actions[0].payload.(
             recording.Recording_Wait_Payload)

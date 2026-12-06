@@ -1213,8 +1213,10 @@ terminal_update_draft_mouse_selection :: proc(
         f32(terminal_line_count(term)) * term.geometry.line_height
     rows := terminal_live_input_line_count(term)
     prompt_bounds: geometry.Rectangle = {
-        padded.x, prompt_y, padded.width,
-        f32(rows) * term.geometry.line_height,
+        x = padded.x,
+        y = prompt_y,
+        width = padded.width,
+        height = f32(rows) * term.geometry.line_height,
     }
     if .Left in frame.mouse_pressed &&
         geometry.rectangle_contains(prompt_bounds, mouse) {

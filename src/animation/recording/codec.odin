@@ -289,7 +289,9 @@ recording_action_wait :: proc(sequence: u64, duration: f32) -> Recording_Action 
         format_version = RECORDING_FORMAT_VERSION,
         kind = .Wait,
         sequence = sequence,
-        payload = Recording_Wait_Payload{duration},
+        payload = Recording_Wait_Payload{
+            duration = duration,
+        },
     }
 }
 
@@ -1408,7 +1410,9 @@ recording_decode_clear_payload :: proc(
 // Decode the duration control and check canonical padding.
 recording_decode_wait_payload :: proc(
     source: []u8, offset: int, action: ^Recording_Action) -> bool {
-    action^.payload = Recording_Wait_Payload{recording_read_f32(source, offset)}
+    action^.payload = Recording_Wait_Payload{
+        duration = recording_read_f32(source, offset),
+    }
     return recording_zero_bytes(source[offset + 4:])
 }
 
@@ -1416,10 +1420,10 @@ recording_decode_wait_payload :: proc(
 recording_decode_point_payload :: proc(
     source: []u8, offset: int, action: ^Recording_Action) -> bool {
     action^.payload = Recording_Point_Payload{
-        recording_read_vector(source, offset),
-        recording_read_f32(source, offset + 12),
-        recording_read_f32(source, offset + 16),
-        recording_read_u32(source, offset + 20),
+        position = recording_read_vector(source, offset),
+        duration = recording_read_f32(source, offset + 12),
+        brush = recording_read_f32(source, offset + 16),
+        color_packed = recording_read_u32(source, offset + 20),
     }
     return recording_zero_bytes(source[offset + 24:])
 }
@@ -1428,11 +1432,11 @@ recording_decode_point_payload :: proc(
 recording_decode_line_payload :: proc(
     source: []u8, offset: int, action: ^Recording_Action) -> bool {
     action^.payload = Recording_Line_Payload{
-        recording_read_vector(source, offset),
-        recording_read_vector(source, offset + 12),
-        recording_read_f32(source, offset + 24),
-        recording_read_f32(source, offset + 28),
-        recording_read_u32(source, offset + 32),
+        first_position = recording_read_vector(source, offset),
+        second_position = recording_read_vector(source, offset + 12),
+        duration = recording_read_f32(source, offset + 24),
+        brush = recording_read_f32(source, offset + 28),
+        color_packed = recording_read_u32(source, offset + 32),
     }
     return recording_zero_bytes(source[offset + 36:])
 }
@@ -1445,14 +1449,14 @@ recording_decode_circle_payload :: proc(
         return false
     }
     action^.payload = Recording_Circle_Payload{
-        recording_read_vector(source, offset),
-        recording_read_f32(source, offset + 12),
-        recording_read_f32(source, offset + 16),
-        recording_read_f32(source, offset + 20),
-        recording_read_f32(source, offset + 24),
-        recording_read_f32(source, offset + 28),
-        recording_read_u32(source, offset + 32),
-        filled == 1,
+        center = recording_read_vector(source, offset),
+        radius = recording_read_f32(source, offset + 12),
+        start_theta = recording_read_f32(source, offset + 16),
+        sweep_theta = recording_read_f32(source, offset + 20),
+        duration = recording_read_f32(source, offset + 24),
+        brush = recording_read_f32(source, offset + 28),
+        color_packed = recording_read_u32(source, offset + 32),
+        filled = filled == 1,
     }
     return recording_zero_bytes(source[offset + 37:])
 }
@@ -1461,17 +1465,17 @@ recording_decode_circle_payload :: proc(
 recording_decode_cycloid_payload :: proc(
     source: []u8, offset: int, action: ^Recording_Action) -> bool {
     action^.payload = Recording_Cycloid_Payload{
-        recording_read_vector(source, offset),
-        recording_read_vector(source, offset + 12),
-        recording_read_f32(source, offset + 24),
-        recording_read_f32(source, offset + 28),
-        recording_read_f32(source, offset + 32),
-        recording_read_f32(source, offset + 36),
-        recording_read_f32(source, offset + 40),
-        recording_read_f32(source, offset + 44),
-        recording_read_f32(source, offset + 48),
-        recording_read_f32(source, offset + 52),
-        recording_read_u32(source, offset + 56),
+        first_position = recording_read_vector(source, offset),
+        second_position = recording_read_vector(source, offset + 12),
+        rolling_radius = recording_read_f32(source, offset + 24),
+        tracer_distance = recording_read_f32(source, offset + 28),
+        tracer_phase = recording_read_f32(source, offset + 32),
+        parameter_start = recording_read_f32(source, offset + 36),
+        parameter_finish = recording_read_f32(source, offset + 40),
+        draw_parameter = recording_read_f32(source, offset + 44),
+        duration = recording_read_f32(source, offset + 48),
+        brush = recording_read_f32(source, offset + 52),
+        color_packed = recording_read_u32(source, offset + 56),
     }
     return recording_zero_bytes(source[offset + 60:])
 }
@@ -1485,19 +1489,19 @@ recording_decode_trochoid_payload :: proc(
         return false
     }
     action^.payload = Recording_Trochoid_Payload{
-        recording_read_vector(source, offset),
-        Trochoid_Mode(mode),
-        recording_read_f32(source, offset + 16),
-        recording_read_f32(source, offset + 20),
-        recording_read_f32(source, offset + 24),
-        recording_read_f32(source, offset + 28),
-        recording_read_f32(source, offset + 32),
-        recording_read_f32(source, offset + 36),
-        recording_read_f32(source, offset + 40),
-        recording_read_f32(source, offset + 44),
-        recording_read_f32(source, offset + 48),
-        recording_read_f32(source, offset + 52),
-        recording_read_u32(source, offset + 56),
+        center = recording_read_vector(source, offset),
+        mode = Trochoid_Mode(mode),
+        fixed_radius = recording_read_f32(source, offset + 16),
+        rolling_radius = recording_read_f32(source, offset + 20),
+        tracer_distance = recording_read_f32(source, offset + 24),
+        tracer_phase = recording_read_f32(source, offset + 28),
+        rotation = recording_read_f32(source, offset + 32),
+        parameter_start = recording_read_f32(source, offset + 36),
+        parameter_finish = recording_read_f32(source, offset + 40),
+        draw_parameter = recording_read_f32(source, offset + 44),
+        duration = recording_read_f32(source, offset + 48),
+        brush = recording_read_f32(source, offset + 52),
+        color_packed = recording_read_u32(source, offset + 56),
     }
     return recording_zero_bytes(source[offset + 60:])
 }
@@ -2206,40 +2210,119 @@ recording_bridge_noncurve_data_zero :: proc(
 // Copy duration and visual style from the active typed payload.
 recording_action_values :: proc(
     action: Recording_Action) -> Recording_Action_Values {
-    // TODO: Make these the prettier, named initializations; it's not very nice here
     switch payload in action.payload {
     case Recording_Point_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Line_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Circle_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Cycloid_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Trochoid_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Polygon_Payload:
-        return {payload.duration, 0, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = 0,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Circle_Region_Payload:
-        return {payload.duration, 0, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = 0,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Label_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Parabola_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Hyperbola_Payload:
-        return {payload.duration, payload.brush, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = payload.brush,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Pen_Highlight_Payload:
-        return {payload.duration, 0, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = 0,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Compass_Highlight_Payload:
-        return {payload.duration, 0, payload.color_packed, true}
+        return {
+            duration = payload.duration,
+            brush = 0,
+            color_packed = payload.color_packed,
+            valid = true,
+        }
     case Recording_Transform_Payload:
-        return {payload.duration, 0, 0, true}
+        return {
+            duration = payload.duration,
+            brush = 0,
+            color_packed = 0,
+            valid = true,
+        }
     case Recording_Wait_Payload:
-        return {payload.duration, 0, 0, true}
+        return {
+            duration = payload.duration,
+            brush = 0,
+            color_packed = 0,
+            valid = true,
+        }
     case Recording_Visibility_Payload, Recording_Clear_Payload:
-        return {0, 0, 0, true}
+        return {
+            duration = 0,
+            brush = 0,
+            color_packed = 0,
+            valid = true,
+        }
     }
-    return {0, 0, 0, false}
+    return {
+        duration = 0,
+        brush = 0,
+        color_packed = 0,
+        valid = false,
+    }
 }
 
 // Test that all bytes in one unused encoded suffix are canonical zero.

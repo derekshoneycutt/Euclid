@@ -85,8 +85,11 @@ sharing_test_parse :: proc(
         }
     }
     reader: Reader
-    if rule := reader_init(
-        &reader, {line, scratch, block}, &document, limits); rule != .None {
+    if rule := reader_init(&reader, {
+        line_buffer = line,
+        json_scratch = scratch,
+        block_buffer = block,
+    }, &document, limits); rule != .None {
         return {
             document = document,
             rule = rule,
@@ -592,8 +595,11 @@ sharing_test_large_optional_block_case :: proc(
     rule := staged_document_init(&document, mem.arena_allocator(&arena), limits)
     testing.expect_value(t, rule, Sharing_Rule.None)
     reader: Reader
-    rule = reader_init(&reader,
-        {buffers.line, buffers.scratch, buffers.block}, &document, limits)
+    rule = reader_init(&reader, {
+        line_buffer = buffers.line,
+        json_scratch = buffers.scratch,
+        block_buffer = buffers.block,
+    }, &document, limits)
     testing.expect_value(t, rule, Sharing_Rule.None)
     prefix_length := sharing_test_large_optional_prefix(
         t, buffers.input, &reader, delimiter)

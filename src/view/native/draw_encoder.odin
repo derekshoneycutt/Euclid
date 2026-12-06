@@ -854,7 +854,11 @@ draw_encoder_commit_textured :: proc(
         return false
     }
     batch, ready := draw_encoder_prepare(encoder, len(vertices.positions),
-        len(relative_indices), {.Textured, binding.texture, binding.sampler})
+        len(relative_indices), {
+            pipeline = .Textured,
+            texture = binding.texture,
+            sampler = binding.sampler,
+        })
     if !ready {
         return false
     }
@@ -1523,6 +1527,8 @@ draw_encoder_texture_quad :: proc(
         {uv_rectangle.x + uv_rectangle.width, uv_rectangle.y + uv_rectangle.height},
         {uv_rectangle.x, uv_rectangle.y + uv_rectangle.height}}
     indices: [6]u32 = {0, 1, 2, 0, 2, 3}
-    return draw_encoder_commit_textured(encoder, {positions[:], texcoords[:]},
-        indices[:], tint, binding)
+    return draw_encoder_commit_textured(encoder, {
+        positions = positions[:],
+        texcoords = texcoords[:],
+    }, indices[:], tint, binding)
 }

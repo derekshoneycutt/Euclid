@@ -272,8 +272,10 @@ terminal_filter_content_pointer :: proc(
     frame: input.Input_Frame, bounds: geometry.Rectangle,
     local_capture: bool, child_capture: bool) -> input.Input_Frame {
     fields := ui_terminal_captured_pointer_fields(local_capture, child_capture)
-    return input.input_frame_filter_pointer(
-        frame, fields, {bounds.x - 1, bounds.y - 1})
+    return input.input_frame_filter_pointer(frame, fields, {
+        x = bounds.x - 1,
+        y = bounds.y - 1,
+    })
 }
 
 // Resolve wheel input admitted to the local scroll container.
@@ -335,16 +337,13 @@ terminal_prepare_scroll :: proc(
         term, layout.padded_bounds, layout.content_height)
     max_scroll := max(0.0, layout.content_height - layout.padded_bounds.height)
     preview := uiwidgets.build_vertical_scrollbar({
-        geometry.Rectangle(layout.padded_bounds),
-        layout.content_height,
-        initial_scroll,
-        max_scroll,
-    },
-        theme.ui_control_size_metric(
-            theme.SCROLLBAR_WIDTH,
-            state^.ui_runtime.preferences.values.interface.control_size_percent),
-        theme.ui_control_size_metric(
-            theme.SCROLLBAR_THUMB_MIN_HEIGHT,
+        panel = layout.padded_bounds,
+        content_h = layout.content_height,
+        scroll_y = initial_scroll,
+        max_scroll = max_scroll,
+    }, theme.ui_control_size_metric(theme.SCROLLBAR_WIDTH,
+        state^.ui_runtime.preferences.values.interface.control_size_percent),
+        theme.ui_control_size_metric(theme.SCROLLBAR_THUMB_MIN_HEIGHT,
             state^.ui_runtime.preferences.values.interface.control_size_percent))
     mouse := uiwidgets.input_frame_mouse_position(resolved)
     over_track := preview.has_scrollbar && geometry.rectangle_contains(

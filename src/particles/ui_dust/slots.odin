@@ -60,8 +60,10 @@ ui_dust_slot_emit :: proc(
     if system^.free_head == 0 &&
         system^.initialized_slots == UI_DUST_TOTAL_PARTICLES {
         index := system^.live_head - 1
-        retired := ui_dust_slot_retire(
-            system, {index, system^.order[index].generation})
+        retired := ui_dust_slot_retire(system, {
+            index = index,
+            generation = system^.order[index].generation,
+        })
         assert(retired)
         system^.eviction_count += 1
     }
@@ -86,7 +88,10 @@ ui_dust_slot_emit :: proc(
     system^.particles[index] = particle
     system^.live_count += 1
     ui_dust_slot_count(system, particle.phase, 1)
-    return {index, order^.generation}
+    return {
+        index = index,
+        generation = order^.generation,
+    }
 }
 
 // ui_dust_slot_reassign changes ownership without rejuvenating the emission.
@@ -120,8 +125,10 @@ ui_dust_slot_reassign :: proc(
 ui_dust_slots_clear :: proc(system: ^Ui_Dust_System) {
     for system^.live_head != 0 {
         index := system^.live_head - 1
-        retired := ui_dust_slot_retire(
-            system, {index, system^.order[index].generation})
+        retired := ui_dust_slot_retire(system, {
+            index = index,
+            generation = system^.order[index].generation,
+        })
         assert(retired)
     }
 }

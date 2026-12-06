@@ -456,7 +456,8 @@ layout_finalize_line :: proc(
     layout_apply_item_grid_offsets(cache, line, cells)
     line^.ink_slack_below = layout_line_ink_slack_below(cache, line^, cells)
     layout_advance_after_line(cache, state, acc, row_span, {
-        base_ascent, base_descent,
+        ascent = base_ascent,
+        descent = base_descent,
     })
     return dyncore.DYNVIEW_STATUS_OK
 }

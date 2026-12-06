@@ -181,24 +181,42 @@ tex_display_scan_control :: proc(
         } else if environment_depth^ > 0 {
             environment_depth^ -= 1
         } else {
-            return {.Invalid, offset}
+            return {
+                action = .Invalid,
+                next = offset,
+            }
         }
-        return {.Continue, command_end}
+        return {
+            action = .Continue,
+            next = command_end,
+        }
     }
     if environment_depth^ == 0 && offset <= len(source)-2 &&
         source[offset:offset+2] == "\\\\" {
         row^.end = offset
-        return {.Row_End, offset+2}
+        return {
+            action = .Row_End,
+            next = offset+2,
+        }
     }
     if environment_depth^ != 0 ||
         !tex_display_command_at(source, offset, "\\notag") {
-        return {.None, offset}
+        return {
+            action = .None,
+            next = offset,
+        }
     }
     if kind != .Align || row^.notag >= 0 {
-        return {.Invalid, offset}
+        return {
+            action = .Invalid,
+            next = offset,
+        }
     }
     row^.notag = offset
-    return {.Continue, offset+len("\\notag")}
+    return {
+        action = .Continue,
+        next = offset+len("\\notag"),
+    }
 }
 
 // Validate and record one top-level alignment marker.
@@ -218,9 +236,15 @@ tex_display_scan_step :: proc(
         state.source[offset], state.brace_depth)
     if brace_handled {
         if !brace_valid {
-            return {.Invalid, offset}
+            return {
+                action = .Invalid,
+                next = offset,
+            }
         }
-        return {.Continue, offset + 1}
+        return {
+            action = .Continue,
+            next = offset + 1,
+        }
     }
     if state.source[offset] == '\\' && state.brace_depth^ == 0 {
         control := tex_display_scan_control(
@@ -231,12 +255,21 @@ tex_display_scan_step :: proc(
     }
     if state.source[offset] == '&' && state.brace_depth^ == 0 &&
         state.environment_depth^ == 0 &&
-        !tex_display_scan_alignment(
-            {state.kind, state.brace_depth^, state.environment_depth^, state.row},
-            offset) {
-        return {.Invalid, offset}
+        !tex_display_scan_alignment({
+            kind = state.kind,
+            brace_depth = state.brace_depth^,
+            environment_depth = state.environment_depth^,
+            row = state.row,
+        }, offset) {
+        return {
+            action = .Invalid,
+            next = offset,
+        }
     }
-    return {.Continue, offset + tex_utf8_sequence_width(state.source, offset)}
+    return {
+        action = .Continue,
+        next = offset + tex_utf8_sequence_width(state.source, offset),
+    }
 }
 
 // Scan one row through a top-level separator while preserving nested math tables.
@@ -255,8 +288,13 @@ tex_display_scan_row :: proc(
     environment_depth := 0
     offset := row_start
     for offset < body_end {
-        step := tex_display_scan_step(
-            {source, kind, &brace_depth, &environment_depth, &result}, offset)
+        step := tex_display_scan_step({
+            source = source,
+            kind = kind,
+            brace_depth = &brace_depth,
+            environment_depth = &environment_depth,
+            row = &result,
+        }, offset)
         if step.action == .Invalid {
             return {result, offset, false}
         }

@@ -1442,9 +1442,11 @@ polygon_plane :: proc(
         local_a := tri.a - polygon^.first_vertex
         local_b := tri.b - polygon^.first_vertex
         local_c := tri.c - polygon^.first_vertex
-        if !polygon_triangle_indices_valid(
-            shapemodel.Shapes_Polygon_Triangle{local_a, local_b, local_c},
-            polygon^.vertex_count) {
+        if !polygon_triangle_indices_valid({
+            a = local_a,
+            b = local_b,
+            c = local_c,
+        }, polygon^.vertex_count) {
             continue
         }
 
@@ -1480,9 +1482,11 @@ point_inside_polygon :: proc(
         local_a := tri.a - polygon^.first_vertex
         local_b := tri.b - polygon^.first_vertex
         local_c := tri.c - polygon^.first_vertex
-        if !polygon_triangle_indices_valid(
-            shapemodel.Shapes_Polygon_Triangle{local_a, local_b, local_c},
-            polygon^.vertex_count) {
+        if !polygon_triangle_indices_valid({
+            a = local_a,
+            b = local_b,
+            c = local_c,
+        }, polygon^.vertex_count) {
             continue
         }
 
@@ -1921,11 +1925,11 @@ project_iso_points_batch_with_components :: proc(
     }
 
     return projection.iso_to_cartesian_components_batch_selected({
-        params.xs[:count],
-        params.ys[:count],
-        params.zs[:count],
-        params.out[:count],
-        state^.iso_scale,
+        xs = params.xs[:count],
+        ys = params.ys[:count],
+        zs = params.zs[:count],
+        out = params.out[:count],
+        scale = state^.iso_scale,
     }, state^.ui_runtime.rendering.use_simd_batch_projection)
 }
 
@@ -2051,8 +2055,14 @@ draw_encoded_cached_curve :: proc(
         kinds = projected_kinds[:],
         runs = runs[:],
     }
-    result := build_projected_curve_visible_runs({state^.iso_scale,
-        vertices, kinds, curve^.topology, keep_above, false}, buffers)
+    result := build_projected_curve_visible_runs(Curve_Visible_Run_Input{
+        scale = state^.iso_scale,
+        points = vertices,
+        kinds = kinds,
+        topology = curve^.topology,
+        keep_above = keep_above,
+        shadow = false,
+    }, buffers)
     if !result.ok {
         return
     }

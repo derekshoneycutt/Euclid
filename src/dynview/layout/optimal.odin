@@ -426,7 +426,8 @@ document_optimal_break :: proc(
         dynviewmodel.Dynview_Document_Layout_Line),
     first_line_indent: f32 = 0) -> Document_Break_Result {
 
-    return document_optimal_break_with_limits(
-        nodes, block_index, {available_width, first_line_indent}, lines,
-        document_optimal_break_limits())
+    return document_optimal_break_with_limits(nodes, block_index, {
+        available = available_width,
+        first_line_indent = first_line_indent,
+    }, lines, document_optimal_break_limits())
 }

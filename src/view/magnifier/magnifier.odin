@@ -34,8 +34,8 @@ Magnifier_Anchor :: struct {
 
 // Prepare the selected pointer- or caret-anchored lens in logical display coordinates.
 magnifier_prepare :: proc(
-    state: ^viewmodel.Ui_Magnifier_State, frame: Magnifier_Frame_Input) ->
-        viewmodel.Ui_Magnifier_Presentation {
+    state: ^viewmodel.Ui_Magnifier_State,
+    frame: Magnifier_Frame_Input) -> viewmodel.Ui_Magnifier_Presentation {
     if !frame.enabled || !frame.window_focused ||
         frame.width <= 0 || frame.height <= 0 {
         state^ = {}
@@ -58,7 +58,11 @@ magnifier_prepare :: proc(
         state^.lens_rect.x += (desired.x - state^.lens_rect.x) * progress
         state^.lens_rect.y += (desired.y - state^.lens_rect.y) * progress
     }
-    return {true, anchor.source, state^.lens_rect}
+    return {
+        visible = true,
+        source = anchor.source,
+        lens_rect = state^.lens_rect,
+    }
 }
 
 // Resolve either the pointer or a visible caret without cross-mode fallback.
@@ -96,8 +100,12 @@ magnifier_resolve_anchor :: proc(frame: Magnifier_Frame_Input) -> Magnifier_Anch
 magnifier_visible_caret :: proc(frame: Magnifier_Frame_Input) ->
     (geometry.Rectangle, bool) {
     caret := magnifier_intersection(frame.caret_anchor, frame.caret_clip)
-    visible := magnifier_intersection(
-        caret, {0, 0, frame.width, frame.height})
+    visible := magnifier_intersection(caret, {
+        x = 0,
+        y = 0,
+        width = frame.width,
+        height = frame.height,
+    })
     return visible, visible.width > 0 && visible.height > 0
 }
 

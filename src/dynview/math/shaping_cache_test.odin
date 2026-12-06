@@ -338,8 +338,10 @@ dynview_math_shaping_measures_cached_intrinsic_metrics :: proc(t: ^testing.T) {
     math_shaping_expect_operator_variants(t, cache)
 
     math_shaping_expect_cached_run(t, runtime)
-    script_style, script_size := math_child_font_size(
-        cache, 32, {.Display, false}, .Superscript)
+    script_style, script_size := math_child_font_size(cache, 32, {
+        level = .Display,
+        cramped = false,
+    }, .Superscript)
     testing.expect(t, measure_math_program(cache, &runtime^.command_buffer,
         &cache^.math_programs[0], script_size, script_style))
     testing.expect_value(t, cache^.math_programs[0].draw_width, f32(8))

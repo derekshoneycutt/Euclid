@@ -117,8 +117,10 @@ ui_dust_advance :: proc(system: ^Ui_Dust_System, delta_seconds: f32) {
         }
         ui_dust_particle_advance(&particle, floor_y, delta_seconds)
         if particle.phase == .Resting_Departure && particle.rest_age >= particle.life {
-            retired := ui_dust_slot_retire(
-                system, {index, system^.order[index].generation})
+            retired := ui_dust_slot_retire(system, {
+                index = index,
+                generation = system^.order[index].generation,
+            })
             assert(retired)
             continue
         }

@@ -15,8 +15,12 @@ bridge_test_animation_storage_advances_all_borrowers :: proc(t: ^testing.T) {
     defer animation_storage_destroy(&memory, &values, &documents)
     testing.expect_value(t, animation_storage_begin_generation(
         &memory, &values, &documents, 3), animation_model.Animation_Memory_Status.Ok)
-    testing.expect_value(t, animation_model.animation_value_store_set(
-        &values, {3, 1, 1, 2}, []u8{4}), animation_model.Animation_Value_Status.Ok)
+    testing.expect_value(t, animation_model.animation_value_store_set(&values, {
+        generation = 3,
+        key = 1,
+        schema_low = 1,
+        schema_high = 2,
+    }, []u8{4}), animation_model.Animation_Value_Status.Ok)
     before := animation_model.animation_memory_diagnostics(&memory)
 
     testing.expect_value(t, animation_storage_begin_generation(

@@ -1,8 +1,6 @@
 #+test
 package view
 
-import viewmodel "ui/model"
-
 import capturemodel "capture/model"
 import viewcapture "capture"
 import strings "core:strings"
@@ -326,9 +324,14 @@ gif_capture_resize_cancels_protected_phases :: proc(t: ^testing.T) {
         }))
         evidence_trace.ring_init(&state^.evidence_ring, .Display)
 
-        testing.expect(t, apply_window_metrics(state, {640, 900}))
-        testing.expect_value(t, state^.ui_runtime.layout.window,
-            viewmodel.Ui_Window_Metrics{640, 900})
+        testing.expect(t, apply_window_metrics(state, {
+            width = 640,
+            height = 900,
+        }))
+        testing.expect_value(t, state^.ui_runtime.layout.window, {
+            width = 640,
+            height = 900,
+        })
         testing.expect_value(t, state^.gif_capture_status.gif_capture_phase,
             capturemodel.Gif_Capture_Phase.Error)
         testing.expect_value(t, state^.gif_capture.source_width, 0)
@@ -352,12 +355,18 @@ gif_capture_resize_ignores_stable_or_unprotected_state :: proc(t: ^testing.T) {
     defer free(state, context.allocator)
     state^.ui_runtime.layout.window = {1280, 720}
     state^.gif_capture_status.gif_capture_phase = .Recording
-    testing.expect(t, !apply_window_metrics(state, {1280, 720}))
+    testing.expect(t, !apply_window_metrics(state, {
+        width = 1280,
+        height = 720,
+    }))
     testing.expect_value(t, state^.gif_capture_status.gif_capture_phase,
         capturemodel.Gif_Capture_Phase.Recording)
 
     state^.gif_capture_status.gif_capture_phase = .Saved
-    testing.expect(t, apply_window_metrics(state, {640, 900}))
+    testing.expect(t, apply_window_metrics(state, {
+        width = 640,
+        height = 900,
+    }))
     testing.expect_value(t, state^.gif_capture_status.gif_capture_phase,
         capturemodel.Gif_Capture_Phase.Saved)
 }

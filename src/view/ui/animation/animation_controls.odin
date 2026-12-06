@@ -170,15 +170,19 @@ animation_control_layout_slots :: proc(
     panel_height :=
         padding * 2 + button_size
     panel: geometry.Rectangle = {
-        world_rect.x + edge_inset,
-        world_rect.y + world_rect.height -
+        x = world_rect.x + edge_inset,
+        y = world_rect.y + world_rect.height -
             edge_inset - panel_height,
-        panel_width,
-        panel_height,
+        width = panel_width,
+        height = panel_height,
     }
     button_y := panel.y + padding
-    refresh: geometry.Rectangle = {panel.x + padding, button_y,
-        button_size, button_size}
+    refresh: geometry.Rectangle = {
+        x = panel.x + padding,
+        y = button_y,
+        width = button_size,
+        height = button_size,
+    }
     pause := refresh
     pause.x += button_size + button_gap
     result: Animation_Control_Slots = {
@@ -1189,9 +1193,18 @@ draw_encoded_control_glyph :: proc(
         left := rectangle.x + (rectangle.width - width * 2 - gap) * 0.5
         top := rectangle.y + rectangle.height * 0.24
         height := rectangle.height * 0.52
-        _ = native.draw_encoder_rectangle(encoder, {left, top, width, height}, draw_color)
-        _ = native.draw_encoder_rectangle(
-            encoder, {left + width + gap, top, width, height}, draw_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = left,
+            y = top,
+            width = width,
+            height = height,
+        }, draw_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = left + width + gap,
+            y = top,
+            width = width,
+            height = height,
+        }, draw_color)
         return
     }
     if icon == .Play {
@@ -1652,9 +1665,10 @@ draw_encoded_membership_control :: proc(
     rect := prepared.membership.icon_drawn_rect
     for index in 0..<3 {
         _ = native.draw_encoder_rectangle(encoder, {
-            rect.x + rect.width*0.5 - 1.5,
-            rect.y + rect.height*(0.25 + f32(index)*0.25) - 1.5,
-            3, 3,
+            x = rect.x + rect.width*0.5 - 1.5,
+            y = rect.y + rect.height*(0.25 + f32(index)*0.25) - 1.5,
+            width = 3,
+            height = 3,
         }, tint)
     }
 }

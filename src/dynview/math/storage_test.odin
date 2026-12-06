@@ -23,13 +23,23 @@ dynview_shaped_builder_enforces_exact_limits :: proc(t: ^testing.T) {
         glyph_id = 1,
     }}
     for index in 0..<dynviewmodel.DYNVIEW_MAX_SHAPED_RUNS {
-        testing.expect_value(t, shaped_builder_append(
-            &builder, {index, .Primary, 0, 1, glyphs, {}}),
-            storage.Bounded_Builder_Status.Ok)
+        testing.expect_value(t, shaped_builder_append(&builder, {
+            math_command_index = index,
+            site = .Primary,
+            text_offset = 0,
+            text_len = 1,
+            glyphs = glyphs,
+            metrics = {},
+        }), storage.Bounded_Builder_Status.Ok)
     }
-    testing.expect_value(t, shaped_builder_append(
-        &builder, {0, .Primary, 0, 1, glyphs, {}}),
-        storage.Bounded_Builder_Status.Limit_Exceeded)
+    testing.expect_value(t, shaped_builder_append(&builder, {
+        math_command_index = 0,
+        site = .Primary,
+        text_offset = 0,
+        text_len = 1,
+        glyphs = glyphs,
+        metrics = {},
+    }), storage.Bounded_Builder_Status.Limit_Exceeded)
 
     cache := new(dynviewmodel.Dynview_Compile_Cache, context.allocator)
     defer free(cache)
@@ -60,8 +70,14 @@ dynview_shaped_builder_rejects_invalid_spans_and_generation :: proc(t: ^testing.
     builder: Dynview_Shaped_Builder
     testing.expect_value(t, shaped_builder_init(&builder, &arena, 7),
         storage.Bounded_Builder_Status.Ok)
-    testing.expect_value(t, shaped_builder_append(
-        &builder, {0, .Primary, 1, 1, glyph, {}}), storage.Bounded_Builder_Status.Ok)
+    testing.expect_value(t, shaped_builder_append(&builder, {
+        math_command_index = 0,
+        site = .Primary,
+        text_offset = 1,
+        text_len = 1,
+        glyphs = glyph,
+        metrics = {},
+    }), storage.Bounded_Builder_Status.Ok)
     testing.expect_value(t, shaped_builder_seal(
         &builder, cache, 1, 1, 7), storage.Bounded_Builder_Status.Invalid_Argument)
     testing.expect_value(t, len(cache^.shaped_runs), 0)
@@ -69,8 +85,14 @@ dynview_shaped_builder_rejects_invalid_spans_and_generation :: proc(t: ^testing.
     storage.arena_owner_reset(&arena)
     testing.expect_value(t, shaped_builder_init(&builder, &arena, 8),
         storage.Bounded_Builder_Status.Ok)
-    testing.expect_value(t, shaped_builder_append(
-        &builder, {0, .Primary, 0, 1, glyph, {}}), storage.Bounded_Builder_Status.Ok)
+    testing.expect_value(t, shaped_builder_append(&builder, {
+        math_command_index = 0,
+        site = .Primary,
+        text_offset = 0,
+        text_len = 1,
+        glyphs = glyph,
+        metrics = {},
+    }), storage.Bounded_Builder_Status.Ok)
     testing.expect_value(t, shaped_builder_seal(
         &builder, cache, 1, 1, 9), storage.Bounded_Builder_Status.Invalid_Argument)
     testing.expect_value(t, len(cache^.shaped_glyphs), 0)
@@ -90,9 +112,14 @@ dynview_shaped_builder_rejects_layout_and_glyph_spans :: proc(t: ^testing.T) {
     builder: Dynview_Shaped_Builder
     testing.expect_value(t, shaped_builder_init(&builder, &arena, 4),
         storage.Bounded_Builder_Status.Ok)
-    testing.expect_value(t, shaped_builder_append(
-        &builder, {0, .Primary, 0, 1, glyph, {}}),
-        storage.Bounded_Builder_Status.Ok)
+    testing.expect_value(t, shaped_builder_append(&builder, {
+        math_command_index = 0,
+        site = .Primary,
+        text_offset = 0,
+        text_len = 1,
+        glyphs = glyph,
+        metrics = {},
+    }), storage.Bounded_Builder_Status.Ok)
     builder.runs.storage[0].math_command_index = 1
     testing.expect_value(t, shaped_builder_seal(&builder, cache, 1, 1, 4),
         storage.Bounded_Builder_Status.Invalid_Argument)
@@ -100,9 +127,14 @@ dynview_shaped_builder_rejects_layout_and_glyph_spans :: proc(t: ^testing.T) {
     storage.arena_owner_reset(&arena)
     testing.expect_value(t, shaped_builder_init(&builder, &arena, 4),
         storage.Bounded_Builder_Status.Ok)
-    testing.expect_value(t, shaped_builder_append(
-        &builder, {0, .Primary, 0, 1, glyph, {}}),
-        storage.Bounded_Builder_Status.Ok)
+    testing.expect_value(t, shaped_builder_append(&builder, {
+        math_command_index = 0,
+        site = .Primary,
+        text_offset = 0,
+        text_len = 1,
+        glyphs = glyph,
+        metrics = {},
+    }), storage.Bounded_Builder_Status.Ok)
     builder.runs.storage[0].glyph_count = 2
     testing.expect_value(t, shaped_builder_seal(&builder, cache, 1, 1, 4),
         storage.Bounded_Builder_Status.Invalid_Argument)
@@ -119,11 +151,16 @@ dynview_shaped_builder_allocation_failure_preserves_fallback :: proc(t: ^testing
     builder: Dynview_Shaped_Builder
     testing.expect_value(t, shaped_builder_init_with_allocator(
         &builder, allocator, 3), storage.Bounded_Builder_Status.Ok)
-    testing.expect_value(t, shaped_builder_append(&builder,
-        {0, .Primary, 0, 1, []fontmodel.Shaped_Glyph{{
+    testing.expect_value(t, shaped_builder_append(&builder, {
+        math_command_index = 0,
+        site = .Primary,
+        text_offset = 0,
+        text_len = 1,
+        glyphs = []fontmodel.Shaped_Glyph{{
             glyph_id = 1,
-        }}, {}}),
-        storage.Bounded_Builder_Status.Allocation_Failed)
+        }},
+        metrics = {},
+    }), storage.Bounded_Builder_Status.Allocation_Failed)
     testing.expect_value(t, len(cache^.shaped_runs), 0)
     testing.expect_value(t, len(cache^.shaped_glyphs), 0)
 }

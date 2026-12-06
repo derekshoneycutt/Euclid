@@ -89,9 +89,12 @@ presentation_draw_reveal_mask :: proc(
             cover_x = front + uidust.UI_DUST_DRAW_IN_FEATHER
         }
         if cover_x < right {
-            _ = native.draw_encoder_rectangle(encoder,
-                {cover_x, row.top, right - cover_x, row.bottom - row.top},
-                theme.UI_COMPONENT_BACKGROUND_COLOR)
+            _ = native.draw_encoder_rectangle(encoder, {
+                x = cover_x,
+                y = row.top,
+                width = right - cover_x,
+                height = row.bottom - row.top,
+            }, theme.UI_COMPONENT_BACKGROUND_COLOR)
         }
     }
 }
@@ -105,10 +108,12 @@ presentation_draw_reveal_feather :: proc(
     for step in 0..<step_count {
         mask_color := theme.UI_COMPONENT_BACKGROUND_COLOR
         mask_color.a = u8(255 * (step + 1) / (step_count + 1))
-        _ = native.draw_encoder_rectangle(encoder,
-            {front + f32(step) * step_width, row.top, step_width,
-                row.bottom - row.top},
-            mask_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = front + f32(step) * step_width,
+            y = row.top,
+            width = step_width,
+            height = row.bottom - row.top,
+        }, mask_color)
     }
 }
 
@@ -140,8 +145,10 @@ presentation_draw_dust :: proc(
     for cursor != 0 {
         index := cursor - 1
         cursor = dust^.order[index].next
-        appearance, valid := uidust.ui_dust_evaluate(
-            dust, {index, dust^.order[index].generation})
+        appearance, valid := uidust.ui_dust_evaluate(dust, {
+            index = index,
+            generation = dust^.order[index].generation,
+        })
         if !valid || appearance.alpha <= 0 || count >= len(staging) {
             continue
         }

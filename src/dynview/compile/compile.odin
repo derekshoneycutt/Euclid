@@ -173,14 +173,20 @@ compile_script_attach_recursive :: #force_inline proc(
     }
 
     status = append_compiled_optional_group(cache, buffer, state, {
-        cmd.script_sup_text_offset, cmd.script_sup_text_len, "^{", '}',
+        offset = cmd.script_sup_text_offset,
+        count = cmd.script_sup_text_len,
+        prefix = "^{",
+        close = '}',
     })
     if status != dyncore.DYNVIEW_STATUS_OK {
         return status
     }
 
     status = append_compiled_optional_group(cache, buffer, state, {
-        cmd.script_sub_text_offset, cmd.script_sub_text_len, "_{", '}',
+        offset = cmd.script_sub_text_offset,
+        count = cmd.script_sub_text_len,
+        prefix = "_{",
+        close = '}',
     })
     if status != dyncore.DYNVIEW_STATUS_OK {
         return status
@@ -246,14 +252,20 @@ compile_large_op_recursive :: #force_inline proc(
     }
 
     status = append_compiled_optional_group(cache, buffer, state, {
-        cmd.script_sub_text_offset, cmd.script_sub_text_len, "_{", '}',
+        offset = cmd.script_sub_text_offset,
+        count = cmd.script_sub_text_len,
+        prefix = "_{",
+        close = '}',
     })
     if status != dyncore.DYNVIEW_STATUS_OK {
         return status
     }
 
     status = append_compiled_optional_group(cache, buffer, state, {
-        cmd.script_sup_text_offset, cmd.script_sup_text_len, "^{", '}',
+        offset = cmd.script_sup_text_offset,
+        count = cmd.script_sup_text_len,
+        prefix = "^{",
+        close = '}',
     })
     if status != dyncore.DYNVIEW_STATUS_OK {
         return status

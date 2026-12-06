@@ -194,9 +194,10 @@ presentation_composition_append :: proc(
     work^.count += len(source)
     index := work^.body_count
     work^.sources[index] = string(work^.bytes[start:work^.count])
-    work^.parses[index] = presentation_parse_key(
-        {mime, transmute([]u8)work^.sources[index]}, work^.store_generation,
-        work^.has_notes)
+    work^.parses[index] = presentation_parse_key({
+        mime = mime,
+        bytes = transmute([]u8)work^.sources[index],
+    }, work^.store_generation, work^.has_notes)
     work^.body_count += 1
 }
 

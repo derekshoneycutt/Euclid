@@ -1443,9 +1443,12 @@ draw_encoded_input_box_preedit :: proc(
     input_box_draw_preedit_selection(
         encoder, params, prepared, preedit, x)
     if width > 0 {
-        _ = native.draw_encoder_rectangle(encoder,
-            {x, prepared.caret.y + prepared.caret.height - 1, width, 1},
-            theme.draw_color(encoder, .Text))
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = x,
+            y = prepared.caret.y + prepared.caret.height - 1,
+            width = width,
+            height = 1,
+        }, theme.draw_color(encoder, .Text))
     }
 }
 
@@ -1468,10 +1471,10 @@ input_box_preedit_x :: proc(
         input_box_byte_column(source, start)) * params.column_advance
     if replacement_width > 0 {
         _ = native.draw_encoder_rectangle(encoder, {
-            x,
-            prepared.caret.y,
-            replacement_width,
-            prepared.caret.height,
+            x = x,
+            y = prepared.caret.y,
+            width = replacement_width,
+            height = prepared.caret.height,
         }, theme.UI_COMPONENT_BACKGROUND_COLOR)
     }
     return x
@@ -1493,10 +1496,10 @@ input_box_draw_preedit_selection :: proc(
         state^.preedit_selection_start:state^.preedit_selection_end]
     selection_x := x + f32(selection_start) * params.column_advance
     selection_bounds: geometry.Rectangle = {
-        selection_x,
-        prepared.caret.y,
-        f32(selection_end - selection_start) * params.column_advance,
-        prepared.caret.height,
+        x = selection_x,
+        y = prepared.caret.y,
+        width = f32(selection_end - selection_start) * params.column_advance,
+        height = prepared.caret.height,
     }
     _ = native.draw_encoder_rectangle(
         encoder, selection_bounds, theme.draw_color(encoder, .Selection_Background))
@@ -1576,8 +1579,12 @@ draw_encoded_input_box_multiline_text :: proc(
                     text = text[start:end],
                     start = start,
                     selection = {max(start, selection_start), min(end, selection_end)},
-                },
-                {prepared.inner.x, y, prepared.inner.width, line_height})
+                }, {
+                    x = prepared.inner.x,
+                    y = y,
+                    width = prepared.inner.width,
+                    height = line_height,
+                })
         }
         if end == len(text) {
             break
@@ -1600,9 +1607,12 @@ draw_encoded_input_box_multiline_line :: proc(
         first_column := input_box_byte_column(
             line, selected_start - start)
         last_column := input_box_byte_column(line, selected_end - start)
-        selection_rect: geometry.Rectangle = {bounds.x +
-            f32(first_column) * params.column_advance, bounds.y,
-            f32(last_column - first_column) * params.column_advance, bounds.height}
+        selection_rect: geometry.Rectangle = {
+            x = bounds.x + f32(first_column) * params.column_advance,
+            y = bounds.y,
+            width = f32(last_column - first_column) * params.column_advance,
+            height = bounds.height,
+        }
         _ = native.draw_encoder_rectangle(
             encoder, selection_rect, theme.draw_color(encoder, .Selection_Background))
     }

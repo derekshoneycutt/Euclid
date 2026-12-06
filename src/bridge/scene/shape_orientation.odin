@@ -22,16 +22,25 @@ shape_get_orientation :: proc "c" (
     context = state.saved_context
     source, available := bridge_shape_query_source(state)
     if !available {
-        return {bridgemodel.BRIDGE_STATUS_ILLEGAL_STATE, {}}
+        return {
+            status = bridgemodel.BRIDGE_STATUS_ILLEGAL_STATE,
+            orientation = {},
+        }
     }
     entity := shapemodel.shape_entity_unpack(packed)
     value, found := shapemodel.shape_component_get(
         source.orientations, source.registry, entity)
     if !found {
-        return {bridgemodel.BRIDGE_STATUS_NOT_FOUND, {}}
+        return {
+            status = bridgemodel.BRIDGE_STATUS_NOT_FOUND,
+            orientation = {},
+        }
     }
     q := value.orientation
-    return {bridgemodel.BRIDGE_STATUS_OK, {q.x, q.y, q.z, q.w}}
+    return {
+        status = bridgemodel.BRIDGE_STATUS_OK,
+        orientation = {q.x, q.y, q.z, q.w},
+    }
 }
 
 // Capture a complete plane rotation; positional changes share its scene transaction.

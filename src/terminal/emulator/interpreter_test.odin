@@ -273,7 +273,11 @@ termgrid_test_interpreter_decrqss_queries :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 8, 2}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 8,
+        generation = 2,
+    }
     testing.expect(t, interpreter_write(&interpreter,
         "\e[1;3;4;38;5;17;48;2;1;2;3m", producer))
     style := interpreter.grid.style
@@ -414,7 +418,11 @@ termgrid_test_interpreter_ansi_mode_queries :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 4, 6}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 4,
+        generation = 6,
+    }
     fixtures := [?]Terminal_Query_Fixture{
         {
             request = "\e[4$p",
@@ -489,7 +497,11 @@ termgrid_test_interpreter_dynamic_osc_colors :: proc(t: ^testing.T) {
     }))
     termgrid_test_set_rows_dirty(&grid, false)
     termgrid_test_set_rows_dirty(&alternate, false)
-    producer: Terminal_Producer = {.Terminal_Session, 7, 3}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 3,
+    }
 
     termgrid_test_write_fragmented(
         t, &interpreter, []string{"\e]4;1;rgb:1/2/3\a"}, producer)
@@ -605,8 +617,14 @@ termgrid_test_expect_command_block :: proc(
     testing.expect(t, block.present == {
         .Prompt, .Command, .Execution, .Finished,
     })
-    testing.expect_value(t, block.prompt, Terminal_Semantic_Position{1, 0})
-    testing.expect_value(t, block.command, Terminal_Semantic_Position{1, 2})
+    testing.expect_value(t, block.prompt, {
+        logical_line_id = 1,
+        grapheme_offset = 0,
+    })
+    testing.expect_value(t, block.command, {
+        logical_line_id = 1,
+        grapheme_offset = 2,
+    })
     testing.expect_value(t, block.execution.logical_line_id,
         Terminal_Logical_Line_Id(2))
     testing.expect_value(t, block.finished.logical_line_id,
@@ -651,7 +669,11 @@ termgrid_test_expect_unsafe_hyperlinks_rejected :: proc(
 termgrid_test_expect_synchronized_transaction :: proc(
     t: ^testing.T, interpreter: ^Interpreter,
     synchronized: ^Synchronized_Output_State, grid: ^termgrid.Grid) {
-    producer: Terminal_Producer = {.Terminal_Session, 4, 7}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 4,
+        generation = 7,
+    }
     testing.expect(t, interpreter_write(
         interpreter, "old\e[?2026hnew\e[?2026h", producer))
     testing.expect(t, synchronized.active)
@@ -669,8 +691,16 @@ termgrid_test_expect_synchronized_transaction :: proc(
 termgrid_test_expect_synchronized_boundaries :: proc(
     t: ^testing.T, interpreter: ^Interpreter,
     synchronized: ^Synchronized_Output_State) {
-    first: Terminal_Producer = {.Terminal_Session, 1, 1}
-    second: Terminal_Producer = {.Terminal_Session, 2, 1}
+    first: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 1,
+        generation = 1,
+    }
+    second: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 2,
+        generation = 1,
+    }
     testing.expect(t, interpreter_write(interpreter, "\e[?2026h\e[5n", first))
     response, present := interpreter_peek_response(interpreter)
     testing.expect(t, present)
@@ -877,7 +907,11 @@ termgrid_test_interpreter_queues_osc_clipboard_writes :: proc(t: ^testing.T) {
     interpreter: Interpreter
     retained: Terminal_Title_State
     queue: Clipboard_Action_Queue
-    producer: Terminal_Producer = {.Terminal_Session, 17, 3}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 17,
+        generation = 3,
+    }
     testing.expect(t, CLIPBOARD_ACTION_QUEUE_INIT(&queue, context.allocator))
     defer CLIPBOARD_ACTION_QUEUE_DESTROY(&queue)
     testing.expect(t, termgrid.grid_init(&grid, 8, 2, allocator = context.allocator))
@@ -1071,12 +1105,10 @@ termgrid_test_interpreter_rejects_invalid_shell_integration :: proc(t: ^testing.
     testing.expect(t, interpreter_init(&interpreter, &grid, {
         shell_integration = &shell,
     }))
-    testing.expect(t, interpreter_write(
-        &interpreter, "\e]7;file:///tmp/good\a"))
-    testing.expect(t, interpreter_write(
-        &interpreter, "\e]7;https://example.com/unsafe\a"))
-    testing.expect(t, interpreter_write(
-        &interpreter, "\e]133;D;-1\a\e]133;E\a"))
+    testing.expect(t, interpreter_write(&interpreter, "\e]7;file:///tmp/good\a"))
+    testing.expect(t,
+        interpreter_write(&interpreter, "\e]7;https://example.com/unsafe\a"))
+    testing.expect(t, interpreter_write(&interpreter, "\e]133;D;-1\a\e]133;E\a"))
 
     testing.expect_value(t,
         string(shell.observed_cwd_uri[:shell.observed_cwd_uri_byte_count]),
@@ -1142,9 +1174,11 @@ termgrid_test_osc_clipboard_queue_is_bounded :: proc(t: ^testing.T) {
         }))
 
     for index in 0..<CLIPBOARD_ACTION_CAPACITY {
-        testing.expect(t, interpreter_write(
-            &interpreter, "\e]52;c;QQ==\a",
-            Terminal_Producer{.Julia_Evaluation, u64(index + 1), 1}))
+        testing.expect(t, interpreter_write(&interpreter, "\e]52;c;QQ==\a", {
+            kind = .Julia_Evaluation,
+            id = u64(index + 1),
+            generation = 1,
+        }))
     }
     testing.expect(t, interpreter_write(&interpreter, "\e]52;c;Qg==\a"))
     testing.expect_value(t, queue.count, CLIPBOARD_ACTION_CAPACITY)
@@ -1664,7 +1698,11 @@ termgrid_test_interpreter_tracks_modify_other_keys :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 7, 9}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 9,
+    }
 
     testing.expect(t, interpreter_write(&interpreter, "\e[>4;1m"))
     testing.expect_value(t, interpreter_modify_other_keys_level(&interpreter), u8(1))
@@ -1768,7 +1806,11 @@ termgrid_test_interpreter_negotiates_kitty_keyboard :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 3, 5}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 3,
+        generation = 5,
+    }
 
     testing.expect(t, interpreter_write(&interpreter, "\e[=31u"))
     testing.expect_value(t, interpreter_kitty_keyboard_flags(&interpreter), u8(31))
@@ -1819,7 +1861,11 @@ termgrid_test_interpreter_queues_kitty_detection_responses :: proc(t: ^testing.T
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 8, 13}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 8,
+        generation = 13,
+    }
 
     testing.expect(t, interpreter_write(&interpreter, "\e[?u\e[c", producer))
     first, present := interpreter_peek_response(&interpreter)
@@ -2091,7 +2137,11 @@ termgrid_test_interpreter_captures_query_responses :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 11, 17}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 11,
+        generation = 17,
+    }
     fixtures := [?]Terminal_Query_Fixture{
         {
             request = "\e[c",
@@ -2170,7 +2220,11 @@ termgrid_test_interpreter_captures_mode_query_responses :: proc(t: ^testing.T) {
         return
     }
     defer termgrid.grid_destroy(&grid)
-    producer: Terminal_Producer = {.Terminal_Session, 11, 17}
+    producer: Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 11,
+        generation = 17,
+    }
     testing.expect(t, interpreter_write(&interpreter, "\e[>4;2m\e[=3u"))
     fixtures := [?]Terminal_Query_Fixture{
         {

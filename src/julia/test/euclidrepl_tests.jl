@@ -1069,7 +1069,7 @@ end
         context_module, runtime, TEST_STATE_PTR)
 
     @test isdefined(context_module, :show!)
-    @test isnothing(getfield(context_module, :show!)(51))
+    @test isnothing(Core.eval(context_module, :(show!(51))))
     @test runtime.session.active_job.payload.visible
 end
 
@@ -1086,11 +1086,11 @@ end
     @test isdefined(context_module, :play_recording!)
     @test isdefined(context_module, :recording_status)
     @test isdefined(context_module, :wait!)
-    getfield(context_module, :start_recording!)()
-    @test isnothing(getfield(context_module, :wait!)(0.25f0))
-    getfield(context_module, :end_recording!)()
-    getfield(context_module, :save_recording!)("Helper Take")
-    @test getfield(context_module, :recording_status)().save_admitted
+    Core.eval(context_module, :(start_recording!()))
+    @test isnothing(Core.eval(context_module, :(wait!(0.25f0))))
+    Core.eval(context_module, :(end_recording!()))
+    Core.eval(context_module, :(save_recording!("Helper Take")))
+    @test Core.eval(context_module, :(recording_status())).save_admitted
     EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
 end
 

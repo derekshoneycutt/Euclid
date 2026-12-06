@@ -371,9 +371,12 @@ tree_layout_enter_frame :: proc(
     }
     frame^.next_child = item^.first_child
     frame^.child_y = frame^.content_y + ctx.geometry.row_height + actions.height
-    frame^.reveal = tree_reveal_intersection(
-        {0, frame^.child_y, ctx.geometry.panel.width, branch^.height},
-        frame^.reveal)
+    frame^.reveal = tree_reveal_intersection({
+        x = 0,
+        y = frame^.child_y,
+        width = ctx.geometry.panel.width,
+        height = branch^.height,
+    }, frame^.reveal)
     frame^.expanded = branch^.expanded
     frame^.entered = true
     return stack_count, true

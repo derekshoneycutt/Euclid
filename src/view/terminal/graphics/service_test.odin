@@ -542,7 +542,11 @@ service_test_cancel_producer_preserves_resident :: proc(t: ^testing.T) {
     defer service_test_destroy(&store, &parser, &pool)
     resident := service_test_publish_resident(t, &store)
 
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 7, 3}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 3,
+    }
     operation := &service.operations[0]
     operation^ = service_test_prepare_sixel_operation(
         t, &service, &store, "@")
@@ -575,8 +579,16 @@ service_test_cancel_producer_filters_parser_queue :: proc(t: ^testing.T) {
     pool: taskpool.Task_Pool
     service_test_init(t, &store, &parser, &service, &pool)
     defer service_test_destroy(&store, &parser, &pool)
-    cancelled: termmodel.Terminal_Producer = {.Terminal_Session, 7, 3}
-    retained: termmodel.Terminal_Producer = {.Terminal_Session, 8, 1}
+    cancelled: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 3,
+    }
+    retained: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 8,
+        generation = 1,
+    }
     first := service_test_prepare_animated_operation(t, &service, &store)
     second := service_test_prepare_sixel_operation(t, &service, &store, "A")
     first.decode.producer = cancelled
@@ -610,8 +622,16 @@ service_test_cancel_producer_filters_retry_operations :: proc(t: ^testing.T) {
     pool: taskpool.Task_Pool
     service_test_init(t, &store, &parser, &service, &pool)
     defer service_test_destroy(&store, &parser, &pool)
-    cancelled: termmodel.Terminal_Producer = {.Terminal_Session, 7, 3}
-    retained: termmodel.Terminal_Producer = {.Terminal_Session, 8, 1}
+    cancelled: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 3,
+    }
+    retained: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 8,
+        generation = 1,
+    }
     service.operations[0] = service_test_prepare_sixel_operation(
         t, &service, &store, "@")
     service.operations[1] = service_test_prepare_sixel_operation(

@@ -33,7 +33,7 @@ world_render_test_transform :: proc(
 world_render_snapshots_dense_transforms_for_interpolation :: proc(t: ^testing.T) {
     world := new(shapemodel.Shape_World, context.allocator)
     defer free(world, context.allocator)
-    point, status := world_create_point(world, {2, 0, 0}, Shape_Style{})
+    point, status := world_create_point(world, {2, 0, 0}, {})
     testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
     world_render_test_show(world, point.entity)
     shape_world_update_previous_values(world)
@@ -96,7 +96,7 @@ world_render_builds_direct_line_and_arc_items :: proc(t: ^testing.T) {
     world := new(shapemodel.Shape_World, context.allocator)
     defer free(world, context.allocator)
     line, line_status := world_create_line(
-        world, {0, 0, 0}, {2, 0, 0}, Shape_Style{})
+        world, {0, 0, 0}, {2, 0, 0}, {})
     arc, arc_status := world_create_arc(world, {
         center = {4, 0, 0},
         radius = 2,
@@ -117,9 +117,9 @@ world_render_builds_direct_line_and_arc_items :: proc(t: ^testing.T) {
     for item in world.draw_cache.items[:world.draw_cache.item_count] {
         #partial switch typed in item {
         case Shapes_Line_Draw:
-            line_found = typed.point1 == Vector3{} && typed.point2 == Vector3{2, 0, 0}
+            line_found = typed.point1 == {} && typed.point2 == {2, 0, 0}
         case Shapes_Circle_Draw:
-            arc_found = typed.center == Vector3{4, 0, 0}
+            arc_found = typed.center == {4, 0, 0}
         case:
         }
     }
@@ -175,7 +175,7 @@ world_render_builds_trochoid_curve_packet :: proc(t: ^testing.T) {
         parameter_start = 0,
         parameter_finish = 6.28,
         draw_parameter = 3.14,
-        style = Shape_Style{},
+        style = {},
     })
     testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
     world_render_test_show(world, trochoid.shape)
@@ -204,8 +204,26 @@ world_render_curve_publication_is_transactional :: proc(t: ^testing.T) {
     world := new(shapemodel.Shape_World, context.allocator)
     defer free(world, context.allocator)
     results := [?]curve.Curve_Explication_Result{
-        {1, .Complete, .Open}, {2, .Invalid_Input, .Open},
-        {2, .Complete, .Closed}, {2, .Capacity_Limited, .Open},
+        {
+            vertex_count = 1,
+            status = .Complete,
+            topology = .Open,
+        },
+        {
+            vertex_count = 2,
+            status = .Invalid_Input,
+            topology = .Open,
+        },
+        {
+            vertex_count = 2,
+            status = .Complete,
+            topology = .Closed,
+        },
+        {
+            vertex_count = 2,
+            status = .Capacity_Limited,
+            topology = .Open,
+        },
     }
     full_cases := [?]bool{false, true}
     for result in results {
@@ -289,20 +307,20 @@ world_render_builds_filled_arc_pen_and_compass_items :: proc(t: ^testing.T) {
         radius = 1,
         start_theta = 0,
         sweep_theta = 1,
-        style = Shape_Style{},
+        style = {},
     })
     pen, pen_status := world_create_pen(world, {
         joint1 = {2, 0, 0},
         joint2 = {3, 0, 0},
         length = 1,
-        style = Shape_Style{},
+        style = {},
     })
     compass, compass_status := world_create_compass(world, {
         joint1 = {4, 0, 0},
         pivot = {5, 0, 0},
         joint2 = {6, 0, 0},
         limb_length = 1,
-        style = Shape_Style{},
+        style = {},
     })
     testing.expect_value(t, filled_status, shapemodel.Shape_World_Status.Ok)
     testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
@@ -316,13 +334,13 @@ world_render_builds_filled_arc_pen_and_compass_items :: proc(t: ^testing.T) {
     testing.expect_value(t, world.draw_cache.item_count, 3)
     testing.expect(t, world.draw_cache.draw_pen)
     testing.expect(t, world.draw_cache.draw_compass)
-    testing.expect_value(t, world.draw_cache.pen.joint1, Vector3{2, 0, 0})
-    testing.expect_value(t, world.draw_cache.compass.pivot, Vector3{5, 0, 0})
+    testing.expect_value(t, world.draw_cache.pen.joint1, {2, 0, 0})
+    testing.expect_value(t, world.draw_cache.compass.pivot, {5, 0, 0})
     filled_found := false
     for item in world.draw_cache.items[:world.draw_cache.item_count] {
         #partial switch typed in item {
         case Shapes_Filled_Circle_Draw:
-            filled_found = typed.center == Vector3{}
+            filled_found = typed.center == {}
         case:
         }
     }
@@ -420,8 +438,8 @@ world_render_resolves_unicode_label_source_metadata :: proc(t: ^testing.T) {
 world_render_sorts_nonflat_items_by_visual_depth :: proc(t: ^testing.T) {
     world := new(shapemodel.Shape_World, context.allocator)
     defer free(world, context.allocator)
-    lower, _ := world_create_point(world, {0, 0, 2}, Shape_Style{})
-    higher, _ := world_create_point(world, {4, 0, 1}, Shape_Style{})
+    lower, _ := world_create_point(world, {0, 0, 2}, {})
+    higher, _ := world_create_point(world, {4, 0, 1}, {})
     world_render_test_show(world, lower.entity)
     world_render_test_show(world, higher.entity)
 
@@ -441,13 +459,12 @@ world_render_sorts_nonflat_items_by_visual_depth :: proc(t: ^testing.T) {
 world_render_sort_uses_view_forward_for_spatial_items :: proc(t: ^testing.T) {
     world := new(shapemodel.Shape_World, context.allocator)
     defer free(world, context.allocator)
-    first, _ := world_create_point(world, {1.8, 0, 1}, Shape_Style{})
-    second, _ := world_create_point(world, {0, 0, 0}, Shape_Style{})
+    first, _ := world_create_point(world, {1.8, 0, 1}, {})
+    second, _ := world_create_point(world, {0, 0, 0}, {})
     world_render_test_show(world, first.entity)
     world_render_test_show(world, second.entity)
 
-    build_shape_world_draw_cache(
-        world, 1, Vector3{-0.57735027, -0.57735027, 0.57735027})
+    build_shape_world_draw_cache(world, 1, {-0.57735027, -0.57735027, 0.57735027})
     item := world.draw_cache.items[0]
     #partial switch typed in item {
     case Shapes_Point_Draw:
@@ -456,7 +473,7 @@ world_render_sort_uses_view_forward_for_spatial_items :: proc(t: ^testing.T) {
         testing.expect(t, false, "expected isometric spatial ordering")
     }
 
-    build_shape_world_draw_cache(world, 1, Vector3{0, 0, 1})
+    build_shape_world_draw_cache(world, 1, {0, 0, 1})
     item = world.draw_cache.items[0]
     #partial switch typed in item {
     case Shapes_Point_Draw:
@@ -471,11 +488,11 @@ world_render_sort_uses_view_forward_for_spatial_items :: proc(t: ^testing.T) {
 world_render_sort_preserves_authored_flat_order :: proc(t: ^testing.T) {
     flat_world := new(shapemodel.Shape_World, context.allocator)
     defer free(flat_world, context.allocator)
-    flat_first, _ := world_create_point(flat_world, {0.8, 0.8, 0}, Shape_Style{})
-    flat_second, _ := world_create_point(flat_world, {0.1, 0.1, 0}, Shape_Style{})
+    flat_first, _ := world_create_point(flat_world, {0.8, 0.8, 0}, {})
+    flat_second, _ := world_create_point(flat_world, {0.1, 0.1, 0}, {})
     world_render_test_show(flat_world, flat_first.entity)
     world_render_test_show(flat_world, flat_second.entity)
-    build_shape_world_draw_cache(flat_world, 1, Vector3{0, 0, 1})
+    build_shape_world_draw_cache(flat_world, 1, {0, 0, 1})
     item := flat_world.draw_cache.items[0]
     #partial switch typed in item {
     case Shapes_Point_Draw:
@@ -796,7 +813,7 @@ world_render_parabola_guide_contains_analytic_nib :: proc(t: ^testing.T) {
         parameter_start = -1.6,
         parameter_finish = 1.6,
         parameter = 1.2,
-        style = Shape_Style{},
+        style = {},
     })
     testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
     world_render_test_show(world, tool)

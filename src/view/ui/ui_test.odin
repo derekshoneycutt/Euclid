@@ -33,7 +33,10 @@ import native "../native"
 // make_baseline_layout_state builds only the default landscape layout component.
 make_baseline_layout_state :: proc() -> viewmodel.Ui_Layout_State {
     return {
-        window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+        window = {
+            width = viewmodel.WINDOW_WIDTH,
+            height = viewmodel.WINDOW_HEIGHT,
+        },
         vertical_split_x = worldmodel.VIEW_WIDTH,
         horizontal_split_y = worldmodel.VIEW_HEIGHT,
         ui_regions = uiregions.compute_ui_regions(
@@ -106,17 +109,40 @@ ui_shadow_geometry_uses_logical_pixels_at_multiple_scales :: proc(t: ^testing.T)
     encoder: native.Draw_Encoder
     physical_extents: [2][2]u32 = {{100, 100}, {200, 200}}
     expected_scissors: [2]native.Draw_Scissor = {
-        {1, 2, 11, 12}, {2, 4, 22, 24},
+        {
+            x = 1,
+            y = 2,
+            width = 11,
+            height = 12,
+        },
+        {
+            x = 2,
+            y = 4,
+            width = 22,
+            height = 24,
+        },
     }
     logical_positions: [native.DRAW_SHADOW_VERTEX_COUNT]geometry.Vector2
     for physical_extent, scale_index in physical_extents {
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {100, 100}, physical_extent))
-        testing.expect(t, native.draw_encoder_push_scissor(
-            &encoder, {1.25, 2.25, 10.5, 11.5}))
-        testing.expect(t, uiwidgets.surface_shadow_draw(
-            &encoder, {10.25, 20.5, 30.5, 18.25}, .Low))
+        testing.expect(t, native.draw_encoder_begin(&encoder, {
+            vertices = vertices[:],
+            indices = indices[:],
+            batches = batches[:],
+            commands = commands[:],
+            custom = nil,
+        }, {100, 100}, physical_extent))
+        testing.expect(t, native.draw_encoder_push_scissor(&encoder, {
+            x = 1.25,
+            y = 2.25,
+            width = 10.5,
+            height = 11.5,
+        }))
+        testing.expect(t, uiwidgets.surface_shadow_draw(&encoder, {
+            x = 10.25,
+            y = 20.5,
+            width = 30.5,
+            height = 18.25,
+        }, .Low))
         testing.expect_value(t, encoder.vertex_count, native.DRAW_SHADOW_VERTEX_COUNT)
         testing.expect_value(t, encoder.index_count, native.DRAW_SHADOW_INDEX_COUNT)
         testing.expect_value(t, batches[0].scissor, expected_scissors[scale_index])
@@ -147,28 +173,38 @@ ui_test_docked_shadow_mode :: proc(
     layout.ui_regions = uiregions.compute_ui_regions(
         mode, f32(layout.window.width), f32(layout.window.height), 640, 360)
     state^.ui_runtime.layout = layout
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {f32(layout.window.width), f32(layout.window.height)},
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {f32(layout.window.width), f32(layout.window.height)},
         {u32(layout.window.width), u32(layout.window.height)}))
     draw_encoded_panel_geometry(state, &encoder, &controls)
     regions := layout.ui_regions
+    ui_test_assert_docked_shadows(t, vertices[:encoder.vertex_count],
+        regions.text_rect, regions.accordion_rect,
+        mode == .Landscape && state^.julia_interface != nil)
+    testing.expect_value(t, encoder.scissor_count, 1)
+}
+
+// Verify docked shadow ownership and count for one resolved layout.
+ui_test_assert_docked_shadows :: proc(
+    t: ^testing.T, vertices: []native.Draw_Vertex,
+    text_rect: geometry.Rectangle,
+    accordion_rect: geometry.Rectangle, separate_surface_visible: bool) {
     shadow_count := 20
-    separate_surface_visible := mode == .Landscape &&
-        state^.julia_interface != nil
     if separate_surface_visible {
         shadow_count = 40
-        testing.expect(t, ui_test_shadow_origin_present(
-            vertices[:encoder.vertex_count], regions.text_rect))
+        testing.expect(t, ui_test_shadow_origin_present(vertices, text_rect))
     } else {
-        testing.expect(t, !ui_test_shadow_origin_present(
-            vertices[:encoder.vertex_count], regions.text_rect))
+        testing.expect(t, !ui_test_shadow_origin_present(vertices, text_rect))
     }
     testing.expect_value(t,
-        ui_test_shadow_vertex_count(vertices[:encoder.vertex_count]), shadow_count)
+        ui_test_shadow_vertex_count(vertices), shadow_count)
     testing.expect(t, ui_test_shadow_origin_present(
-        vertices[:encoder.vertex_count], regions.accordion_rect))
-    testing.expect_value(t, encoder.scissor_count, 1)
+        vertices, accordion_rect))
 }
 
 // Verify landscape adds one View shadow and both layouts elevate the accordion once.
@@ -255,7 +291,12 @@ ui_regions_compact_extent_remains_non_negative :: proc(t: ^testing.T) {
 // Verify a full-capacity dust value remains inside the settings panel inset.
 @(test)
 settings_dust_value_is_right_aligned_inside_panel :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {100, 0, 180, 240}
+    panel: geometry.Rectangle = {
+        x = 100,
+        y = 0,
+        width = 180,
+        height = 240,
+    }
     text_width: f32 = 40
     x := uisettings.settings_right_aligned_x(geometry.Rectangle(panel), text_width)
 
@@ -339,7 +380,12 @@ gif_control_value_labels_are_human_readable :: proc(t: ^testing.T) {
 // Verify GIF timing segments remain inside the minimum panel width.
 @(test)
 gif_timing_segments_fit_compact_panel :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 240, 300}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 240,
+        height = 300,
+    }
     animation, recorded := uigif.gif_timing_button_rects(panel, 100)
     testing.expect(t, animation.width > 0)
     testing.expect_value(t, animation.width, recorded.width)
@@ -351,8 +397,18 @@ gif_timing_segments_fit_compact_panel :: proc(t: ^testing.T) {
 // Verify GIF controls and the saved-path field fit each supported text size.
 @(test)
 gif_controls_fit_supported_text_sizes :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 240, 480}
-    stack: geometry.Rectangle = {18, 28, 224, 472}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 240,
+        height = 480,
+    }
+    stack: geometry.Rectangle = {
+        x = 18,
+        y = 28,
+        width = 224,
+        height = 472,
+    }
     text_percents: [4]int = {100, 125, 150, 175}
     for text_percent in text_percents {
         rows := uigif.gif_view_layout_rows(stack, text_percent)
@@ -379,28 +435,29 @@ gif_controls_fit_supported_text_sizes :: proc(t: ^testing.T) {
 gif_control_size_preserves_text_layout_baseline :: proc(t: ^testing.T) {
     text_percent := 175
     text_scale := theme.ui_text_scale_factor(text_percent)
-    text_segment := max(
-        theme.SETTINGS_GIF_SLIDER_ROW_GAP * text_scale,
+    text_segment := max(theme.SETTINGS_GIF_SLIDER_ROW_GAP * text_scale,
         uiwidgets.slider_track_top_offset(text_percent) +
-            theme.SETTINGS_TRACK_HEIGHT +
-            theme.SETTINGS_TRACK_HIT_PAD_Y * 2 +
+            theme.SETTINGS_TRACK_HEIGHT + theme.SETTINGS_TRACK_HIT_PAD_Y * 2 +
             theme.ui_scaled_metric(4, text_percent))
-    testing.expect_value(t,
-        uigif.gif_slider_row_segment_size(text_percent, 100),
+    testing.expect_value(t, uigif.gif_slider_row_segment_size(text_percent, 100),
         text_segment)
 
     control_scale := theme.ui_control_size_scale(200)
-    control_segment := max(
-        theme.SETTINGS_GIF_SLIDER_ROW_GAP * control_scale,
+    control_segment := max(theme.SETTINGS_GIF_SLIDER_ROW_GAP * control_scale,
         uiwidgets.slider_track_top_offset(text_percent, 200) +
-            (theme.SETTINGS_TRACK_HEIGHT +
-                theme.SETTINGS_TRACK_HIT_PAD_Y * 2) * control_scale +
+            (theme.SETTINGS_TRACK_HEIGHT + theme.SETTINGS_TRACK_HIT_PAD_Y * 2) *
+                control_scale +
             4 * control_scale)
     testing.expect_value(t,
         uigif.gif_slider_row_segment_size(text_percent, 200),
         max(text_segment, control_segment))
 
-    panel: geometry.Rectangle = {10, 20, 240, 480}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 240,
+        height = 480,
+    }
     field := uigif.gif_path_input_rect_for_panel(panel, text_percent, 100)
     testing.expect_value(t, field.x,
         panel.x + theme.SETTINGS_PANEL_INSET +
@@ -452,7 +509,10 @@ settings_statistic_messages_preserve_rendered_counts :: proc(t: ^testing.T) {
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     for statistic in statistics {
         label := viewmessages.shell_format(state, statistic.id,
-            []contentdata.Content_Format_Argument{{"count", i64(12)}}, storage[:])
+            []contentdata.Content_Format_Argument{{
+                name = "count",
+                value = i64(12),
+            }}, storage[:])
         testing.expect_value(t, label, statistic.expected)
     }
 }
@@ -578,9 +638,13 @@ ui_regions_portrait_is_full_width_and_compact_safe :: proc(t: ^testing.T) {
 // Verify separate control groups follow the world's bottom-left and bottom-right edges.
 @(test)
 animation_controls_follow_world_splitters :: proc(t: ^testing.T) {
-    world: geometry.Rectangle = {0, 0, 640, 480}
-    slots := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(world), false)
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
+    slots := uianimation.animation_control_layout_slots(world, false)
     testing.expect_value(t, slots.panel.x, theme.ANIMATION_CONTROL_EDGE_INSET)
     testing.expect_value(t, slots.panel.y + slots.panel.height,
         world.height - theme.ANIMATION_CONTROL_EDGE_INSET)
@@ -588,20 +652,28 @@ animation_controls_follow_world_splitters :: proc(t: ^testing.T) {
     testing.expect_value(t, slots.pause.x - slots.refresh.x,
         theme.ANIMATION_CONTROL_BUTTON_SIZE + theme.ANIMATION_CONTROL_BUTTON_GAP)
 
-    resized := uianimation.animation_control_layout_slots({0, 0, 480, 320}, false)
+    resized := uianimation.animation_control_layout_slots({
+        x = 0,
+        y = 0,
+        width = 480,
+        height = 320,
+    }, false)
     testing.expect_value(t, resized.panel.x, slots.panel.x)
     testing.expect_value(t, resized.panel.y - slots.panel.y, f32(-160))
 
-    favorite_slots := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(world), true)
+    favorite_slots := uianimation.animation_control_layout_slots(world, true)
     testing.expect_value(t, favorite_slots.panel, slots.panel)
-    testing.expect_value(t, favorite_slots.favorite_panel.x +
-        favorite_slots.favorite_panel.width,
+    testing.expect_value(t,
+        favorite_slots.favorite_panel.x + favorite_slots.favorite_panel.width,
         world.width - theme.ANIMATION_CONTROL_EDGE_INSET)
     testing.expect_value(t, favorite_slots.favorite_panel.y, slots.panel.y)
     testing.expect_value(t, favorite_slots.favorite_panel.height, slots.panel.height)
-    portrait := uianimation.animation_control_layout_slots(
-        {0, 0, 360, 640}, true)
+    portrait := uianimation.animation_control_layout_slots({
+        x = 0,
+        y = 0,
+        width = 360,
+        height = 640,
+    }, true)
     testing.expect_value(t, portrait.panel.y + portrait.panel.height,
         f32(640) - theme.ANIMATION_CONTROL_EDGE_INSET)
     testing.expect_value(t, portrait.favorite.x + portrait.favorite.width,
@@ -634,7 +706,12 @@ animation_controls_apply_existing_actions :: proc(t: ^testing.T) {
 // Verify drawing sound is a normal default-off Settings row and sole user gate.
 @(test)
 settings_drawing_sound_row_is_unconditional_and_user_owned :: proc(t: ^testing.T) {
-    rows := uisettings.settings_view_layout_rows({0, 0, 320, 480})
+    rows := uisettings.settings_view_layout_rows({
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 480,
+    })
     testing.expect(t, rows.fps_y >= rows.stats_y + 6 * theme.SETTINGS_STATS_ROW_GAP)
     testing.expect(t, rows.sound_y > rows.limit_y)
     testing.expect(t, rows.simd_y > rows.sound_y)
@@ -656,7 +733,10 @@ settings_drawing_sound_row_is_unconditional_and_user_owned :: proc(t: ^testing.T
 ui_focus_terminal_entry_and_window_activation :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+            window = {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            },
             ui_regions = uiregions.compute_ui_regions(.Landscape,
                 viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT,
                 worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT),
@@ -708,20 +788,24 @@ ui_focus_press_targets_and_terminal_exit :: proc(t: ^testing.T) {
     tree := runtime.layout.ui_regions.accordion_rect
     moved := ui_reconcile_focus(&runtime, {
         window_focused = true,
-        mouse_position = {tree.x + 1, tree.y + 1},
+        mouse_position = {
+            x = tree.x + 1,
+            y = tree.y + 1,
+        },
         mouse_pressed = {.Left},
     }, true)
-    testing.expect_value(t, moved.logical_focus.kind,
-        viewmodel.Ui_Focus_Kind.Accordion)
-    testing.expect_value(t, moved.effective_focus.kind,
-        viewmodel.Ui_Focus_Kind.Accordion)
+    testing.expect_value(t, moved.logical_focus.kind, viewmodel.Ui_Focus_Kind.Accordion)
+    testing.expect_value(t, moved.effective_focus.kind, viewmodel.Ui_Focus_Kind.Accordion)
     testing.expect(t, !moved.terminal_focused)
     testing.expect(t, moved.terminal_focus_changed)
 
     terminal := runtime.layout.ui_regions.terminal_rect
     restored := ui_reconcile_focus(&runtime, {
         window_focused = true,
-        mouse_position = {terminal.x + 1, terminal.y + 1},
+        mouse_position = {
+            x = terminal.x + 1,
+            y = terminal.y + 1,
+        },
         mouse_pressed = {.Left},
     }, true)
     testing.expect_value(t, restored.logical_focus.kind,
@@ -731,8 +815,7 @@ ui_focus_press_targets_and_terminal_exit :: proc(t: ^testing.T) {
     exited := ui_reconcile_focus(&runtime, {
         window_focused = true,
     }, false)
-    testing.expect_value(t, exited.logical_focus.kind,
-        viewmodel.Ui_Focus_Kind.None)
+    testing.expect_value(t, exited.logical_focus.kind, viewmodel.Ui_Focus_Kind.None)
     testing.expect(t, !exited.terminal_focused)
     testing.expect(t, exited.terminal_focus_changed)
 }
@@ -754,7 +837,10 @@ ui_focus_routes_visible_gif_path_input :: proc(t: ^testing.T) {
     field := uigif.gif_path_input_rect(&runtime)
     routed := ui_reconcile_focus(&runtime, {
         window_focused = true,
-        mouse_position = {field.x + 1, field.y + 1},
+        mouse_position = {
+            x = field.x + 1,
+            y = field.y + 1,
+        },
         mouse_pressed = {.Left},
     }, true, capture_view)
     testing.expect_value(t, routed.logical_focus.kind,
@@ -782,7 +868,10 @@ ui_router_declares_static_target_priority :: proc(t: ^testing.T) {
     }
     splitter := ui_route_interaction_frame(&runtime, {
         frame = {
-            mouse_position = {worldmodel.VIEW_WIDTH, 20},
+            mouse_position = {
+                x = worldmodel.VIEW_WIDTH,
+                y = 20,
+            },
         },
         terminal_present = true,
     })
@@ -792,7 +881,10 @@ ui_router_declares_static_target_priority :: proc(t: ^testing.T) {
     terminal := runtime.layout.ui_regions.terminal_rect
     routed := ui_route_interaction_frame(&runtime, {
         frame = {
-            mouse_position = {terminal.x + 1, terminal.y + 1},
+            mouse_position = {
+                x = terminal.x + 1,
+                y = terminal.y + 1,
+            },
             mouse_wheel_delta = -1,
         },
         terminal_present = true,
@@ -821,8 +913,12 @@ ui_note_footer_routes_pointer_and_retains_release :: proc(t: ^testing.T) {
     scales: [2]int = {100, 200}
     for width in widths {
         for scale in scales {
-            layout := uipresentation.presentation_note_edit_layout(
-                {20, 40, width, 520}, 0.5, scale)
+            layout := uipresentation.presentation_note_edit_layout({
+                x = 20,
+                y = 40,
+                width = width,
+                height = 520,
+            }, 0.5, scale)
             note := &runtime.library.collection_note
             note^.editor_rect = layout.editor_panel
             note^.editor_clip_rect = layout.editor_clip
@@ -844,7 +940,10 @@ ui_test_note_footer_release :: proc(
     t: ^testing.T, runtime: ^viewmodel.Euclid_Ui_Runtime_State,
     kind: viewmodel.Ui_Press_Owner_Kind, id: int, rect: geometry.Rectangle) {
     frame: input.Input_Frame = {
-        mouse_position = {rect.x+rect.width-1, rect.y+rect.height*0.5},
+        mouse_position = {
+            x = rect.x+rect.width-1,
+            y = rect.y+rect.height*0.5,
+        },
         mouse_released = {.Left},
     }
     target := ui_note_hover_target(runtime, uiwidgets.input_frame_mouse_position(frame))
@@ -878,11 +977,13 @@ ui_router_declares_animation_control_targets :: proc(t: ^testing.T) {
         },
     }
     controls := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(runtime.layout.ui_regions.world_rect), false)
+        runtime.layout.ui_regions.world_rect, false)
     animation := ui_route_interaction_frame(&runtime, {
         frame = {
             mouse_position = {
-                controls.pause.x + 1, controls.pause.y + 1},
+                x = controls.pause.x + 1,
+                y = controls.pause.y + 1,
+            },
         },
     })
     testing.expect_value(t, animation.hover.kind,
@@ -892,11 +993,13 @@ ui_router_declares_animation_control_targets :: proc(t: ^testing.T) {
         viewmodel.Ui_Focus_Kind.None)
 
     favorites := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(runtime.layout.ui_regions.world_rect), true)
+        runtime.layout.ui_regions.world_rect, true)
     favorite := ui_route_interaction_frame(&runtime, {
         frame = {
             mouse_position = {
-                favorites.favorite.x + 1, favorites.favorite.y + 1},
+                x = favorites.favorite.x + 1,
+                y = favorites.favorite.y + 1,
+            },
         },
         animation_controls = {
             favorite = true,
@@ -934,7 +1037,10 @@ ui_router_claims_exercise_header_input_before_terminal :: proc(t: ^testing.T) {
     world := geometry.Rectangle(runtime.layout.ui_regions.world_rect)
     layout := uianimation.exercise_header_layout(world, source, false)
     frame: input.Input_Frame = {
-        mouse_position = {layout.slots.text.x+1, layout.slots.text.y+1},
+        mouse_position = {
+            x = layout.slots.text.x+1,
+            y = layout.slots.text.y+1,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
         mouse_wheel_delta = -1,
@@ -983,7 +1089,10 @@ ui_router_claims_exercise_header_input_before_terminal :: proc(t: ^testing.T) {
 ui_router_retains_captured_target_through_release :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+            window = {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            },
             vertical_split_x = worldmodel.VIEW_WIDTH,
             horizontal_split_y = worldmodel.VIEW_HEIGHT,
             ui_regions = uiregions.compute_ui_regions(.Landscape,
@@ -997,7 +1106,10 @@ ui_router_retains_captured_target_through_release :: proc(t: ^testing.T) {
     terminal := runtime.layout.ui_regions.terminal_rect
     routed := ui_route_interaction_frame(&runtime, {
         frame = {
-            mouse_position = {terminal.x + 1, terminal.y + 1},
+            mouse_position = {
+                x = terminal.x + 1,
+                y = terminal.y + 1,
+            },
             mouse_released = {.Left},
             mouse_wheel_delta = -1,
         },
@@ -1008,8 +1120,7 @@ ui_router_retains_captured_target_through_release :: proc(t: ^testing.T) {
             id = uilibrary.UI_TREE_SCROLLBAR_ID,
         },
     })
-    testing.expect_value(t, routed.hover.focus.kind,
-        viewmodel.Ui_Focus_Kind.Terminal)
+    testing.expect_value(t, routed.hover.focus.kind, viewmodel.Ui_Focus_Kind.Terminal)
     testing.expect_value(t, routed.pointer_capture.focus.kind,
         viewmodel.Ui_Focus_Kind.Accordion)
     testing.expect_value(t, routed.pointer_target.focus.kind,
@@ -1025,7 +1136,10 @@ ui_router_retains_captured_target_through_release :: proc(t: ^testing.T) {
 ui_router_refines_terminal_scrollbar_target :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+            window = {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            },
             vertical_split_x = worldmodel.VIEW_WIDTH,
             horizontal_split_y = worldmodel.VIEW_HEIGHT,
             ui_regions = uiregions.compute_ui_regions(.Landscape,
@@ -1039,7 +1153,10 @@ ui_router_refines_terminal_scrollbar_target :: proc(t: ^testing.T) {
     terminal := runtime.layout.ui_regions.terminal_rect
     _ = ui_route_interaction_frame(&runtime, {
         frame = {
-            mouse_position = {terminal.x + 1, terminal.y + 1},
+            mouse_position = {
+                x = terminal.x + 1,
+                y = terminal.y + 1,
+            },
             mouse_wheel_delta = -1,
         },
         terminal_present = true,
@@ -1048,12 +1165,10 @@ ui_router_refines_terminal_scrollbar_target :: proc(t: ^testing.T) {
         &runtime.input.interaction_frame, true, true, true)
 
     routed := runtime.input.interaction_frame
-    testing.expect_value(t, routed.hover.kind,
-        viewmodel.Ui_Interaction_Target_Kind.Scrollbar)
-    testing.expect_value(t, routed.pointer_target.id,
-        uiterminal.UI_TERMINAL_SCROLLBAR_ID)
-    testing.expect_value(t, routed.wheel_target.id,
-        uiterminal.UI_TERMINAL_SCROLLBAR_ID)
+    testing.expect_value(t,
+        routed.hover.kind, viewmodel.Ui_Interaction_Target_Kind.Scrollbar)
+    testing.expect_value(t, routed.pointer_target.id, uiterminal.UI_TERMINAL_SCROLLBAR_ID)
+    testing.expect_value(t, routed.wheel_target.id, uiterminal.UI_TERMINAL_SCROLLBAR_ID)
     testing.expect(t, routed.terminal.pointer)
     testing.expect(t, routed.terminal.wheel)
 }
@@ -1062,7 +1177,10 @@ ui_router_refines_terminal_scrollbar_target :: proc(t: ^testing.T) {
 @(test)
 ui_accordion_input_frame_filters_independent_pointer_classes :: proc(t: ^testing.T) {
     frame: input.Input_Frame = {
-        mouse_position = {12, 18},
+        mouse_position = {
+            x = 12,
+            y = 18,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
         mouse_wheel_delta = -2,
@@ -1088,22 +1206,38 @@ checkbox_update_commits_without_drawing :: proc(t: ^testing.T) {
     owner: viewmodel.Ui_Press_Owner_State
     params: uiwidgets.Checkbox_Params = {
         id = 41,
-        rect = {10, 10, 20, 20},
+        rect = {
+            x = 10,
+            y = 10,
+            width = 20,
+            height = 20,
+        },
         checked = false,
         enabled = true,
         mouse = {
-            mouse_position = {15, 15},
+            mouse_position = {
+                x = 15,
+                y = 15,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         },
-        interaction_space_rect = {0, 0, 100, 100},
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        },
         interaction_enabled = true,
     }
     pressed := uiwidgets.update_checkbox(params, &owner)
     testing.expect(t, pressed.pressed && owner.active)
 
     params.mouse = {
-        mouse_position = {15, 15},
+        mouse_position = {
+            x = 15,
+            y = 15,
+        },
         mouse_released = {.Left},
     }
     released := uiwidgets.update_checkbox(params, &owner)
@@ -1116,7 +1250,12 @@ settings_test_pointer_toggle :: proc() -> uiwidgets.Checkbox_Result {
     pointer_owner: viewmodel.Ui_Press_Owner_State
     pointer_params: uiwidgets.Checkbox_Params = {
         id = 4001,
-        rect = {10, 10, 20, 20},
+        rect = {
+            x = 10,
+            y = 10,
+            width = 20,
+            height = 20,
+        },
         checked = false,
         enabled = true,
         mouse = {
@@ -1124,12 +1263,20 @@ settings_test_pointer_toggle :: proc() -> uiwidgets.Checkbox_Result {
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         },
-        interaction_space_rect = {0, 0, 100, 100},
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        },
         interaction_enabled = true,
     }
     _ = uiwidgets.update_checkbox(pointer_params, &pointer_owner)
     pointer_params.mouse = {
-        mouse_position = {15, 15},
+        mouse_position = {
+            x = 15,
+            y = 15,
+        },
         mouse_released = {.Left},
     }
     return uiwidgets.update_checkbox(pointer_params, &pointer_owner)
@@ -1149,10 +1296,20 @@ settings_test_semantic_toggle :: proc(t: ^testing.T) -> uiwidgets.Checkbox_Resul
     }))
     semantic_toggle := uiwidgets.update_checkbox({
         id = 4002,
-        rect = {10, 40, 20, 20},
+        rect = {
+            x = 10,
+            y = 40,
+            width = 20,
+            height = 20,
+        },
         checked = true,
         enabled = true,
-        interaction_space_rect = {0, 0, 100, 100},
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        },
         interaction_enabled = true,
         semantic_focus = semantic,
         semantic_domain = .Settings_Control,
@@ -1193,19 +1350,46 @@ checkbox_result_publishes_authoritative_geometry :: proc(t: ^testing.T) {
     owner: viewmodel.Ui_Press_Owner_State
     result := uiwidgets.update_checkbox({
         id = 42,
-        rect = {10, 20, 30, 18},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 30,
+            height = 18,
+        },
         checked = false,
         enabled = true,
-        interaction_space_rect = {0, 0, 100, 100},
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        },
         interaction_enabled = true,
-        semantic_clip = {5, 6, 70, 80},
+        semantic_clip = {
+            x = 5,
+            y = 6,
+            width = 70,
+            height = 80,
+        },
     }, &owner)
-    testing.expect_value(t, result.box_rect,
-        geometry.Rectangle{16, 20, 18, 18})
-    testing.expect_value(t, result.control_geometry.bounds,
-        geometry.Rectangle{10, 20, 30, 18})
-    testing.expect_value(t, result.control_geometry.clip_bounds,
-        geometry.Rectangle{5, 6, 70, 80})
+    testing.expect_value(t, result.box_rect, {
+        x = 16,
+        y = 20,
+        width = 18,
+        height = 18,
+    })
+    testing.expect_value(t, result.control_geometry.bounds, {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 18,
+    })
+    testing.expect_value(t, result.control_geometry.clip_bounds, {
+        x = 5,
+        y = 6,
+        width = 70,
+        height = 80,
+    })
 }
 
 // Verify button preparation converges semantic activation and publishes geometry.
@@ -1223,10 +1407,20 @@ text_button_converges_semantic_action_and_geometry :: proc(t: ^testing.T) {
     }))
     result := uiwidgets.update_text_button({
         id = 77,
-        rect = {10, 20, 80, 24},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 80,
+            height = 24,
+        },
         label = "Save",
         enabled = true,
-        interaction_space_rect = {0, 0, 200, 200},
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
         interaction_enabled = true,
         semantics = {
             publish = true,
@@ -1235,16 +1429,29 @@ text_button_converges_semantic_action_and_geometry :: proc(t: ^testing.T) {
             role = .Button,
             states = uiwidgets.button_semantic_states(true),
             region = .Accordion_Content,
-            clip_bounds = {0, 0, 100, 100},
+            clip_bounds = {
+                x = 0,
+                y = 0,
+                width = 100,
+                height = 100,
+            },
             label = "Save",
         },
     }, &owner)
     testing.expect(t, result.action.activated)
     testing.expect(t, .Semantic in result.action.sources)
-    testing.expect_value(t, result.control_geometry.bounds,
-        geometry.Rectangle{10, 20, 80, 24})
-    testing.expect_value(t, result.control_geometry.clip_bounds,
-        geometry.Rectangle{0, 0, 100, 100})
+    testing.expect_value(t, result.control_geometry.bounds, {
+        x = 10,
+        y = 20,
+        width = 80,
+        height = 24,
+    })
+    testing.expect_value(t, result.control_geometry.clip_bounds, {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 100,
+    })
 }
 
 // Verify disabled button semantics publish without admitting activation.
@@ -1262,10 +1469,20 @@ disabled_text_button_rejects_semantic_activation :: proc(t: ^testing.T) {
     }))
     result := uiwidgets.update_text_button({
         id = 78,
-        rect = {10, 20, 80, 24},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 80,
+            height = 24,
+        },
         label = "Saving",
         enabled = false,
-        interaction_space_rect = {0, 0, 200, 200},
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
         interaction_enabled = true,
         semantics = {
             publish = true,
@@ -1274,7 +1491,12 @@ disabled_text_button_rejects_semantic_activation :: proc(t: ^testing.T) {
             role = .Button,
             states = uiwidgets.button_semantic_states(false),
             region = .Accordion_Content,
-            clip_bounds = {0, 0, 100, 100},
+            clip_bounds = {
+                x = 0,
+                y = 0,
+                width = 100,
+                height = 100,
+            },
             label = "Saving",
         },
     }, &owner)
@@ -1302,7 +1524,12 @@ button_action_coalesces_duplicate_sources :: proc(t: ^testing.T) {
             role = .Button,
             states = uiwidgets.button_semantic_states(true),
         },
-        bounds = {10, 20, 80, 24},
+        bounds = {
+            x = 10,
+            y = 20,
+            width = 80,
+            height = 24,
+        },
         press_owner = &owner,
         press_kind = .Icon_Button,
         press_id = 79,
@@ -1317,7 +1544,9 @@ button_action_coalesces_duplicate_sources :: proc(t: ^testing.T) {
 @(test)
 splitter_geometry_uses_distinct_hit_and_visible_widths :: proc(t: ^testing.T) {
     window: viewmodel.Ui_Window_Metrics = {
-        viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT}
+        width = viewmodel.WINDOW_WIDTH,
+        height = viewmodel.WINDOW_HEIGHT,
+    }
     geometry_context := uisplitter.splitter_geometry_context(
         .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT, window)
     vertical := uisplitter.splitter_geometry(.Vertical, geometry_context)
@@ -1341,18 +1570,23 @@ splitter_geometry_uses_distinct_hit_and_visible_widths :: proc(t: ^testing.T) {
             horizontal_split_y = worldmodel.VIEW_HEIGHT,
         },
     }
-    prepared := uisplitter.splitter_preparation(
-        {
-            layout = &runtime.layout,
-            values = {worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT, {}},
-            control_size_percent = theme.CONTROL_SIZE_DEFAULT_PERCENT,
-        })
-    testing.expect_value(t, prepared.vertical.control_geometry.bounds,
-        geometry.Rectangle(vertical.hit_rect))
-    testing.expect_value(t, prepared.vertical.control_geometry.clip_bounds,
-        geometry.Rectangle{0, 0, viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT})
-    testing.expect_value(t, prepared.vertical.visible_rect,
-        vertical.visible_rect)
+    prepared := uisplitter.splitter_preparation({
+        layout = &runtime.layout,
+        values = {
+            vertical = worldmodel.VIEW_WIDTH,
+            horizontal = worldmodel.VIEW_HEIGHT,
+            sources = {},
+        },
+        control_size_percent = theme.CONTROL_SIZE_DEFAULT_PERCENT,
+    })
+    testing.expect_value(t, prepared.vertical.control_geometry.bounds, vertical.hit_rect)
+    testing.expect_value(t, prepared.vertical.control_geometry.clip_bounds, {
+        x = 0,
+        y = 0,
+        width = viewmodel.WINDOW_WIDTH,
+        height = viewmodel.WINDOW_HEIGHT,
+    })
+    testing.expect_value(t, prepared.vertical.visible_rect, vertical.visible_rect)
 }
 
 // Accordion geometry stays compatible at text-only scale and follows control size.
@@ -1379,14 +1613,10 @@ split_width_change_invalidates_dynview_panel_layout :: proc(t: ^testing.T) {
         viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT,
         worldmodel.VIEW_WIDTH - 100, worldmodel.VIEW_HEIGHT)
 
-    app_dynview.track_panel(
-        runtime, geometry.Rectangle(
-            uiwidgets.text_content_panel(geometry.Rectangle(baseline.text_rect))))
+    app_dynview.track_panel(runtime, uiwidgets.text_content_panel(baseline.text_rect))
     runtime^.pending_invalidation_mask = 0
     runtime^.compile_cache.is_valid = true
-    app_dynview.track_panel(
-        runtime, geometry.Rectangle(
-            uiwidgets.text_content_panel(geometry.Rectangle(resized.text_rect))))
+    app_dynview.track_panel(runtime, uiwidgets.text_content_panel(resized.text_rect))
 
     testing.expect(t, runtime^.pending_invalidation_mask &
         app_dynview.DYNVIEW_INVALIDATE_PANEL != 0)
@@ -1399,24 +1629,30 @@ splitter_intersection_selects_nearest_axis :: proc(t: ^testing.T) {
     axis, hovered := uisplitter.splitter_hovered_axis(
         {worldmodel.VIEW_WIDTH - 1, worldmodel.VIEW_HEIGHT - 3},
         uisplitter.splitter_geometry_context(
-            .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT,
-            {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT}))
+            .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT, {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            }))
     testing.expect(t, hovered)
     testing.expect_value(t, axis, uisplitter.Splitter_Axis.Vertical)
 
     axis, hovered = uisplitter.splitter_hovered_axis(
         {worldmodel.VIEW_WIDTH - 3, worldmodel.VIEW_HEIGHT - 1},
         uisplitter.splitter_geometry_context(
-            .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT,
-            {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT}))
+            .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT, {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            }))
     testing.expect(t, hovered)
     testing.expect_value(t, axis, uisplitter.Splitter_Axis.Horizontal)
 
     axis, hovered = uisplitter.splitter_hovered_axis(
         {worldmodel.VIEW_WIDTH - 2, worldmodel.VIEW_HEIGHT - 2},
         uisplitter.splitter_geometry_context(
-            .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT,
-            {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT}))
+            .Landscape, worldmodel.VIEW_WIDTH, worldmodel.VIEW_HEIGHT, {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            }))
     testing.expect(t, hovered)
     testing.expect_value(t, axis, uisplitter.Splitter_Axis.Vertical)
 }
@@ -1424,18 +1660,19 @@ splitter_intersection_selects_nearest_axis :: proc(t: ^testing.T) {
 //   Verify portrait exposes only one full-width horizontal splitter target.
 @(test)
 portrait_splitter_is_horizontal_and_full_width :: proc(t: ^testing.T) {
-    window: viewmodel.Ui_Window_Metrics = {640, 720}
+    window: viewmodel.Ui_Window_Metrics = {
+        width = 640,
+        height = 720,
+    }
     horizontal_context := uisplitter.splitter_geometry_context(
         .Portrait, 640, 360, window)
     horizontal := uisplitter.splitter_geometry(.Horizontal, horizontal_context)
     testing.expect_value(t, horizontal.hit_rect.width, f32(640))
 
-    axis, hovered := uisplitter.splitter_hovered_axis(
-        {639, 360}, horizontal_context)
+    axis, hovered := uisplitter.splitter_hovered_axis({639, 360}, horizontal_context)
     testing.expect(t, hovered)
     testing.expect_value(t, axis, uisplitter.Splitter_Axis.Horizontal)
-    axis, hovered = uisplitter.splitter_hovered_axis(
-        {640, 100}, horizontal_context)
+    axis, hovered = uisplitter.splitter_hovered_axis({640, 100}, horizontal_context)
     testing.expect(t, !hovered)
 }
 
@@ -1477,8 +1714,8 @@ portrait_routes_expanded_view_content :: proc(t: ^testing.T) {
     _ = ui_publish_presentation_visibility(
         &runtime.layout, &runtime.presentation, &runtime.input, &runtime.terminal)
     point: input.Input_Position = {
-        runtime.layout.ui_regions.terminal_rect.x + 1,
-        runtime.layout.ui_regions.terminal_rect.y + 1,
+        x = runtime.layout.ui_regions.terminal_rect.x + 1,
+        y = runtime.layout.ui_regions.terminal_rect.y + 1,
     }
     terminal := ui_hover_target(&runtime, {
         frame = {
@@ -1555,7 +1792,10 @@ portrait_view_hide_and_reopen_preserves_content_state :: proc(t: ^testing.T) {
     terminal := runtime.layout.ui_regions.terminal_rect
     focused := ui_reconcile_focus(&runtime, {
         window_focused = true,
-        mouse_position = {terminal.x + 1, terminal.y + 1},
+        mouse_position = {
+            x = terminal.x + 1,
+            y = terminal.y + 1,
+        },
         mouse_pressed = {.Left},
     }, true)
     testing.expect_value(t, focused.logical_focus.kind,
@@ -1567,7 +1807,10 @@ portrait_view_hide_and_reopen_preserves_content_state :: proc(t: ^testing.T) {
 splitter_drag_owns_press_until_release :: proc(t: ^testing.T) {
     ui_runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+            window = {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            },
             landscape = {
                 vertical_ratio = f32(worldmodel.VIEW_WIDTH) / f32(viewmodel.WINDOW_WIDTH),
                 horizontal_ratio =
@@ -1578,7 +1821,10 @@ splitter_drag_owns_press_until_release :: proc(t: ^testing.T) {
         },
     }
     _ = ui_test_update_splitters(&ui_runtime, {
-        mouse_position = {worldmodel.VIEW_WIDTH, 20},
+        mouse_position = {
+            x = worldmodel.VIEW_WIDTH,
+            y = 20,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }, 0.05, {})
@@ -1586,7 +1832,10 @@ splitter_drag_owns_press_until_release :: proc(t: ^testing.T) {
         ui_runtime.input.press_owner, uisplitter.SPLITTER_VERTICAL_PRESS_ID))
 
     dragged := ui_test_update_splitters(&ui_runtime, {
-        mouse_position = {0, 20},
+        mouse_position = {
+            x = 0,
+            y = 20,
+        },
         mouse_down = {.Left},
     }, 0.05, {})
     testing.expect_value(
@@ -1598,10 +1847,12 @@ splitter_drag_owns_press_until_release :: proc(t: ^testing.T) {
         t, ui_runtime.layout.vertical_split_x, f32(theme.WORLD_MIN_WIDTH))
     testing.expect(t, ui_runtime.input.press_owner.active)
 
-    _ = ui_test_update_splitters(
-        &ui_runtime, {
-            mouse_position = {0, 20},
-        }, 0.05, {})
+    _ = ui_test_update_splitters(&ui_runtime, {
+        mouse_position = {
+            x = 0,
+            y = 20,
+        },
+    }, 0.05, {})
     testing.expect(t, !ui_runtime.input.press_owner.active)
 }
 
@@ -1614,7 +1865,10 @@ splitter_semantic_step_precedes_owner_commit :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         semantic_focus = semantic,
         layout = {
-            window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+            window = {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            },
             vertical_split_x = worldmodel.VIEW_WIDTH,
             horizontal_split_y = worldmodel.VIEW_HEIGHT,
         },
@@ -1641,7 +1895,10 @@ gif_capture_phases_lock_splitters :: proc(t: ^testing.T) {
     for phase in phases {
         ui_runtime: viewmodel.Euclid_Ui_Runtime_State = {
             layout = {
-                window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+                window = {
+                    width = viewmodel.WINDOW_WIDTH,
+                    height = viewmodel.WINDOW_HEIGHT,
+                },
                 landscape = {
                     vertical_ratio =
                         f32(worldmodel.VIEW_WIDTH) / f32(viewmodel.WINDOW_WIDTH),
@@ -1660,7 +1917,10 @@ gif_capture_phases_lock_splitters :: proc(t: ^testing.T) {
             },
         }
         ui_test_update_splitters(&ui_runtime, {
-            mouse_position = {worldmodel.VIEW_WIDTH, 20},
+            mouse_position = {
+                x = worldmodel.VIEW_WIDTH,
+                y = 20,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         }, 0.05, {
@@ -1677,7 +1937,10 @@ gif_capture_phases_lock_splitters :: proc(t: ^testing.T) {
 scenario_splitter_positions_follow_ui_policy :: proc(t: ^testing.T) {
     ui_runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
+            window = {
+                width = viewmodel.WINDOW_WIDTH,
+                height = viewmodel.WINDOW_HEIGHT,
+            },
             landscape = {
                 vertical_ratio = f32(worldmodel.VIEW_WIDTH) / f32(viewmodel.WINDOW_WIDTH),
                 horizontal_ratio =
@@ -1734,7 +1997,10 @@ ui_test_expect_splitter_gif_locks :: proc(
 window_resize_preserves_split_ratios_and_releases_capture :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {1280, 720},
+            window = {
+                width = 1280,
+                height = 720,
+            },
             landscape = {
                 vertical_ratio = 0.703125,
                 horizontal_ratio = f32(500) / f32(720),
@@ -1761,7 +2027,10 @@ window_resize_preserves_split_ratios_and_releases_capture :: proc(t: ^testing.T)
         },
     }
 
-    testing.expect(t, ui_apply_window_metrics(&runtime, {1024, 768}))
+    testing.expect(t, ui_apply_window_metrics(&runtime, {
+        width = 1024,
+        height = 768,
+    }))
     testing.expect_value(t, runtime.layout.vertical_split_x, f32(720))
     testing.expect(t, abs(runtime.layout.horizontal_split_y - f32(533.3333)) < 0.001)
     testing.expect(t, !runtime.input.press_owner.active)
@@ -1774,7 +2043,10 @@ window_resize_preserves_split_ratios_and_releases_capture :: proc(t: ^testing.T)
 layout_transition_restores_portrait_state :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {1280, 720},
+            window = {
+                width = 1280,
+                height = 720,
+            },
             layout_preference = .Auto,
             landscape = {
                 vertical_ratio = 0.7,
@@ -1798,7 +2070,10 @@ layout_transition_restores_portrait_state :: proc(t: ^testing.T) {
         },
     }
 
-    testing.expect(t, ui_apply_window_metrics(&runtime, {640, 720}))
+    testing.expect(t, ui_apply_window_metrics(&runtime, {
+        width = 640,
+        height = 720,
+    }))
     testing.expect_value(t, runtime.layout.current_layout_mode,
         viewmodel.Ui_Layout_Mode.Portrait)
     testing.expect_value(t, runtime.layout.horizontal_split_y, f32(324))
@@ -1813,7 +2088,10 @@ layout_transition_restores_portrait_state :: proc(t: ^testing.T) {
 layout_first_portrait_entry_selects_view :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {1280, 720},
+            window = {
+                width = 1280,
+                height = 720,
+            },
             layout_preference = .Auto,
             landscape = {
                 active_section = .Library,
@@ -1826,7 +2104,10 @@ layout_first_portrait_entry_selects_view :: proc(t: ^testing.T) {
             active_accordion_section = .Library,
         },
     }
-    testing.expect(t, ui_apply_window_metrics(&runtime, {640, 720}))
+    testing.expect(t, ui_apply_window_metrics(&runtime, {
+        width = 640,
+        height = 720,
+    }))
     testing.expect_value(t, runtime.layout.active_accordion_section,
         viewmodel.Ui_Accordion_Section.View)
     testing.expect_value(t, runtime.layout.portrait.active_section,
@@ -1839,7 +2120,10 @@ layout_first_portrait_entry_selects_view :: proc(t: ^testing.T) {
 layout_transition_restores_landscape_state :: proc(t: ^testing.T) {
     runtime: viewmodel.Euclid_Ui_Runtime_State = {
         layout = {
-            window = {640, 720},
+            window = {
+                width = 640,
+                height = 720,
+            },
             layout_preference = .Auto,
             landscape = {
                 vertical_ratio = 0.7,
@@ -1856,7 +2140,10 @@ layout_transition_restores_landscape_state :: proc(t: ^testing.T) {
             horizontal_split_y = 360,
         },
     }
-    testing.expect(t, ui_apply_window_metrics(&runtime, {1280, 720}))
+    testing.expect(t, ui_apply_window_metrics(&runtime, {
+        width = 1280,
+        height = 720,
+    }))
     testing.expect_value(t, runtime.layout.current_layout_mode,
         viewmodel.Ui_Layout_Mode.Landscape)
     testing.expect_value(t, runtime.layout.vertical_split_x, f32(896))
@@ -1901,12 +2188,27 @@ scenario_presentation_scroll_follows_ui_policy :: proc(t: ^testing.T) {
 validate_ui_regions_rejects_negative_dimensions :: proc(t: ^testing.T) {
     // Ensures region validation fails when any panel rectangle has negative width or height.
     regions: viewmodel.Ui_Regions = {}
-    regions.world_rect = geometry.Rectangle{0, 0, -1, 10}
+    regions.world_rect = {
+        x = 0,
+        y = 0,
+        width = -1,
+        height = 10,
+    }
 
     testing.expect(t, !uiregions.validate_ui_regions(regions))
 
-    regions.world_rect = geometry.Rectangle{0, 0, 1, 10}
-    regions.accordion_rect = geometry.Rectangle{0, 0, 10, -1}
+    regions.world_rect = {
+        x = 0,
+        y = 0,
+        width = 1,
+        height = 10,
+    }
+    regions.accordion_rect = {
+        x = 0,
+        y = 0,
+        width = 10,
+        height = -1,
+    }
     testing.expect(t, !uiregions.validate_ui_regions(regions))
 }
 
@@ -1923,10 +2225,18 @@ scrollbar_thumb_math_clamps_and_positions_correctly :: proc(t: ^testing.T) {
     testing.expect_value(t, y_top, f32(50))
     testing.expect_value(t, y_bottom, f32(150) - thumb_h)
 
-    panel: geometry.Rectangle = {10, 20, 200, 120}
-    scrollbar := uiwidgets.build_vertical_scrollbar(
-        uiwidgets.Vertical_Scrollbar_Input{geometry.Rectangle(panel), 480, 60, 360},
-        8, 24)
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 120,
+    }
+    scrollbar := uiwidgets.build_vertical_scrollbar({
+        panel = panel,
+        content_h = 480,
+        scroll_y = 60,
+        max_scroll = 360,
+    }, 8, 24)
     testing.expect(t, scrollbar.has_scrollbar)
     testing.expect_value(t, scrollbar.track_rect.x, panel.x + panel.width - 8)
     testing.expect_value(t, scrollbar.thumb_height, scrollbar.thumb_rect.height)
@@ -1938,13 +2248,26 @@ scroll_container_update_reserves_track_and_wheel :: proc(t: ^testing.T) {
     owner: viewmodel.Ui_Press_Owner_State
     result := uiwidgets.scroll_container_update({
         id = 1002,
-        rect = {10, 20, 100, 80},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 80,
+        },
         content_height = 240,
         mouse_input = {
-            mouse_position = {106, 30},
+            mouse_position = {
+                x = 106,
+                y = 30,
+            },
             mouse_wheel_delta = -1,
         },
-        interaction_space_rect = {10, 20, 100, 80},
+        interaction_space_rect = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 80,
+        },
         wheel_step = 20,
         press_owner = &owner,
     })
@@ -1958,10 +2281,18 @@ scroll_container_update_reserves_track_and_wheel :: proc(t: ^testing.T) {
     testing.expect_value(t, result.maximum, f32(160))
     testing.expect_value(t, result.orientation,
         viewmodel.Ui_Range_Orientation.Vertical)
-    testing.expect_value(t, result.control_geometry.bounds,
-        geometry.Rectangle{10, 20, 100, 80})
-    testing.expect_value(t, result.control_geometry.clip_bounds,
-        geometry.Rectangle{10, 20, 100, 80})
+    testing.expect_value(t, result.control_geometry.bounds, {
+        x = 10,
+        y = 20,
+        width = 100,
+        height = 80,
+    })
+    testing.expect_value(t, result.control_geometry.clip_bounds, {
+        x = 10,
+        y = 20,
+        width = 100,
+        height = 80,
+    })
 }
 
 // Verify one scroll result coalesces pointer and composite semantic input.
@@ -1980,13 +2311,26 @@ scroll_container_update_coalesces_input_sources :: proc(t: ^testing.T) {
     }))
     result := uiwidgets.scroll_container_update({
         id = 1002,
-        rect = {10, 20, 100, 80},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 80,
+        },
         content_height = 240,
         mouse_input = {
-            mouse_position = {20, 30},
+            mouse_position = {
+                x = 20,
+                y = 30,
+            },
             mouse_wheel_delta = -1,
         },
-        interaction_space_rect = {10, 20, 100, 80},
+        interaction_space_rect = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 80,
+        },
         wheel_step = 20,
         press_owner = &owner,
         semantic_focus = semantic,
@@ -2001,7 +2345,12 @@ scroll_container_update_coalesces_input_sources :: proc(t: ^testing.T) {
 @(test)
 integer_range_operations_are_bounded :: proc(t: ^testing.T) {
     spec := uiwidgets.range_integer_spec(10, 0, -2, -5)
-    testing.expect_value(t, spec, uiwidgets.Integer_Range_Spec{0, 10, 2, 5})
+    testing.expect_value(t, spec, {
+        minimum = 0,
+        maximum = 10,
+        step = 2,
+        page_step = 5,
+    })
     testing.expect_value(t, uiwidgets.range_integer_step(9, 1, spec), 10)
     testing.expect_value(t, uiwidgets.range_integer_step(2, -1, spec, true), 0)
     testing.expect_value(t, uiwidgets.range_integer_from_normalized(0.55, spec), 6)
@@ -2016,11 +2365,21 @@ scroll_container_drag_test_update :: proc(
     scroll_y: f32 = 0) -> uiwidgets.Scroll_Container_Update_Result {
     return uiwidgets.scroll_container_update({
         id = 1002,
-        rect = {10, 20, 100, 80},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 80,
+        },
         scroll_y_in = scroll_y,
         content_height = 240,
         mouse_input = mouse_input,
-        interaction_space_rect = {10, 20, 100, 80},
+        interaction_space_rect = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 80,
+        },
         wheel_step = 20,
         press_owner = owner,
         state_in = state,
@@ -2032,28 +2391,34 @@ scroll_container_drag_test_update :: proc(
 scroll_container_update_retains_drag_outside_track :: proc(t: ^testing.T) {
     owner: viewmodel.Ui_Press_Owner_State
     pressed := scroll_container_drag_test_update(&owner, {}, {
-        mouse_position = {106, 21},
+        mouse_position = {
+            x = 106,
+            y = 21,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     })
     testing.expect(t, pressed.state_out.is_dragging_thumb)
     testing.expect(t, pressed.pointer_reserved)
 
-    dragged := scroll_container_drag_test_update(&owner, pressed.state_out,
-        {
-            mouse_position = {200, 95},
-            mouse_down = {.Left},
-        })
+    dragged := scroll_container_drag_test_update(&owner, pressed.state_out, {
+        mouse_position = {
+            x = 200,
+            y = 95,
+        },
+        mouse_down = {.Left},
+    })
     testing.expect(t, dragged.state_out.is_dragging_thumb)
     testing.expect(t, dragged.pointer_reserved)
     testing.expect_value(t, dragged.scroll_y_out, f32(160))
 
-    released := scroll_container_drag_test_update(&owner, dragged.state_out,
-        {
-            mouse_position = {200, 95},
-            mouse_released = {.Left},
+    released := scroll_container_drag_test_update(&owner, dragged.state_out, {
+        mouse_position = {
+            x = 200,
+            y = 95,
         },
-        dragged.scroll_y_out)
+        mouse_released = {.Left},
+    }, dragged.scroll_y_out)
     testing.expect(t, !released.state_out.is_dragging_thumb)
     testing.expect(t, !owner.active)
 }
@@ -2079,9 +2444,17 @@ terminal_scroll_wheel_routes_to_one_owner :: proc(t: ^testing.T) {
 // Verify scrollbar routing blocks all uncaptured Terminal pointer input.
 @(test)
 terminal_scrollbar_filter_blocks_uncaptured_pointer :: proc(t: ^testing.T) {
-    bounds: geometry.Rectangle = {10, 20, 100, 80}
+    bounds: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 100,
+        height = 80,
+    }
     filtered := uiterminal.terminal_filter_content_pointer({
-        mouse_position = {106, 30},
+        mouse_position = {
+            x = 106,
+            y = 30,
+        },
         mouse_moved = true,
         mouse_pressed = {.Left},
         mouse_released = {.Left},
@@ -2103,16 +2476,26 @@ terminal_scrollbar_filter_blocks_uncaptured_pointer :: proc(t: ^testing.T) {
     testing.expect(t, !filtered.terminal_mouse_inside)
     testing.expect(t, !filtered.terminal_mouse_owned)
     testing.expect(t, !filtered.terminal_mouse_position_valid)
-    testing.expect_value(t, filtered.mouse_position,
-        input.Input_Position{bounds.x - 1, bounds.y - 1})
+    testing.expect_value(t, filtered.mouse_position, {
+        x = bounds.x - 1,
+        y = bounds.y - 1,
+    })
 }
 
 // Verify local capture retains its real release point but cannot start another press.
 @(test)
 terminal_scrollbar_filter_preserves_local_release :: proc(t: ^testing.T) {
-    bounds: geometry.Rectangle = {10, 20, 100, 80}
+    bounds: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 100,
+        height = 80,
+    }
     frame: input.Input_Frame = {
-        mouse_position = {106, 30},
+        mouse_position = {
+            x = 106,
+            y = 30,
+        },
         mouse_pressed = {.Left},
         mouse_released = {.Left},
         mouse_wheel_delta = -1,
@@ -2127,9 +2510,17 @@ terminal_scrollbar_filter_preserves_local_release :: proc(t: ^testing.T) {
 // Verify child capture retains routed drag and release data outside content.
 @(test)
 terminal_scrollbar_filter_preserves_child_capture :: proc(t: ^testing.T) {
-    bounds: geometry.Rectangle = {10, 20, 100, 80}
+    bounds: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 100,
+        height = 80,
+    }
     filtered := uiterminal.terminal_filter_content_pointer({
-        mouse_position = {106, 30},
+        mouse_position = {
+            x = 106,
+            y = 30,
+        },
         mouse_moved = true,
         mouse_pressed = {.Middle},
         mouse_released = {.Left},
@@ -2233,12 +2624,22 @@ tree_search_policy_retains_ancestors_without_changing_expansion :: proc(t: ^test
 // Verify Library search layout reserves correction rows only when populated.
 @(test)
 library_search_layout_reserves_only_visible_rows :: proc(t: ^testing.T) {
-    plain := uilibrary.library_search_layout({10, 20, 240, 180}, false)
+    plain := uilibrary.library_search_layout({
+        x = 10,
+        y = 20,
+        width = 240,
+        height = 180,
+    }, false)
     testing.expect_value(t, plain.input.height, uilibrary.LIBRARY_SEARCH_INPUT_HEIGHT)
     testing.expect_value(t, plain.suggestion_prompt.height, f32(0))
     testing.expect_value(t, plain.suggestion.height, f32(0))
     testing.expect_value(t, plain.tree.y, plain.input.y + plain.input.height)
-    suggested := uilibrary.library_search_layout({10, 20, 240, 180}, true)
+    suggested := uilibrary.library_search_layout({
+        x = 10,
+        y = 20,
+        width = 240,
+        height = 180,
+    }, true)
     testing.expect_value(t, suggested.suggestion_prompt.height,
         uilibrary.LIBRARY_SEARCH_PROMPT_HEIGHT)
     testing.expect_value(t, suggested.suggestion.height,
@@ -2348,33 +2749,33 @@ library_search_suggestion_key_requires_collapsed_end_caret :: proc(t: ^testing.T
     policy: uiwidgets.Input_Box_Edit_Policy = {
         end_suggestion = "line",
     }
-    target: uiwidgets.Input_Box_Edit_Target = {search.query[:], &search.query_length}
-    result := uiwidgets.input_box_apply_edit_keyboard(
-        &search.input, target, {
-            events = right[:],
-        }, {
-            policy = policy,
-        })
+    target: uiwidgets.Input_Box_Edit_Target = {
+        bytes = search.query[:],
+        length = &search.query_length,
+    }
+    result := uiwidgets.input_box_apply_edit_keyboard(&search.input, target, {
+        events = right[:],
+    }, {
+        policy = policy,
+    })
     testing.expect(t, result.suggestion_accepted)
     search.input.anchor_byte = 1
-    result = uiwidgets.input_box_apply_edit_keyboard(
-        &search.input, target, {
-            events = right[:],
-        }, {
-            policy = policy,
-        })
+    result = uiwidgets.input_box_apply_edit_keyboard(&search.input, target, {
+        events = right[:],
+    }, {
+        policy = policy,
+    })
     testing.expect(t, !result.suggestion_accepted)
     search.input.anchor_byte = search.input.cursor_byte
     tab: [1]input.Input_Event = {{
         kind = .Press,
         key = .Tab,
     }}
-    result = uiwidgets.input_box_apply_edit_keyboard(
-        &search.input, target, {
-            events = tab[:],
-        }, {
-            policy = policy,
-        })
+    result = uiwidgets.input_box_apply_edit_keyboard(&search.input, target, {
+        events = tab[:],
+    }, {
+        policy = policy,
+    })
     testing.expect(t, !result.suggestion_accepted)
 }
 
@@ -2397,7 +2798,12 @@ library_search_unicode_acceptance_debounces_once :: proc(t: ^testing.T) {
         kind = .Input_Box,
         id = uilibrary.LIBRARY_SEARCH_INPUT_ID,
     }
-    unchanged := uilibrary.prepare_library_search(state, {0, 0, 240, 180}, {})
+    unchanged := uilibrary.prepare_library_search(state, {
+        x = 0,
+        y = 0,
+        width = 240,
+        height = 180,
+    }, {})
     testing.expect_value(t, unchanged.input.unicode_completion.text, "α")
     testing.expect_value(t, search^.generation, u64(0))
     testing.expect_value(t, string(search^.query[:search^.query_length]), "\\alpha")
@@ -2411,10 +2817,14 @@ library_search_unicode_acceptance_debounces_once :: proc(t: ^testing.T) {
             key = .Right,
         },
     }
-    accepted := uilibrary.prepare_library_search(
-        state, {0, 0, 240, 180}, {
-            events = events[:],
-        })
+    accepted := uilibrary.prepare_library_search(state, {
+        x = 0,
+        y = 0,
+        width = 240,
+        height = 180,
+    }, {
+        events = events[:],
+    })
     testing.expect(t, accepted.input.changed && !accepted.input.suggestion_accepted)
     testing.expect_value(t, string(search^.query[:search^.query_length]), "α")
     testing.expect_value(t, search^.generation, u64(1))
@@ -2445,10 +2855,14 @@ library_search_keyboard_correction_preserves_submit :: proc(t: ^testing.T) {
         kind = .Press,
         key = .Right,
     }}
-    result := uilibrary.prepare_library_search(
-        state, {0, 0, 240, 180}, {
-            events = events[:],
-        })
+    result := uilibrary.prepare_library_search(state, {
+        x = 0,
+        y = 0,
+        width = 240,
+        height = 180,
+    }, {
+        events = events[:],
+    })
     testing.expect(t, result.input.suggestion_accepted)
     testing.expect_value(t, string(search^.query[:search^.query_length]), "line")
     testing.expect(t, search^.submit_requested && search^.query_dirty)
@@ -2472,7 +2886,12 @@ integer_slider_applies_semantic_keyboard_step :: proc(t: ^testing.T) {
         kind = .Increment,
     }))
     result := uiwidgets.update_settings_integer_slider({
-        panel = {0, 0, 200, 100},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 100,
+        },
         row_y = 0,
         press_owner = &runtime.input.press_owner,
         semantic_focus = runtime.semantic_focus,
@@ -2490,12 +2909,24 @@ integer_slider_applies_semantic_keyboard_step :: proc(t: ^testing.T) {
     testing.expect(t, .Pointer not_in result.sources)
     testing.expect_value(t, result.minimum, 1)
     testing.expect_value(t, result.maximum, 4)
-    testing.expect_value(t, result.track,
-        geometry.Rectangle{8, 22, 184, 8})
-    testing.expect_value(t, result.control_geometry.bounds,
-        geometry.Rectangle{8, 16, 184, 20})
-    testing.expect_value(t, result.control_geometry.clip_bounds,
-        geometry.Rectangle{0, 0, 200, 100})
+    testing.expect_value(t, result.track, {
+        x = 8,
+        y = 22,
+        width = 184,
+        height = 8,
+    })
+    testing.expect_value(t, result.control_geometry.bounds, {
+        x = 8,
+        y = 16,
+        width = 184,
+        height = 20,
+    })
+    testing.expect_value(t, result.control_geometry.clip_bounds, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 100,
+    })
     testing.expect(t, result.knob.width > result.track.height)
 }
 
@@ -2584,7 +3015,12 @@ tree_semantics_publish_composite_hierarchy :: proc(t: ^testing.T) {
     uilibrary.prepare_tree_list_panel({
         ji = &ji,
         ui_runtime = &runtime,
-        list_panel = {0, 0, 200, 100},
+        list_panel = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 100,
+        },
         scroll_y = &scroll_y,
     }, &prepared)
     testing.expect_value(t, runtime.library.tree.projection.items[1].first_child, 2)
@@ -2619,7 +3055,12 @@ tree_semantic_commands_fixture :: proc(
     return uilibrary.Tree_List_Params{
         ji = ji,
         ui_runtime = runtime,
-        list_panel = {0, 0, 200, theme.TREE_ROW_HEIGHT},
+        list_panel = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = theme.TREE_ROW_HEIGHT,
+        },
         scroll_y = scroll_y,
     }
 }
@@ -2636,8 +3077,7 @@ tree_semantic_commands_roam_and_select :: proc(t: ^testing.T) {
     ji: bridgemodel.Euclid_Julia_Interface = {}
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     scroll_y: f32
-    params := tree_semantic_commands_fixture(
-        semantic, &runtime, &ji, nodes[:], &scroll_y)
+    params := tree_semantic_commands_fixture(semantic, &runtime, &ji, nodes[:], &scroll_y)
     prepared: uilibrary.Tree_List_Preparation
     testing.expect(t, uisemantics.semantic_begin(semantic))
     uilibrary.prepare_tree_list_panel(params, &prepared)
@@ -2645,13 +3085,12 @@ tree_semantic_commands_roam_and_select :: proc(t: ^testing.T) {
         uisemantics.semantic_publish(semantic), viewmodel.Ui_Semantic_Status.Ok)
     semantic^.logical_focus = uilibrary.tree_semantic_id()
 
-    _ = uisemantics.semantic_route_keyboard(semantic,
-        {
-            events = {{
-                kind = .Press,
-                key = .End,
-            }},
-        })
+    _ = uisemantics.semantic_route_keyboard(semantic, {
+        events = {{
+            kind = .Press,
+            key = .End,
+        }},
+    })
     testing.expect(t, uisemantics.semantic_begin(semantic))
     uilibrary.prepare_tree_list_panel(params, &prepared)
     testing.expect_value(t, semantic^.active_tree_item, nodes[2].stable_id)
@@ -2659,13 +3098,12 @@ tree_semantic_commands_roam_and_select :: proc(t: ^testing.T) {
     testing.expect_value(t,
         uisemantics.semantic_publish(semantic), viewmodel.Ui_Semantic_Status.Ok)
 
-    _ = uisemantics.semantic_route_keyboard(semantic,
-        {
-            events = {{
-                kind = .Press,
-                key = .Enter,
-            }},
-        })
+    _ = uisemantics.semantic_route_keyboard(semantic, {
+        events = {{
+            kind = .Press,
+            key = .Enter,
+        }},
+    })
     testing.expect(t, uisemantics.semantic_begin(semantic))
     uilibrary.prepare_tree_list_panel(params, &prepared)
     testing.expect_value(t, ji.selected_animation, &nodes[2])
@@ -2704,7 +3142,12 @@ tree_semantic_commands_target_addressed_branch :: proc(t: ^testing.T) {
     params: uilibrary.Tree_List_Params = {
         ji = &ji,
         ui_runtime = &runtime,
-        list_panel = {0, 0, 200, theme.TREE_ROW_HEIGHT},
+        list_panel = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = theme.TREE_ROW_HEIGHT,
+        },
         scroll_y = &scroll_y,
     }
     testing.expect(t, uilibrary.tree_projection_prepare(params))
@@ -2755,7 +3198,12 @@ presentation_semantics_reconcile_compilation_generation :: proc(t: ^testing.T) {
     state^.dynview.compile_cache.compiled_revision = 12
 
     testing.expect(t, uisemantics.semantic_begin(semantic))
-    uipresentation.register_presentation_semantics(state, {0, 0, 200, 100}, {})
+    uipresentation.register_presentation_semantics(state, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 100,
+    }, {})
     parent := uipresentation.presentation_semantic_id(state)
     testing.expect_value(t,
         uisemantics.semantic_publish(semantic), viewmodel.Ui_Semantic_Status.Ok)
@@ -2764,7 +3212,12 @@ presentation_semantics_reconcile_compilation_generation :: proc(t: ^testing.T) {
 
     state^.dynview.compile_cache.compiled_revision = 13
     testing.expect(t, uisemantics.semantic_begin(semantic))
-    uipresentation.register_presentation_semantics(state, {0, 0, 200, 100}, {})
+    uipresentation.register_presentation_semantics(state, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 100,
+    }, {})
     testing.expect_value(t,
         uisemantics.semantic_publish(semantic), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
@@ -2789,12 +3242,35 @@ terminal_editable_descriptor_exposes_only_committed_input :: proc(t: ^testing.T)
     state^.terminal.history = &history
     state^.terminal.completion_preview_insertion = " + preview"
     scroll: uiwidgets.Scroll_Container_Update_Result = {
-        view_rect = {10, 20, 200, 100},
-        control_geometry = {{10, 20, 200, 100}, {5, 6, 220, 130}},
+        view_rect = {
+            x = 10,
+            y = 20,
+            width = 200,
+            height = 100,
+        },
+        control_geometry = {
+            bounds = {
+                x = 10,
+                y = 20,
+                width = 200,
+                height = 100,
+            },
+            clip_bounds = {
+                x = 5,
+                y = 6,
+                width = 220,
+                height = 130,
+            },
+        },
         scroll_y_out = 12,
     }
     descriptor, text_geometry := uiterminal.terminal_editable_text_adapter(state, {
-        padded_bounds = {14, 24, 192, 92},
+        padded_bounds = {
+            x = 14,
+            y = 24,
+            width = 192,
+            height = 92,
+        },
         line_height = 18,
         line_count = 3,
     }, scroll)
@@ -2819,7 +3295,12 @@ terminal_semantics_publish_single_surface :: proc(t: ^testing.T) {
     state^.ui_runtime.semantic_focus = semantic
     state^.terminal.animation_generation = 9
     testing.expect(t, uisemantics.semantic_begin(semantic))
-    uiterminal.register_terminal_semantics(state, {5, 6, 200, 120}, {})
+    uiterminal.register_terminal_semantics(state, {
+        x = 5,
+        y = 6,
+        width = 200,
+        height = 120,
+    }, {})
     testing.expect_value(t,
         uisemantics.semantic_publish(semantic), viewmodel.Ui_Semantic_Status.Ok)
     snapshot := uisemantics.semantic_snapshot(semantic)
@@ -2870,7 +3351,7 @@ pending_tree_reveal_applies_display_state :: proc(t: ^testing.T) {
         },
     }
     scroll_y: f32
-    uilibrary.apply_pending_tree_reveal(uilibrary.Tree_List_Params{
+    uilibrary.apply_pending_tree_reveal({
         ji = &ji,
         ui_runtime = &ui_runtime,
         list_panel = {
@@ -2886,7 +3367,7 @@ pending_tree_reveal_applies_display_state :: proc(t: ^testing.T) {
 
     ui_runtime.library.tree.reveal_pending = true
     ui_runtime.library.tree.reveal_stable_id[0] = 3
-    uilibrary.apply_pending_tree_reveal(uilibrary.Tree_List_Params{
+    uilibrary.apply_pending_tree_reveal({
         ji = &ji,
         ui_runtime = &ui_runtime,
         list_panel = {
@@ -2900,9 +3381,14 @@ pending_tree_reveal_applies_display_state :: proc(t: ^testing.T) {
 // Verify accordion headers retain order while the active child consumes free height.
 @(test)
 accordion_layout_places_active_content_after_selected_header :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 300, 500}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 300,
+        height = 500,
+    }
     sections := uiaccordion.accordion_landscape_sections()
-    layout := uiaccordion.accordion_layout(geometry.Rectangle(panel), sections, .Save_Gif)
+    layout := uiaccordion.accordion_layout(panel, sections, .Save_Gif)
     testing.expect_value(t, layout.headers[0].y, f32(26))
     testing.expect_value(t, layout.headers[1].y,
         layout.headers[0].y + theme.ACCORDION_HEADER_HEIGHT)
@@ -2949,15 +3435,19 @@ accordion_landscape_descriptors_remain_unchanged :: proc(t: ^testing.T) {
 // Error decoration stays on the Settings header in both layouts and is semantic.
 accordion_user_data_error_sections :: proc(
     state: ^app_core.Euclid_General_State,
-    mode: viewmodel.Ui_Layout_Mode) ->
-        (uiaccordion.Accordion_Section_Set, geometry.Rectangle) {
+    mode: viewmodel.Ui_Layout_Mode) -> (
+        uiaccordion.Accordion_Section_Set, geometry.Rectangle) {
     sections := accordion_sections_for_layout(mode, "Animation", state)
     settings_index := 2
     if mode == .Portrait {
         settings_index = 3
     }
-    layout := uiaccordion.accordion_layout(
-        {10, 20, 300, 500}, sections, .Library)
+    layout := uiaccordion.accordion_layout({
+        x = 10,
+        y = 20,
+        width = 300,
+        height = 500,
+    }, sections, .Library)
     return sections, layout.headers[settings_index]
 }
 
@@ -2972,8 +3462,12 @@ accordion_user_data_error_layout_test :: proc(
         settings_index = 3
     }
     baseline := uiaccordion.accordion_section_descriptors(mode, "Animation")
-    baseline_layout := uiaccordion.accordion_layout(
-        {10, 20, 300, 500}, baseline, .Library)
+    baseline_layout := uiaccordion.accordion_layout({
+        x = 10,
+        y = 20,
+        width = 300,
+        height = 500,
+    }, baseline, .Library)
     testing.expect_value(t, header, baseline_layout.headers[settings_index])
     testing.expect(t, sections.items[settings_index].error_indicator)
     testing.expect_value(t, sections.items[settings_index].accessible_value,
@@ -2986,7 +3480,12 @@ accordion_user_data_error_layout_test :: proc(
     semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
     testing.expect(t, uisemantics.semantic_begin(semantic))
     ctx: uiaccordion.Accordion_Context = {
-        panel = {10, 20, 300, 500},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 300,
+            height = 500,
+        },
         semantic_focus = semantic,
     }
     id := uiaccordion.register_accordion_header(
@@ -3035,7 +3534,12 @@ accordion_user_data_error_indicator_persists_and_is_accessible :: proc(t: ^testi
 // Verify portrait places View content after its first header and keeps four headers.
 @(test)
 accordion_portrait_layout_places_view_first :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 300, 500}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 300,
+        height = 500,
+    }
     sections := uiaccordion.accordion_portrait_sections("Proposition I")
     layout := uiaccordion.accordion_layout(geometry.Rectangle(panel), sections, .View)
     testing.expect_value(t, layout.content.y,
@@ -3073,14 +3577,22 @@ accordion_header_click_selects_one_section :: proc(t: ^testing.T) {
     defer free(semantic, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
     active := viewmodel.Ui_Accordion_Section.Library
-    panel: geometry.Rectangle = {10, 20, 300, 500}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 300,
+        height = 500,
+    }
     sections := uiaccordion.accordion_landscape_sections()
     settings_index := uiaccordion.accordion_section_index(sections, .Settings)
     settings := uiaccordion.accordion_layout(
-        geometry.Rectangle(panel), sections, .Library).headers[settings_index]
-    mouse_position: input.Input_Position = {settings.x + 2, settings.y + 2}
+        panel, sections, .Library).headers[settings_index]
+    mouse_position: input.Input_Position = {
+        x = settings.x + 2,
+        y = settings.y + 2,
+    }
     pressed_context: uiaccordion.Accordion_Context = {
-        panel = geometry.Rectangle(panel),
+        panel = panel,
         mouse_input = {
             mouse_position = mouse_position,
             mouse_pressed = {.Left},
@@ -3116,7 +3628,12 @@ accordion_header_keyboard_activation_selects_section :: proc(t: ^testing.T) {
     active := viewmodel.Ui_Accordion_Section.Library
     sections := uiaccordion.accordion_landscape_sections()
     ctx: uiaccordion.Accordion_Context = {
-        panel = {10, 20, 300, 500},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 300,
+            height = 500,
+        },
         press_owner = &owner,
         semantic_focus = semantic,
         active = active,
@@ -3174,17 +3691,15 @@ ime_routing_preserves_order_and_explicit_traversal :: proc(t: ^testing.T) {
             key = .Enter,
         },
     }
-    claims := uisemantics.semantic_route_keyboard(
-        semantic, {
-            events = events,
-        }, true)
+    claims := uisemantics.semantic_route_keyboard(semantic, {
+        events = events,
+    }, true)
     testing.expect(t, claims.claimed[1] && claims.claimed[2] && claims.claimed[3])
     testing.expect(t, !claims.claimed[0] && !claims.claimed[4] &&
         !claims.claimed[5] && !claims.claimed[6])
-    claims = uisemantics.semantic_route_keyboard(
-        semantic, {
-            events = events[1:4],
-        }, true, true)
+    claims = uisemantics.semantic_route_keyboard(semantic, {
+        events = events[1:4],
+    }, true, true)
     testing.expect(t, claims.claimed[0] && claims.claimed[1] && claims.claimed[2])
 }
 
@@ -3198,7 +3713,12 @@ accordion_header_external_expand_selects_section :: proc(t: ^testing.T) {
     active := viewmodel.Ui_Accordion_Section.Library
     sections := uiaccordion.accordion_landscape_sections()
     ctx: uiaccordion.Accordion_Context = {
-        panel = {10, 20, 300, 500},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 300,
+            height = 500,
+        },
         press_owner = &owner,
         semantic_focus = semantic,
         active = active,
@@ -3225,7 +3745,12 @@ accordion_publishes_controlled_content_panel :: proc(t: ^testing.T) {
     active := viewmodel.Ui_Accordion_Section.Settings
     testing.expect(t, uisemantics.semantic_begin(semantic))
     _ = uiaccordion.prepare_accordion({
-        panel = {10, 20, 300, 500},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 300,
+            height = 500,
+        },
         press_owner = &owner,
         semantic_focus = semantic,
         active = active,
@@ -3236,8 +3761,18 @@ accordion_publishes_controlled_content_panel :: proc(t: ^testing.T) {
         role = .Button,
         states = {.Visible, .Enabled},
         region = .Accordion_Content,
-        bounds = {20, 80, 100, 24},
-        clip_bounds = {10, 20, 300, 500},
+        bounds = {
+            x = 20,
+            y = 80,
+            width = 100,
+            height = 24,
+        },
+        clip_bounds = {
+            x = 10,
+            y = 20,
+            width = 300,
+            height = 500,
+        },
         label = "Child",
     })
     staging := uisemantics.semantic_staging_snapshot(semantic)
@@ -3248,8 +3783,7 @@ accordion_publishes_controlled_content_panel :: proc(t: ^testing.T) {
     child_index := uisemantics.semantic_node_index(staging, child_id)
     testing.expect(t, header_index >= 0 && panel_index >= 0 && child_index >= 0)
     if header_index >= 0 && child_index >= 0 {
-        testing.expect_value(t,
-            staging^.nodes[header_index].controls, panel_id)
+        testing.expect_value(t, staging^.nodes[header_index].controls, panel_id)
         testing.expect_value(t, staging^.nodes[child_index].parent, panel_id)
     }
 }
@@ -3285,5 +3819,5 @@ builder_input_frame_routes_wheel_independently :: proc(t: ^testing.T) {
     }
     filtered := ui_builder_input_frame(frame, routed)
     testing.expect_value(t, filtered.mouse_wheel_delta, f32(-1))
-    testing.expect_value(t, filtered.mouse_pressed, input.Input_Mouse_Buttons{})
+    testing.expect_value(t, filtered.mouse_pressed, {})
 }

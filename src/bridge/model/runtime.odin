@@ -143,7 +143,9 @@ Animation_Lifecycle_Slot :: struct {
     host_state: rawptr,
 }
 
-Runtime_Initialize_Requested :: struct { request_id: u64 }
+Runtime_Initialize_Requested :: struct {
+    request_id: u64,
+}
 Runtime_Content_Initialize_Requested :: struct {
     request_id: u64,
     native_state: rawptr,
@@ -202,7 +204,9 @@ Active_Operation_Outcome_Acknowledged :: struct {
     identity: operations.Active_Operation_Outcome_Identity,
 }
 
-Runtime_Shutdown_Requested :: struct { request_id: u64 }
+Runtime_Shutdown_Requested :: struct {
+    request_id: u64,
+ }
 
 // Julia_Completion carries bounded evidence with one owner-thread completion.
 Julia_Completion :: struct {
@@ -212,8 +216,12 @@ Julia_Completion :: struct {
     evidence_count: int,
 }
 
-Runtime_Initialized :: struct { completion: Julia_Completion }
-Runtime_Content_Initialized :: struct { completion: Julia_Completion }
+Runtime_Initialized :: struct {
+    completion: Julia_Completion,
+}
+Runtime_Content_Initialized :: struct {
+    completion: Julia_Completion,
+}
 Animation_Tick_Completed :: struct {
     completion: Julia_Completion,
     handle: Animation_Tick_Slot_Handle,
@@ -226,8 +234,12 @@ Animation_Lifecycle_Completed :: struct {
     runtime_generation: u64,
     animation_generation: u64,
 }
-Harness_Scenario_Completed :: struct { completion: Julia_Completion }
-Runtime_Shutdown_Completed :: struct { completion: Julia_Completion }
+Harness_Scenario_Completed :: struct {
+    completion: Julia_Completion,
+}
+Runtime_Shutdown_Completed :: struct {
+    completion: Julia_Completion,
+}
 
 // Julia_Event is the scalar legacy event representation used by diagnostics and tests.
 Julia_Event :: struct {

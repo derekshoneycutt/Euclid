@@ -30,8 +30,7 @@ surface_shadow_follows_animation_light :: proc(t: ^testing.T) {
     mesh: Surface_Shadow_Mesh
     build_surface_shadow_mesh(surface, scale, &mesh)
     expected := projection.iso_to_cartesian(
-        {surface.zeros.x + 0.35 * 0.02,
-            surface.zeros.y - 0.45 * 0.02, -0.02}, scale)
+        {surface.zeros.x + 0.35 * 0.02, surface.zeros.y - 0.45 * 0.02, -0.02}, scale)
     testing.expect(t, math.abs(mesh.vertices[0].position.x - expected.x) < 0.001)
     testing.expect(t, math.abs(mesh.vertices[0].position.y - expected.y) < 0.001)
     board := projection.iso_to_cartesian(surface.zeros, scale)
@@ -39,8 +38,7 @@ surface_shadow_follows_animation_light :: proc(t: ^testing.T) {
     testing.expect(t, mesh.vertices[0].position.y > board.y)
     testing.expect(t, mesh.vertices[0].position.x - board.x < 7)
     testing.expect(t, mesh.vertices[0].position.y - board.y < 9)
-    testing.expect_value(t, project_to_floor_shadow({0, 0, 1}, scale),
-        geometry.Vector3{0.35, -0.45, 0})
+    testing.expect_value(t, project_to_floor_shadow({0, 0, 1}, scale), {0.35, -0.45, 0})
 
     scale.main_light_dir = {-0.35, 0.45, -1}
     build_surface_shadow_mesh(surface, scale, &mesh)
@@ -96,19 +94,37 @@ surface_shadow_encoder_is_bounded_and_atomic :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {900, 500}, {1800, 1000}))
-    testing.expect(t, native.draw_encoder_push_scissor(&encoder, {10, 20, 800, 450}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {1800, 1000}))
+    testing.expect(t, native.draw_encoder_push_scissor(&encoder, {
+        x = 10,
+        y = 20,
+        width = 800,
+        height = 450,
+    }))
     testing.expect(t, draw_encoded_surface_shadow(
         &encoder, surface_shadow_test_surface(), {}))
     testing.expect_value(t, encoder.vertex_count, len(vertices))
     testing.expect_value(t, encoder.index_count, len(indices))
-    testing.expect_value(t, batches[0].scissor, native.Draw_Scissor{20, 40, 1600, 900})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 20,
+        y = 40,
+        width = 1600,
+        height = 900,
+    })
     testing.expect_value(t, encoder.scissor_count, 2)
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:len(indices) - 1], batches[:], commands[:], nil},
-        {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:len(indices) - 1],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
     testing.expect(t, !draw_encoded_surface_shadow(
         &encoder, surface_shadow_test_surface(), {}))
     testing.expect_value(t, encoder.vertex_count, 0)

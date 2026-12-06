@@ -25,14 +25,34 @@ math_child_style_resolves_fraction_and_script_transitions :: proc(t: ^testing.T)
     for level in Math_Style_Level {
         next := math_style_next_level(level)
         script := math_style_script_level(level)
-        testing.expect_value(t, math_child_style({level, false},
-            .Fraction_Numerator), Math_Style{next, false})
-        testing.expect_value(t, math_child_style({level, true},
-            .Superscript), Math_Style{script, true})
-        testing.expect_value(t, math_child_style({level, false},
-            .Fraction_Denominator), Math_Style{next, true})
-        testing.expect_value(t, math_child_style({level, false},
-            .Subscript), Math_Style{script, true})
+        testing.expect_value(t, math_child_style({
+            level = level,
+            cramped = false,
+        }, .Fraction_Numerator), {
+            level = next,
+            cramped = false,
+        })
+        testing.expect_value(t, math_child_style({
+            level = level,
+            cramped = true,
+        }, .Superscript), {
+            level = script,
+            cramped = true,
+        })
+        testing.expect_value(t, math_child_style({
+            level = level,
+            cramped = false,
+        }, .Fraction_Denominator), {
+            level = next,
+            cramped = true,
+        })
+        testing.expect_value(t, math_child_style({
+            level = level,
+            cramped = false,
+        }, .Subscript), {
+            level = script,
+            cramped = true,
+        })
     }
 }
 
@@ -40,10 +60,20 @@ math_child_style_resolves_fraction_and_script_transitions :: proc(t: ^testing.T)
 @(test)
 math_child_style_resolves_radical_transitions :: proc(t: ^testing.T) {
     for level in Math_Style_Level {
-        testing.expect_value(t, math_child_style({level, false},
-            .Radical_Radicand), Math_Style{level, true})
-        testing.expect_value(t, math_child_style({level, true},
-            .Radical_Degree), Math_Style{.Script_Script, false})
+        testing.expect_value(t, math_child_style({
+            level = level,
+            cramped = false,
+        }, .Radical_Radicand), {
+            level = level,
+            cramped = true,
+        })
+        testing.expect_value(t, math_child_style({
+            level = level,
+            cramped = true,
+        }, .Radical_Degree), {
+            level = .Script_Script,
+            cramped = false,
+        })
     }
 }
 
@@ -59,11 +89,15 @@ math_constants_scale_fake_metrics_exactly :: proc(t: ^testing.T) {
     constants.values[int(Math_Constant.Script_Percent_Scale_Down)] = 80
     constants.values[int(Math_Constant.Script_Script_Percent_Scale_Down)] = 60
 
-    axis, axis_ok := math_constant_position_px(
-        constants, 9, .Axis_Height, 16)
-    script, script_ok := math_style_scale(constants, 9, {.Script, false})
-    script_script, ss_ok := math_style_scale(
-        constants, 9, {.Script_Script, true})
+    axis, axis_ok := math_constant_position_px(constants, 9, .Axis_Height, 16)
+    script, script_ok := math_style_scale(constants, 9, {
+        level = .Script,
+        cramped = false,
+    })
+    script_script, ss_ok := math_style_scale(constants, 9, {
+        level = .Script_Script,
+        cramped = true,
+    })
 
     testing.expect(t, axis_ok && script_ok && ss_ok)
     testing.expect_value(t, axis, f32(5))
@@ -100,7 +134,10 @@ math_constants_reject_stale_or_unavailable_generations :: proc(t: ^testing.T) {
     constants.values[int(Math_Constant.Script_Percent_Scale_Down)] = 80
     _, stale_position := math_constant_position_px(
         constants, 3, .Axis_Height, 16)
-    _, stale_scale := math_style_scale(constants, 3, {.Script, false})
+    _, stale_scale := math_style_scale(constants, 3, {
+        level = .Script,
+        cramped = false,
+    })
     constants.valid = false
     _, unavailable := math_constant_raw(constants, 4, .Axis_Height)
 

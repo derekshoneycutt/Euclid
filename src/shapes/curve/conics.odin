@@ -225,7 +225,11 @@ parabola_explicate :: proc(
         vertices[written] = parabola_point(center, value, value.draw_parameter)
         written += 1
     }
-    return {written, curve_explication_status(limited), .Open}
+    return {
+        vertex_count = written,
+        status = curve_explication_status(limited),
+        topology = .Open,
+    }
 }
 
 // Resolve one hyperbola branch's sampled domain and exact interpolated frontier.
@@ -260,5 +264,9 @@ hyperbola_explicate :: proc(
             center, value, value.draw_parameter, branch)
         written += 1
     }
-    return {written, curve_explication_status(limited), .Open}
+    return {
+        vertex_count = written,
+        status = curve_explication_status(limited),
+        topology = .Open,
+    }
 }

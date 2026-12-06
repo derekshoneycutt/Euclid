@@ -51,7 +51,12 @@ stack_panel_clamp_y :: #force_inline proc(
     rect, bounds: geometry.Rectangle) -> geometry.Rectangle {
     top := max(rect.y, bounds.y)
     bottom := min(rect.y + rect.height, bounds.y + bounds.height)
-    return geometry.Rectangle{rect.x, top, rect.width, max(0.0, bottom - top)}
+    return {
+        x = rect.x,
+        y = top,
+        width = rect.width,
+        height = max(0.0, bottom - top),
+    }
 }
 
 //   Clamp rectangle on X axis against bounds using intersection semantics.
@@ -59,7 +64,12 @@ stack_panel_clamp_x :: #force_inline proc(
     rect, bounds: geometry.Rectangle) -> geometry.Rectangle {
     left := max(rect.x, bounds.x)
     right := min(rect.x + rect.width, bounds.x + bounds.width)
-    return geometry.Rectangle{left, rect.y, max(0.0, right - left), rect.height}
+    return {
+        x = left,
+        y = rect.y,
+        width = max(0.0, right - left),
+        height = rect.height,
+    }
 }
 
 // Clamp negative extents without changing the stack origin.
@@ -94,8 +104,12 @@ stack_panel_accumulate_used_rect :: #force_inline proc(
     top := min(prev.y, segment_rect.y)
     right := max(prev.x + prev.width, segment_rect.x + segment_rect.width)
     bottom := max(prev.y + prev.height, segment_rect.y + segment_rect.height)
-    return true, geometry.Rectangle{
-        left, top, max(0.0, right - left), max(0.0, bottom - top)}
+    return true, {
+        x = left,
+        y = top,
+        width = max(0.0, right - left),
+        height = max(0.0, bottom - top),
+    }
 }
 
 //   Compute the segment rect along the Y axis with clamping.

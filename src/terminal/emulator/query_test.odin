@@ -9,7 +9,11 @@ import termpalette "../palette"
 // Verify DECRQSS construction depends only on the explicit query snapshot.
 @(test)
 emulator_test_query_context_decrqss :: proc(t: ^testing.T) {
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 7, 2}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 2,
+    }
     query_context: Query_Context = {
         style = {
             foreground = termpalette.terminal_color_indexed(3),
@@ -41,7 +45,11 @@ emulator_test_query_context_decrqss :: proc(t: ^testing.T) {
 // Verify XTGETTCAP construction is transactional and producer-correlated.
 @(test)
 emulator_test_query_context_xtgetcap :: proc(t: ^testing.T) {
-    producer: termmodel.Terminal_Producer = {.Julia_Evaluation, 11, 4}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Julia_Evaluation,
+        id = 11,
+        generation = 4,
+    }
     responses: [3]termmodel.Terminal_Response
     candidate := "544e;436f;524742"
     count, valid := query_prepare_xtgetcap_responses({

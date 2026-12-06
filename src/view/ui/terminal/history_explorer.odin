@@ -195,7 +195,12 @@ terminal_explorer_prepare_caret :: proc(
     cursor := coretext.text_grapheme_column(text[start:], max(0, query^.cursor - start))
     anchor := coretext.text_grapheme_column(text, query^.anchor) -
         coretext.text_grapheme_column(text, start)
-    caret: geometry.Rectangle = {rect.x + f32(cursor)*cell, rect.y, 1, rect.height}
+    caret: geometry.Rectangle = {
+        x = rect.x + f32(cursor)*cell,
+        y = rect.y,
+        width = 1,
+        height = rect.height,
+    }
     if query^.preedit_active {
         preedit := string(query^.preedit[:query^.preedit_length])
         caret.x += f32(coretext.text_grapheme_column(

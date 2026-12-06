@@ -125,8 +125,10 @@ draw_encoded_membership :: proc(
     _ = native.draw_encoder_push_scissor(encoder, menu.bounds)
     context_menu_draw_label(state, encoder,
         viewmessages.shell_message(state, .Animation_Add_Collections), {
-            menu.bounds.x + 8*scale, menu.bounds.y + 4*scale,
-            menu.bounds.width - 16*scale, menu.header_height - 8*scale,
+            x = menu.bounds.x + 8*scale,
+            y = menu.bounds.y + 4*scale,
+            width = menu.bounds.width - 16*scale,
+            height = menu.header_height - 8*scale,
         }, true)
     _ = native.draw_encoder_push_scissor(encoder, menu.clip)
     for index in 0..<menu.count {

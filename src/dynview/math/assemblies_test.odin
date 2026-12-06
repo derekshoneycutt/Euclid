@@ -235,7 +235,10 @@ radical_math_metrics_preserve_degree_constant_units :: proc(t: ^testing.T) {
     constants.values[int(Math_Constant.Radical_Kern_Before_Degree)] = 96
     constants.values[int(Math_Constant.Radical_Kern_After_Degree)] = -32
     constants.values[int(Math_Constant.Radical_Degree_Bottom_Raise_Percent)] = 60
-    metrics := radical_math_metrics(constants, 9, 32, {.Display, false})
+    metrics := radical_math_metrics(constants, 9, 32, {
+        level = .Display,
+        cramped = false,
+    })
     testing.expect(t, metrics.ok)
     testing.expect_value(t, metrics.gap, f32(2))
     testing.expect_value(t, metrics.before_degree, f32(1.5))

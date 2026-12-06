@@ -187,7 +187,7 @@ graphics_semantics_test_expect_gif_preflight :: proc(
     testing.expect(t, queued)
     testing.expect_value(t, animated.kind,
         gfxprotocol.Graphics_Decode_Kind.Iterm2_Gif_Preflight)
-    testing.expect_value(t, animated.attachment_id, termattachment.Attachment_Id{})
+    testing.expect_value(t, animated.attachment_id, {})
 
     queued_animated, available := gfxprotocol.graphics_parser_take_decode_request(parser)
     testing.expect(t, available)

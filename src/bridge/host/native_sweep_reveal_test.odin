@@ -20,8 +20,11 @@ native_sweep_test_state :: proc(t: ^testing.T) -> (^core.Euclid_General_State, u
         joint2 = {0.7, 0.5, 0},
         limb_length = 0.2,
     })
-    host := bridge_scene.shape_create_filled_arc(state, {0.5, 0.5, 0},
-        {0.2, 0, 0}, bridge_shape_test_input({}).style)
+    host := bridge_scene.shape_create_filled_arc(state, {0.5, 0.5, 0}, {
+        radius = 0.2,
+        start_theta = 0,
+        sweep_theta = 0,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, host.status, bridgemodel.BRIDGE_STATUS_OK)
     return state, host.shape
 }

@@ -173,7 +173,7 @@ style_from_custom_font_flags :: #force_inline proc(
     style_id: i32) -> (Dynview_Text_Style, bool) {
     bits := u32(style_id)
     if (bits & u32(DYNVIEW_STYLE_CUSTOM_FONT)) == 0 {
-        return Dynview_Text_Style{}, false
+        return {}, false
     }
 
     flags_bits := bits & u32(DYNVIEW_STYLE_CUSTOM_FONT_MASK)

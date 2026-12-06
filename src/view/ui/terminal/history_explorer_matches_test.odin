@@ -19,7 +19,10 @@ terminal_explorer_matches_follow_safe_fragments :: proc(t: ^testing.T) {
     offsets := [?]int{1, 2, 3, 6}
     for offset in offsets {
         fragment := terminal_explorer_text_fragment(source, offset, true)
-        ranges := [?]termhistsearch.Search_Range{{offset, offset + 1}}
+        ranges := [?]termhistsearch.Search_Range{{
+            start_byte = offset,
+            end_byte = offset + 1,
+        }}
         testing.expect(t, terminal_explorer_fragment_matches(fragment, ranges[:]))
         ranges[0] = {fragment.source_end, fragment.source_end + 1}
         testing.expect(t, !terminal_explorer_fragment_matches(fragment, ranges[:]))
@@ -30,7 +33,10 @@ terminal_explorer_matches_follow_safe_fragments :: proc(t: ^testing.T) {
     second := terminal_explorer_text_row(source, first.next, 5, buffer[:])
     testing.expect(t, second.hard_break && second.next == 4)
     combining := terminal_explorer_text_fragment(source, 6)
-    ranges := [?]termhistsearch.Search_Range{{7, 9}}
+    ranges := [?]termhistsearch.Search_Range{{
+        start_byte = 7,
+        end_byte = 9,
+    }}
     testing.expect(t, terminal_explorer_fragment_matches(combining, ranges[:]))
     testing.expect_value(t, combining.text, "e\u0301")
 }
@@ -43,9 +49,17 @@ terminal_explorer_match_rail_encodes_without_glyphs :: proc(t: ^testing.T) {
     batches: [8]native.Draw_Batch
     commands: [8]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil}, {400, 200}, {400, 200}))
-    ranges := [?]termhistsearch.Search_Range{{0, 1}}
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {400, 200}, {400, 200}))
+    ranges := [?]termhistsearch.Search_Range{{
+        start_byte = 0,
+        end_byte = 1,
+    }}
     draw: Terminal_Explorer_Draw = {
         encoder = &encoder,
         prepared = {
@@ -70,7 +84,7 @@ terminal_explorer_match_rail_encodes_without_glyphs :: proc(t: ^testing.T) {
         underline = .Double,
     }, {10, 20}, 40)
     testing.expect_value(t, encoder.vertex_count, before + 8)
-    testing.expect_value(t, vertices[before].color, color.Color_RGBA8{7, 8, 9, 255})
+    testing.expect_value(t, vertices[before].color, {7, 8, 9, 255})
 }
 
 // Help removes hidden candidate actions while exposing its full localized text.
@@ -124,35 +138,30 @@ terminal_explorer_match_statuses_are_distinct :: proc(t: ^testing.T) {
 @(test)
 terminal_explorer_scroll_commands_are_bounded :: proc(t: ^testing.T) {
     value := 5
-    terminal_explorer_apply_scroll(&value,
-        {
-            kind = .Set_Scroll_Value,
-            numeric_value = transmute(f64)u64(0x7ff0000000000000),
-        }, 20, 4)
+    terminal_explorer_apply_scroll(&value, {
+        kind = .Set_Scroll_Value,
+        numeric_value = transmute(f64)u64(0x7ff0000000000000),
+    }, 20, 4)
     testing.expect_value(t, value, 5)
-    terminal_explorer_apply_scroll(&value,
-        {
-            kind = .Set_Scroll_Value,
-            numeric_value = transmute(f64)u64(0x7ff8000000000000),
-        }, 20, 4)
+    terminal_explorer_apply_scroll(&value, {
+        kind = .Set_Scroll_Value,
+        numeric_value = transmute(f64)u64(0x7ff8000000000000),
+    }, 20, 4)
     testing.expect_value(t, value, 5)
-    terminal_explorer_apply_scroll(&value,
-        {
-            kind = .Set_Scroll_Value,
-            numeric_value = 1e100,
-        }, 20, 4)
+    terminal_explorer_apply_scroll(&value, {
+        kind = .Set_Scroll_Value,
+        numeric_value = 1e100,
+    }, 20, 4)
     testing.expect_value(t, value, 20)
-    terminal_explorer_apply_scroll(&value,
-        {
-            kind = .Scroll_Page,
-            amount = -1,
-        }, 20, 4)
+    terminal_explorer_apply_scroll(&value, {
+        kind = .Scroll_Page,
+        amount = -1,
+    }, 20, 4)
     testing.expect_value(t, value, 16)
-    terminal_explorer_apply_scroll(&value,
-        {
-            kind = .Scroll_Page,
-            amount = -100,
-        }, 20, 4)
+    terminal_explorer_apply_scroll(&value, {
+        kind = .Scroll_Page,
+        amount = -100,
+    }, 20, 4)
     testing.expect_value(t, value, 0)
 }
 

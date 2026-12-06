@@ -49,7 +49,12 @@ increased_contrast_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T)
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     ctx: Settings_View_Context = {
-        panel = {0, 0, 600, 700},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),
@@ -97,7 +102,12 @@ show_magnifier_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     ctx: Settings_View_Context = {
-        panel = {0, 0, 600, 700},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),
@@ -143,7 +153,12 @@ hover_focus_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     ctx: Settings_View_Context = {
-        panel = {0, 0, 600, 700},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),
@@ -175,7 +190,12 @@ persist_history_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     ctx: Settings_View_Context = {
-        panel = {0, 0, 600, 700},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),
@@ -215,7 +235,12 @@ monochrome_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     ctx: Settings_View_Context = {
-        panel = {0, 0, 600, 700},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),
@@ -256,7 +281,12 @@ magnifier_input_lock_checkbox_requires_magnifier_and_consumes_toggle :: proc(
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     ctx: Settings_View_Context = {
-        panel = {0, 0, 600, 700},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),
@@ -304,7 +334,12 @@ history_delete_button_publishes_confirmation_state :: proc(t: ^testing.T) {
     defer free(semantic, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
     ctx: Settings_View_Context = {
-        panel = {0, 0, 500, 300},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 500,
+            height = 300,
+        },
         mouse_input = {
             sample_time_seconds = 1.1,
         },
@@ -335,7 +370,12 @@ history_delete_button_publishes_confirmation_state :: proc(t: ^testing.T) {
 history_delete_button_uses_padded_panel_geometry :: proc(t: ^testing.T) {
     panel: viewmodel.Ui_Settings_Panel_State
     ctx: Settings_View_Context = {
-        panel = {10, 20, 400, 900},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 400,
+            height = 900,
+        },
         settings_panel = &panel,
         preferences = setting_model.default_preferences(),
     }
@@ -366,7 +406,12 @@ history_delete_button_shakes_only_while_armed_without_reduced_motion :: proc(
         history_delete_armed_at_seconds = 1,
     }
     ctx: Settings_View_Context = {
-        panel = {10, 20, 400, 900},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 400,
+            height = 900,
+        },
         settings_panel = &panel,
         mouse_input = {
             sample_time_seconds = 1.025,
@@ -401,15 +446,24 @@ history_delete_button_encodes_background_and_confirmation_border :: proc(t: ^tes
     prepared: Settings_View_Preparation = {
         delete_history = {
             control_geometry = {
-                bounds = {12, 24, 200, 30},
+                bounds = {
+                    x = 12,
+                    y = 24,
+                    width = 200,
+                    height = 30,
+                },
             },
         },
     }
     states := [?]bool{false, true}
     for armed in states {
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {400, 300}, {400, 300}))
+        testing.expect(t, native.draw_encoder_begin(&encoder, {
+            vertices = vertices[:],
+            indices = indices[:],
+            batches = batches[:],
+            commands = commands[:],
+            custom = nil,
+        }, {400, 300}, {400, 300}))
         prepared.history_delete_armed = armed
         draw_encoded_settings_history_button_geometry(&encoder, prepared)
         testing.expect_value(t, encoder.vertex_count, 12)
@@ -548,7 +602,12 @@ magnifier_input_lock_programmatic_edit_queues_persisted_value :: proc(
 // Contrast stays next to reduced motion without overlapping either platform notice.
 @(test)
 increased_contrast_layout_and_platform_notices_are_independent :: proc(t: ^testing.T) {
-    rows := settings_view_layout_rows({0, 0, 600, 700})
+    rows := settings_view_layout_rows({
+        x = 0,
+        y = 0,
+        width = 600,
+        height = 700,
+    })
     testing.expect_value(t, rows.increased_contrast_y - rows.open_completed_y,
         f32(theme.SETTINGS_TOGGLE_ROW_GAP))
     testing.expect_value(t, rows.open_completed_y - rows.enable_particle_effects_y,
@@ -567,16 +626,24 @@ increased_contrast_layout_and_platform_notices_are_independent :: proc(t: ^testi
 text_size_layout_scales_and_preserves_short_viewport_scrolling :: proc(t: ^testing.T) {
     stops: [4]int = {100, 125, 150, 175}
     for percent in stops {
-        rows := settings_view_layout_rows({0, 0, 600, 700}, percent, true, true)
+        rows := settings_view_layout_rows({
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        }, percent, true, true)
         row_gap := settings_scaled_row_gap(percent)
-        track := uiwidgets.slider_track_rect(
-            {0, 0, 400, 1000}, rows.text_size_y, percent)
+        track := uiwidgets.slider_track_rect({
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 1000,
+        }, rows.text_size_y, percent)
         testing.expect(t, rows.accessibility_header_y < rows.history_header_y)
         testing.expect(t, rows.history_header_y < rows.particles_header_y)
         testing.expect(t, rows.persist_history_y > rows.history_header_y)
         testing.expect(t, rows.delete_history_y > rows.persist_history_y)
-        testing.expect(t,
-            rows.history_delete_status_y > rows.delete_history_y)
+        testing.expect(t, rows.history_delete_status_y > rows.delete_history_y)
         testing.expect(t, rows.particles_header_y < rows.other_header_y)
         settings_expect_accessibility_rows_in_order(t, rows)
         testing.expect(t, rows.text_size_y > rows.monochrome_y)
@@ -585,14 +652,17 @@ text_size_layout_scales_and_preserves_short_viewport_scrolling :: proc(t: ^testi
         testing.expect(t, rows.slider_label_y > rows.particles_header_y)
         testing.expect(t, rows.gpu_dust_y > rows.slider_label_y)
         testing.expect(t, rows.gpu_dust_y < rows.stats_y)
-        testing.expect(t,
-            rows.other_header_y >= rows.stats_y + 4 * row_gap)
+        testing.expect(t, rows.other_header_y >= rows.stats_y + 4 * row_gap)
         testing.expect(t, rows.animation_entries_y > rows.other_header_y)
         testing.expect(t, rows.fps_y > rows.animation_entries_y)
         testing.expect(t, track.y >= rows.text_size_y + theme.ui_font_size(percent))
         height := settings_scroll_content_height(true, true, percent)
-        scroll := uiwidgets.scroll_container_visual(
-            {0, 0, 220, 180}, height, 0, row_gap)
+        scroll := uiwidgets.scroll_container_visual({
+            x = 0,
+            y = 0,
+            width = 220,
+            height = 180,
+        }, height, 0, row_gap)
         testing.expect(t, scroll.scrollbar.has_scrollbar)
         testing.expect(t, scroll.maximum > 0)
     }
@@ -614,7 +684,12 @@ settings_expect_accessibility_rows_in_order :: proc(
 // Larger targets reflow Settings while text size remains an independent minimum.
 @(test)
 control_size_reflows_settings_and_keeps_short_viewport_reachable :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {0, 0, 320, 700}
+    panel: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 700,
+    }
     text_layout := settings_view_layout_rows(panel, 175, false, false, 100)
     large_layout := settings_view_layout_rows(panel, 175, false, false, 200)
     testing.expect_value(t, settings_scaled_row_gap(175, 100),
@@ -626,9 +701,12 @@ control_size_reflows_settings_and_keeps_short_viewport_reachable :: proc(t: ^tes
     text_height := settings_scroll_content_height(false, false, 175, 100)
     large_height := settings_scroll_content_height(false, false, 175, 200)
     testing.expect(t, large_height > text_height)
-    scroll := uiwidgets.scroll_container_visual(
-        {0, 0, 220, 160}, large_height, 0,
-        settings_scaled_row_gap(175, 200), 200)
+    scroll := uiwidgets.scroll_container_visual({
+        x = 0,
+        y = 0,
+        width = 220,
+        height = 160,
+    }, large_height, 0, settings_scaled_row_gap(175, 200), 200)
     testing.expect(t, scroll.scrollbar.has_scrollbar)
     testing.expect(t, scroll.maximum > 0)
 }
@@ -638,9 +716,18 @@ control_size_reflows_settings_and_keeps_short_viewport_reachable :: proc(t: ^tes
 animation_scale_layout_reserves_slider_and_checkbox_rows :: proc(t: ^testing.T) {
     stops: [3]int = {100, 150, 200}
     for percent in stops {
-        rows := settings_view_layout_rows({0, 0, 600, 700}, percent, true, true)
-        track := uiwidgets.slider_track_rect(
-            {0, 0, 400, 1000}, rows.animation_scale_y, percent)
+        rows := settings_view_layout_rows({
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        }, percent, true, true)
+        track := uiwidgets.slider_track_rect({
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 1000,
+        }, rows.animation_scale_y, percent)
         testing.expect(t, rows.system_contrast_y > rows.monochrome_y)
         testing.expect(t, rows.text_size_y > rows.system_contrast_y)
         testing.expect(t, rows.text_size_y > rows.monochrome_y)
@@ -648,8 +735,12 @@ animation_scale_layout_reserves_slider_and_checkbox_rows :: proc(t: ^testing.T) 
         testing.expect(t,
             track.y > rows.text_size_y + theme.ui_font_size(percent))
         height := settings_scroll_content_height(true, true, percent)
-        scroll := uiwidgets.scroll_container_visual(
-            {0, 0, 220, 180}, height, 0, settings_scaled_row_gap(percent))
+        scroll := uiwidgets.scroll_container_visual({
+            x = 0,
+            y = 0,
+            width = 220,
+            height = 180,
+        }, height, 0, settings_scaled_row_gap(percent))
         testing.expect(t, scroll.scrollbar.has_scrollbar && scroll.maximum > 0)
     }
 }
@@ -734,7 +825,12 @@ text_size_slider_snaps_to_supported_stops :: proc(t: ^testing.T) {
     preferences := setting_model.default_preferences()
     preferences.interface.text_size_percent = 150
     ctx: Settings_View_Context = {
-        panel = {0, 0, 400, 300},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 300,
+        },
         press_owner = &owner,
         preferences = preferences,
         labels = {
@@ -767,7 +863,12 @@ animation_scale_slider_registers_discrete_accessible_range :: proc(t: ^testing.T
     semantic^.command_count = 1
     preferences.animation.scale_percent = 100
     ctx: Settings_View_Context = {
-        panel = {0, 0, 400, 300},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 300,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = preferences,
@@ -797,7 +898,12 @@ animation_scale_slider_registers_discrete_accessible_range :: proc(t: ^testing.T
 @(test)
 control_size_slider_uses_discrete_range_and_scaled_geometry :: proc(t: ^testing.T) {
     ctx: Settings_View_Context = {
-        panel = {0, 0, 400, 300},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 300,
+        },
         preferences = setting_model.default_preferences(),
         labels = {
             control_size = "Control size",
@@ -814,8 +920,7 @@ control_size_slider_uses_discrete_range_and_scaled_geometry :: proc(t: ^testing.
         testing.expect_value(t, result.track.height,
             theme.SETTINGS_TRACK_HEIGHT * scale)
         testing.expect_value(t, result.control_geometry.bounds.height,
-            (theme.SETTINGS_TRACK_HEIGHT +
-                theme.SETTINGS_TRACK_HIT_PAD_Y * 2) * scale)
+            (theme.SETTINGS_TRACK_HEIGHT + theme.SETTINGS_TRACK_HIT_PAD_Y * 2) * scale)
         testing.expect_value(t, result.knob.width,
             theme.SETTINGS_KNOB_WIDTH * scale)
     }
@@ -830,8 +935,7 @@ control_size_slider_uses_discrete_range_and_scaled_geometry :: proc(t: ^testing.
     ctx.preferences.interface.control_size_percent = 125
     params = settings_control_size_params(ctx, 40)
     result = uiwidgets.prepare_integer_slider(params, false)
-    testing.expect_value(t, result.track.height,
-        theme.SETTINGS_TRACK_HEIGHT * 1.25)
+    testing.expect_value(t, result.track.height, theme.SETTINGS_TRACK_HEIGHT * 1.25)
     testing.expect_value(t, result.control_geometry.bounds.height,
         (theme.SETTINGS_TRACK_HEIGHT + theme.SETTINGS_TRACK_HIT_PAD_Y * 2) * 1.25)
     testing.expect_value(t, params.text_size_percent, 175)
@@ -849,7 +953,12 @@ animation_scale_slider_loses_focus_when_clipped :: proc(t: ^testing.T) {
     owner.kind = .Slider
     owner.id = SETTINGS_ANIMATION_SCALE_SLIDER_ID
     ctx: Settings_View_Context = {
-        panel = {0, 0, 400, 300},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 300,
+        },
         semantic_focus = semantic,
         press_owner = &owner,
         preferences = setting_model.default_preferences(),

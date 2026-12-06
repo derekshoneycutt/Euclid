@@ -32,8 +32,11 @@ terminal_service_test_highlight_failure_preserves_presentation :: proc(t: ^testi
         end_byte = 2,
         weight = .Bold,
     }}
-    testing.expect(t, terminalview.terminal_highlight_publish(term,
-        {request.identity, request.source, runs[:]}))
+    testing.expect(t, terminalview.terminal_highlight_publish(term, {
+        identity = request.identity,
+        source = request.source,
+        runs = runs[:],
+    }))
     testing.expect(t, termhist.termhist_insert_text(term.history, "X"))
     terminal_highlight_service_update(state, {}, 2)
     terminal_highlight_service_update(state, {}, 3)
@@ -74,8 +77,11 @@ terminal_service_test_highlight_transport_publication :: proc(t: ^testing.T) {
         weight = .Bold,
     }}
     testing.expect_value(t, bridge.send_terminal_highlight_result(
-        state.julia_runtime_service, {request.identity, request.source, runs[:]}),
-        bridgemodel.Communication_Send_Outcome.Sent)
+        state.julia_runtime_service, {
+            identity = request.identity,
+            source = request.source,
+            runs = runs[:],
+        }), bridgemodel.Communication_Send_Outcome.Sent)
     transport.consumer_mailbox_release(&state.julia_runtime_service.julia_inbox, envelope)
     testing.expect_value(t, terminal_service_test_dispatch_egress(t, state), 1)
     testing.expect_value(t, terminalview.terminal_live_highlight_runs(term)[0].weight,
@@ -119,11 +125,16 @@ terminal_service_highlight_retries_drain_pressure :: proc(t: ^testing.T) {
 terminal_service_test_highlight_publication :: proc(
     t: ^testing.T, event: trace.Event, identity: protocol.Highlight_Identity) {
     testing.expect_value(t, event.kind, trace.Kind.Terminal_Live_Highlight_Published)
-    testing.expect_value(t, trace.event_identity(event),
-        trace.Identity{.Terminal_Highlight, u64(identity.request_id),
-            identity.animation_generation})
+    testing.expect_value(t, trace.event_identity(event), {
+        kind = .Terminal_Highlight,
+        id = u64(identity.request_id),
+        generation = identity.animation_generation,
+    })
     testing.expect_value(t, event.revision, identity.source_revision)
-    testing.expect_value(t, event.payload.counts, trace.Count_Payload{2, 1})
+    testing.expect_value(t, event.payload.counts, {
+        first = 2,
+        second = 1,
+    })
 }
 
 // Visible history is issued even while evaluation hides the live editor.
@@ -160,8 +171,10 @@ terminal_service_test_highlight_history_during_evaluation :: proc(t: ^testing.T)
     testing.expect(t, received && envelope != nil)
     request, typed := envelope^.(protocol.Highlight_Requested)
     testing.expect(t, typed && request.identity.target_kind == .History_Entry)
-    failure := bridgemodel.Julia_Host_Egress(protocol.Highlight_Failed{
-        request.identity, .Mailbox_Full})
+    failure := bridgemodel.Julia_Host_Egress({
+        identity = request.identity,
+        reason = .Mailbox_Full,
+    })
     testing.expect(t, terminal_service_dispatch_egress(state, &failure))
     transport.consumer_mailbox_release(&state.julia_runtime_service.julia_inbox, envelope)
     terminal_highlight_service_update(state, prepared, 2)
@@ -264,10 +277,16 @@ terminal_service_test_highlight_outcome_evidence :: proc(t: ^testing.T) {
         if outcome == 0 {
             terminalview.terminal_highlight_set_face_generation(term, 2)
         }
-        message := bridgemodel.Julia_Host_Egress(protocol.Highlight_Result{
-            request.identity, "y" if outcome == 1 else request.source, runs[:]})
+        message := bridgemodel.Julia_Host_Egress({
+            identity = request.identity,
+            source = "y" if outcome == 1 else request.source,
+            runs = runs[:],
+        })
         if outcome == 2 {
-            message = protocol.Highlight_Failed{request.identity, .Mailbox_Full}
+            message = {
+                identity = request.identity,
+                reason = .Mailbox_Full,
+            }
         }
         _ = terminal_highlight_dispatch(state, &message)
         terminal_service_test_highlight_outcome(t, state.evidence_ring.events[0], outcome)

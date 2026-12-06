@@ -77,7 +77,11 @@ encode_box :: proc(
     ctx: Layout_Draw_Context, item: dynviewmodel.Dynview_Layout_Item,
     origin: geometry.Vector2, draw_color: Inline_Draw_Ink, filled: bool) {
     rectangle: geometry.Rectangle = {
-        origin.x, origin.y, item.draw_width, item.draw_height}
+        x = origin.x,
+        y = origin.y,
+        width = item.draw_width,
+        height = item.draw_height,
+    }
     if filled {
         _ = native.draw_encoder_rectangle(
             ctx.encoder, rectangle, inline_draw_color(ctx, draw_color))
@@ -159,8 +163,12 @@ encode_inline_polygon :: proc(
         }
         edge_colors: [3]dynviewmodel.Color = {item.shape_edge_color_1,
             item.shape_edge_color_2, item.shape_edge_color_3}
-        encode_polygon(ctx, points[:], {edge_colors[:], draw_color,
-            item.shape_is_filled, max(1, item.inline_atom_stroke)})
+        encode_polygon(ctx, points[:], {
+            edge_colors = edge_colors[:],
+            draw_color = draw_color,
+            filled = item.shape_is_filled,
+            stroke = max(1, item.inline_atom_stroke),
+        })
         return
     }
     points: [5]geometry.Vector2 = {
@@ -173,8 +181,12 @@ encode_inline_polygon :: proc(
     edge_colors: [5]dynviewmodel.Color = {item.shape_edge_color_1,
         item.shape_edge_color_2, item.shape_edge_color_3,
         item.shape_edge_color_4, item.shape_edge_color_5}
-    encode_polygon(ctx, points[:], {edge_colors[:], draw_color,
-        item.shape_is_filled, max(1, item.inline_atom_stroke)})
+    encode_polygon(ctx, points[:], {
+        edge_colors = edge_colors[:],
+        draw_color = draw_color,
+        filled = item.shape_is_filled,
+        stroke = max(1, item.inline_atom_stroke),
+    })
 }
 
 // encode_pie_point resolves one clockwise document angle around a pie center.

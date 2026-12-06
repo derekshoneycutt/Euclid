@@ -328,15 +328,19 @@ builder_surface_layout_sections :: proc(
     section_gap := 8 * scale
     inner_width := max(f32(0), panel.width - inset * 2)
     tool_section: geometry.Rectangle = {
-        panel.x + inset, panel.y + inset, inner_width,
-        button_height + section_padding * 2,
+        x = panel.x + inset,
+        y = panel.y + inset,
+        width = inner_width,
+        height = button_height + section_padding * 2,
     }
     toolbar := builder_toolbar_buttons_layout(
         tool_section, section_padding, button_height, 6 * scale)
     options_y := tool_section.y + tool_section.height + section_gap
     options_section: geometry.Rectangle = {
-        panel.x + inset, options_y, inner_width,
-        max(f32(0), panel.y + panel.height - inset - options_y),
+        x = panel.x + inset,
+        y = options_y,
+        width = inner_width,
+        height = max(f32(0), panel.y + panel.height - inset - options_y),
     }
     options := builder_options_layout({
         section = options_section,
@@ -3524,8 +3528,12 @@ builder_draw_palette :: proc(
         bounds := prepared.layout.palette[index]
         _ = native.draw_encoder_rectangle(encoder, bounds,
             theme.UI_COMPONENT_BACKGROUND_COLOR)
-        color_rect: geometry.Rectangle = {bounds.x + 3, bounds.y + 3,
-            max(f32(0), bounds.width - 6), max(f32(0), bounds.height - 6)}
+        color_rect: geometry.Rectangle = {
+            x = bounds.x + 3,
+            y = bounds.y + 3,
+            width = max(f32(0), bounds.width - 6),
+            height = max(f32(0), bounds.height - 6),
+        }
         _ = native.draw_encoder_rectangle(
             encoder, color_rect, builder_palette_color(index))
         selected := builder_palette_is_selected(&state^.builder, index)
@@ -3559,8 +3567,10 @@ builder_draw_slider :: proc(
     slider: uiwidgets.Integer_Slider_Result, layout: Builder_Surface_Layout) {
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     value := viewmessages.shell_format(state, .Builder_Brush_Value,
-        []contentdata.Content_Format_Argument{{"value", u32(slider.value)}},
-        storage[:])
+        []contentdata.Content_Format_Argument{{
+            name = "value",
+            value = u32(slider.value),
+        }}, storage[:])
     viewtext.draw_encoded_label(&state^.font_cache, encoder, value,
         layout.options_section.x + 8 * layout.scale, layout.brush_row_y)
     scale := slider.track.height / theme.SETTINGS_TRACK_HEIGHT
@@ -3568,8 +3578,10 @@ builder_draw_slider :: proc(
     _ = native.draw_encoder_rectangle(encoder, slider.track,
         worldmodel.BACKGROUND_COLOR)
     _ = native.draw_encoder_rectangle(encoder, {
-        slider.track.x, slider.track.y,
-        max(f32(0), knob_center_x - slider.track.x), slider.track.height,
+        x = slider.track.x,
+        y = slider.track.y,
+        width = max(f32(0), knob_center_x - slider.track.x),
+        height = slider.track.height,
     }, theme.draw_color(encoder, .Control_Border))
     _ = native.draw_encoder_rectangle(encoder, slider.knob,
         theme.draw_color(encoder, .Text))

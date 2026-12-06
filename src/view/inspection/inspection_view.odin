@@ -11,7 +11,6 @@ import uilibrary "../ui/library"
 import capturemodel "../capture/model"
 import math "core:math"
 import log "core:log"
-import uuid "core:encoding/uuid"
 
 INSPECTION_VIEW_TRANSITION_SECONDS :: f32(0.36)
 INSPECTION_VIEW_MAX_FRAME_DELTA :: f32(0.05)
@@ -179,7 +178,7 @@ inspection_view_execute_selection :: proc(
         log.warn("inspection_view_selection_destination_stale")
         return
     }
-    if continuation.placement_id != (uuid.Identifier{}) {
+    if continuation.placement_id != {} {
         if !uilibrary.tree_apply_inspection_selection(
             state, continuation.placement_id, continuation.animation_id) {
             log.warn("inspection_view_selection_placement_stale")

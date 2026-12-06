@@ -29,7 +29,9 @@ loading_display_create :: proc(
         draw_runtime = draw_runtime,
     }
     display.outline = startup_outline_create({
-        platform^.metrics.logical_width, platform^.metrics.logical_height})
+        width = platform^.metrics.logical_width,
+        height = platform^.metrics.logical_height,
+    })
     native.sdl_frame_clock_reset(&display.clock)
     return display
 }
@@ -40,8 +42,9 @@ present_startup_frame :: proc(display: ^Loading_Display) -> bool {
         return false
     }
     _ = startup_outline_reconcile(&display^.outline, {
-        display^.platform^.metrics.logical_width,
-        display^.platform^.metrics.logical_height})
+        width = display^.platform^.metrics.logical_width,
+        height = display^.platform^.metrics.logical_height,
+    })
     startup_outline_advance(
         &display^.outline, native.sdl_frame_clock_step(&display^.clock))
     encoder: native.Draw_Encoder

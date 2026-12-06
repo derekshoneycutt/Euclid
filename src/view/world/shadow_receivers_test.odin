@@ -107,7 +107,7 @@ shadow_receivers_edges_and_windings :: proc(t: ^testing.T) {
             second := board[(edge + 1) % 4]
             midpoint := (first + second) * 0.5
             tangent := second - first
-            inward := geometry.Vector2{-tangent.y, tangent.x} * winding
+            inward: geometry.Vector2 = {-tangent.y, tangent.x} * winding
             triangle := [?]geometry.Vector2{
                 midpoint - inward * 0.3,
                 midpoint + tangent * 0.2 + inward * 0.3,
@@ -146,7 +146,11 @@ shadow_receivers_clip_encoded_coverage :: proc(t: ^testing.T) {
     source_commands: [1]native.Draw_Command
     source: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&source, {
-        source_vertices[:], source_indices[:], source_batches[:], source_commands[:], nil,
+        vertices = source_vertices[:],
+        indices = source_indices[:],
+        batches = source_batches[:],
+        commands = source_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     tint: color.Color_RGBA8 = {0, 0, 0, 90}
     testing.expect(t, native.draw_encoder_circle(&source, {50, 25}, 8, tint))
@@ -165,7 +169,11 @@ shadow_receivers_clip_encoded_coverage :: proc(t: ^testing.T) {
     target_commands: [1]native.Draw_Command
     target: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&target, {
-        target_vertices[:], target_indices[:], target_batches[:], target_commands[:], nil,
+        vertices = target_vertices[:],
+        indices = target_indices[:],
+        batches = target_batches[:],
+        commands = target_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     receivers: Shadow_Receiver_Geometry = {
         board = {{0, 0}, {50, 0}, {50, 50}, {0, 50}},
@@ -187,10 +195,18 @@ shadow_receivers_preserve_compact_board_pass :: proc(t: ^testing.T) {
     source_commands, target_commands: [1]native.Draw_Command
     source, target: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&source, {
-        source_vertices[:], source_indices[:], source_batches[:], source_commands[:], nil,
+        vertices = source_vertices[:],
+        indices = source_indices[:],
+        batches = source_batches[:],
+        commands = source_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     testing.expect(t, native.draw_encoder_begin(&target, {
-        target_vertices[:], target_indices[:], target_batches[:], target_commands[:], nil,
+        vertices = target_vertices[:],
+        indices = target_indices[:],
+        batches = target_batches[:],
+        commands = target_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     testing.expect(t, native.draw_encoder_circle(&source, {25, 25}, 8, {0, 0, 0, 90}))
     receivers: Shadow_Receiver_Geometry = {
@@ -217,7 +233,11 @@ shadow_receivers_capacity_failure_is_atomic :: proc(t: ^testing.T) {
     source_commands: [1]native.Draw_Command
     source: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&source, {
-        source_vertices[:], source_indices[:], source_batches[:], source_commands[:], nil,
+        vertices = source_vertices[:],
+        indices = source_indices[:],
+        batches = source_batches[:],
+        commands = source_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     testing.expect(t, native.draw_encoder_triangle(
         &source, {40, 20}, {60, 20}, {40, 40}, {0, 0, 0, 90}))
@@ -227,7 +247,11 @@ shadow_receivers_capacity_failure_is_atomic :: proc(t: ^testing.T) {
     target_commands: [1]native.Draw_Command
     target: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&target, {
-        target_vertices[:], target_indices[:], target_batches[:], target_commands[:], nil,
+        vertices = target_vertices[:],
+        indices = target_indices[:],
+        batches = target_batches[:],
+        commands = target_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     receivers: Shadow_Receiver_Geometry = {
         board = {{0, 0}, {50, 0}, {50, 50}, {0, 50}},
@@ -274,26 +298,47 @@ shadow_receivers_pen_fixture :: proc() -> ^core.Euclid_General_State {
 shadow_receivers_pen_pass_crosses_board :: proc(t: ^testing.T) {
     state := shadow_receivers_pen_fixture()
     defer free(state, context.allocator)
+    shadow_receivers_test_pen_pass(t, state)
+}
+
+// Encode the pen shadow and verify it reaches both board and ground receivers.
+shadow_receivers_test_pen_pass :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) {
     source_vertices: [128]native.Draw_Vertex
     source_indices: [256]u32
     source_batches: [1]native.Draw_Batch
     source_commands: [1]native.Draw_Command
     source: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&source, {
-        source_vertices[:], source_indices[:], source_batches[:], source_commands[:], nil,
+        vertices = source_vertices[:],
+        indices = source_indices[:],
+        batches = source_batches[:],
+        commands = source_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     draw_encoded_cached_tool_shadow_pass(state, &source)
     testing.expect(t, source.index_count > 0)
+    shadow_receivers_test_pen_submit(t, state, &source)
+}
+
+// Submit the pen pass to both receiver surfaces and verify board/ground coverage.
+shadow_receivers_test_pen_submit :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    source: ^native.Draw_Encoder) {
     target_vertices: [2048]native.Draw_Vertex
     target_indices: [2048]u32
     target_batches: [1]native.Draw_Batch
     target_commands: [1]native.Draw_Command
     target: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&target, {
-        target_vertices[:], target_indices[:], target_batches[:], target_commands[:], nil,
+        vertices = target_vertices[:],
+        indices = target_indices[:],
+        batches = target_batches[:],
+        commands = target_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     receivers := shadow_receiver_geometry(state.draw_surface, state.iso_scale)
-    shadow_submit_receivers(&target, &source, receivers)
+    shadow_submit_receivers(&target, source, receivers)
     board, ground := 0, 0
     for index in target.indices[:target.index_count] {
         vertex := target.vertices[index]
@@ -316,11 +361,14 @@ shadow_receivers_preserve_mostly_board_capacity :: proc(t: ^testing.T) {
     source_commands: [1]native.Draw_Command
     source: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&source, {
-        source_vertices[:], source_indices[:], source_batches[:], source_commands[:], nil,
+        vertices = source_vertices[:],
+        indices = source_indices[:],
+        batches = source_batches[:],
+        commands = source_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     for _ in 0..<20 {
-        testing.expect(t, native.draw_encoder_circle(
-            &source, {25, 25}, 5, {0, 0, 0, 90}))
+        testing.expect(t, native.draw_encoder_circle(&source, {25, 25}, 5, {0, 0, 0, 90}))
     }
     testing.expect(t, native.draw_encoder_circle(&source, {50, 25}, 8, {0, 0, 0, 90}))
     target_vertices: [1200]native.Draw_Vertex
@@ -329,7 +377,11 @@ shadow_receivers_preserve_mostly_board_capacity :: proc(t: ^testing.T) {
     target_commands: [1]native.Draw_Command
     target: native.Draw_Encoder
     testing.expect(t, native.draw_encoder_begin(&target, {
-        target_vertices[:], target_indices[:], target_batches[:], target_commands[:], nil,
+        vertices = target_vertices[:],
+        indices = target_indices[:],
+        batches = target_batches[:],
+        commands = target_commands[:],
+        custom = nil,
     }, {100, 100}, {100, 100}))
     receivers: Shadow_Receiver_Geometry = {
         board = {{0, 0}, {50, 0}, {50, 50}, {0, 50}},

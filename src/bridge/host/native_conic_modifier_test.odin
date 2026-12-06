@@ -71,10 +71,22 @@ native_conic_test_sample :: proc(
 native_parabola_publishes_synchronized_pose_and_frontier :: proc(t: ^testing.T) {
     state := native_conic_test_state(t)
     defer bridge_conic_test_destroy(state)
-    host := bridge_scene.shape_create_parabola(state, {0.4, 0.5, 0},
-        {0.075, 0.6, 1, -1, 1}, bridge_shape_test_input({}).style)
+    host := bridge_scene.shape_create_parabola(state, {0.4, 0.5, 0}, {
+        focal_distance = 0.075,
+        rotation = 0.6,
+        parameter_start = 1,
+        parameter_finish = -1,
+        draw_parameter = 1,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, host.status, i32(bridgemodel.BRIDGE_STATUS_OK))
-    _ = bridge_scene.set_parabola_tool_geometry(state, {0.075, 0.16, 0.6, 1, -1, 1})
+    _ = bridge_scene.set_parabola_tool_geometry(state, {
+        focal_distance = 0.075,
+        link_length = 0.16,
+        rotation = 0.6,
+        parameter_start = 1,
+        parameter_finish = -1,
+        parameter = 1,
+    })
     testing.expect_value(t,
         bridge_scene.shape_set_orientation(state, host.shape, {0.6, 0, 0, 0.8}),
         i32(bridgemodel.BRIDGE_STATUS_OK))
@@ -111,12 +123,24 @@ native_hyperbola_publishes_all_branch_selections_and_inactive_rise :: proc(
     state := native_conic_test_state(t)
     defer bridge_conic_test_destroy(state)
     for selection in 0..<3 {
-        host := bridge_scene.shape_create_hyperbola(state, {0.5, 0.5, 0},
-            {0.12, 0.1, 0.6, 1, -1, 1}, bridge_shape_test_input({}).style,
-            shapemodel.Hyperbola_Branches(selection))
+        host := bridge_scene.shape_create_hyperbola(state, {0.5, 0.5, 0}, {
+            semimajor = 0.12,
+            semiminor = 0.1,
+            rotation = 0.6,
+            parameter_start = 1,
+            parameter_finish = -1,
+            draw_parameter = 1,
+        }, bridge_shape_test_input({}).style, shapemodel.Hyperbola_Branches(selection))
         testing.expect_value(t, host.status, i32(bridgemodel.BRIDGE_STATUS_OK))
-        _ = bridge_scene.set_hyperbola_tool_geometry(
-            state, {0.12, 0.1, 0.6, 1, -1, 1, 0.4})
+        _ = bridge_scene.set_hyperbola_tool_geometry(state, {
+            semimajor = 0.12,
+            semiminor = 0.1,
+            rotation = 0.6,
+            parameter_start = 1,
+            parameter_finish = -1,
+            parameter = 1,
+            rail_half_length = 0.4,
+        })
         request: modifier.Modifier_Request = {
             kind = .Hyperbola_Draw,
             entity = host.shape,

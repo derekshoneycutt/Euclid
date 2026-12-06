@@ -237,7 +237,7 @@ export_writer_entry_validate :: proc(
         row.note_length < 0 || row.note_length > len(note) ||
         writer.collection_entries_written >= writer.collection_entries_expected ||
         writer.document_entry_count >= writer.limits.entries_per_document ||
-        row.animation_id == (uuid.Identifier{}) {
+        row.animation_id == {} {
         return .Invalid_Record
     }
     if row.depth < 0 || row.depth + 1 >= writer.limits.scope_depth {

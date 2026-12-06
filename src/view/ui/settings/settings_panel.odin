@@ -488,8 +488,12 @@ draw_encoded_slider_geometry :: proc(
     knob_center_x := prepared.knob.x + prepared.knob.width * 0.5
     _ = native.draw_encoder_rectangle(
         encoder, prepared.track, worldmodel.BACKGROUND_COLOR)
-    fill: geometry.Rectangle = {prepared.track.x, prepared.track.y,
-        max(0, knob_center_x - prepared.track.x), prepared.track.height}
+    fill: geometry.Rectangle = {
+        x = prepared.track.x,
+        y = prepared.track.y,
+        width = max(0, knob_center_x - prepared.track.x),
+        height = prepared.track.height,
+    }
     _ = native.draw_encoder_rectangle(
         encoder, fill, theme.draw_color(encoder, .Control_Border))
     _ = native.draw_encoder_rectangle(
@@ -795,9 +799,10 @@ draw_settings_animation_count :: proc(
     }
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     label := viewmessages.shell_format(ctx.state,
-        .Settings_Stats_Animation_Entries,
-        []contentdata.Content_Format_Argument{{"count", i64(count)}},
-        storage[:])
+        .Settings_Stats_Animation_Entries, []contentdata.Content_Format_Argument{{
+            name = "count",
+            value = i64(count),
+        }}, storage[:])
     stats_context := ctx
     stats_context.stats_y = row_y
     draw_settings_stat_row(stats_context, label, 0)
@@ -877,28 +882,29 @@ settings_checkbox_params :: proc(
         ctx.preferences.interface.control_size_percent)
     box_side := theme.SETTINGS_CHECKBOX_SIZE * scale
     row_rect: geometry.Rectangle = {
-        ctx.panel.x,
-        descriptor.row_y,
-        ctx.panel.width,
-        max(box_side, theme.ui_font_size(
-            ctx.preferences.interface.text_size_percent)),
+        x = ctx.panel.x,
+        y = descriptor.row_y,
+        width = ctx.panel.width,
+        height = max(box_side,
+            theme.ui_font_size(ctx.preferences.interface.text_size_percent)),
     }
     semantic_domain := viewmodel.Ui_Node_Domain.None
-    if geometry.rectangles_intersect(row_rect, geometry.Rectangle(ctx.panel)) {
+    if geometry.rectangles_intersect(row_rect, ctx.panel) {
         semantic_domain = .Settings_Control
     }
     return {
         id = descriptor.id,
         rect = geometry.Rectangle{
-            ctx.panel.x + theme.ui_control_size_metric(
-                theme.SETTINGS_PANEL_INSET,
-                ctx.preferences.interface.control_size_percent), descriptor.row_y,
-            box_side,
-            box_side,},
+            x = ctx.panel.x + theme.ui_control_size_metric(theme.SETTINGS_PANEL_INSET,
+                ctx.preferences.interface.control_size_percent),
+            y = descriptor.row_y,
+            width = box_side,
+            height = box_side,
+        },
         checked = descriptor.checked,
         enabled = descriptor.enabled,
         mouse = ctx.mouse_input,
-        interaction_space_rect = geometry.Rectangle(ctx.panel),
+        interaction_space_rect = ctx.panel,
         interaction_enabled = true,
         label = descriptor.label,
         font = ctx.font,
@@ -961,16 +967,12 @@ settings_history_delete_button_rect :: proc(
     armed: bool) -> geometry.Rectangle {
     panel_state := ctx.settings_panel
     rectangle: geometry.Rectangle = {
-        ctx.panel.x + theme.ui_control_size_metric(
-            theme.SETTINGS_PANEL_INSET,
-            ctx.preferences.interface.control_size_percent),
-        rows.delete_history_y,
-        max(f32(0), ctx.panel.width -
-            2*theme.ui_control_size_metric(
-                theme.SETTINGS_PANEL_INSET,
-                ctx.preferences.interface.control_size_percent)),
-        theme.ui_panel_button_height(
-            ctx.preferences.interface.text_size_percent,
+        x = ctx.panel.x + theme.ui_control_size_metric(
+            theme.SETTINGS_PANEL_INSET, ctx.preferences.interface.control_size_percent),
+        y = rows.delete_history_y,
+        width = max(f32(0), ctx.panel.width - 2 * theme.ui_control_size_metric(
+            theme.SETTINGS_PANEL_INSET, ctx.preferences.interface.control_size_percent)),
+        height = theme.ui_panel_button_height(ctx.preferences.interface.text_size_percent,
             ctx.preferences.interface.control_size_percent),
     }
     if armed {
@@ -1267,8 +1269,10 @@ draw_settings_particle_stats :: proc(ctx: Settings_Text_Context) {
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     for statistic, row in statistics {
         label := viewmessages.shell_format(state, statistic.id,
-            []contentdata.Content_Format_Argument{{"count", i64(statistic.count)}},
-            storage[:])
+            []contentdata.Content_Format_Argument{{
+                name = "count",
+                value = i64(statistic.count),
+            }}, storage[:])
         draw_settings_stat_row(ctx, label, row)
     }
     draw_settings_stat_row(ctx,
@@ -1494,18 +1498,30 @@ update_settings_controls :: proc(
         control_size_percent = ctx.preferences.interface.control_size_percent,
     }
     settings_prepare_sliders(ctx, rows, interactive, &result)
-    result.fps = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {rows.fps_y,
-        4001, ctx.labels.display_fps,
-        ctx.preferences.interface.display_fps, true, 13}),
-        ctx.press_owner, interactive)
-    result.limit = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {rows.limit_y,
-        4002, ctx.labels.limit_fps,
-        ctx.preferences.rendering.limit_fps, true, 14}),
-        ctx.press_owner, interactive)
-    result.sound = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {rows.sound_y,
-        4004, ctx.labels.drawing_sound,
-        ctx.preferences.drawing.sound_enabled, true, 15}),
-        ctx.press_owner, interactive)
+    result.fps = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.fps_y,
+        id = 4001,
+        label = ctx.labels.display_fps,
+        checked = ctx.preferences.interface.display_fps,
+        enabled = true,
+        order = 13,
+    }), ctx.press_owner, interactive)
+    result.limit = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.limit_y,
+        id = 4002,
+        label = ctx.labels.limit_fps,
+        checked = ctx.preferences.rendering.limit_fps,
+        enabled = true,
+        order = 14,
+    }), ctx.press_owner, interactive)
+    result.sound = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.sound_y,
+        id = 4004,
+        label = ctx.labels.drawing_sound,
+        checked = ctx.preferences.drawing.sound_enabled,
+        enabled = true,
+        order = 15,
+    }), ctx.press_owner, interactive)
     prepare_settings_optional_controls(ctx, rows, interactive, &result)
     settings_prepare_exercise_links(ctx, rows, interactive, &result)
     settings_offer_checkbox_help(ctx, result.hover_focus, interactive,
@@ -1557,9 +1573,12 @@ settings_prepare_exercise_links :: proc(
         index := int(option)
         id := SETTINGS_EXERCISE_LINK_FIRST_ID+index
         label := viewmessages.shell_message(ctx.state, message)
-        bounds: geometry.Rectangle = {ctx.panel.x+inset,
-            rows.exercise_link_choices_y+f32(index)*rows.exercise_link_choice_height,
-            max(f32(0), ctx.panel.width-2*inset), rows.exercise_link_choice_height}
+        bounds: geometry.Rectangle = {
+            x = ctx.panel.x+inset,
+            y = rows.exercise_link_choices_y+f32(index)*rows.exercise_link_choice_height,
+            width = max(f32(0), ctx.panel.width-2*inset),
+            height = rows.exercise_link_choice_height,
+        }
         visible := geometry.rectangles_intersect(bounds, ctx.panel)
         states := uiwidgets.button_semantic_states(visible)
         if option == result^.exercise_link_destination {
@@ -1594,8 +1613,12 @@ settings_publish_exercise_link_group :: proc(
     ctx: Settings_View_Context, rows: Settings_View_Rows, id: viewmodel.Ui_Node_Id) {
     bottom := rows.exercise_link_choices_y +
         f32(len(SETTINGS_EXERCISE_LINK_CHOICES))*rows.exercise_link_choice_height
-    bounds: geometry.Rectangle = {ctx.panel.x, rows.exercise_links_y,
-        ctx.panel.width, bottom-rows.exercise_links_y}
+    bounds: geometry.Rectangle = {
+        x = ctx.panel.x,
+        y = rows.exercise_links_y,
+        width = ctx.panel.width,
+        height = bottom-rows.exercise_links_y,
+    }
     if geometry.rectangles_intersect(bounds, ctx.panel) {
         _ = uisemantics.semantic_register_control(ctx.semantic_focus, {
             id = id,
@@ -1643,17 +1666,23 @@ prepare_settings_rendering_capabilities :: proc(
     ctx: Settings_View_Context, rows: Settings_View_Rows,
     interactive: bool, result: ^Settings_View_Preparation) {
     simd_available := ctx.simd_available
-    result.simd = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {rows.simd_y,
-        4003, ctx.labels.simd,
-        ctx.preferences.rendering.simd,
-        simd_available, 16}), ctx.press_owner, interactive)
+    result.simd = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.simd_y,
+        id = 4003,
+        label = ctx.labels.simd,
+        checked = ctx.preferences.rendering.simd,
+        enabled = simd_available,
+        order = 16,
+    }), ctx.press_owner, interactive)
     gpu_available := ctx.gpu_dust_available
-    result.gpu_dust = uiwidgets.prepare_checkbox(
-        settings_checkbox_params(ctx, {rows.gpu_dust_y,
-            4005, ctx.labels.gpu_dust,
-            ctx.preferences.rendering.gpu_dust_instancing,
-            gpu_available, 12}),
-        ctx.press_owner, interactive)
+    result.gpu_dust = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.gpu_dust_y,
+        id = 4005,
+        label = ctx.labels.gpu_dust,
+        checked = ctx.preferences.rendering.gpu_dust_instancing,
+        enabled = gpu_available,
+        order = 12,
+    }), ctx.press_owner, interactive)
     result.simd_available = simd_available
     result.gpu_available = gpu_available
 }
@@ -1663,57 +1692,79 @@ prepare_settings_accessibility_controls :: proc(
     ctx: Settings_View_Context, rows: Settings_View_Rows,
     interactive: bool, result: ^Settings_View_Preparation) {
     result.reduce_motion = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
-        rows.reduce_motion_y, 4006,
-        ctx.labels.reduce_motion,
-        ctx.preferences.interface.reduce_motion, true, 1}),
-        ctx.press_owner, interactive)
-    result.increased_contrast = uiwidgets.prepare_checkbox(
-        settings_checkbox_params(ctx, {
-            rows.increased_contrast_y, 4007,
-            ctx.labels.increased_contrast,
-            ctx.preferences.interface.increased_contrast, true, 4,
-        }), ctx.press_owner, interactive)
+        row_y = rows.reduce_motion_y,
+        id = 4006,
+        label = ctx.labels.reduce_motion,
+        checked = ctx.preferences.interface.reduce_motion,
+        enabled = true,
+        order = 1,
+    }),  ctx.press_owner, interactive)
+    result.increased_contrast = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.increased_contrast_y,
+        id = 4007,
+        label = ctx.labels.increased_contrast,
+        checked = ctx.preferences.interface.increased_contrast,
+        enabled = true,
+        order = 4,
+    }), ctx.press_owner, interactive)
     result.enable_particle_effects = uiwidgets.prepare_checkbox(
         settings_checkbox_params(ctx, {
-            rows.enable_particle_effects_y, 4013, ctx.labels.enable_particle_effects,
-            ctx.preferences.interface.enable_particle_effects, true, 2,
+            row_y = rows.enable_particle_effects_y,
+            id = 4013,
+            label = ctx.labels.enable_particle_effects,
+            checked = ctx.preferences.interface.enable_particle_effects,
+            enabled = true,
+            order = 2,
         }), ctx.press_owner, interactive)
-    result.open_completed = uiwidgets.prepare_checkbox(
-        settings_checkbox_params(ctx, {
-            rows.open_completed_y, 4014, ctx.labels.open_completed,
-            ctx.preferences.animation.open_completed, true, 3,
-        }), ctx.press_owner, interactive)
-    result.hover_focus = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
-        rows.hover_focus_y, SETTINGS_HOVER_FOCUS_CHECKBOX_ID,
-        ctx.labels.hover_focus,
-        ctx.preferences.interface.hover_focus, true, 5,
+    result.open_completed = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.open_completed_y,
+        id = 4014,
+        label = ctx.labels.open_completed,
+        checked = ctx.preferences.animation.open_completed,
+        enabled = true,
+        order = 3,
     }), ctx.press_owner, interactive)
-    result.show_magnifier = uiwidgets.prepare_checkbox(
-        settings_checkbox_params(ctx, {
-            rows.show_magnifier_y, SETTINGS_SHOW_MAGNIFIER_CHECKBOX_ID,
-            ctx.labels.show_magnifier,
-            ctx.preferences.interface.show_magnifier, true, 6,
-        }), ctx.press_owner, interactive)
+    result.hover_focus = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.hover_focus_y,
+        id = SETTINGS_HOVER_FOCUS_CHECKBOX_ID,
+        label = ctx.labels.hover_focus,
+        checked = ctx.preferences.interface.hover_focus,
+        enabled = true,
+        order = 5,
+    }), ctx.press_owner, interactive)
+    result.show_magnifier = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.show_magnifier_y,
+        id = SETTINGS_SHOW_MAGNIFIER_CHECKBOX_ID,
+        label = ctx.labels.show_magnifier,
+        checked = ctx.preferences.interface.show_magnifier,
+        enabled = true,
+        order = 6,
+    }), ctx.press_owner, interactive)
     result.magnifier_input_lock = uiwidgets.prepare_checkbox(
         settings_checkbox_params(ctx, {
-            rows.magnifier_input_lock_y,
-            SETTINGS_MAGNIFIER_INPUT_LOCK_CHECKBOX_ID,
-            ctx.labels.magnifier_input_lock,
-            ctx.preferences.interface.magnifier_input_lock,
-            ctx.preferences.interface.show_magnifier, 7,
+            row_y = rows.magnifier_input_lock_y,
+            id = SETTINGS_MAGNIFIER_INPUT_LOCK_CHECKBOX_ID,
+            label = ctx.labels.magnifier_input_lock,
+            checked = ctx.preferences.interface.magnifier_input_lock,
+            enabled = ctx.preferences.interface.show_magnifier,
+            order = 7,
         }), ctx.press_owner, interactive)
-    result.persist_history = uiwidgets.prepare_checkbox(
-        settings_checkbox_params(ctx, {
-            rows.persist_history_y, 4008,
-            ctx.labels.persist_history,
-            ctx.preferences.terminal.persist_history, true, 9,
-        }), ctx.press_owner, interactive)
-    result.monochrome = uiwidgets.prepare_checkbox(
-        settings_checkbox_params(ctx, {
-            rows.monochrome_y, 4009,
-            ctx.labels.monochrome,
-            ctx.preferences.animation.monochrome, true, 8,
-        }), ctx.press_owner, interactive)
+    result.persist_history = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.persist_history_y,
+        id = 4008,
+        label = ctx.labels.persist_history,
+        checked = ctx.preferences.terminal.persist_history,
+        enabled = true,
+        order = 9,
+    }), ctx.press_owner, interactive)
+    result.monochrome = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
+        row_y = rows.monochrome_y,
+        id = 4009,
+        label = ctx.labels.monochrome,
+        checked = ctx.preferences.animation.monochrome,
+        enabled = true,
+        order = 8,
+    }), ctx.press_owner, interactive)
 }
 
 // Offer checkbox help through the shared keyboard and pointer tooltip path.
@@ -1882,10 +1933,12 @@ prepare_settings_view :: proc(
     content_panel := scroll.view_rect
     panel_inset := theme.ui_control_size_metric(
         theme.SETTINGS_PANEL_INSET, ctx.preferences.interface.control_size_percent)
-    stack_rect: geometry.Rectangle = {content_panel.x + panel_inset,
-        content_panel.y + theme.SETTINGS_HEADER_TOP_OFFSET - scroll.scroll_y_out,
-        content_panel.width - panel_inset * 2,
-        content_panel.height - theme.SETTINGS_HEADER_TOP_OFFSET}
+    stack_rect: geometry.Rectangle = {
+        x = content_panel.x + panel_inset,
+        y = content_panel.y + theme.SETTINGS_HEADER_TOP_OFFSET - scroll.scroll_y_out,
+        width = content_panel.width - panel_inset * 2,
+        height = content_panel.height - theme.SETTINGS_HEADER_TOP_OFFSET,
+    }
     rows := settings_view_layout_rows(stack_rect,
         ctx.preferences.interface.text_size_percent,
         ctx.platform_reduce_motion, ctx.platform_increased_contrast,

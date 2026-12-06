@@ -118,7 +118,7 @@ adapter_prepare_staging :: proc(owner: ^Adapter, count: int) -> bool {
 adapter_input_index :: proc(
     input: Adapter_Tree_Input,
     identity: portable.Qualified_Identity) -> int {
-    if identity == (portable.Qualified_Identity{}) {
+    if identity == {} {
         return -1
     }
     if index, found := input.identity_index[identity]; found {
@@ -152,14 +152,14 @@ adapter_stage_validation_control :: proc(
     controls[index].active_descendant_native_id = 0
     controls[index].controls_native_id = 0
     parent_index := adapter_input_index(input, source.parent_identity)
-    if source.parent_identity != (portable.Qualified_Identity{}) && parent_index < 0 {
+    if source.parent_identity != {} && parent_index < 0 {
         return false
     }
     if parent_index >= 0 {
        controls[index].parent_native_id = u64(parent_index + 2)
     }
     active_index := adapter_input_index(input, source.active_descendant_identity)
-    if source.active_descendant_identity != (portable.Qualified_Identity{}) &&
+    if source.active_descendant_identity != {} &&
        active_index < 0 {
         return false
     }
@@ -167,7 +167,7 @@ adapter_stage_validation_control :: proc(
         controls[index].active_descendant_native_id = u64(active_index + 2)
     }
     controls_index := adapter_input_index(input, source.controls_identity)
-    if source.controls_identity != (portable.Qualified_Identity{}) &&
+    if source.controls_identity != {} &&
        controls_index < 0 {
         return false
     }
@@ -209,7 +209,7 @@ adapter_resolve_relation :: proc(
     input: Adapter_Tree_Input,
     native_ids: []u64,
     identity: portable.Qualified_Identity) -> (u64, bool) {
-    if identity == (portable.Qualified_Identity{}) {
+    if identity == {} {
         return 0, true
     }
     index := adapter_input_index(input, identity)

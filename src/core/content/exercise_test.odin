@@ -8,12 +8,16 @@ import "core:testing"
 exercise_query_requests_are_typed_and_bounded :: proc(t: ^testing.T) {
     animation_id := "00000000-0000-0000-0000-000000000001"
     exercise_id := "10000000-0000-0000-0000-000000000001"
-    list, list_ok := exercise_query_request_make(
-        1, .List, animation_id, "", {0, u16(EXERCISE_LIST_PAGE_CAPACITY)})
+    list, list_ok := exercise_query_request_make(1, .List, animation_id, "", {
+        offset = 0,
+        limit = u16(EXERCISE_LIST_PAGE_CAPACITY),
+    })
     testing.expect(t, list_ok)
     testing.expect_value(t, list.animation_id_length, u16(EXERCISE_UUID_BYTE_COUNT))
-    _, oversized_page := exercise_query_request_make(
-        1, .List, animation_id, "", {0, u16(EXERCISE_LIST_PAGE_CAPACITY + 1)})
+    _, oversized_page := exercise_query_request_make(1, .List, animation_id, "", {
+        offset = 0,
+        limit = u16(EXERCISE_LIST_PAGE_CAPACITY + 1),
+    })
     testing.expect(t, !oversized_page)
     alias, alias_ok := exercise_query_request_make(
         2, .Resolve_Alias, "", "test-exercise", {})

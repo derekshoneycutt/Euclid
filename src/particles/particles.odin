@@ -1252,7 +1252,11 @@ shape_world_cached_polygon_material :: proc(
         return {}
     }
     triangles := polygon_fill_cached_triangles(cache, draw)
-    return {draw, triangles, triangles.total_area > 0}
+    return {
+        draw = draw,
+        triangles = triangles,
+        valid = triangles.total_area > 0,
+    }
 }
 
 // Measure every valid triangle in one prepared polygon draw record.
@@ -1568,8 +1572,13 @@ emit_shape_world_hide_burst :: proc(
     }
     tint := style^.color
     tint[3] = u8(f32(tint[3]) * min(options.opacity, 1))
-    return emit_shape_world_hide_geometry_burst(
-        {ps, world, tint, options.projected_scale, true}, entity, options.kick_dust)
+    return emit_shape_world_hide_geometry_burst({
+        particles = ps,
+        world = world,
+        color = tint,
+        projected_scale = options.projected_scale,
+        authored_ink = true,
+    }, entity, options.kick_dust)
 }
 
 // Emit one copied material origin with its sampled coverage.

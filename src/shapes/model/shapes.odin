@@ -882,7 +882,10 @@ shape_registry_next_entity :: proc(
     if generation == SHAPE_ENTITY_INVALID_GENERATION {
         generation = 1
     }
-    return {index + 1, generation}, true
+    return {
+        slot = index + 1,
+        generation = generation,
+    }, true
 }
 
 // Freeze the current registry prefix as process-lifetime baseline entities.

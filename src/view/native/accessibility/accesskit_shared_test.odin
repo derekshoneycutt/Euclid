@@ -230,7 +230,12 @@ accesskit_shared_builds_complete_static_tree :: proc(t: ^testing.T) {
 // accesskit_shared_scales_logical_bounds verifies the physical-pixel contract.
 @(test)
 accesskit_shared_scales_logical_bounds :: proc(t: ^testing.T) {
-    bounds := accesskit_physical_bounds({10, 20, 110, 60}, 2)
+    bounds := accesskit_physical_bounds({
+        x0 = 10,
+        y0 = 20,
+        x1 = 110,
+        y1 = 60,
+    }, 2)
     testing.expect_value(t, bounds.x0, f64(20))
     testing.expect_value(t, bounds.y0, f64(40))
     testing.expect_value(t, bounds.x1, f64(220))

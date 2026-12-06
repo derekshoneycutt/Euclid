@@ -359,8 +359,10 @@ builder_rejected_circle_move_preserves_accepted_preview :: proc(t: ^testing.T) {
     record, _ := builder_find_circle(&state^.builder, created.circle)
     accepted := builder_enqueue_circle_move(
         state, created.circle, .Radius, {}, 0.1)
-    stale := builder_enqueue_circle_move(state, {2, created.circle.id},
-        .Center, {0.3, 0.3, 0}, 0)
+    stale := builder_enqueue_circle_move(state, {
+        generation = 2,
+        id = created.circle.id,
+    }, .Center, {0.3, 0.3, 0}, 0)
     testing.expect_value(t, stale.status, Builder_Status.Stale_Identity)
     for state^.builder.job_count < buildermodel.BUILDER_JOB_CAPACITY {
         _, status := builder_enqueue_circle_hide(state, created.circle)
@@ -1197,7 +1199,10 @@ builder_rejected_admission_rolls_back_and_stops_fifo :: proc(t: ^testing.T) {
         state, {0.6, 0.6, 0}, {1, 2, 3, 255}, 0.04)
     testing.expect_value(t, result.status, Builder_Status.Failed)
     testing.expect_value(t, state^.builder.point_count, point_count)
-    _, stale_status := builder_enqueue_hide(state, {point.generation, point.id + 99})
+    _, stale_status := builder_enqueue_hide(state, {
+        generation = point.generation,
+        id = point.id + 99,
+    })
     testing.expect_value(t, stale_status, Builder_Status.Point_Not_Found)
     testing.expect_value(t, active_operation_cancel_on_display(
         state, competing.execution), operations.Active_Operation_Status.Ok)

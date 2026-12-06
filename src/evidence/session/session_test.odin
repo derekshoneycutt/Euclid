@@ -97,7 +97,7 @@ session_test_optional_pressure_preserves_required_reserve :: proc(t: ^testing.T)
         lanes = ALL_LANES,
     }))
     for _ in 0..<SESSION_EVENT_CAPACITY {
-        testing.expect(t, session_accept_event(session, trace.Event{}))
+        testing.expect(t, session_accept_event(session, {}))
     }
     testing.expect_value(t, session.event_count, SESSION_OPTIONAL_EVENT_CAPACITY)
 

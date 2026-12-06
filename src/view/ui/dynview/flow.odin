@@ -440,9 +440,12 @@ flow_inline_shape_frame :: proc(
             atom_w := f32(cols) * effective_advance
             top_y := row_y + draw_ctx^.text_row_height * y_start_scale
             bottom_y := row_y + draw_ctx^.text_row_height * y_end_scale
-            return Inline_Shape_Frame{
-                rect = geometry.Rectangle{
-                    atom_x, top_y, atom_w, max(1.0, bottom_y - top_y),
+            return {
+                rect = {
+                    x = atom_x,
+                    y = top_y,
+                    width = atom_w,
+                    height = max(1.0, bottom_y - top_y),
                 },
                 cols = cols,
                 max_cols = max_cols,
@@ -517,7 +520,9 @@ flow_draw_text_line_content :: proc(
     line_text: string, line_x, row_y: f32,
     style: dyncore.Dynview_Text_Style, draw_ctx: ^Dynview_Draw_Context) {
     text_font: viewtext.Ui_Text_Font = {
-        style_font(draw_ctx, style), draw_ctx^.font_size}
+        font = style_font(draw_ctx, style),
+        font_size = draw_ctx^.font_size,
+    }
     if draw_ctx^.state != nil {
         resolver := font.cache_terminal_resolver(&draw_ctx^.state^.font_cache)
         viewtext.ui_text_shaped({
@@ -736,7 +741,12 @@ flow_inline_box_rect :: #force_inline proc(
     raw_h := cmd.inline_box_height * frame.advance
     box_h := max(4.0, min(draw_ctx^.text_row_height - 3, raw_h))
     box_y := frame.row_y + (draw_ctx^.text_row_height - box_h) * 0.5
-    return geometry.Rectangle{frame.atom_x, box_y, frame.atom_w, box_h}
+    return {
+        x = frame.atom_x,
+        y = box_y,
+        width = frame.atom_w,
+        height = box_h,
+    }
 }
 
 //   Consume one inline-circle atom in flow layout, optionally drawing it.

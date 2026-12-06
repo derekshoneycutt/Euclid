@@ -1475,7 +1475,11 @@ scenario_builder_circle_observation :: proc(
         return {}, false
     }
     geometry, geometry_valid := scenario_builder_circle_geometry({
-        raw.id, raw.center_x, raw.center_y, raw.center_z, raw.radius,
+        id = raw.id,
+        center_x = raw.center_x,
+        center_y = raw.center_y,
+        center_z = raw.center_z,
+        radius = raw.radius,
     })
     state, state_valid := scenario_builder_point_state(raw.state)
     brush_size := f32(raw.brush_size)
