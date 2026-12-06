@@ -190,13 +190,28 @@ presentation_note_edit_layout :: proc(
     return {
         active = true,
         editing = true,
-        original_panel = {panel.x, panel.y, panel.width, original_height},
+        original_panel = {
+            x = panel.x,
+            y = panel.y,
+            width = panel.width,
+            height = original_height,
+        },
         splitter = splitter,
         editor_panel = editor,
-        editor_clip = {panel.x, editor_y, panel.width, editor_height},
+        editor_clip = {
+            x = panel.x,
+            y = editor_y,
+            width = panel.width,
+            height = editor_height,
+        },
         original_content_height = original_height,
         done_rect = done,
-        order_rect = {panel.x+padding, footer_y, done_height, done_height},
+        order_rect = {
+            x = panel.x+padding,
+            y = footer_y,
+            width = done_height,
+            height = done_height,
+        },
     }
 }
 
@@ -615,12 +630,12 @@ register_presentation_semantics :: proc(
         clip_bounds = geometry.Rectangle(
             uiaccordion.ui_presentation_clip(&state^.ui_runtime.layout, panel)),
         numeric_range = {
-            f64(scroll.minimum),
-            f64(scroll.maximum),
-            f64(scroll.scroll_y_out),
-            f64(scroll.step),
-            scroll.orientation,
-            true,
+            minimum = f64(scroll.minimum),
+            maximum = f64(scroll.maximum),
+            current = f64(scroll.scroll_y_out),
+            step = f64(scroll.step),
+            orientation = scroll.orientation,
+            present = true,
         },
         label = viewmessages.shell_message(state, .Presentation_Accessible_Label),
     })
@@ -867,8 +882,10 @@ prepare_presentation_scroll :: proc(
         control_size_percent =
             ui_runtime^.preferences.values.interface.control_size_percent,
         press_owner = &ui_runtime^.input.press_owner,
-        state_in = {ui_runtime^.presentation.scroll_dragging,
-            ui_runtime^.presentation.scroll_drag_off},
+        state_in = {
+            is_dragging_thumb = ui_runtime^.presentation.scroll_dragging,
+            drag_offset_y = ui_runtime^.presentation.scroll_drag_off,
+        },
         semantic_focus = ui_runtime^.semantic_focus,
         semantic_id = presentation_semantic_id(state),
     })
@@ -1136,7 +1153,10 @@ presentation_note_input_params :: proc(
         font_size = theme.ui_font_size(text_percent),
         font = font.cache_borrow(&state^.font_cache, .Regular),
         resolver = font.cache_terminal_resolver(&state^.font_cache),
-        edit_target = {buffer, &note^.text_length},
+        edit_target = {
+            bytes = buffer,
+            length = &note^.text_length,
+        },
         multiline = true,
     }
 }
@@ -1381,10 +1401,10 @@ presentation_interaction_views :: proc(
     return {
         selection = {
             panel = {
-                note_layout.original_panel.x,
-                text_panel.y,
-                note_layout.original_panel.width,
-                scroll.view_rect.height,
+                x = note_layout.original_panel.x,
+                y = text_panel.y,
+                width = note_layout.original_panel.width,
+                height = scroll.view_rect.height,
             },
             scroll_y = scroll.scroll_y_out-
                 (note_layout.original_panel.y-text_panel.y),

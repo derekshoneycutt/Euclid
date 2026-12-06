@@ -1312,7 +1312,10 @@ builder_circle_hit_testing_competes_with_point :: proc(t: ^testing.T) {
     testing.expect_value(t, builder_hit_test(state, center),
         buildermodel.Selection{
             kind = .Point,
-            point = {1, 2},
+            point = {
+                generation = 1,
+                id = 2,
+            },
         })
     outline := builder_projected_circle_points(
         state^.builder.circles[0].circle_geometry, state^.iso_scale)[0]

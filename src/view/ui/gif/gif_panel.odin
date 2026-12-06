@@ -443,14 +443,14 @@ gif_save_button_params :: proc(
     return {
         id = GIF_SAVE_BUTTON_ID,
         rect = {
-            ctx.panel.x + theme.ui_control_size_metric(
+            x = ctx.panel.x + theme.ui_control_size_metric(
                 theme.SETTINGS_PANEL_INSET,
                 ctx.ui_runtime^.preferences.values.interface.control_size_percent),
-            row_y,
-            max(f32(0), ctx.panel.width - theme.ui_control_size_metric(
+            y = row_y,
+            width = max(f32(0), ctx.panel.width - theme.ui_control_size_metric(
                 theme.SETTINGS_PANEL_INSET * 2,
                 ctx.ui_runtime^.preferences.values.interface.control_size_percent)),
-            gif_save_button_height(
+            height = gif_save_button_height(
                 ctx.ui_runtime^.preferences.values.interface.text_size_percent,
                 ctx.ui_runtime^.preferences.values.interface.control_size_percent),
         },
@@ -787,7 +787,10 @@ gif_view_layout_rows :: proc(
         timing_row.cursor_out)
     status_row := gif_stack_row(stack_rect, 0, save_button_row.cursor_out)
     return {
-        sliders = {downsample_row.segment_rect.y, frame_step_row.segment_rect.y},
+        sliders = {
+            downsample_y = downsample_row.segment_rect.y,
+            frame_step_y = frame_step_row.segment_rect.y,
+        },
         timing_y = timing_row.segment_rect.y,
         save_button_y = save_button_row.segment_rect.y,
         status_y = status_row.segment_rect.y,

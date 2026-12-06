@@ -137,7 +137,10 @@ prepare_sharing_scroll :: proc(
         interaction_space_rect = panel,
         wheel_step = step,
         press_owner = &ui.input.press_owner,
-        state_in = {ui.sharing.scroll_dragging, ui.sharing.scroll_drag_off},
+        state_in = {
+            is_dragging_thumb = ui.sharing.scroll_dragging,
+            drag_offset_y = ui.sharing.scroll_drag_off,
+        },
         semantic_focus = ui.semantic_focus,
         semantic_id = uisemantics.semantic_control_id(.Gif_Control, SHARING_SCROLL_ID),
         control_size_percent = preferences.control_size_percent,
@@ -255,9 +258,13 @@ register_sharing_feedback :: proc(
         role = .Status,
         states = {.Visible},
         region = .Accordion_Content,
-        bounds = {panel.x, prepared.layout.status_y, panel.width,
-            theme.ui_font_size(
-                state.ui_runtime.preferences.values.interface.text_size_percent)},
+        bounds = {
+            x = panel.x,
+            y = prepared.layout.status_y,
+            width = panel.width,
+            height = theme.ui_font_size(
+                state.ui_runtime.preferences.values.interface.text_size_percent),
+        },
         clip_bounds = panel,
         label = viewmessages.shell_message(state, prepared.status),
     })
@@ -271,9 +278,14 @@ register_sharing_feedback :: proc(
             traversal_order = 20,
             bounds = panel,
             clip_bounds = panel,
-            numeric_range = {0, f64(prepared.scroll.maximum),
-                f64(prepared.scroll.scroll_y_out), f64(prepared.scroll.step),
-                .Vertical, true},
+            numeric_range = {
+                minimum = 0,
+                maximum = f64(prepared.scroll.maximum),
+                current = f64(prepared.scroll.scroll_y_out),
+                step = f64(prepared.scroll.step),
+                orientation = .Vertical,
+                present = true,
+            },
             label = viewmessages.shell_message(state, .Navigation_Sharing),
         })
     }

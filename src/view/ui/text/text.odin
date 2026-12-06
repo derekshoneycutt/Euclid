@@ -312,10 +312,10 @@ ui_text_resolved_glyph_quad :: proc(
     return {
         destination = destination,
         uv = {
-            resolved.source.x/texture_width,
-            resolved.source.y/texture_height,
-            resolved.source.width/texture_width,
-            resolved.source.height/texture_height,
+            x = resolved.source.x/texture_width,
+            y = resolved.source.y/texture_height,
+            width = resolved.source.width/texture_width,
+            height = resolved.source.height/texture_height,
         },
         valid = true,
     }

@@ -345,8 +345,14 @@ reflow_start_row :: proc(
     row.logical_line_id = state.logical_line_id
     row.grapheme_offset = state.line_offset
     entry: Reflow_Semantic_To_New = {
-        semantic = {state.logical_line_id, state.line_offset},
-        new = {state.retained_row, 0},
+        semantic = {
+            logical_line_id = state.logical_line_id,
+            grapheme_offset = state.line_offset,
+        },
+        new = {
+            row = state.retained_row,
+            column = 0,
+        },
     }
     reflow_publish_semantic(prepared, entry, &state.semantic_index)
 }
@@ -358,8 +364,14 @@ reflow_publish_cell_end :: proc(
         return
     }
     reflow_publish_semantic(prepared, {
-        semantic = {state.logical_line_id, state.line_offset},
-        new = {state.retained_row, state.column},
+        semantic = {
+            logical_line_id = state.logical_line_id,
+            grapheme_offset = state.line_offset,
+        },
+        new = {
+            row = state.retained_row,
+            column = state.column,
+        },
     }, &state.semantic_index)
 }
 

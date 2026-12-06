@@ -242,8 +242,10 @@ scroll_container_result :: proc(
             geometry.rectangle_contains(scrollbar.track_rect, local_mouse))
     return {
         view_rect = input.view_rect,
-        control_geometry = {geometry.Rectangle(input.view_rect),
-            geometry.Rectangle(params.interaction_space_rect)},
+        control_geometry = {
+            bounds = input.view_rect,
+            clip_bounds = params.interaction_space_rect,
+        },
         scroll_y_out = input.scroll_y,
         minimum = 0,
         maximum = input.max_scroll,
@@ -321,7 +323,10 @@ scroll_container_visual :: proc(
     scroll := clamp(retained_scroll, 0, maximum)
     return {
         view_rect = panel,
-        control_geometry = {geometry.Rectangle(panel), geometry.Rectangle(panel)},
+        control_geometry = {
+            bounds = panel,
+            clip_bounds = panel,
+        },
         scroll_y_out = scroll,
         maximum = maximum,
         step = step,

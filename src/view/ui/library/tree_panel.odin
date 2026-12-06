@@ -2131,12 +2131,12 @@ tree_register_semantic_control :: proc(
         bounds = scroll.control_geometry.bounds,
         clip_bounds = scroll.control_geometry.clip_bounds,
         numeric_range = {
-            f64(scroll.minimum),
-            f64(scroll.maximum),
-            f64(scroll.scroll_y_out),
-            f64(scroll.step),
-            scroll.orientation,
-            true,
+            minimum = f64(scroll.minimum),
+            maximum = f64(scroll.maximum),
+            current = f64(scroll.scroll_y_out),
+            step = f64(scroll.step),
+            orientation = scroll.orientation,
+            present = true,
         },
         label = params.label,
     })

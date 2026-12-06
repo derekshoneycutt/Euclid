@@ -34,7 +34,12 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
             identity = placement,
             control = {
                 role = .Tree_Item,
-                bounds = {10, 10, 220, 34},
+                bounds = {
+                    x0 = 10,
+                    y0 = 10,
+                    x1 = 220,
+                    y1 = 34,
+                },
                 label = "Line",
                 enabled = true,
                 selected = true,
@@ -48,7 +53,12 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
             controls_identity = drawer,
             control = {
                 role = .Button,
-                bounds = {198, 10, 220, 34},
+                bounds = {
+                    x0 = 198,
+                    y0 = 10,
+                    x1 = 220,
+                    y1 = 34,
+                },
                 label = "Actions for Line",
                 enabled = true,
                 focusable = true,
@@ -61,7 +71,12 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
             parent_identity = placement,
             control = {
                 role = .Panel,
-                bounds = {30, 34, 220, 66},
+                bounds = {
+                    x0 = 30,
+                    y0 = 34,
+                    x1 = 220,
+                    y1 = 66,
+                },
                 label = "Actions for Line",
             },
         },
@@ -70,7 +85,12 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
             parent_identity = drawer,
             control = {
                 role = .Button,
-                bounds = {34, 38, 118, 62},
+                bounds = {
+                    x0 = 34,
+                    y0 = 38,
+                    x1 = 118,
+                    y1 = 62,
+                },
                 label = "Move Up",
             },
         },
@@ -79,7 +99,12 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
             parent_identity = drawer,
             control = {
                 role = .Button,
-                bounds = {122, 38, 216, 62},
+                bounds = {
+                    x0 = 122,
+                    y0 = 38,
+                    x1 = 216,
+                    y1 = 62,
+                },
                 label = "Move Down",
                 enabled = true,
                 focusable = true,
@@ -98,7 +123,12 @@ accesskit_shared_favorites_disclosure_hierarchy_and_retirement :: proc(t: ^testi
     defer adapter_close_admission(owner)
     controls := accesskit_shared_favorites_controls()
     input: Adapter_Tree_Input = {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }
     testing.expect(t, adapter_publish_controls(owner, input))
@@ -157,7 +187,12 @@ accesskit_shared_favorites_disclosure_translates_actions :: proc(t: ^testing.T) 
     defer free(owner, context.allocator)
     defer adapter_close_admission(owner)
     testing.expect(t, adapter_publish_controls(owner, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }))
     update := accesskit_control_tree_update(&owner^.control_publication.current)
@@ -185,7 +220,12 @@ accesskit_shared_text_fixture :: proc(
             identity = owner_identity,
             control = {
                 role = .Search_Input,
-                bounds = {10, 10, 220, 40},
+                bounds = {
+                    x0 = 10,
+                    y0 = 10,
+                    x1 = 220,
+                    y1 = 40,
+                },
                 value = "aβc",
                 actions = {.Replace_Selected_Text, .Set_Text_Selection},
                 enabled = true,
@@ -200,7 +240,12 @@ accesskit_shared_text_fixture :: proc(
             parent_identity = owner_identity,
             control = {
                 role = .Text_Run,
-                bounds = {14, 14, 216, 36},
+                bounds = {
+                    x0 = 14,
+                    y0 = 14,
+                    x1 = 216,
+                    y1 = 36,
+                },
                 value = "aβc",
                 enabled = true,
                 text_present = true,
@@ -208,7 +253,12 @@ accesskit_shared_text_fixture :: proc(
         },
     }
     ok := adapter_publish_controls(owner, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     })
     return {
@@ -257,7 +307,12 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
         {
             native_id = 2,
             role = .Button,
-            bounds = {10, 10, 50, 34},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 50,
+                y1 = 34,
+            },
             label = "Restart animation",
             actions = {.Focus, .Activate},
             enabled = true,
@@ -267,7 +322,12 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
         {
             native_id = 3,
             role = .Checkbox,
-            bounds = {10, 40, 160, 64},
+            bounds = {
+                x0 = 10,
+                y0 = 40,
+                x1 = 160,
+                y1 = 64,
+            },
             label = "Limit frame rate",
             actions = {.Focus, .Toggle},
             enabled = true,
@@ -277,11 +337,23 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
         {
             native_id = 4,
             role = .Slider,
-            bounds = {10, 70, 180, 94},
+            bounds = {
+                x0 = 10,
+                y0 = 70,
+                x1 = 180,
+                y1 = 94,
+            },
             label = "Maximum dust",
             value = "50000",
             actions = {.Focus, .Increment, .Decrement},
-            range = {0, 100000, 50000, 1000, false, true},
+            range = {
+                minimum = 0,
+                maximum = 100000,
+                current = 50000,
+                step = 1000,
+                vertical = false,
+                present = true,
+            },
             enabled = true,
             focusable = true,
         },
@@ -289,7 +361,12 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
             native_id = 5,
             controls_native_id = 6,
             role = .Accordion_Header,
-            bounds = {200, 10, 360, 34},
+            bounds = {
+                x0 = 200,
+                y0 = 10,
+                x1 = 360,
+                y1 = 34,
+            },
             label = "Save GIF",
             actions = {.Focus, .Activate},
             enabled = true,
@@ -299,7 +376,12 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
         {
             native_id = 6,
             role = .Panel,
-            bounds = {200, 40, 360, 120},
+            bounds = {
+                x0 = 200,
+                y0 = 40,
+                x1 = 360,
+                y1 = 120,
+            },
             label = "GIF capture settings",
             enabled = true,
         },
@@ -307,7 +389,12 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
             native_id = 7,
             parent_native_id = 6,
             role = .Status,
-            bounds = {210, 80, 350, 104},
+            bounds = {
+                x0 = 210,
+                y0 = 80,
+                x1 = 350,
+                y1 = 104,
+            },
             label = "GIF capture saving",
             enabled = true,
             busy = true,
@@ -315,7 +402,12 @@ accesskit_shared_builds_mixed_control_tree :: proc(t: ^testing.T) {
     }
     publication: portable.Control_Tree_Publication
     testing.expect_value(t, portable.control_tree_build(&publication, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         window_focused = true,
         controls = controls[:],
     }, &memory), portable.Publication_Status.Ok)
@@ -338,7 +430,12 @@ accesskit_shared_builds_search_tree_hierarchy :: proc(t: ^testing.T) {
         {
             native_id = 2,
             role = .Search_Input,
-            bounds = {10, 10, 220, 40},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 220,
+                y1 = 40,
+            },
             label = "Search animations",
             enabled = true,
             focusable = true,
@@ -346,7 +443,12 @@ accesskit_shared_builds_search_tree_hierarchy :: proc(t: ^testing.T) {
         {
             native_id = 3,
             role = .Tree,
-            bounds = {10, 48, 280, 400},
+            bounds = {
+                x0 = 10,
+                y0 = 48,
+                x1 = 280,
+                y1 = 400,
+            },
             label = "Animation library",
             active_descendant_native_id = 5,
             enabled = true,
@@ -356,7 +458,12 @@ accesskit_shared_builds_search_tree_hierarchy :: proc(t: ^testing.T) {
             native_id = 4,
             parent_native_id = 3,
             role = .Tree_Item,
-            bounds = {10, 48, 280, 72},
+            bounds = {
+                x0 = 10,
+                y0 = 48,
+                x1 = 280,
+                y1 = 72,
+            },
             label = "Elements",
             enabled = true,
         },
@@ -364,7 +471,12 @@ accesskit_shared_builds_search_tree_hierarchy :: proc(t: ^testing.T) {
             native_id = 5,
             parent_native_id = 4,
             role = .Tree_Item,
-            bounds = {26, 72, 280, 96},
+            bounds = {
+                x0 = 26,
+                y0 = 72,
+                x1 = 280,
+                y1 = 96,
+            },
             label = "Proposition I",
             enabled = true,
             selected = true,
@@ -372,7 +484,12 @@ accesskit_shared_builds_search_tree_hierarchy :: proc(t: ^testing.T) {
     }
     publication: portable.Control_Tree_Publication
     testing.expect_value(t, portable.control_tree_build(&publication, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }, &memory), portable.Publication_Status.Ok)
     update := accesskit_control_tree_update(&publication)
@@ -419,7 +536,12 @@ accesskit_shared_resolves_hierarchy_and_retires_ids :: proc(t: ^testing.T) {
             active_descendant_identity = item_identity,
             control = {
                 role = .Tree,
-                bounds = {10, 10, 280, 400},
+                bounds = {
+                    x0 = 10,
+                    y0 = 10,
+                    x1 = 280,
+                    y1 = 400,
+                },
                 label = "Animation library",
                 enabled = true,
                 focusable = true,
@@ -430,14 +552,24 @@ accesskit_shared_resolves_hierarchy_and_retires_ids :: proc(t: ^testing.T) {
             parent_identity = tree_identity,
             control = {
                 role = .Tree_Item,
-                bounds = {10, 10, 280, 34},
+                bounds = {
+                    x0 = 10,
+                    y0 = 10,
+                    x1 = 280,
+                    y1 = 34,
+                },
                 label = "Elements",
                 enabled = true,
             },
         },
     }
     input: Adapter_Tree_Input = {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }
     testing.expect(t, adapter_publish_controls(owner, input))
@@ -461,7 +593,14 @@ accesskit_shared_validates_numeric_actions :: proc(t: ^testing.T) {
         role = .Slider,
         enabled = true,
         actions = {.Set_Value},
-        range = {0, 100, 25, 1, false, true},
+        range = {
+            minimum = 0,
+            maximum = 100,
+            current = 25,
+            step = 1,
+            vertical = false,
+            present = true,
+        },
     }
     request: portable.Queued_Action = {
         numeric_value = 42,
@@ -564,8 +703,18 @@ accesskit_shared_validates_action_state :: proc(t: ^testing.T) {
     }
     input: portable.Button_Publication_Input = {
         present = true,
-        root_bounds = {0, 0, 800, 600},
-        child_bounds = {16, 520, 48, 552},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
+        child_bounds = {
+            x0 = 16,
+            y0 = 520,
+            x1 = 48,
+            y1 = 552,
+        },
         label = "Restart animation",
         child_enabled = true,
         child_focusable = true,
@@ -609,8 +758,18 @@ accesskit_shared_copies_bounded_request :: proc(t: ^testing.T) {
         &owner^.publication.current, {
             present = true,
             child_id = 2,
-            root_bounds = {0, 0, 800, 600},
-            child_bounds = {16, 520, 48, 552},
+            root_bounds = {
+                x0 = 0,
+                y0 = 0,
+                x1 = 800,
+                y1 = 600,
+            },
+            child_bounds = {
+                x0 = 16,
+                y0 = 520,
+                x1 = 48,
+                y1 = 552,
+            },
             label = "Restart animation",
             window_focused = true,
             child_enabled = true,

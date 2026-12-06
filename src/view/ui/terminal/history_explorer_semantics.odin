@@ -141,8 +141,14 @@ terminal_explorer_register_preview :: proc(
         bounds = prepared.explorer.preview,
         clip_bounds = prepared.explorer.preview,
         label = viewmessages.shell_message(state, .Terminal_History_Preview),
-        numeric_range = {0, f64(maximum), f64(explorer^.preview_scroll_lines),
-            1, .Vertical, true},
+        numeric_range = {
+            minimum = 0,
+            maximum = f64(maximum),
+            current = f64(explorer^.preview_scroll_lines),
+            step = 1,
+            orientation = .Vertical,
+            present = true,
+        },
     })
 }
 

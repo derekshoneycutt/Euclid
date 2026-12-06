@@ -989,9 +989,25 @@ dynview_selection_test_draws_wrapped_row_bands :: proc(t: ^testing.T) {
 
     dynview_draw_selection({
         encoder = &encoder,
-        selection = {.Wrapped_Text, 0, {1}, {5}, true, false},
+        selection = {
+            mode = .Wrapped_Text,
+            revision = 0,
+            anchor = {
+                unit_index = 1,
+            },
+            head = {
+                unit_index = 5,
+            },
+            active = true,
+            dragging = false,
+        },
         view = {
-            panel = {10, 20, 40, 60},
+            panel = {
+                x = 10,
+                y = 20,
+                width = 40,
+                height = 60,
+            },
             text_padding = 5,
             row_height = 20,
             wrap_advance = 10,

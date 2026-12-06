@@ -418,7 +418,10 @@ input_test_pointer_filter_is_field_selective :: proc(t: ^testing.T) {
     frame: Input_Frame = {
         events = events,
         window_focused = true,
-        mouse_position = {12, 34},
+        mouse_position = {
+            x = 12,
+            y = 34,
+        },
         mouse_moved = true,
         mouse_pressed = {.Left},
         mouse_released = {.Middle},
@@ -473,7 +476,10 @@ input_test_pointer_filter_routes_click_count_with_press :: proc(t: ^testing.T) {
 @(test)
 input_test_pointer_filter_replaces_hidden_coordinates :: proc(t: ^testing.T) {
     filtered := input_frame_filter_pointer({
-        mouse_position = {12, 34},
+        mouse_position = {
+            x = 12,
+            y = 34,
+        },
         terminal_mouse_position = {
             column = 4,
             row = 5,
@@ -2200,7 +2206,11 @@ input_test_terminal_response_pressure_retains_head :: proc(t: ^testing.T) {
     testing.expect(t, termemulator.interpreter_enqueue_response(&interpreter, {
         kind = .Kitty_Keyboard,
         first = 3,
-        producer = {.Terminal_Session, 1, 1},
+        producer = {
+            kind = .Terminal_Session,
+            id = 1,
+            generation = 1,
+        },
     }))
     testing.expect(t, !input_terminal_drain_responses(&runtime, &interpreter))
     testing.expect_value(t, retained.response_count, 1)
@@ -2243,7 +2253,11 @@ input_test_terminal_responses_respect_producer_lifetimes :: proc(t: ^testing.T) 
     }))
     testing.expect(t, termemulator.interpreter_enqueue_response(&interpreter, {
         kind = .Modify_Other_Keys,
-        producer = {.Terminal_Session, 2, 8},
+        producer = {
+            kind = .Terminal_Session,
+            id = 2,
+            generation = 8,
+        },
     }))
     testing.expect(t, input_terminal_drain_responses(&runtime, &interpreter))
     testing.expect_value(t, retained.response_count, 0)
@@ -2252,7 +2266,11 @@ input_test_terminal_responses_respect_producer_lifetimes :: proc(t: ^testing.T) 
     testing.expect(t, termemulator.interpreter_enqueue_response(&interpreter, {
         kind = .Modify_Other_Keys,
         first = 2,
-        producer = {.Julia_Evaluation, 12, 0},
+        producer = {
+            kind = .Julia_Evaluation,
+            id = 12,
+            generation = 0,
+        },
     }))
     testing.expect(t, input_terminal_drain_responses(&runtime, &interpreter))
     testing.expect_value(t, retained.response_count, 1)
@@ -2307,13 +2325,21 @@ input_test_kitty_graphics_response_delivery :: proc(t: ^testing.T) {
         "\e_Gi=7,p=9;OK\e\\\e_GI=4;EINVAL\e\\")
 
     testing.expect(t, gfxprotocol.graphics_parser_queue_kitty_response(&graphics, {
-        producer = {.Terminal_Session, 3, 3},
+        producer = {
+            kind = .Terminal_Session,
+            id = 3,
+            generation = 3,
+        },
         status = .Unsupported,
     }))
     testing.expect(t, input_terminal_drain_responses(&runtime, &interpreter))
     testing.expect_value(t, graphics.kitty_response_stale_discard_count, u64(1))
     testing.expect(t, gfxprotocol.graphics_parser_queue_kitty_response(&graphics, {
-        producer = {.Julia_Evaluation, 12, 0},
+        producer = {
+            kind = .Julia_Evaluation,
+            id = 12,
+            generation = 0,
+        },
         status = .Capacity_Exceeded,
     }))
     testing.expect(t, input_terminal_drain_responses(&runtime, &interpreter))

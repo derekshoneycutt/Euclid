@@ -217,7 +217,10 @@ context_menu_assert_exercise_pointer :: proc(
     panel := uiwidgets.text_content_panel(state^.ui_runtime.layout.ui_regions.text_rect)
     frame: input.Input_Frame = {
         window_focused = true,
-        mouse_position = {panel.x+15, panel.y+15},
+        mouse_position = {
+            x = panel.x+15,
+            y = panel.y+15,
+        },
         mouse_pressed = {.Right},
         mouse_down = {.Right},
     }
@@ -260,7 +263,10 @@ context_menu_outside_click_passes_through_once :: proc(t: ^testing.T) {
     state := context_menu_test_state(t)
     defer context_menu_test_destroy(state)
     frame: input.Input_Frame = {
-        mouse_position = {10, 10},
+        mouse_position = {
+            x = 10,
+            y = 10,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }
@@ -277,7 +283,10 @@ context_menu_item_click_never_reaches_underlying_content :: proc(t: ^testing.T) 
     state := context_menu_test_state(t)
     defer context_menu_test_destroy(state)
     pressed: input.Input_Frame = {
-        mouse_position = {130, 135},
+        mouse_position = {
+            x = 130,
+            y = 135,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }
@@ -330,7 +339,10 @@ context_menu_pointer_activation_claims_remaining_text :: proc(t: ^testing.T) {
     state := context_menu_test_state(t)
     defer context_menu_test_destroy(state)
     frame: input.Input_Frame = {
-        mouse_position = {130, 135},
+        mouse_position = {
+            x = 130,
+            y = 135,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }
@@ -490,7 +502,10 @@ context_menu_disabled_rows_capture_all_buttons :: proc(t: ^testing.T) {
     defer context_menu_test_destroy(state)
     state^.ui_runtime.context_menu.items[0].enabled = false
     frame: input.Input_Frame = {
-        mouse_position = {130, 135},
+        mouse_position = {
+            x = 130,
+            y = 135,
+        },
         mouse_pressed = {.Left, .Middle, .Right},
         mouse_down = {.Left, .Middle, .Right},
     }
@@ -525,7 +540,10 @@ context_menu_terminal_pointer_priority :: proc(t: ^testing.T) {
     }
     frame: input.Input_Frame = {
         window_focused = true,
-        mouse_position = {150, 150},
+        mouse_position = {
+            x = 150,
+            y = 150,
+        },
         mouse_pressed = {.Right},
         mouse_down = {.Right},
     }

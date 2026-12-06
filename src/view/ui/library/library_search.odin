@@ -172,7 +172,10 @@ library_search_input_params :: proc(
         control_scale = theme.ui_effective_control_scale(
             text_percent,
             state^.ui_runtime.preferences.values.interface.control_size_percent),
-        edit_target = {search^.query[:], &search^.query_length},
+        edit_target = {
+            bytes = search^.query[:],
+            length = &search^.query_length,
+        },
         edit_policy = {
             unicode_completion = true,
             end_suggestion = string(search^.suggestion[:search^.suggestion_length]),

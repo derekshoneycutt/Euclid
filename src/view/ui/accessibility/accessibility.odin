@@ -323,9 +323,14 @@ accessibility_control_record :: proc(
         placeholder = uisemantics.semantic_node_text(
             snapshot, node.placeholder_offset, node.placeholder_length),
         actions = accessibility_publication_actions(node.actions),
-        range = {node.numeric_range.minimum, node.numeric_range.maximum,
-            node.numeric_range.current, node.numeric_range.step,
-            node.numeric_range.orientation == .Vertical, node.numeric_range.present},
+        range = {
+            minimum = node.numeric_range.minimum,
+            maximum = node.numeric_range.maximum,
+            current = node.numeric_range.current,
+            step = node.numeric_range.step,
+            vertical = node.numeric_range.orientation == .Vertical,
+            present = node.numeric_range.present,
+        },
         enabled = .Enabled in node.states,
         focusable = .Focusable in node.states,
         focused = semantic^.logical_focus == node.id,

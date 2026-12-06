@@ -509,7 +509,10 @@ shell_parser_parse_expression_interpolation :: proc(
         case .Complete:
             return shell_parser_append_interpolation(parser, word, {
                 kind = .Interpolation_Expression,
-                source_span = {start, parser.cursor},
+                source_span = {
+                    start = start,
+                    end = parser.cursor,
+                },
                 text_start = state.text_start,
             })
         case .Error:
@@ -636,7 +639,10 @@ shell_parser_flush_literal :: proc(parser: ^Shell_Parser,
     }
     return shell_parser_append_part(parser, word, {
         kind = .Literal,
-        source_span = {source_start, source_end},
+        source_span = {
+            start = source_start,
+            end = source_end,
+        },
         text_start = text_start,
         text_end = parser.result.template.decoded_count,
     })

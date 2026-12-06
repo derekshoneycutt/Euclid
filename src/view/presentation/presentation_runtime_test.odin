@@ -283,7 +283,12 @@ presentation_formation_targets_first_new_ink :: proc(t: ^testing.T) {
         viewfont.cache_visible_ink_serial(&state^.font_cache)
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = {0, 0, 200, 120},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 120,
+            },
         },
     }
 
@@ -323,7 +328,12 @@ presentation_formation_draws_in_first_new_ink :: proc(t: ^testing.T) {
         viewfont.cache_visible_ink_serial(&state^.font_cache)
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = {0, 0, 200, 120},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 120,
+            },
         },
     }
 
@@ -362,7 +372,12 @@ presentation_formation_without_ink_uses_fade :: proc(t: ^testing.T) {
     presentation_test_publish_ink(state, {})
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = {0, 0, 200, 120},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 120,
+            },
         },
     }
 
@@ -540,7 +555,12 @@ presentation_pending_reset_preserves_ink_and_effects :: proc(t: ^testing.T) {
     uidust.ui_dust_begin_arrival(&presentation^.dust, 24, .Fade)
     frame: uipresentation.Presentation_Preparation = {
         scroll = {
-            view_rect = {0, 0, 200, 120},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 120,
+            },
         },
     }
     state^.julia_interface^.pending_animation_reset = true

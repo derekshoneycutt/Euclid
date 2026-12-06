@@ -1012,7 +1012,8 @@ ui_router_declares_animation_control_targets :: proc(t: ^testing.T) {
     ineligible := ui_route_interaction_frame(&runtime, {
         frame = {
             mouse_position = {
-                favorites.favorite.x + 1, favorites.favorite.y + 1,
+                x = favorites.favorite.x + 1,
+                y = favorites.favorite.y + 1,
             },
         },
     })
@@ -1259,7 +1260,10 @@ settings_test_pointer_toggle :: proc() -> uiwidgets.Checkbox_Result {
         checked = false,
         enabled = true,
         mouse = {
-            mouse_position = {15, 15},
+            mouse_position = {
+                x = 15,
+                y = 15,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         },
@@ -1688,7 +1692,10 @@ portrait_routes_origin_to_world_not_hidden_presentation :: proc(t: ^testing.T) {
     runtime.layout.current_layout_mode = .Portrait
     runtime.layout.ui_regions = uiregions.compute_ui_regions(.Portrait, 640, 720, 0, 360)
     frame: input.Input_Frame = {
-        mouse_position = {0, 0},
+        mouse_position = {
+            x = 0,
+            y = 0,
+        },
     }
 
     target := ui_hover_target(&runtime, {

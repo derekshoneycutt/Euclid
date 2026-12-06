@@ -472,16 +472,16 @@ builder_options_layout :: proc(
         palette = palette,
         brush_row_y = brush_row_y,
         hide = {
-            request.section.x + request.padding,
-            action_y,
-            action_width,
-            request.button_height,
+            x = request.section.x + request.padding,
+            y = action_y,
+            width = action_width,
+            height = request.button_height,
         },
         show = {
-            request.section.x + request.padding + action_width + gap,
-            action_y,
-            action_width,
-            request.button_height,
+            x = request.section.x + request.padding + action_width + gap,
+            y = action_y,
+            width = action_width,
+            height = request.button_height,
         },
         status_y = status_y,
         content_height = status_y + request.text_size +
@@ -543,8 +543,8 @@ builder_prepare_scroll :: proc(
             control_size_percent = ui^.preferences.values.interface.control_size_percent,
             press_owner = &ui^.input.press_owner,
             state_in = {
-                builder_ui^.scroll_dragging,
-                builder_ui^.scroll_drag_off,
+                is_dragging_thumb = builder_ui^.scroll_dragging,
+                drag_offset_y = builder_ui^.scroll_drag_off,
             },
             semantic_focus = ui^.semantic_focus,
             semantic_id = uisemantics.semantic_control_id(

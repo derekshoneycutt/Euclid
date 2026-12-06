@@ -215,9 +215,11 @@ share_collection_checkbox :: proc(
     params: uiwidgets.Checkbox_Params = {
         id = checkbox.id,
         rect = {
-            checkbox.row.x + 2*scale,
-            checkbox.row.y + (checkbox.row.height - 18*scale)*0.5,
-            18*scale, 18*scale},
+            x = checkbox.row.x + 2*scale,
+            y = checkbox.row.y + (checkbox.row.height - 18*scale)*0.5,
+            width = 18*scale,
+            height = 18*scale,
+        },
         checked = checkbox.checked,
         enabled = checkbox.enabled,
         mouse = checkbox.frame,
@@ -380,9 +382,13 @@ share_register_status :: proc(
             role = .Status,
             states = {.Visible},
             region = .Accordion_Content,
-            bounds = {layout.export_list.x, layout.collections_status_y,
-                layout.export_list.width, theme.ui_font_size(
-                    state^.ui_runtime.preferences.values.interface.text_size_percent)},
+            bounds = {
+                x = layout.export_list.x,
+                y = layout.collections_status_y,
+                width = layout.export_list.width,
+                height = theme.ui_font_size(
+                    state^.ui_runtime.preferences.values.interface.text_size_percent),
+            },
             clip_bounds = panel,
             label = status,
             value = status,
@@ -448,7 +454,12 @@ share_prepare_export_button :: proc(
         (exchange == nil || exchange.phase == .Idle)
     button: Share_Button_Params = {
         id = SHARE_EXPORT_BUTTON_ID,
-        rect = {row.x, row.y, width, row.height},
+        rect = {
+            x = row.x,
+            y = row.y,
+            width = width,
+            height = row.height,
+        },
         label = viewmessages.shell_message(state, .Share_Export),
         enabled = enabled,
         traversal = 400,
@@ -474,7 +485,12 @@ share_prepare_import_button :: proc(
         (exchange == nil || exchange.phase == .Idle || exchange.phase == .Staged)
     button: Share_Button_Params = {
         id = SHARE_IMPORT_BUTTON_ID,
-        rect = {row.x + width + gap, row.y, width, row.height},
+        rect = {
+            x = row.x + width + gap,
+            y = row.y,
+            width = width,
+            height = row.height,
+        },
         label = viewmessages.shell_message(state, .Share_Import),
         enabled = enabled,
         traversal = 401,
@@ -603,7 +619,12 @@ share_prepare_non_importable_rows :: proc(
                 states = {.Visible},
                 region = .Accordion_Content,
                 traversal_order = u32(800 + index),
-                bounds = {list.x, row_y, list.width, row_height},
+                bounds = {
+                    x = list.x,
+                    y = row_y,
+                    width = list.width,
+                    height = row_height,
+                },
                 clip_bounds = panel,
                 label = label,
                 value = reason,
@@ -641,8 +662,10 @@ share_prepare_import_actions :: proc(
     confirm_params: Share_Button_Params = {
         id = SHARE_IMPORT_CONFIRM_ID,
         rect = {
-            layout.import_buttons.x, layout.import_buttons.y, width,
-            layout.import_buttons.height,
+            x = layout.import_buttons.x,
+            y = layout.import_buttons.y,
+            width = width,
+            height = layout.import_buttons.height,
         },
         label = label,
         enabled = count > 0 && exchange != nil && exchange.phase == .Staged,
@@ -651,8 +674,10 @@ share_prepare_import_actions :: proc(
     cancel_params: Share_Button_Params = {
         id = SHARE_IMPORT_CANCEL_ID,
         rect = {
-            layout.import_buttons.x + width + gap, layout.import_buttons.y,
-            width, layout.import_buttons.height,
+            x = layout.import_buttons.x + width + gap,
+            y = layout.import_buttons.y,
+            width = width,
+            height = layout.import_buttons.height,
         },
         label = viewmessages.shell_message(state, .Share_Cancel),
         enabled = exchange != nil && exchange.phase == .Staged,

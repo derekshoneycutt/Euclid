@@ -517,7 +517,10 @@ input_box_replace_selection :: proc(
     first := min(state^.anchor_byte, state^.cursor_byte)
     last := max(state^.anchor_byte, state^.cursor_byte)
     return input_box_replace_range(state, target, {
-        range = {first, last},
+        range = {
+            first = first,
+            last = last,
+        },
         text = replacement,
         multiline = multiline,
     }, result)
@@ -545,7 +548,10 @@ input_box_delete_selection :: proc(
         }
     }
     return input_box_replace_range(state, target, {
-        range = {first, last},
+        range = {
+            first = first,
+            last = last,
+        },
     }, result)
 }
 
@@ -846,7 +852,10 @@ input_box_apply_focused_input :: proc(
         params.state, params.edit_target, routed_frame, {
             clipboard_text = clipboard_text,
             policy = policy,
-            layout = {params.multiline, input_box_multiline_columns(params)},
+            layout = {
+                multiline = params.multiline,
+                line_columns = input_box_multiline_columns(params),
+            },
         })
     resolved^.descriptor.text = string(
         params.edit_target.bytes[:params.edit_target.length^])
@@ -931,7 +940,10 @@ input_box_apply_semantic_text :: proc(
             replacement := string(command.payload[:command.payload_length])
             if command.kind == .Replace_Text {
                 changed = input_box_replace_range(params.state, params.edit_target, {
-                    range = {0, len(text)},
+                    range = {
+                        first = 0,
+                        last = len(text),
+                    },
                     text = replacement,
                     multiline = params.multiline,
                 }, update) || changed
@@ -1263,10 +1275,10 @@ input_box_draw_result :: proc(
         caret = caret,
         unicode_completion = candidate,
         unicode_hint = {
-            caret.x + params.column_advance * 0.5,
-            caret.y,
-            params.column_advance * 3,
-            caret.height,
+            x = caret.x + params.column_advance * 0.5,
+            y = caret.y,
+            width = params.column_advance * 3,
+            height = caret.height,
         },
     }
 }
@@ -1286,18 +1298,21 @@ input_box_text_geometry :: proc(
     }
     text_y := params.rect.y + (params.rect.height - font_size) * 0.5
     return {
-        control = {params.rect, params.clip_rect},
+        control = {
+            bounds = params.rect,
+            clip_bounds = params.clip_rect,
+        },
         caret = {
-            inner.x + f32(cursor) * params.column_advance - params.state^.scroll_x,
-            text_y,
-            1,
-            font_size,
+            x = inner.x + f32(cursor) * params.column_advance - params.state^.scroll_x,
+            y = text_y,
+            width = 1,
+            height = font_size,
         },
         selection = {
-            inner.x + start_x - params.state^.scroll_x,
-            text_y,
-            width,
-            font_size,
+            x = inner.x + start_x - params.state^.scroll_x,
+            y = text_y,
+            width = width,
+            height = font_size,
         },
         cursor_column = cursor,
         anchor_column = anchor,
@@ -1324,8 +1339,16 @@ input_box_multiline_text_geometry :: proc(
             f32(end_column - start_column) * params.column_advance, line_height}
     }
     return {
-        control = {params.rect, params.clip_rect},
-        caret = {x, y, 1, line_height},
+        control = {
+            bounds = params.rect,
+            clip_bounds = params.clip_rect,
+        },
+        caret = {
+            x = x,
+            y = y,
+            width = 1,
+            height = line_height,
+        },
         selection = selection,
         cursor_column = cursor.column,
         anchor_column = anchor.column,
@@ -1578,7 +1601,10 @@ draw_encoded_input_box_multiline_text :: proc(
                 encoder, params, {
                     text = text[start:end],
                     start = start,
-                    selection = {max(start, selection_start), min(end, selection_end)},
+                    selection = {
+                        first = max(start, selection_start),
+                        last = min(end, selection_end),
+                    },
                 }, {
                     x = prepared.inner.x,
                     y = y,

@@ -262,7 +262,12 @@ accordion_visual_checkbox_preserves_actions_and_press_ownership :: proc(t: ^test
     before := owner
     params: uiwidgets.Checkbox_Params = {
         id = 4006,
-        rect = {0, 0, 20, 20},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 20,
+            height = 20,
+        },
         enabled = true,
         interaction_enabled = true,
         semantic_focus = semantic,
@@ -281,7 +286,10 @@ accordion_visual_checkbox_preserves_actions_and_press_ownership :: proc(t: ^test
         },
         mouse = {
             mouse_released = {.Left},
-            mouse_position = {5, 5},
+            mouse_position = {
+                x = 5,
+                y = 5,
+            },
         },
     }
     drawn := uiwidgets.prepare_checkbox(params, &owner, false)

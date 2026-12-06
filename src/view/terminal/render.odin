@@ -190,8 +190,11 @@ terminal_draw_layout :: proc(
         line_count = content.line_count,
         prompt_visible = content.prompt_visible,
         content_height = content.content_height,
-        selection = {selection_start, selection_end,
-            padded_bounds.x + padded_bounds.width},
+        selection = {
+            start = selection_start,
+            end = selection_end,
+            right_edge_x = padded_bounds.x + padded_bounds.width,
+        },
         regular = regular,
         theme = theme,
     }
@@ -1481,8 +1484,10 @@ terminal_draw_prompt_segment :: proc(
             text = segment,
             position = segment_position,
             color = request.color,
-            font = {request.regular,
-                terminal_font_size(request.encoder^.ui_text_size_percent)},
+            font = {
+                font = request.regular,
+                font_size = terminal_font_size(request.encoder^.ui_text_size_percent),
+            },
         })
     }
 }
@@ -2244,7 +2249,10 @@ terminal_draw_cell :: proc(
         text = text,
         position = position,
         color = color,
-        font = {font, terminal_font_size(draw.encoder^.ui_text_size_percent)},
+        font = {
+            font = font,
+            font_size = terminal_font_size(draw.encoder^.ui_text_size_percent),
+        },
     })
 }
 

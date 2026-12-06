@@ -50,7 +50,12 @@ accesskit_context_menu_validates_owner_requests :: proc(t: ^testing.T) {
             identity = pane,
             control = {
                 role = .Panel,
-                bounds = {0, 0, 600, 400},
+                bounds = {
+                    x0 = 0,
+                    y0 = 0,
+                    x1 = 600,
+                    y1 = 400,
+                },
                 label = "Presentation",
                 enabled = true,
                 focusable = true,
@@ -62,7 +67,12 @@ accesskit_context_menu_validates_owner_requests :: proc(t: ^testing.T) {
             parent_identity = pane,
             control = {
                 role = .Menu,
-                bounds = {20, 20, 180, 100},
+                bounds = {
+                    x0 = 20,
+                    y0 = 20,
+                    x1 = 180,
+                    y1 = 100,
+                },
                 label = "Context menu",
                 enabled = true,
             },
@@ -72,7 +82,12 @@ accesskit_context_menu_validates_owner_requests :: proc(t: ^testing.T) {
             parent_identity = menu,
             control = {
                 role = .Menu_Item,
-                bounds = {28, 28, 172, 56},
+                bounds = {
+                    x0 = 28,
+                    y0 = 28,
+                    x1 = 172,
+                    y1 = 56,
+                },
                 label = "Copy",
                 actions = {.Focus, .Activate},
                 enabled = false,
@@ -81,7 +96,12 @@ accesskit_context_menu_validates_owner_requests :: proc(t: ^testing.T) {
         },
     }
     testing.expect(t, adapter_publish_controls(owner, {
-        root_bounds = {0, 0, 600, 400},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 600,
+            y1 = 400,
+        },
         controls = controls[:],
     }))
     publication := &owner^.control_publication.current

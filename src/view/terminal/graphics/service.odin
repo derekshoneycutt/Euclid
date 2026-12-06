@@ -797,7 +797,10 @@ texture_candidate_enqueue :: proc(
             source = payload.bytes,
             identity = u64(id.slot) + 1,
             generation = id.generation,
-            callback = {texture_upload_completed, service},
+            callback = {
+                handler = texture_upload_completed,
+                user_data = service,
+            },
         }) {
         return candidate
     }
@@ -869,7 +872,10 @@ playback_upload_texture :: proc(
             source = pixels,
             identity = u64(id.slot) + 1,
             generation = id.generation,
-            callback = {texture_update_completed, service},
+            callback = {
+                handler = texture_update_completed,
+                user_data = service,
+            },
         })
     texture.updating = queued
     return queued

@@ -642,15 +642,15 @@ shape_get_trochoid :: proc "c" (
         status = bridgemodel.BRIDGE_STATUS_OK,
         shape = packed,
         geometry = {
-            i32(value.mode),
-            value.fixed_radius,
-            value.rolling_radius,
-            value.tracer_distance,
-            value.tracer_phase,
-            value.rotation,
-            value.parameter_start,
-            value.parameter_finish,
-            value.draw_parameter,
+            mode = i32(value.mode),
+            fixed_radius = value.fixed_radius,
+            rolling_radius = value.rolling_radius,
+            tracer_distance = value.tracer_distance,
+            tracer_phase = value.tracer_phase,
+            rotation = value.rotation,
+            parameter_start = value.parameter_start,
+            parameter_finish = value.parameter_finish,
+            draw_parameter = value.draw_parameter,
         },
     }
 }
@@ -718,8 +718,13 @@ shape_get_parabola :: proc "c" (
     return {
         status = bridgemodel.BRIDGE_STATUS_OK,
         shape = packed,
-        geometry = {value.focal_distance, value.rotation, value.parameter_start,
-            value.parameter_finish, value.draw_parameter},
+        geometry = {
+            focal_distance = value.focal_distance,
+            rotation = value.rotation,
+            parameter_start = value.parameter_start,
+            parameter_finish = value.parameter_finish,
+            draw_parameter = value.draw_parameter,
+        },
     }
 }
 
@@ -747,8 +752,14 @@ shape_get_hyperbola :: proc "c" (
     return {
         status = bridgemodel.BRIDGE_STATUS_OK,
         shape = packed,
-        geometry = {value.semimajor, value.semiminor, value.rotation,
-            value.parameter_start, value.parameter_finish, value.draw_parameter},
+        geometry = {
+            semimajor = value.semimajor,
+            semiminor = value.semiminor,
+            rotation = value.rotation,
+            parameter_start = value.parameter_start,
+            parameter_finish = value.parameter_finish,
+            draw_parameter = value.draw_parameter,
+        },
         branches = value.branches,
     }
 }

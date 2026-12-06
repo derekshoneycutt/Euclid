@@ -65,23 +65,25 @@ sharing_layout :: proc(
         png_heading_y = y,
         description_y = y + metrics.row,
         button = {
-            panel.x + metrics.inset, y + metrics.row * 2,
-            metrics.width, metrics.button_height,
+            x = panel.x + metrics.inset,
+            y = y + metrics.row * 2,
+            width = metrics.width,
+            height = metrics.button_height,
         },
         status_y = status_y,
         path = {
-            panel.x + metrics.inset + label_width,
-            path_y,
-            max(f32(0), metrics.width - label_width),
-            path_height,
+            x = panel.x + metrics.inset + label_width,
+            y = path_y,
+            width = max(f32(0), metrics.width - label_width),
+            height = path_height,
         },
         gif_heading_y = gif_y,
         gif_panel = {
-            panel.x,
-            gif_y + metrics.row - theme.ui_control_size_metric(
+            x = panel.x,
+            y = gif_y + metrics.row - theme.ui_control_size_metric(
                 theme.SETTINGS_HEADER_TOP_OFFSET, options.control_percent),
-            metrics.width + metrics.inset * 2,
-            panel.height,
+            width = metrics.width + metrics.inset * 2,
+            height = panel.height,
         },
     }
     sharing_layout_collections(panel, options, metrics, &layout)

@@ -148,10 +148,18 @@ tree_transition_fixture :: proc(
         ji = ji,
         ui_runtime = runtime,
         scroll_y = &runtime^.library.tree.scroll_y,
-        list_panel = {10, 20, 200, 200},
+        list_panel = {
+            x = 10,
+            y = 20,
+            width = 200,
+            height = 200,
+        },
         mouse_input = {
             sample_time_seconds = 1,
-            mouse_position = {-1, -1},
+            mouse_position = {
+                x = -1,
+                y = -1,
+            },
         },
         visibility = {
             search = &runtime^.library.search,
@@ -554,7 +562,12 @@ tree_transition_covers_full_catalogue_capacity :: proc(t: ^testing.T) {
     params: uilibrary.Tree_List_Params = {
         ji = &ji,
         ui_runtime = &runtime,
-        list_panel = {0, 0, 200, 1000},
+        list_panel = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 1000,
+        },
         scroll_y = &runtime.library.tree.scroll_y,
     }
     testing.expect(t, uilibrary.tree_projection_prepare(params))

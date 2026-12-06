@@ -192,12 +192,12 @@ register_terminal_semantics :: proc(
         clip_bounds = geometry.Rectangle(
             uiaccordion.ui_presentation_clip(&state^.ui_runtime.layout, bounds)),
         numeric_range = {
-            f64(scroll.minimum),
-            f64(scroll.maximum),
-            f64(scroll.scroll_y_out),
-            f64(scroll.step),
-            scroll.orientation,
-            true,
+            minimum = f64(scroll.minimum),
+            maximum = f64(scroll.maximum),
+            current = f64(scroll.scroll_y_out),
+            step = f64(scroll.step),
+            orientation = scroll.orientation,
+            present = true,
         },
         label = viewmessages.shell_message(state, .Terminal_Accessible_Label),
     })
@@ -361,8 +361,8 @@ terminal_prepare_scroll :: proc(
             state^.ui_runtime.preferences.values.interface.control_size_percent,
         press_owner = &state^.ui_runtime.input.press_owner,
         state_in = {
-            state^.ui_runtime.terminal.scroll_dragging,
-            state^.ui_runtime.terminal.scroll_drag_off,
+            is_dragging_thumb = state^.ui_runtime.terminal.scroll_dragging,
+            drag_offset_y = state^.ui_runtime.terminal.scroll_drag_off,
         },
         semantic_focus = state^.ui_runtime.semantic_focus,
         semantic_id = terminal_semantic_id(state),

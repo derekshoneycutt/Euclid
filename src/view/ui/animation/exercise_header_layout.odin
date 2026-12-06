@@ -162,10 +162,10 @@ exercise_header_row_slots :: proc(
     overflow: bool) -> Exercise_Header_Row_Slots {
     result: Exercise_Header_Row_Slots = {
         close = {
-            panel.x+max(0, panel.width-padding-button_size),
-            panel.y+(panel.height-button_size)*0.5,
-            min(button_size, max(0, panel.width-padding)),
-            button_size,
+            x = panel.x+max(0, panel.width-padding-button_size),
+            y = panel.y+(panel.height-button_size)*0.5,
+            width = min(button_size, max(0, panel.width-padding)),
+            height = button_size,
         },
     }
     text_x := panel.x+padding

@@ -446,7 +446,10 @@ membership_popup_focus_loss_and_outside_press_dismiss :: proc(t: ^testing.T) {
     }))
     routed := uioverlay.membership_route(state, {
         window_focused = true,
-        mouse_position = {-1, -1},
+        mouse_position = {
+            x = -1,
+            y = -1,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }, storage[:])

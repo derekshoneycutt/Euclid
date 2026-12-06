@@ -65,7 +65,10 @@ terminal_explorer_draw_text :: proc(
             text = row.text,
             position = position,
             color = paint,
-            font = {draw.prepared.layout.regular, draw.prepared.layout.font_size},
+            font = {
+                font = draw.prepared.layout.regular,
+                font_size = draw.prepared.layout.font_size,
+            },
         })
     }
     _ = native.draw_encoder_pop_scissor(draw.encoder)

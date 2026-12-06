@@ -213,8 +213,8 @@ tree_update_scroll :: proc(
             params.ui_runtime^.preferences.values.interface.control_size_percent,
         press_owner = &params.ui_runtime^.input.press_owner,
         state_in = {
-            params.ui_runtime^.library.tree.scroll_dragging,
-            params.ui_runtime^.library.tree.scroll_drag_off,
+            is_dragging_thumb = params.ui_runtime^.library.tree.scroll_dragging,
+            drag_offset_y = params.ui_runtime^.library.tree.scroll_drag_off,
         },
         semantic_focus = params.ui_runtime^.semantic_focus,
         semantic_id = tree_semantic_id(),

@@ -42,7 +42,10 @@ tex_semantic_builder_enforces_exact_document_block_capacity :: proc(t: ^testing.
         testing.expect(t, tex_semantic_append_document_block(output, {
             kind = .Paragraph,
             inline_start = output.document_inline_count,
-            source = {index, 1},
+            source = {
+                offset = index,
+                length = 1,
+            },
         }) >= 0)
     }
     testing.expect_value(t, output.document_block_count,
@@ -80,7 +83,10 @@ tex_semantic_builder_enforces_exact_display_row_capacity :: proc(t: ^testing.T) 
     testing.expect(t, tex_semantic_output_init(output))
     for index in 0..<TEX_DOCUMENT_DISPLAY_ROW_CAPACITY {
         testing.expect(t, tex_semantic_append_document_display_row(output, {
-            source = {index, 1},
+            source = {
+                offset = index,
+                length = 1,
+            },
             primary_program = index,
         }) >= 0)
     }

@@ -346,8 +346,14 @@ accesskit_configure_control_text :: proc(
     selection_id := accesskit_control_selection_id(publication, control)
     native_id := accesskit.Node_Id(selection_id)
     accesskit.accesskit_node_set_text_selection(node, {
-        anchor = {native_id, uintptr(control.anchor_character)},
-        focus = {native_id, uintptr(control.cursor_character)},
+        anchor = {
+            node = native_id,
+            character_index = uintptr(control.anchor_character),
+        },
+        focus = {
+            node = native_id,
+            character_index = uintptr(control.cursor_character),
+        },
     })
 }
 

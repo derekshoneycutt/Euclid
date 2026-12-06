@@ -161,8 +161,8 @@ sdl_font_texture_upload :: proc(
             identity = request.identity,
             generation = request.generation,
             callback = {
-                native.Texture_Operation_Completion(request.completion),
-                request.completion_data,
+                handler = native.Texture_Operation_Completion(request.completion),
+                user_data = request.completion_data,
             },
         })
     if !queued || !owner.submit_immediately {

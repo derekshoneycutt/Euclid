@@ -134,7 +134,10 @@ math_script_geometry_resolves_cramped_and_subscript_bounds :: proc(t: ^testing.T
         constants = constants,
         generation = 11,
         font_size = 32,
-        style = {.Script, true},
+        style = {
+            level = .Script,
+            cramped = true,
+        },
         base = {
             width = 10,
             ascent = 8,

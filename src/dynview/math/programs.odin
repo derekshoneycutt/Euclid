@@ -1302,10 +1302,16 @@ fraction_resolve_geometry :: proc(
         generation = ctx.cache^.shaped_font_generation,
         font_size = ctx.font_size,
         style = ctx.math_style,
-        numerator = {ctx.numerator^.draw_width,
-            ctx.numerator^.ascent, ctx.numerator^.descent},
-        denominator = {ctx.denominator^.draw_width,
-            ctx.denominator^.ascent, ctx.denominator^.descent},
+        numerator = {
+            width = ctx.numerator^.draw_width,
+            ascent = ctx.numerator^.ascent,
+            descent = ctx.numerator^.descent,
+        },
+        denominator = {
+            width = ctx.denominator^.draw_width,
+            ascent = ctx.denominator^.ascent,
+            descent = ctx.denominator^.descent,
+        },
         side_padding = side_padding,
         minimum_width = base_advance,
     })
@@ -1408,8 +1414,16 @@ math_program_recursive_stack_item :: proc(
         generation = ctx.cache^.shaped_font_generation,
         font_size = ctx.font_size,
         style = ctx.math_style,
-        top = {top^.draw_width, top^.ascent, top^.descent},
-        bottom = {bottom^.draw_width, bottom^.ascent, bottom^.descent},
+        top = {
+            width = top^.draw_width,
+            ascent = top^.ascent,
+            descent = top^.descent,
+        },
+        bottom = {
+            width = bottom^.draw_width,
+            ascent = bottom^.ascent,
+            descent = bottom^.descent,
+        },
     })
     if !geometry.valid {
         return {}, false
@@ -1447,8 +1461,16 @@ math_program_recursive_over_under_item :: proc(
         constants = ctx.cache^.math_constants,
         generation = ctx.cache^.shaped_font_generation,
         font_size = ctx.font_size,
-        annotation = {annotation^.draw_width, annotation^.ascent, annotation^.descent},
-        base = {base^.draw_width, base^.ascent, base^.descent},
+        annotation = {
+            width = annotation^.draw_width,
+            ascent = annotation^.ascent,
+            descent = annotation^.descent,
+        },
+        base = {
+            width = base^.draw_width,
+            ascent = base^.ascent,
+            descent = base^.descent,
+        },
         over = over,
     })
     if !geometry.valid {

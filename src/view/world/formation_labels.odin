@@ -98,8 +98,10 @@ collect_formation_label_ink :: proc(
         text = source,
         position = geometry.Vector2{screen.x, screen.y},
         color = color.WHITE,
-        font = {view_font.cache_borrow(&state^.font_cache, .Regular),
-            font_size},
+        font = {
+            font = view_font.cache_borrow(&state^.font_cache, .Regular),
+            font_size = font_size,
+        },
     }, ink[:])
     if status != .Ready {
         return 0, status

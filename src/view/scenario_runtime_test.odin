@@ -372,7 +372,11 @@ scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testi
             visible = true,
         },
         circle_preview_present = true,
-        circle_preview = {8, {0.3, 0.5, 0}, 0.1},
+        circle_preview = {
+            id = 8,
+            center = {0.3, 0.5, 0},
+            radius = 0.1,
+        },
         queue_head_present = true,
         queue_head = {
             command_id = 12,
@@ -484,7 +488,12 @@ scenario_runtime_test_reject_hidden_tree_row :: proc(
             id = uilibrary.tree_placement_semantic_id(item),
             role = .Tree_Item,
             states = {.Enabled} if hidden else {.Visible},
-            bounds = {0, 0, 100, 20},
+            bounds = {
+                x = 0,
+                y = 0,
+                width = 100,
+                height = 20,
+            },
         },
     })
     testing.expect_value(t, status, viewmodel.Ui_Semantic_Status.Ok)

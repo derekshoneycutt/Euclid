@@ -95,7 +95,11 @@ graphics_protocol_test_response_queue_is_bounded :: proc(t: ^testing.T) {
     state: Graphics_Parser_State
     for index in 0..<KITTY_GRAPHICS_RESPONSE_CAPACITY {
         testing.expect(t, graphics_parser_queue_kitty_response(&state, {
-            producer = {.Terminal_Session, u64(index + 1), 4},
+            producer = {
+                kind = .Terminal_Session,
+                id = u64(index + 1),
+                generation = 4,
+            },
             image_id = u32(index + 10),
             status = .Ok,
         }))

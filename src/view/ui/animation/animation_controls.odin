@@ -805,7 +805,10 @@ exercise_header_prepare_scroll :: proc(
         control_size_percent =
             ui^.preferences.values.interface.control_size_percent,
         press_owner = &ui^.input.press_owner,
-        state_in = {header^.scroll_dragging, header^.scroll_drag_off},
+        state_in = {
+            is_dragging_thumb = header^.scroll_dragging,
+            drag_offset_y = header^.scroll_drag_off,
+        },
         semantic_focus = ui^.semantic_focus,
         semantic_id = uisemantics.semantic_control_id(
             .Animation_Control, EXERCISE_HEADER_PROMPT_ID),
@@ -865,8 +868,12 @@ exercise_header_register_prompt :: proc(
             clip_bounds = geometry.Rectangle(
                 state^.ui_runtime.layout.ui_regions.world_rect),
             numeric_range = {
-                f64(scroll.minimum), f64(scroll.maximum), f64(scroll.scroll_y_out),
-                f64(scroll.step), .Vertical, layout.expanded,
+                minimum = f64(scroll.minimum),
+                maximum = f64(scroll.maximum),
+                current = f64(scroll.scroll_y_out),
+                step = f64(scroll.step),
+                orientation = .Vertical,
+                present = layout.expanded,
             },
             label = "Exercise instructions",
             value = source,

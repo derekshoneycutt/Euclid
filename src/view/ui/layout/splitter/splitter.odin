@@ -177,10 +177,18 @@ splitter_geometry :: proc(
 
     if axis == .Vertical {
         return {
-            visible_rect = {ctx.split_x - visible_width * 0.5, 0,
-                visible_width, f32(ctx.window.height)},
-            hit_rect = {ctx.split_x - hit_width * 0.5, 0,
-                hit_width, f32(ctx.window.height)},
+            visible_rect = {
+                x = ctx.split_x - visible_width * 0.5,
+                y = 0,
+                width = visible_width,
+                height = f32(ctx.window.height),
+            },
+            hit_rect = {
+                x = ctx.split_x - hit_width * 0.5,
+                y = 0,
+                width = hit_width,
+                height = f32(ctx.window.height),
+            },
         }
     }
     horizontal_width := ctx.split_x
@@ -188,10 +196,18 @@ splitter_geometry :: proc(
         horizontal_width = f32(ctx.window.width)
     }
     return {
-        visible_rect = {0, ctx.split_y - visible_width * 0.5,
-            horizontal_width, visible_width},
-        hit_rect = {0, ctx.split_y - hit_width * 0.5,
-            horizontal_width, hit_width},
+        visible_rect = {
+            x = 0,
+            y = ctx.split_y - visible_width * 0.5,
+            width = horizontal_width,
+            height = visible_width,
+        },
+        hit_rect = {
+            x = 0,
+            y = ctx.split_y - hit_width * 0.5,
+            width = horizontal_width,
+            height = hit_width,
+        },
     }
 }
 
@@ -314,7 +330,11 @@ set_splitter_positions :: proc(
         horizontal, layout^.window.height)
     prepared := splitter_preparation({
         layout = layout,
-        values = {vertical_value, horizontal_value, {.Scenario}},
+        values = {
+            vertical = vertical_value,
+            horizontal = horizontal_value,
+            sources = {.Scenario},
+        },
         control_size_percent = theme.CONTROL_SIZE_DEFAULT_PERCENT,
     })
     apply_splitter_preparation(layout, prepared)
@@ -577,12 +597,12 @@ register_splitter_semantics :: proc(
             bounds = entry.prepared.control_geometry.bounds,
             clip_bounds = entry.prepared.control_geometry.clip_bounds,
             numeric_range = {
-                f64(entry.prepared.minimum),
-                f64(entry.prepared.maximum),
-                f64(entry.prepared.value),
-                f64(entry.prepared.step),
-                entry.prepared.orientation,
-                true,
+                minimum = f64(entry.prepared.minimum),
+                maximum = f64(entry.prepared.maximum),
+                current = f64(entry.prepared.value),
+                step = f64(entry.prepared.step),
+                orientation = entry.prepared.orientation,
+                present = true,
             },
             label = entry.label,
         })

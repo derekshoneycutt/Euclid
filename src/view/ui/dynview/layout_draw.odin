@@ -723,7 +723,10 @@ draw_radical_index_text :: proc(
         style = script_style,
         text = index_text,
         position = index.position,
-        font = {script_font, index.font_size},
+        font = {
+            font = script_font,
+            font_size = index.font_size,
+        },
     })
 }
 
@@ -1509,7 +1512,10 @@ draw_stretch_delimiter_text_fallback :: #force_inline proc(
         style = params.style,
         text = delimiter,
         position = {params.draw_x, params.baseline_y - delim_ascent},
-        font = {resolved_font, delimiter_font_size},
+        font = {
+            font = resolved_font,
+            font_size = delimiter_font_size,
+        },
     })
     _ = width
 }
@@ -2456,7 +2462,10 @@ large_op_draw_limit :: #force_inline proc(
         style = m.script_style,
         text = text,
         position = {position.x, position.top},
-        font = {m.script_font, m.limit_font_size},
+        font = {
+            font = m.script_font,
+            font_size = m.limit_font_size,
+        },
     })
 }
 
@@ -2512,7 +2521,10 @@ draw_large_op_recursive_item :: #force_inline proc(d: Math_Item_Draw) {
             style = d.style,
             text = d.text,
             position = {glyph_x, glyph_top},
-            font = {d.resolved_font, m.glyph_font_size},
+            font = {
+                font = d.resolved_font,
+                font_size = m.glyph_font_size,
+            },
         })
     }
 
@@ -3107,7 +3119,10 @@ draw_document_display_number :: proc(
         text = fmt.tprintf("(%d)", line.display_number),
         position = position,
         color = style.color,
-        font = {ctx.font, ctx.font_size},
+        font = {
+            font = ctx.font,
+            font_size = ctx.font_size,
+        },
     })
 }
 

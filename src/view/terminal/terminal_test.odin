@@ -2070,14 +2070,23 @@ terminal_test_mouse_selects_editable_prompt :: proc(t: ^testing.T) {
     prompt_y := terminal_padded_bounds(bounds).y +
         f32(terminal_line_count(&term)) * term.geometry.line_height
     terminal_update_mouse_selection(&term, {
-        mouse_position = {first_x, prompt_y + 10},
+        mouse_position = {
+            x = first_x,
+            y = prompt_y + 10,
+        },
         mouse_pressed = {.Left},
     }, {}, bounds)
     terminal_update_mouse_selection(&term, {
-        mouse_position = {second_x, prompt_y + 10},
+        mouse_position = {
+            x = second_x,
+            y = prompt_y + 10,
+        },
     }, {}, bounds)
     terminal_update_mouse_selection(&term, {
-        mouse_position = {second_x, prompt_y + 10},
+        mouse_position = {
+            x = second_x,
+            y = prompt_y + 10,
+        },
         mouse_released = {.Left},
     }, {}, bounds)
     testing.expect_value(t, termhist.termhist_anchor(term.history), 1)

@@ -385,7 +385,11 @@ scenario_test_runtime_action :: proc(
     _: rawptr, _: ^Command) -> Action_Result {
     return {
         accepted = true,
-        correlation = {.Runtime_Request, 42, 3},
+        correlation = {
+            kind = .Runtime_Request,
+            id = 42,
+            generation = 3,
+        },
     }
 }
 

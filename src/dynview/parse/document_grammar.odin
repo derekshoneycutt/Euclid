@@ -498,7 +498,10 @@ tex_document_parse_shape :: proc(
     }
     return tex_document_append_paragraph_inline(parser, {
         kind = .Shape,
-        source = {source_start, parser.offset - source_start},
+        source = {
+            offset = source_start,
+            length = parser.offset - source_start,
+        },
         font_flags = font_flags,
         color = color,
         shape = shape,
@@ -552,7 +555,10 @@ tex_document_append_semantic_math :: proc(
     input: Tex_Document_Math_Input) -> Tex_Parse_Status {
     item: Tex_Document_Inline = {
         kind = .Math,
-        source = {input.source_start, parser.offset-input.source_start},
+        source = {
+            offset = input.source_start,
+            length = parser.offset-input.source_start,
+        },
         text = input.text,
         color = input.color,
         root_style = input.root_style,
@@ -814,7 +820,10 @@ tex_document_append_semantic_text_span :: proc(
     }
     return tex_document_append_paragraph_inline(parser, {
         kind = .Text,
-        source = {source_start, len(text)},
+        source = {
+            offset = source_start,
+            length = len(text),
+        },
         text = span,
         font_flags = font_flags,
         color = color,
@@ -861,7 +870,10 @@ tex_document_append_paragraph_inline :: proc(
             parser.output, {
                 kind = .Paragraph,
                 inline_start = parser.output.document_inline_count,
-                source = {item_inline.source.offset, 0},
+                source = {
+                    offset = item_inline.source.offset,
+                    length = 0,
+                },
                 format = tex_document_block_format(
                     parser, parser.paragraph_alignment),
             })
@@ -1375,7 +1387,10 @@ tex_document_append_forced_break :: proc(
     }
     return tex_document_append_paragraph_inline(parser, {
         kind = .Forced_Break,
-        source = {source_start, parser.offset - source_start},
+        source = {
+            offset = source_start,
+            length = parser.offset - source_start,
+        },
         math_program = -1,
     })
 }

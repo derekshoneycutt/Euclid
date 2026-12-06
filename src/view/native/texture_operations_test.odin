@@ -100,8 +100,8 @@ texture_operations_test_typed_upload_and_retire :: proc(t: ^testing.T) {
             identity = 7,
             generation = 9,
             callback = {
-                texture_completion_test,
-                &completion,
+                handler = texture_completion_test,
+                user_data = &completion,
             },
         }))
     testing.expect(t, texture_operation_enqueue_retire(&queue, texture, 7, 9))

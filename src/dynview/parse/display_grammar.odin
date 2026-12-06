@@ -371,7 +371,10 @@ tex_display_append_inline :: proc(
     }
     if !tex_semantic_append_document_inline(parser.output, block_index, {
         kind = .Math,
-        source = {segment.source_start, segment.source_end - segment.source_start},
+        source = {
+            offset = segment.source_start,
+            length = segment.source_end - segment.source_start,
+        },
         text = span,
         color = segment.color,
         root_style = .Display,
@@ -442,7 +445,10 @@ tex_display_commit_row :: proc(
         }
     }
     row_index := tex_semantic_append_document_display_row(parser.output, {
-        source = {row.start, row.end - row.start},
+        source = {
+            offset = row.start,
+            length = row.end - row.start,
+        },
         primary_program = primary,
         secondary_program = secondary,
         alignment = .Center,
@@ -515,7 +521,10 @@ tex_document_parse_display_environment :: proc(
     block_index := tex_semantic_append_document_block(parser.output, {
         kind = .Display,
         inline_start = parser.output.document_inline_count,
-        source = {source_start, body_end + len(info.closer) - source_start},
+        source = {
+            offset = source_start,
+            length = body_end + len(info.closer) - source_start,
+        },
         format = tex_document_block_format(parser, .Center),
         display_kind = info.kind,
         display_row_start = row_start,

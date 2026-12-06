@@ -214,8 +214,8 @@ terminal_draw_syntax_segment :: proc(
             position = position,
             color = style.foreground,
             font = {
-                terminal_font_resolve(request.resolver, style.key),
-                terminal_font_size(request.encoder^.ui_text_size_percent),
+                font = terminal_font_resolve(request.resolver, style.key),
+                font_size = terminal_font_size(request.encoder^.ui_text_size_percent),
             },
         })
     }

@@ -68,7 +68,12 @@ windows_test_operations :: proc(
 windows_test_tree_input :: proc(
     controls: []Adapter_Control_Input) -> Adapter_Tree_Input {
     return {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         bounds_scale = 1,
         window_focused = true,
         controls = controls,
@@ -85,7 +90,12 @@ windows_test_restart_controls :: proc() -> [1]Adapter_Control_Input {
         },
         control = {
             role = .Button,
-            bounds = {10, 10, 170, 42},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 170,
+                y1 = 42,
+            },
             label = "Restart animation",
             actions = {.Focus, .Activate},
             enabled = true,

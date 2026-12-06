@@ -783,7 +783,10 @@ exercise_header_eye_toggle_preserves_prompt :: proc(
     prepared = uianimation.prepare_animation_controls(state, {})
     testing.expect(t, !prepared.exercise_header.visible)
     _ = uianimation.prepare_animation_controls(state, {
-        mouse_position = {eye_point.x, eye_point.y},
+        mouse_position = {
+            x = eye_point.x,
+            y = eye_point.y,
+        },
         mouse_pressed = {.Left},
     })
     testing.expect(t, !state^.ui_runtime.playback.controls_hidden)

@@ -245,7 +245,13 @@ artifact_test_expect_viewport_state :: proc(t: ^testing.T, directory: string) {
 artifact_test_failure_bundle_data :: proc(
     events: []trace.Event, arenas: allocation.Arena_Baselines) -> Bundle {
     return {
-        manifest = {.Failed, .Wait_Timeout, 14, true, 2},
+        manifest = {
+            result = .Failed,
+            reason = .Wait_Timeout,
+            failed_step = 14,
+            trace_complete = true,
+            last_trace_sequence = 2,
+        },
         events = events,
         state = {
             fixed_step = 9,

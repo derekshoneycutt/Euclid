@@ -43,8 +43,8 @@ prepare_text_button :: proc(
     return {
         button_drawn_rect = rectangle,
         control_geometry = {
-            geometry.Rectangle(rectangle),
-            geometry.Rectangle(params.interaction_space_rect),
+            bounds = rectangle,
+            clip_bounds = params.interaction_space_rect,
         },
     }
 }

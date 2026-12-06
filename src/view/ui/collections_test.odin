@@ -62,11 +62,19 @@ tree_collections_fixture :: proc(
         ji = ji,
         collections = &state^.preferences_runtime.collections_state,
         ui_runtime = &state^.ui_runtime,
-        list_panel = {10, 20, 240, 500},
+        list_panel = {
+            x = 10,
+            y = 20,
+            width = 240,
+            height = 500,
+        },
         scroll_y = &state^.ui_runtime.library.tree.scroll_y,
         mouse_input = {
             sample_time_seconds = 1,
-            mouse_position = {-1, -1},
+            mouse_position = {
+                x = -1,
+                y = -1,
+            },
         },
         visibility = {
             search = &state^.ui_runtime.library.search,

@@ -140,7 +140,12 @@ macos_test_operations :: proc(
 macos_test_tree_input :: proc(
     controls: []Adapter_Control_Input) -> Adapter_Tree_Input {
     return {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         window_focused = true,
         controls = controls,
     }
@@ -185,7 +190,12 @@ macos_adapter_partial_admission_failures_are_typed :: proc(t: ^testing.T) {
         },
         control = {
             role = .Button,
-            bounds = {10, 10, 170, 42},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 170,
+                y1 = 42,
+            },
             label = "Restart animation",
             actions = {.Focus, .Activate},
             enabled = true,
@@ -234,7 +244,12 @@ macos_adapter_lifecycle_owns_updates_focus_events_and_teardown :: proc(
         },
         control = {
             role = .Button,
-            bounds = {10, 10, 170, 42},
+            bounds = {
+                x0 = 10,
+                y0 = 10,
+                x1 = 170,
+                y1 = 42,
+            },
             label = "Restart animation",
             actions = {.Focus, .Activate},
             enabled = true,

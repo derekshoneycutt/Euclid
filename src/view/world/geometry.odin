@@ -478,7 +478,10 @@ draw_encoded_basic_label :: proc(
         text = source,
         position = geometry.Vector2{screen.x, screen.y},
         color = draw_color,
-        font = {view_font.cache_borrow(&state^.font_cache, .Regular), font_size},
+        font = {
+            font = view_font.cache_borrow(&state^.font_cache, .Regular),
+            font_size = font_size,
+        },
     })
 }
 

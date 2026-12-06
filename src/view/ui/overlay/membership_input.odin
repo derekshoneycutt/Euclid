@@ -100,10 +100,10 @@ membership_checkbox :: proc(
     return {
         id = index + 1,
         rect = {
-            row.x + 2*scale,
-            row.y + (row.height - 18*scale) * 0.5,
-            18*scale,
-            18*scale,
+            x = row.x + 2*scale,
+            y = row.y + (row.height - 18*scale) * 0.5,
+            width = 18*scale,
+            height = 18*scale,
         },
         checked = policy == .None,
         enabled = failure == .None,
@@ -128,7 +128,10 @@ membership_scroll :: proc(state: ^core.Euclid_General_State,
         wheel_step = menu.row_height * 3,
         control_size_percent = menu.control_size_percent,
         press_owner = &menu.press_owner,
-        state_in = {menu.dragging, menu.drag_offset},
+        state_in = {
+            is_dragging_thumb = menu.dragging,
+            drag_offset_y = menu.drag_offset,
+        },
     })
     menu.scroll_y = result.scroll_y_out
     menu.dragging, menu.drag_offset = result.state_out.is_dragging_thumb,

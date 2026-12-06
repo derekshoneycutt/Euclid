@@ -382,7 +382,10 @@ math_shaping_expect_recursive_accents :: proc(
         cmd = cache^.math_commands[5],
         font_size = 32,
         command_index = 5,
-        math_style = {.Text, false},
+        math_style = {
+            level = .Text,
+            cramped = false,
+        },
     })
     testing.expect(t, bar_ok && bar_item.accent_geometry_valid)
     testing.expect_value(t, bar_item.accent_rule_center, f32(-13.5))
@@ -394,7 +397,10 @@ math_shaping_expect_recursive_accents :: proc(
         cmd = cache^.math_commands[6],
         font_size = 32,
         command_index = 6,
-        math_style = {.Text, false},
+        math_style = {
+            level = .Text,
+            cramped = false,
+        },
     })
     testing.expect(t, glyph_accent_ok && glyph_accent.accent_geometry_valid)
     testing.expect(t, glyph_accent.accent_glyph_construction.valid)

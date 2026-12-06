@@ -27,8 +27,7 @@ layout_draw_test_monochrome_maps_explicit_text_and_math_ink :: proc(t: ^testing.
     ctx.has_authored_ink = true
     ctx.authored_ink = {70, 130, 180, 77}
     testing.expect_value(t,
-        layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT).color,
-        dynviewmodel.Color{185, 185, 185, 77})
+        layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT).color, {185, 185, 185, 77})
     testing.expect_value(t, document_selected_draw_color(ctx, {
         present = true,
         value = {255, 130, 171, 33},
@@ -39,7 +38,7 @@ layout_draw_test_monochrome_maps_explicit_text_and_math_ink :: proc(t: ^testing.
     }
     params := text_run_draw_params(ctx,
         layout_draw_style(ctx, dyncore.DYNVIEW_STYLE_DEFAULT), item, {}, 0)
-    testing.expect_value(t, params.text_color, dynviewmodel.Color{185, 185, 185, 77})
+    testing.expect_value(t, params.text_color, {185, 185, 185, 77})
 }
 
 // Verify all explicit fill, outline, and edge colors resolve without touching absent sentinels.
@@ -54,17 +53,38 @@ layout_draw_test_monochrome_maps_independent_shape_inks :: proc(t: ^testing.T) {
     shape: dynviewmodel.Dynview_Document_Shape = {
         present = true,
         kind = .Pentagon,
-        color = {true, {70, 130, 180, 255}},
+        color = {
+            present = true,
+            value = {70, 130, 180, 255},
+        },
         width = 4,
         height = 4,
         thickness = 1,
-        fill_color = {true, {255, 130, 171, 200}},
-        arc_color = {true, {205, 198, 115, 180}},
+        fill_color = {
+            present = true,
+            value = {255, 130, 171, 200},
+        },
+        arc_color = {
+            present = true,
+            value = {205, 198, 115, 180},
+        },
         edge_colors = {
-            {true, {153, 153, 153, 170}},
-            {true, {255, 187, 255, 160}},
-            {true, {144, 238, 144, 150}},
-            {true, {178, 34, 34, 140}},
+            {
+                present = true,
+                value = {153, 153, 153, 170},
+            },
+            {
+                present = true,
+                value = {255, 187, 255, 160},
+            },
+            {
+                present = true,
+                value = {144, 238, 144, 150},
+            },
+            {
+                present = true,
+                value = {178, 34, 34, 140},
+            },
             {},
         },
     }
@@ -295,11 +315,28 @@ layout_draw_test_document_box_encodes_independent_edge_colors :: proc(t: ^testin
     shape: dynviewmodel.Dynview_Document_Shape = {
         present = true,
         kind = .Box,
-        color = {true, fallback},
+        color = {
+            present = true,
+            value = fallback,
+        },
         width = 4,
         height = 3,
         thickness = 2,
-        edge_colors = {{true, edge_1}, {true, edge_2}, {true, edge_3}, {}, {}},
+        edge_colors = {
+            {
+                present = true,
+                value = edge_1,
+            },
+            {
+                present = true,
+                value = edge_2,
+            },
+            {
+                present = true,
+                value = edge_3,
+            },
+            {}, {},
+        },
     }
     item, ok := document_shape_draw_item({}, shape, 8)
     testing.expect(t, ok)
@@ -371,11 +408,17 @@ layout_draw_test_document_perpendicular_encodes_centered_colored_stem :: proc(
     shape: dynviewmodel.Dynview_Document_Shape = {
         present = true,
         kind = .Perpendicular,
-        fill_color = {true, base_color},
+        fill_color = {
+            present = true,
+            value = base_color,
+        },
         width = 2,
         height = 2,
         thickness = 2,
-        edge_colors = {{true, stem_color}, {}, {}, {}, {}},
+        edge_colors = {{
+            present = true,
+            value = stem_color,
+        }, {}, {}, {}, {}},
     }
     item, ok := document_shape_draw_item({}, shape, 10)
     testing.expect(t, ok)
