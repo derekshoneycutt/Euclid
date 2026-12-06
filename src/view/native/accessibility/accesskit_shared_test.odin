@@ -168,7 +168,8 @@ accesskit_shared_favorites_disclosure_translates_actions :: proc(t: ^testing.T) 
 }
 
 // accesskit_shared_text_fixture publishes one editable owner and TextRun child.
-accesskit_shared_text_fixture :: proc(owner: ^Adapter) -> Accesskit_Shared_Text_Fixture {
+accesskit_shared_text_fixture :: proc(
+    owner: ^Adapter) -> Accesskit_Shared_Text_Fixture {
     owner_identity: portable.Qualified_Identity = {
         domain = .Ui,
         owner_domain = 7,
@@ -210,7 +211,11 @@ accesskit_shared_text_fixture :: proc(owner: ^Adapter) -> Accesskit_Shared_Text_
         root_bounds = {0, 0, 800, 600},
         controls = controls[:],
     })
-    return {owner^.control_native_ids[0], owner^.control_native_ids[1], ok}
+    return {
+        owner_id = owner^.control_native_ids[0],
+        text_run_id = owner^.control_native_ids[1],
+        ok = ok,
+    }
 }
 
 // accesskit_shared_builds_complete_static_tree verifies static translation.

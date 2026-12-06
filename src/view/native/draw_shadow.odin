@@ -48,13 +48,13 @@ draw_shadow_finite_point :: #force_inline proc(point: geometry.Vector2) -> bool 
 
 // draw_shadow_ring_bounds offsets support down-right with a finite feather.
 draw_shadow_ring_bounds :: #force_inline proc(
-    bounds: geometry.Rectangle, offset: geometry.Vector2, expansion: f32) ->
-    geometry.Rectangle {
+    bounds: geometry.Rectangle,
+    offset: geometry.Vector2, expansion: f32) -> geometry.Rectangle {
     return {
-        bounds.x - expansion,
-        bounds.y - expansion,
-        bounds.width + offset.x + expansion * 2,
-        bounds.height + offset.y + expansion * 2,
+        x = bounds.x - expansion,
+        y = bounds.y - expansion,
+        width = bounds.width + offset.x + expansion * 2,
+        height = bounds.height + offset.y + expansion * 2,
     }
 }
 

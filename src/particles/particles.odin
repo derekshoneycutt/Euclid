@@ -743,14 +743,18 @@ formation_kind_policy :: proc(
     switch kind {
     case .Label:
         return {
-            FORMATION_LABEL_LEAPER_INTERVAL,
-            FORMATION_LABEL_MOTION_SCALE, FORMATION_LABEL_SIZE_SCALE,
-            FORMATION_LABEL_FILL_START,
+            leaper_interval = FORMATION_LABEL_LEAPER_INTERVAL,
+            motion_scale = FORMATION_LABEL_MOTION_SCALE,
+            size_scale = FORMATION_LABEL_SIZE_SCALE,
+            fill_start = FORMATION_LABEL_FILL_START,
         }
     case .Region, .Sweep:
     }
     return {
-        FORMATION_REGION_LEAPER_INTERVAL, 1, 1, FORMATION_REGION_FILL_START,
+        leaper_interval = FORMATION_REGION_LEAPER_INTERVAL,
+        motion_scale = 1,
+        size_scale = 1,
+        fill_start = FORMATION_REGION_FILL_START,
     }
 }
 
@@ -806,9 +810,31 @@ formation_region_role_profile :: proc(
     role: particlemodel.Formation_Particle_Role) -> Formation_Region_Role_Profile {
     switch role {
     case .Leaper:
-        return {0, 0.7, 0.22, 0.28, 0.006, 0.02, 0, 0.03, 1.76, 2.72}
+        return {
+            birth_min = 0,
+            birth_max = 0.7,
+            flight_min = 0.22,
+            flight_max = 0.28,
+            height_min = 0.006,
+            height_max = 0.02,
+            reach_min = 0,
+            reach_max = 0.03,
+            size_min = 1.76,
+            size_max = 2.72,
+        }
     case .Pigment:
-        return {0, 0.62, 0.2, 0.35, 0.06, 0.16, 0, 0.025, 2.2, 3.4}
+        return {
+            birth_min = 0,
+            birth_max = 0.62,
+            flight_min = 0.2,
+            flight_max = 0.35,
+            height_min = 0.06,
+            height_max = 0.16,
+            reach_min = 0,
+            reach_max = 0.025,
+            size_min = 2.2,
+            size_max = 3.4,
+        }
     }
     return {}
 }
@@ -2138,7 +2164,10 @@ formation_add_particle :: proc(
         state^.particles[index] = stored
         state^.particle_count += 1
         state^.next_particle_slot = (index + 1) % MAX_FORMATION_PARTICLES
-        return {i32(index), stored.slot_generation}, true
+        return {
+            slot = i32(index),
+            generation = stored.slot_generation,
+        }, true
     }
     return {}, false
 }

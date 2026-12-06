@@ -376,8 +376,8 @@ terminal_prepare_scroll :: proc(
     }
     content_frame := terminal_commit_prepared_scroll(state, route, scroll)
     return {
-        scroll,
-        content_frame,
+        scroll = scroll,
+        content_frame = content_frame,
     }
 }
 

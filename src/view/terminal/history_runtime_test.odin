@@ -53,7 +53,10 @@ history_runtime_test_path :: proc(t: ^testing.T) -> History_Runtime_Test_Path {
     }
     filename, _ := filepath.join(
         []string{directory, "history.sqlite3"}, context.temp_allocator)
-    return {directory, filename}
+    return {
+        directory = directory,
+        filename = filename,
+    }
 }
 
 // Remove one isolated SQLite fixture after all connection users have closed.

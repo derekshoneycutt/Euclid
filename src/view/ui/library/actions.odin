@@ -550,7 +550,12 @@ tree_actions_label_clip :: proc(
 // tree_actions_screen_rect translates content-space control geometry after scrolling.
 tree_actions_screen_rect :: #force_inline proc(
     rect, panel: geometry.Rectangle, scroll_y: f32) -> geometry.Rectangle {
-    return {panel.x + rect.x, panel.y + rect.y - scroll_y, rect.width, rect.height}
+    return {
+        x = panel.x + rect.x,
+        y = panel.y + rect.y - scroll_y,
+        width = rect.width,
+        height = rect.height,
+    }
 }
 
 // tree_actions_screen_clip clips controls to drawer extent, ancestry, and viewport.

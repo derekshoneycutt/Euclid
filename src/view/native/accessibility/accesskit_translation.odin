@@ -7,8 +7,10 @@ import portable "../../../accessibility"
 accesskit_physical_bounds :: proc(
     bounds: portable.Bounds, scale: f64) -> accesskit.Rect {
     return {
-        bounds.x0 * scale, bounds.y0 * scale,
-        bounds.x1 * scale, bounds.y1 * scale,
+        x0 = bounds.x0 * scale,
+        y0 = bounds.y0 * scale,
+        x1 = bounds.x1 * scale,
+        y1 = bounds.y1 * scale,
     }
 }
 

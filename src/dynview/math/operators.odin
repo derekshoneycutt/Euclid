@@ -40,6 +40,13 @@ Math_Operator_Geometry :: struct {
     width, ascent, descent: f32,
 }
 
+Math_Operator_Stacked_Limits :: struct {
+    upper_gap: f32,
+    upper_rise: f32,
+    lower_gap: f32,
+    lower_drop: f32,
+}
+
 //   Select the smallest vertical variant meeting the font's display threshold.
 math_operator_select_variant :: proc(
     variants: Math_Glyph_Variants,
@@ -100,10 +107,9 @@ math_operator_glyph_box :: proc(
     }, true
 }
 
-//   Resolve OpenType MATH stacked-limit positions around one operator body.
-math_operator_stacked_geometry :: proc(
-    input: Math_Operator_Geometry_Input,
-    glyph: Script_Box_Metrics) -> Math_Operator_Geometry {
+// Resolve one OpenType MATH stacked-limit measurement set.
+math_operator_stacked_limits :: proc(
+    input: Math_Operator_Geometry_Input) -> (Math_Operator_Stacked_Limits, bool) {
 
     upper_gap, upper_gap_ok := math_constant_position_px(
         input.constants, input.generation, .Upper_Limit_Gap_Min, input.font_size)
@@ -116,18 +122,35 @@ math_operator_stacked_geometry :: proc(
         input.constants, input.generation, .Lower_Limit_Baseline_Drop_Min,
         input.font_size)
     if !upper_gap_ok || !upper_rise_ok || !lower_gap_ok || !lower_drop_ok {
+        return {}, false
+    }
+    return {
+        upper_gap = upper_gap,
+        upper_rise = upper_rise,
+        lower_gap = lower_gap,
+        lower_drop = lower_drop,
+    }, true
+}
+
+//   Resolve OpenType MATH stacked-limit positions around one operator body.
+math_operator_stacked_geometry :: proc(
+    input: Math_Operator_Geometry_Input,
+    glyph: Script_Box_Metrics) -> Math_Operator_Geometry {
+
+    limits, limits_ok := math_operator_stacked_limits(input)
+    if !limits_ok {
         return {}
     }
-    sup_raise := max(upper_rise,
-        glyph.ascent + input.superscript.descent + upper_gap)
-    sub_drop := max(lower_drop,
-        glyph.descent + input.subscript.ascent + lower_gap)
+    sup_raise := max(limits.upper_rise,
+        glyph.ascent + input.superscript.descent + limits.upper_gap)
+    sub_drop := max(limits.lower_drop,
+        glyph.descent + input.subscript.ascent + limits.lower_gap)
     half_italic := input.variant.italic_correction * 0.5
     sup_x := (glyph.width - input.superscript.width) * 0.5 + half_italic
     sub_x := (glyph.width - input.subscript.width) * 0.5 - half_italic
     left := min(0, min(sup_x, sub_x))
-    right := max(glyph.width, max(
-        sup_x + input.superscript.width, sub_x + input.subscript.width))
+    right := max(glyph.width,
+        max(sup_x + input.superscript.width, sub_x + input.subscript.width))
     ascent := glyph.ascent
     descent := glyph.descent
     if input.has_superscript {
@@ -136,8 +159,19 @@ math_operator_stacked_geometry :: proc(
     if input.has_subscript {
         descent = max(descent, sub_drop + input.subscript.descent)
     }
-    return {true, glyph.ascent, glyph.descent, -left, sup_x-left, -sup_raise,
-        sub_x-left, sub_drop, right-left, ascent, descent}
+    return {
+        valid = true,
+        glyph_ascent = glyph.ascent,
+        glyph_descent = glyph.descent,
+        glyph_x = -left,
+        superscript_x = sup_x-left,
+        superscript_baseline = -sup_raise,
+        subscript_x = sub_x-left,
+        subscript_baseline = sub_drop,
+        width = right-left,
+        ascent = ascent,
+        descent = descent,
+    }
 }
 
 //   Resolve axis-centered body and semantic limit placement for one operator.
@@ -152,8 +186,19 @@ math_operator_geometry :: proc(
         return math_operator_stacked_geometry(input, glyph)
     }
     if !input.has_superscript && !input.has_subscript {
-        return {true, glyph.ascent, glyph.descent, 0, 0, 0, 0, 0,
-            glyph.width, glyph.ascent, glyph.descent}
+        return {
+            valid = true,
+            glyph_ascent = glyph.ascent,
+            glyph_descent = glyph.descent,
+            glyph_x = 0,
+            superscript_x = 0,
+            superscript_baseline = 0,
+            subscript_x = 0,
+            subscript_baseline = 0,
+            width = glyph.width,
+            ascent = glyph.ascent,
+            descent = glyph.descent,
+        }
     }
     geometry := math_script_geometry({
         constants = input.constants,
@@ -167,8 +212,17 @@ math_operator_geometry :: proc(
         has_superscript = input.has_superscript,
         has_subscript = input.has_subscript,
     })
-    return {geometry.valid, glyph.ascent, glyph.descent, 0,
-        geometry.superscript_x, geometry.superscript_baseline,
-        geometry.subscript_x, geometry.subscript_baseline,
-        geometry.width, geometry.ascent, geometry.descent}
+    return {
+        valid = geometry.valid,
+        glyph_ascent = glyph.ascent,
+        glyph_descent = glyph.descent,
+        glyph_x = 0,
+        superscript_x = geometry.superscript_x,
+        superscript_baseline = geometry.superscript_baseline,
+        subscript_x = geometry.subscript_x,
+        subscript_baseline = geometry.subscript_baseline,
+        width = geometry.width,
+        ascent = geometry.ascent,
+        descent = geometry.descent,
+    }
 }

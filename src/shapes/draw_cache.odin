@@ -216,27 +216,47 @@ draw_cache_instrument_depth_and_flatness :: proc(
     view_forward: Vector3) -> Draw_Cache_Depth_Classification {
     switch &typed in item {
     case Shapes_Trochoid_Tool_Draw:
-        depth, flat := draw_cache_trochoid_tool_depth_and_flatness(
-            typed, view_forward)
-        return {depth, flat, true}
+        depth, flat := draw_cache_trochoid_tool_depth_and_flatness(typed, view_forward)
+        return {
+            depth = depth,
+            flat = flat,
+            handled = true,
+        }
     case Shapes_Cycloid_Tool_Draw:
-        depth, flat := draw_cache_cycloid_tool_depth_and_flatness(
-            typed, view_forward)
-        return {depth, flat, true}
+        depth, flat := draw_cache_cycloid_tool_depth_and_flatness(typed, view_forward)
+        return {
+            depth = depth,
+            flat = flat,
+            handled = true,
+        }
     case Shapes_Parabola_Tool_Draw:
-        depth, flat := draw_cache_parabola_tool_depth_and_flatness(
-            typed, view_forward)
-        return {depth, flat, true}
+        depth, flat := draw_cache_parabola_tool_depth_and_flatness(typed, view_forward)
+        return {
+            depth = depth,
+            flat = flat,
+            handled = true,
+        }
     case Shapes_Hyperbola_Tool_Draw:
-        depth, flat := draw_cache_hyperbola_tool_depth_and_flatness(
-            typed, view_forward)
-        return {depth, flat, true}
+        depth, flat := draw_cache_hyperbola_tool_depth_and_flatness(typed, view_forward)
+        return {
+            depth = depth,
+            flat = flat,
+            handled = true,
+        }
     case Shapes_Pen_Draw:
         depth, flat := draw_cache_pen_depth_and_flatness(typed, view_forward)
-        return {depth, flat, true}
+        return {
+            depth = depth,
+            flat = flat,
+            handled = true,
+        }
     case Shapes_Compass_Draw:
         depth, flat := draw_cache_compass_depth_and_flatness(typed, view_forward)
-        return {depth, flat, true}
+        return {
+            depth = depth,
+            flat = flat,
+            handled = true,
+        }
     case Shapes_Label_Draw, Shapes_Point_Draw, Shapes_Line_Draw,
         Shapes_Circle_Draw, Shapes_Filled_Circle_Draw, Shapes_Curve_Draw,
         Shapes_Polygon_Draw:

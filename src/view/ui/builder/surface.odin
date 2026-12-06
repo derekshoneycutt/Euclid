@@ -425,10 +425,30 @@ builder_toolbar_buttons_layout :: proc(
     x := section.x + padding
     y := section.y + padding
     return {
-        {x, y, button_size, button_size},
-        {x + button_size + gap, y, button_size, button_size},
-        {x + (button_size + gap) * 2, y, button_size, button_size},
-        {x + (button_size + gap) * 3, y, button_size, button_size},
+        {
+            x = x,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
+        {
+            x = x + button_size + gap,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
+        {
+            x = x + (button_size + gap) * 2,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
+        {
+            x = x + (button_size + gap) * 3,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
     }
 }
 
@@ -491,7 +511,12 @@ builder_rectangle_intersection :: #force_inline proc(
     top := max(rect.y, clip.y)
     right := min(rect.x + rect.width, clip.x + clip.width)
     bottom := min(rect.y + rect.height, clip.y + clip.height)
-    return {left, top, max(f32(0), right - left), max(f32(0), bottom - top)}
+    return {
+        x = left,
+        y = top,
+        width = max(f32(0), right - left),
+        height = max(f32(0), bottom - top),
+    }
 }
 
 // Prepare the contextual section's scroll range without moving the fixed header.

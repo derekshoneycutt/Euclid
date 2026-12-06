@@ -100,8 +100,12 @@ terminal_explorer_reveal_selection :: proc(
 terminal_explorer_row_rect :: proc(
     layout: Terminal_Explorer_Layout, visible_index: int,
     line_height: f32) -> geometry.Rectangle {
-    return {layout.list.x, layout.list.y + f32(visible_index)*line_height,
-        layout.list.width, line_height}
+    return {
+        x = layout.list.x,
+        y = layout.list.y + f32(visible_index)*line_height,
+        width = layout.list.width,
+        height = line_height,
+    }
 }
 
 // Map a list hit through its independent working-page scroll offset.

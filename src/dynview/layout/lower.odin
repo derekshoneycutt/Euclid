@@ -75,7 +75,10 @@ document_shaped_run_for_inline :: proc(
 
     for run, run_index in cache^.document_shaped_runs {
         if run.inline_index == inline_index {
-            return {&cache^.document_shaped_runs[run_index], run_index}, true
+            return {
+                run = &cache^.document_shaped_runs[run_index],
+                index = run_index,
+            }, true
         }
         if run.inline_index > inline_index {
             break

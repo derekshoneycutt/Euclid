@@ -113,25 +113,44 @@ dynview_selection_content :: proc(
     fallback_text: string) -> Dynview_Selection_Content {
 
     if runtime == nil {
-        return {.Wrapped_Text, 0,
-            dyncore.text_codepoint_count_span(fallback_text, 0, len(fallback_text))}
+        return {
+            mode = .Wrapped_Text,
+            revision = 0,
+            unit_count = dyncore.text_codepoint_count_span(
+                fallback_text, 0, len(fallback_text)),
+        }
     }
     revision := runtime^.content.revision
     if dynlayout.document_layout_is_authoritative(runtime) {
-        return {.Semantic_Document, runtime^.compile_cache.document_layout_revision,
-            len(runtime^.compile_cache.document_layout_copy_targets)}
+        return {
+            mode = .Semantic_Document,
+            revision = runtime^.compile_cache.document_layout_revision,
+            unit_count = len(runtime^.compile_cache.document_layout_copy_targets),
+        }
     }
     if runtime^.content.presentation_mime == .Text_Plain {
-        return {.Wrapped_Text, revision,
-            dyncore.text_codepoint_count_span(fallback_text, 0, len(fallback_text))}
+        return {
+            mode = .Wrapped_Text,
+            revision = revision,
+            unit_count = dyncore.text_codepoint_count_span(
+                fallback_text, 0, len(fallback_text)),
+        }
     }
     if runtime^.enabled && runtime^.cache_access_state == .Display_Readable &&
         runtime^.compile_cache.is_valid && !runtime^.command_buffer.has_stream_error &&
         len(runtime^.content.presentation_bytes) > 0 {
-        return {.Atomic_Source, revision, 1}
+        return {
+            mode = .Atomic_Source,
+            revision = revision,
+            unit_count = 1,
+        }
     }
-    return {.Wrapped_Text, revision,
-        dyncore.text_codepoint_count_span(fallback_text, 0, len(fallback_text))}
+    return {
+        mode = .Wrapped_Text,
+        revision = revision,
+        unit_count = dyncore.text_codepoint_count_span(
+            fallback_text, 0, len(fallback_text)),
+    }
 }
 
 // Clear one display-owned presentation selection and its press-independent state.
@@ -162,10 +181,10 @@ dynview_document_target_rect :: #force_inline proc(
     view: Dynview_Selection_View) -> geometry.Rectangle {
 
     return {
-        view.panel.x+view.text_padding+target.x,
-        view.panel.y+view.text_padding-view.scroll_y+target.y,
-        target.width,
-        target.height,
+        x = view.panel.x+view.text_padding+target.x,
+        y = view.panel.y+view.text_padding-view.scroll_y+target.y,
+        width = target.width,
+        height = target.height,
     }
 }
 
@@ -394,7 +413,9 @@ dynview_selection_update_keyboard :: proc(
 // Publish nonempty selection bytes through the shared clipboard boundary.
 dynview_selection_copy :: proc(
     runtime: ^dynviewmodel.Dynview_System,
-    selection: dynviewmodel.Dynview_Selection_State, fallback_text: string) -> bool {
+    selection: dynviewmodel.Dynview_Selection_State,
+    fallback_text: string) -> bool {
+
     selected := dynview_selection_text(runtime, selection, fallback_text)
     return len(selected) > 0 && input.input_set_clipboard_text(selected)
 }
@@ -454,7 +475,9 @@ dynview_draw_selection_rect :: proc(
 
 // Draw one merged semantic selection fragment and return the next target index.
 dynview_draw_document_selection_group :: proc(
-    draw: Dynview_Selection_Draw, cursor, end, first_line, last_line: int) -> int {
+    draw: Dynview_Selection_Draw,
+    cursor, end, first_line, last_line: int) -> int {
+
     cache := &draw.runtime^.compile_cache
     targets := cache^.document_layout_copy_targets
     line_index := targets[cursor].line_index
@@ -594,5 +617,10 @@ dynview_atomic_selection_rect :: proc(
         bottom = max(bottom, y+max(item.draw_height,
             f32(item.row_span)*cache^.last_cell_height))
     }
-    return {left, top, max(0, right-left), max(0, bottom-top)}, true
+    return {
+        x = left,
+        y = top,
+        width = max(0, right-left),
+        height = max(0, bottom-top),
+    }, true
 }

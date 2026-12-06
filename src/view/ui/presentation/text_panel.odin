@@ -480,7 +480,12 @@ presentation_rect_union :: #force_inline proc(
     y := min(left.y, right.y)
     x2 := max(left.x+left.width, right.x+right.width)
     y2 := max(left.y+left.height, right.y+right.height)
-    return {x, y, x2-x, y2-y}
+    return {
+        x = x,
+        y = y,
+        width = x2-x,
+        height = y2-y,
+    }
 }
 
 // Keep both split regions usable when the viewport can fit their minimum heights.
@@ -1143,7 +1148,12 @@ presentation_intersection :: proc(
     y := max(content.y, viewport.y)
     right := min(content.x+content.width, viewport.x+viewport.width)
     bottom := min(content.y+content.height, viewport.y+viewport.height)
-    return {x, y, max(0, right-x), max(0, bottom-y)}
+    return {
+        x = x,
+        y = y,
+        width = max(0, right-x),
+        height = max(0, bottom-y),
+    }
 }
 
 //   Resolve copy and selection interaction against prepared presentation layout.
@@ -1284,7 +1294,11 @@ presentation_indicator_hit_target :: proc(
         rect.y -= 3
         rect.height += 6
         if geometry.rectangle_contains(rect, point) {
-            return {target.link_target_offset, target.link_target_count, true}
+            return {
+                offset = target.link_target_offset,
+                count = target.link_target_count,
+                hit = true,
+            }
         }
     }
     return {}

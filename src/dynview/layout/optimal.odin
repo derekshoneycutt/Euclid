@@ -391,12 +391,18 @@ document_optimal_break_with_limits :: proc(
 
     if width.available <= 0 || lines == nil || limits.candidates < 1 ||
         limits.states < 1 || limits.work < 1 {
-        return {.Invalid_Argument, .None}
+        return {
+            status = .Invalid_Argument,
+            fallback = .None,
+        }
     }
     scratch := document_break_allocate_scratch(
         limits, len(nodes), lines.allocator)
     if scratch.status != .Ok {
-        return {scratch.status, .None}
+        return {
+            status = scratch.status,
+            fallback = .None,
+        }
     }
     candidate_count, fallback := document_break_collect_candidates(
         nodes, scratch.candidates)

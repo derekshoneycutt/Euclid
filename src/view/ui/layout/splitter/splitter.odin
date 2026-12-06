@@ -132,10 +132,23 @@ splitter_axis_preparation :: proc(
         width = f32(layout^.window.width),
         height = f32(layout^.window.height),
     }
-    return {{geometry.Rectangle(shape.hit_rect), window_rect},
-        shape.visible_rect, value, minimum, maximum, 8, value != original,
-        sources, orientation, vertical ? layout^.vertical_split_hover :
-            layout^.horizontal_split_hover, present}
+    return {
+        control_geometry = {
+            bounds = shape.hit_rect,
+            clip_bounds = window_rect,
+        },
+        visible_rect = shape.visible_rect,
+        value = value,
+        minimum = minimum,
+        maximum = maximum,
+        step = 8,
+        changed = value != original,
+        sources = sources,
+        orientation = orientation,
+        opacity = vertical ? layout^.vertical_split_hover :
+            layout^.horizontal_split_hover,
+        present = present,
+    }
 }
 
 // Assemble pane geometry facts with the default control-size scale when omitted.
@@ -144,8 +157,14 @@ splitter_geometry_context :: proc(
     split_x, split_y: f32,
     window: viewmodel.Ui_Window_Metrics,
     control_size_percent := theme.CONTROL_SIZE_DEFAULT_PERCENT) ->
-    Splitter_Geometry_Context {
-    return {mode, split_x, split_y, window, control_size_percent}
+        Splitter_Geometry_Context {
+    return {
+        mode = mode,
+        split_x = split_x,
+        split_y = split_y,
+        window = window,
+        control_size_percent = control_size_percent,
+    }
 }
 
 // Build centered visible and hit rectangles for one splitter axis.

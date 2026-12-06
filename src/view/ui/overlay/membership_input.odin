@@ -15,10 +15,10 @@ membership_row :: proc(
     index: int) -> geometry.Rectangle {
     scale := theme.ui_control_size_scale(menu.control_size_percent)
     return {
-        menu.clip.x,
-        menu.clip.y + f32(index)*menu.row_height - menu.scroll_y,
-        max(0, menu.clip.width - 14*scale),
-        menu.row_height,
+        x = menu.clip.x,
+        y = menu.clip.y + f32(index)*menu.row_height - menu.scroll_y,
+        width = max(0, menu.clip.width - 14*scale),
+        height = menu.row_height,
     }
 }
 

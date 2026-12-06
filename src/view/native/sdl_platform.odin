@@ -541,7 +541,11 @@ sdl_capture_transfer_layout :: proc(
         return {}
     }
     transfer_bytes := pitch_bytes * int(height)
-    return {pitch_bytes, transfer_bytes, transfer_bytes <= int(math.max(u32))}
+    return {
+        pitch_bytes = pitch_bytes,
+        transfer_bytes = transfer_bytes,
+        valid = transfer_bytes <= int(math.max(u32)),
+    }
 }
 
 // sdl_capture_copy_rgba8 normalizes padded top-left rows into tight storage.

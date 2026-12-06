@@ -290,7 +290,10 @@ math_shape_glyph_kern_table :: proc(
         cast(^fontmodel.Font_Math_Shaping_Capability)user_data,
         request.generation, request.glyph_id,
         font.Harfbuzz_Math_Kern(request.corner), request.output)
-    return {result.count, result.ok}
+    return {
+        count = result.count,
+        ok = result.ok,
+    }
 }
 
 //   Shape one math site through the generation-checked NewCM capability.
@@ -313,14 +316,16 @@ math_shape_run :: proc(
             workspace = request.projection_workspace,
         },
         request.glyph_output)
-    return {glyph_count, ok}
+    return {
+        glyph_count = glyph_count,
+        ok = ok,
+    }
 }
 
 //   Query and enrich bounded horizontal variants through the math capability.
 math_shape_horizontal_glyph_variants :: proc(
     user_data: rawptr,
-    request: dynmath.Math_Glyph_Variants_Request) ->
-        dynmath.Math_Glyph_Variants_Result {
+    request: dynmath.Math_Glyph_Variants_Request) -> dynmath.Math_Glyph_Variants_Result {
 
     capability := cast(^fontmodel.Font_Math_Shaping_Capability)user_data
     result := font.math_shaping_horizontal_variants(
@@ -340,14 +345,17 @@ math_shape_horizontal_glyph_variants :: proc(
         variant^.extents = extents
         variant^.top_accent_attachment = accent
     }
-    return {result.count, result.extended_shape, true}
+    return {
+        count = result.count,
+        extended_shape = result.extended_shape,
+        ok = true,
+    }
 }
 
 //   Query and enrich one bounded horizontal assembly through the math capability.
 math_shape_horizontal_glyph_assembly :: proc(
     user_data: rawptr,
-    request: dynmath.Math_Glyph_Assembly_Request) ->
-        dynmath.Math_Glyph_Assembly_Result {
+    request: dynmath.Math_Glyph_Assembly_Request) -> dynmath.Math_Glyph_Assembly_Result {
 
     capability := cast(^fontmodel.Font_Math_Shaping_Capability)user_data
     result := font.math_shaping_horizontal_assembly(
@@ -364,8 +372,12 @@ math_shape_horizontal_glyph_assembly :: proc(
         }
         part^.extents = extents
     }
-    return {result.count, result.min_connector_overlap,
-        result.italic_correction, true}
+    return {
+        count = result.count,
+        min_connector_overlap = result.min_connector_overlap,
+        italic_correction = result.italic_correction,
+        ok = true,
+    }
 }
 
 //   Query complete extents and approved MATH values for one shaped glyph.
@@ -380,7 +392,12 @@ math_shape_glyph_metrics :: proc(
         capability, request.generation, request.glyph_id)
     accent, accent_ok := font.math_shaping_top_accent_attachment(
         capability, request.generation, request.glyph_id)
-    return {extents, italic, accent, extents_ok && italic_ok && accent_ok}
+    return {
+        extents = extents,
+        italic_correction = italic,
+        top_accent_attachment = accent,
+        ok = extents_ok && italic_ok && accent_ok,
+    }
 }
 
 //   Query bounded vertical variants through the generation-checked capability.
@@ -410,7 +427,11 @@ math_shape_glyph_variants :: proc(
         variant^.italic_correction = italic
         variant^.top_accent_attachment = accent
     }
-    return {result.count, result.extended_shape, result.ok}
+    return {
+        count = result.count,
+        extended_shape = result.extended_shape,
+        ok = result.ok,
+    }
 }
 
 //   Query and enrich one bounded vertical assembly through the math capability.
@@ -433,8 +454,12 @@ math_shape_glyph_assembly :: proc(
         }
         part^.extents = extents
     }
-    return {result.count, result.min_connector_overlap,
-        result.italic_correction, true}
+    return {
+        count = result.count,
+        min_connector_overlap = result.min_connector_overlap,
+        italic_correction = result.italic_correction,
+        ok = true,
+    }
 }
 
 //   Submit one task into a deterministic batch and require bounded admission.

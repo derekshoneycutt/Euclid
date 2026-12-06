@@ -88,40 +88,44 @@ jpeg_is_start_of_frame :: proc(marker: u8) -> bool {
 jpeg_frame_dimensions :: proc(
     bytes: []u8, index, segment_length: int) -> Image_Dimensions {
     if segment_length < 8 || bytes[index + 2] == 0 {
-        return {} 
+        return {}
     }
     height := read_u16_be(bytes, index + 3)
     width := read_u16_be(bytes, index + 5)
-    return {width, height, width > 0 && height > 0}
+    return {
+        width = width,
+        height = height,
+        valid = width > 0 && height > 0,
+    }
 }
 
 // Read dimensions from one bounded JPEG marker stream before scan data begins.
 jpeg_dimensions :: proc(bytes: []u8) -> Image_Dimensions {
     if len(bytes) < 4 || bytes[0] != 0xff || bytes[1] != 0xd8 {
-        return {} 
+        return {}
     }
     index := 2
     for index < len(bytes) {
         for index < len(bytes) && bytes[index] == 0xff {
-            index += 1 
+            index += 1
         }
         if index >= len(bytes) {
-            return {} 
+            return {}
         }
         marker := bytes[index]
         index += 1
         if marker == 0x00 || marker == 0xd9 || marker == 0xda {
-            return {} 
+            return {}
         }
         if marker == 0x01 || marker >= 0xd0 && marker <= 0xd7 {
-            continue 
+            continue
         }
         if index > len(bytes) - 2 {
-            return {} 
+            return {}
         }
         segment_length := read_u16_be(bytes, index)
         if segment_length < 2 || segment_length > len(bytes) - index {
-            return {} 
+            return {}
         }
         if jpeg_is_start_of_frame(marker) {
             return jpeg_frame_dimensions(bytes, index, segment_length)
@@ -146,16 +150,24 @@ encoded_image_dimensions :: proc(
             u64(width) > u64(max(int)) || u64(height) > u64(max(int)) {
             return {}
         }
-        return {int(width), int(height), true}
+        return {
+            width = int(width),
+            height = int(height),
+            valid = true,
+        }
     case .Jpeg:
         return jpeg_dimensions(bytes)
     case .Gif:
         if len(bytes) < 10 {
-            return {} 
+            return {}
         }
         width := int(bytes[6]) | int(bytes[7]) << 8
         height := int(bytes[8]) | int(bytes[9]) << 8
-        return {width, height, width > 0 && height > 0}
+        return {
+            width = width,
+            height = height,
+            valid = width > 0 && height > 0,
+        }
     case .Unknown:
         return {}
     }
@@ -196,7 +208,7 @@ inspect_image :: proc(
     bytes: []u8, limits: termattachment.Limits) -> Image_Inspection {
     format := encoded_image_format(bytes)
     if format == .Unknown {
-        return {} 
+        return {}
     }
     dimensions := encoded_image_dimensions(bytes, format)
     if !dimensions.valid || dimensions.width > limits.dimension_limit ||
@@ -218,7 +230,7 @@ prepare_encoded_image :: proc(
     request: ^Prepare_Request,
     token: taskpool.Task_Cancellation_Token = {}) -> bool {
     if taskpool.task_cancellation_requested(token) {
-        return false 
+        return false
     }
     inspection := inspect_image(request.input, {
         attachment_capacity = 1,
@@ -260,7 +272,7 @@ prepare_animated_gif :: proc(
     request: ^Prepare_Request,
     token: taskpool.Task_Cancellation_Token = {}) -> bool {
     if len(request.animation_frames) <= 1 {
-        return false 
+        return false
     }
     inspection, decoded := decode_preflighted_gif_animation(
         request.input, {
@@ -299,7 +311,7 @@ prepare_zlib :: proc(
         return false
     }
     if taskpool.task_cancellation_requested(token) {
-        return false 
+        return false
     }
     if !decode_zlib_exact(request.input, request.output[:expected]) ||
         taskpool.task_cancellation_requested(token) {
@@ -331,7 +343,7 @@ sixel_number :: proc(bytes: []u8, index: ^int) -> (int, bool) {
     for index^ < len(bytes) && bytes[index^] >= '0' && bytes[index^] <= '9' {
         digit := int(bytes[index^] - '0')
         if value > (max(int) - digit) / 10 {
-            return 0, false 
+            return 0, false
         }
         value = value * 10 + digit
         index^ += 1
@@ -346,12 +358,12 @@ sixel_parameters :: proc(bytes: []u8, index: ^int) -> ([5]int, int) {
     for count < len(values) {
         value, present := sixel_number(bytes, index)
         if !present {
-            break 
+            break
         }
         values[count] = value
         count += 1
         if index^ >= len(bytes) || bytes[index^] != ';' {
-            break 
+            break
         }
         index^ += 1
     }
@@ -412,7 +424,7 @@ sixel_paint :: proc(
     }
     color := state.palette[state.selected_color]
     if color == 0 {
-        color = 0x000000ff 
+        color = 0x000000ff
     }
     bits := byte - '?'
     for column in 0..<repeat {
@@ -436,10 +448,10 @@ sixel_palette :: proc(
     }
     state.selected_color = values[0]
     if count == 1 {
-        return true 
+        return true
     }
     if count != 5 {
-        return false 
+        return false
     }
     if values[1] == 2 {
         if min(values[2], values[3], values[4]) < 0 ||
@@ -455,7 +467,7 @@ sixel_palette :: proc(
     if values[1] == 1 {
         color, valid := sixel_hls(values[2], values[3], values[4])
         if valid {
-            state.palette[values[0]] = color 
+            state.palette[values[0]] = color
         }
         return valid
     }
@@ -474,7 +486,7 @@ sixel_apply_command :: proc(
     case '!':
         repeat, present := sixel_number(request.input, index)
         if !present || index^ >= len(request.input) {
-            return false 
+            return false
         }
         byte = request.input[index^]
         index^ += 1
@@ -502,7 +514,7 @@ prepare_sixel :: proc(
     background := u32(0) if request.transparent_background else u32(0x000000ff)
     for row in 0..<request.height {
         if taskpool.task_cancellation_requested(token) {
-            return false 
+            return false
         }
         for column in 0..<request.width {
             sixel_write_color(
@@ -515,10 +527,10 @@ prepare_sixel :: proc(
     index := 0
     for index < len(request.input) {
         if taskpool.task_cancellation_requested(token) {
-            return false 
+            return false
         }
         if !sixel_apply_command(request, &state, &index) {
-            return false 
+            return false
         }
     }
     return true
@@ -537,13 +549,13 @@ prepare :: proc(
         return false
     }
     if taskpool.task_cancellation_requested(token) {
-        return false 
+        return false
     }
     if request.kind == .Animated_Gif {
         return prepare_animated_gif(request, token)
     }
     if len(request.output) != request.width * request.height * 4 {
-        return false 
+        return false
     }
     switch request.kind {
     case .Encoded_Image:

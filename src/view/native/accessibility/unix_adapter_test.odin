@@ -388,7 +388,11 @@ unix_text_action_fixture :: proc(owner: ^Adapter) -> Unix_Text_Action_Fixture {
         root_bounds = {0, 0, 800, 600},
         controls = controls[:],
     })
-    return {owner^.control_native_ids[0], owner^.control_native_ids[1], ok}
+    return {
+        owner_id = owner^.control_native_ids[0],
+        text_run_id = owner^.control_native_ids[1],
+        ok = ok,
+    }
 }
 
 // Verify selected-text replacement retains one copied UTF-8 payload.

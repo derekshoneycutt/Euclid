@@ -1006,14 +1006,14 @@ world_create_pen :: proc(
     assert(feature_status == .Ok)
     indices := world_append_pen_constraints(world, joint1, joint2, input.length)
     return {
-        shape,
-        joint1,
-        joint2,
-        indices[0],
-        indices[1],
-        indices[2],
-        indices[3],
-        indices[4],
+        shape = shape,
+        joint1 = joint1,
+        joint2 = joint2,
+        length_constraint = indices[0],
+        joint1_floor_constraint = indices[1],
+        joint2_floor_constraint = indices[2],
+        joint1_lock_constraint = indices[3],
+        joint2_lock_constraint = indices[4],
     }, .Ok
 }
 

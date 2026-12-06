@@ -343,7 +343,12 @@ matrix_cell_measure_context :: proc(
     }
     cell_font_size := math_target_font_size(
         ctx.cache, ctx.font_size, ctx.math_style, cell_style)
-    return {ctx.cache, ctx.buffer, cell_font_size, cell_style}
+    return {
+        cache = ctx.cache,
+        buffer = ctx.buffer,
+        font_size = cell_font_size,
+        math_style = cell_style,
+    }
 }
 
 //   Measure script text and its scaled typography for a recursive math item.
@@ -1014,9 +1019,9 @@ large_op_glyph_metrics :: proc(
         }
     }
     return {
-        width,
-        ascent,
-        descent,
+        width = width,
+        ascent = ascent,
+        descent = descent,
     }
 }
 
@@ -1153,8 +1158,17 @@ large_op_script_boxes :: proc(
             }
         }
     }
-    return {sup.draw_width, sup.draw_width, sup.ascent, sup.descent},
-        {sub.draw_width, sub.draw_width, sub.ascent, sub.descent}
+    return {
+        width = sup.draw_width,
+        advance = sup.draw_width,
+        ascent = sup.ascent,
+        descent = sup.descent,
+    }, {
+        width = sub.draw_width,
+        advance = sub.draw_width,
+        ascent = sub.ascent,
+        descent = sub.descent,
+    }
 }
 
 //   Store one validated operator geometry and its selected generation identity.

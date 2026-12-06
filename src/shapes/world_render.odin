@@ -296,7 +296,10 @@ world_lerped_arc :: proc(
         start_theta = math.lerp(arc.previous_start_theta, arc.start_theta, alpha),
         sweep_theta = math.lerp(arc.previous_sweep_theta, arc.sweep_theta, alpha),
     }
-    return {center, interpolated}, true
+    return {
+        center = center,
+        arc = interpolated,
+    }, true
 }
 
 // Push one visible outlined or filled arc into the world packet.
@@ -346,8 +349,11 @@ world_lerped_circle_region :: proc(
     if !first_ok || !second_ok {
         return {}, false
     }
-    return {first, second, geometry.value},
-        shapemodel.shape_circle_region_is_valid(geometry.value)
+    return {
+        first_center = first,
+        second_center = second,
+        value = geometry.value,
+    }, shapemodel.shape_circle_region_is_valid(geometry.value)
 }
 
 // Write one directed circle arc without duplicating its terminal endpoint.
@@ -495,7 +501,10 @@ world_lerped_trochoid :: proc(
         draw_parameter = math.lerp(
             current.previous_draw_parameter, current.draw_parameter, alpha),
     }
-    return {center, value}, shapemodel.shape_trochoid_is_valid(value)
+    return {
+        center = center,
+        value = value,
+    }, shapemodel.shape_trochoid_is_valid(value)
 }
 
 // Push one visible trochoid as a bounded frame-local curve packet.
@@ -571,7 +580,10 @@ world_lerped_trochoid_tool :: proc(
         orientation_phase = math.lerp(current.previous_orientation_phase,
             current.orientation_phase, alpha),
     }
-    return {center, value}, shapemodel.shape_trochoid_tool_is_valid(value)
+    return {
+        center = center,
+        value = value,
+    }, shapemodel.shape_trochoid_tool_is_valid(value)
 }
 
 // Push the permanent guide as one resolved high-layer tool packet.
@@ -635,7 +647,11 @@ world_lerped_cycloid :: proc(world: ^shapemodel.Shape_World,
     valid := shapemodel.shape_cycloid_is_valid(value) &&
         shapemodel.shape_cycloid_line_is_valid({}, {rail_length, 0, 0},
             value.rolling_radius, value.parameter_start, value.parameter_finish)
-    return {first, second, value}, valid
+    return {
+        first = first,
+        second = second,
+        value = value,
+    }, valid
 }
 
 // Push one visible cycloid as a bounded frame-local curve packet.
@@ -694,7 +710,11 @@ world_lerped_cycloid_tool :: proc(world: ^shapemodel.Shape_World,
     valid := shapemodel.shape_cycloid_tool_is_valid(value) &&
         shapemodel.shape_cycloid_line_is_valid(first, second,
             value.rolling_radius, value.parameter_start, value.parameter_finish)
-    return {first, second, value}, valid
+    return {
+        first = first,
+        second = second,
+        value = value,
+    }, valid
 }
 
 // Push the permanent cycloid guide as one resolved high-layer tool packet.

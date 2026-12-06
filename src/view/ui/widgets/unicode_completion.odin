@@ -47,7 +47,10 @@ unicode_completion_suffix :: proc(text: string) -> Unicode_Completion {
     if value < 128 || value == utf8.RUNE_ERROR || count != len(replacement) {
         return {}
     }
-    return {first - 1, replacement}
+    return {
+        start = first - 1,
+        text = replacement,
+    }
 }
 
 // input_box_unicode_candidate excludes selection, navigation, and dismissed input.

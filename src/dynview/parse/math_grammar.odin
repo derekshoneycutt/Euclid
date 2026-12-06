@@ -652,17 +652,35 @@ tex_math_resolve_glue :: proc(
     command: string) -> (Tex_Math_Glue_Result, bool) {
     switch command {
     case "\\;":
-        return {.Thick, " "}, true
+        return {
+            kind = .Thick,
+            text = " ",
+        }, true
     case "\\:", "\\>", "\\ ", "\\enspace":
-        return {.Space, " "}, true
+        return {
+            kind = .Space,
+            text = " ",
+        }, true
     case "\\!":
-        return {.Negative_Thin, ""}, true
+        return {
+            kind = .Negative_Thin,
+            text = "",
+        }, true
     case "\\quad":
-        return {.Quad, " "}, true
+        return {
+            kind = .Quad,
+            text = " ",
+        }, true
     case "\\qquad":
-        return {.Quad, "  "}, true
+        return {
+            kind = .Quad,
+            text = "  ",
+        }, true
     case "\\,":
-        return {.Thin, " "}, true
+        return {
+            kind = .Thin,
+            text = " ",
+        }, true
     }
     return {}, false
 }

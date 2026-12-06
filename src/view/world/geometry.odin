@@ -1087,7 +1087,8 @@ curve_visible_write_edge :: proc(
 }
 
 // Clip world-space curve edges and assemble contiguous projected visible runs.
-build_projected_curve_visible_runs :: proc(input: Curve_Visible_Run_Input,
+build_projected_curve_visible_runs :: proc(
+    input: Curve_Visible_Run_Input,
     buffers: Curve_Visible_Run_Buffers) -> Curve_Visible_Run_Result {
     if len(input.points) < 2 || len(input.kinds) < len(input.points) {
         return {}
@@ -1115,19 +1116,35 @@ build_projected_curve_visible_runs :: proc(input: Curve_Visible_Run_Input,
         curve_visible_finish_run(buffers, writer.run_start,
             writer.point_count, output_topology, &writer.run_count)
     }
-    return {writer.point_count, writer.run_count, true}
+    return {
+        point_count = writer.point_count,
+        run_count = writer.run_count,
+        ok = true,
+    }
 }
 
 // curve_reduction_budget selects one stable logical-pixel quality tier.
 curve_reduction_budget :: #force_inline proc(
     projection_size: f32) -> Curve_Reduction_Budget {
     if projection_size < 240 {
-        return {0.20, 0.12, COLORED_STROKE_MITER_LIMIT}
+        return {
+            center_error = 0.20,
+            stroke_error = 0.12,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+        }
     }
     if projection_size < 480 {
-        return {0.30, 0.18, COLORED_STROKE_MITER_LIMIT}
+        return {
+            center_error = 0.30,
+            stroke_error = 0.18,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+        }
     }
-    return {0.40, 0.24, COLORED_STROKE_MITER_LIMIT}
+    return {
+        center_error = 0.40,
+        stroke_error = 0.24,
+        miter_limit = COLORED_STROKE_MITER_LIMIT,
+    }
 }
 
 // curve_reduction_distance_to_chord measures distance to one finite segment.
@@ -1320,7 +1337,11 @@ reduce_projected_curve_visible_runs :: proc(
     buffers: Curve_Visible_Run_Buffers, visible: Curve_Visible_Run_Result,
     width: f32, budget: Curve_Reduction_Budget) -> Curve_Reduction_Result {
     if !curve_reduction_input_valid(buffers, visible, width, budget) {
-        return {visible.point_count, 0, false}
+        return {
+            candidate_count = visible.point_count,
+            retained_count = 0,
+            ok = false,
+        }
     }
     destination := 0
     for run_index in 0..<visible.run_count {
@@ -1330,7 +1351,11 @@ reduce_projected_curve_visible_runs :: proc(
             buffers, run, destination, width, budget)
         buffers.runs[run_index] = {first, destination - first, run.topology}
     }
-    return {visible.point_count, destination, true}
+    return {
+        candidate_count = visible.point_count,
+        retained_count = destination,
+        ok = true,
+    }
 }
 
 //   Apply 0.25x alpha attenuation for lower z-split fragments.

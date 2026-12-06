@@ -226,7 +226,9 @@ terminal_highlight_next_slot :: proc(
 
 // Reserve one transaction and return a snapshot borrowed only until transport copies it.
 terminal_highlight_take_request :: proc(
-    term: ^model.Terminal_State, now: f64) -> (protocol.Highlight_Requested, bool) {
+    term: ^model.Terminal_State,
+    now: f64) -> (protocol.Highlight_Requested, bool) {
+
     if term == nil || term.highlighting == nil || !term.julia_session_ready {
         return {}, false
     }
@@ -243,7 +245,10 @@ terminal_highlight_take_request :: proc(
         slot.identity.request_id = h.next_request_id
         pending = slot.identity
         slot.phase = .Pending
-        return {slot.identity, string(slot.source[:slot.source_length])}, true
+        return {
+            identity = slot.identity,
+            source = string(slot.source[:slot.source_length]),
+        }, true
     }
     return {}, false
 }

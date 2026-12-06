@@ -494,7 +494,12 @@ draw_encoder_intersect :: proc(
     top := max(first.y, second.y)
     right := min(first.x + first.width, second.x + second.width)
     bottom := min(first.y + first.height, second.y + second.height)
-    return {left, top, max(f32(0), right - left), max(f32(0), bottom - top)}
+    return {
+        x = left,
+        y = top,
+        width = max(f32(0), right - left),
+        height = max(f32(0), bottom - top),
+    }
 }
 
 // draw_encoder_push_scissor intersects and pushes one logical clip.
@@ -534,7 +539,12 @@ draw_encoder_physical_scissor :: proc(encoder: ^Draw_Encoder) -> Draw_Scissor {
         left, int(encoder^.physical_extent.x))
     bottom := clamp(int(math.ceil(f64(rectangle.y + rectangle.height) * scale_y)),
         top, int(encoder^.physical_extent.y))
-    return {i32(left), i32(top), u32(right - left), u32(bottom - top)}
+    return {
+        x = i32(left),
+        y = i32(top),
+        width = u32(right - left),
+        height = u32(bottom - top),
+    }
 }
 
 // draw_encoder_batch_compatible reports whether one state extends a batch.
@@ -1200,8 +1210,10 @@ draw_polyline_emit_triangle :: #force_inline proc(
 draw_polyline_emit_pair :: #force_inline proc(
     builder: ^Draw_Polyline_Builder, point, normal: geometry.Vector2,
     radius: f32) -> Draw_Polyline_Pair {
-    return {draw_polyline_emit_vertex(builder, point + normal * radius),
-        draw_polyline_emit_vertex(builder, point - normal * radius)}
+    return {
+        left = draw_polyline_emit_vertex(builder, point + normal * radius),
+        right = draw_polyline_emit_vertex(builder, point - normal * radius),
+    }
 }
 
 // draw_polyline_emit_body joins two boundary pairs without overlap.

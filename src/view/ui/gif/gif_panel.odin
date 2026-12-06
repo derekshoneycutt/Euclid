@@ -104,11 +104,13 @@ gif_path_input_rect_for_panel :: proc(
     rows := gif_view_layout_rows(stack, text_size_percent, control_size_percent)
     label_width := theme.ui_scaled_metric(
         GIF_PATH_LABEL_WIDTH, text_size_percent)
-    return {stack.x + label_width,
-        rows.status_y + gif_path_input_top_offset(
+    return {
+        x = stack.x + label_width,
+        y = rows.status_y + gif_path_input_top_offset(
             text_size_percent, control_size_percent),
-        max(f32(0), stack.width - label_width),
-        gif_path_input_height(text_size_percent, control_size_percent)}
+        width = max(f32(0), stack.width - label_width),
+        height = gif_path_input_height(text_size_percent, control_size_percent),
+    }
 }
 
 // gif_path_input_visible reports whether the saved-path control exists this frame.

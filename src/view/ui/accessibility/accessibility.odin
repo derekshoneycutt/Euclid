@@ -161,7 +161,12 @@ accessibility_button_bounds :: proc(
         node.clip_bounds.x + node.clip_bounds.width)
     y1 := min(node.bounds.y + node.bounds.height,
         node.clip_bounds.y + node.clip_bounds.height)
-    return {f64(x0), f64(y0), f64(max(x0, x1)), f64(max(y0, y1))}
+    return {
+        x0 = f64(x0),
+        y0 = f64(y0),
+        x1 = f64(max(x0, x1)),
+        y1 = f64(max(y0, y1)),
+    }
 }
 
 // accessibility_ordinary_publication_role maps ordinary semantic controls.

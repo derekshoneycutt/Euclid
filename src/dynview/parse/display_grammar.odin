@@ -296,14 +296,26 @@ tex_display_scan_row :: proc(
             row = &result,
         }, offset)
         if step.action == .Invalid {
-            return {result, offset, false}
+            return {
+                row = result,
+                next = offset,
+                ok = false,
+            }
         }
         if step.action == .Row_End {
-            return {result, step.next, true}
+            return {
+                row = result,
+                next = step.next,
+                ok = true,
+            }
         }
         offset = step.next
     }
-    return {result, body_end, brace_depth == 0 && environment_depth == 0}
+    return {
+        row = result,
+        next = body_end,
+        ok = brace_depth == 0 && environment_depth == 0,
+    }
 }
 
 // Update nested brace depth and report whether one byte was consumed.

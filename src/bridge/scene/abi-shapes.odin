@@ -474,11 +474,11 @@ shape_create_triangle :: proc "c" (
     handle, status := shapes.world_create_triangle(
         &state.shape_world, vertices, bridge_shape_style(style))
     return {
-        bridge_shape_status(status),
-        shapemodel.shape_entity_pack(handle.shape),
-        shapemodel.shape_entity_pack(handle.first),
-        shapemodel.shape_entity_pack(handle.second),
-        shapemodel.shape_entity_pack(handle.third),
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(handle.shape),
+        first = shapemodel.shape_entity_pack(handle.first),
+        second = shapemodel.shape_entity_pack(handle.second),
+        third = shapemodel.shape_entity_pack(handle.third),
     }
 }
 
@@ -495,9 +495,9 @@ shape_create_square :: proc "c" (
         packed[index] = shapemodel.shape_entity_pack(entity)
     }
     return {
-        bridge_shape_status(status),
-        shapemodel.shape_entity_pack(handle.shape),
-        packed,
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(handle.shape),
+        vertices = packed,
     }
 }
 
@@ -514,9 +514,9 @@ shape_create_pentagon :: proc "c" (
         packed[index] = shapemodel.shape_entity_pack(entity)
     }
     return {
-        bridge_shape_status(status),
-        shapemodel.shape_entity_pack(handle.shape),
-        packed,
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(handle.shape),
+        vertices = packed,
     }
 }
 

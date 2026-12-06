@@ -2581,9 +2581,9 @@ cache_shaping_identity :: proc(
         effective_key = .Regular
     }
     return {
-        effective_key,
-        entry^.generation,
-        f32(JULIA_MONO_FONT_SIZE),
+        key = effective_key,
+        generation = entry^.generation,
+        canonical_pixel_size = f32(JULIA_MONO_FONT_SIZE),
     }, true
 }
 

@@ -171,8 +171,17 @@ math_script_resolved_geometry :: proc(
         width = max(width, sub_x + input.subscript.width)
         descent = max(descent, sub_drop + input.subscript.descent)
     }
-    return {true, sup_x, -sup_raise, sub_x, sub_drop, space_after,
-        width + space_after, ascent, descent}
+    return {
+        valid = true,
+        superscript_x = sup_x,
+        superscript_baseline = -sup_raise,
+        subscript_x = sub_x,
+        subscript_baseline = sub_drop,
+        space_after = space_after,
+        width = width + space_after,
+        ascent = ascent,
+        descent = descent,
+    }
 }
 
 //   Resolve MATH-constrained script positions and complete outer dimensions.

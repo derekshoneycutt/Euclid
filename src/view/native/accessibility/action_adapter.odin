@@ -629,21 +629,61 @@ adapter_simple_action_mapping :: proc(
     action: accesskit.Action) -> Adapter_Action_Mapping {
     #partial switch action {
     case .Focus:
-        return {.Focus, .Focus, 0, true}
+        return {
+            required = .Focus,
+            mapped = .Focus,
+            numeric_value = 0,
+            supported = true,
+        }
     case .Show_Context_Menu:
-        return {.Show_Context_Menu, .Show_Context_Menu, 0, true}
+        return {
+            required = .Show_Context_Menu,
+            mapped = .Show_Context_Menu,
+            numeric_value = 0,
+            supported = true,
+        }
     case .Increment:
-        return {.Increment, .Increment, 0, true}
+        return {
+            required = .Increment,
+            mapped = .Increment,
+            numeric_value = 0,
+            supported = true,
+        }
     case .Decrement:
-        return {.Decrement, .Decrement, 0, true}
+        return {
+            required = .Decrement,
+            mapped = .Decrement,
+            numeric_value = 0,
+            supported = true,
+        }
     case .Expand:
-        return {.Expand, .Expand, 0, true}
+        return {
+            required = .Expand,
+            mapped = .Expand,
+            numeric_value = 0,
+            supported = true,
+        }
     case .Collapse:
-        return {.Collapse, .Collapse, 0, true}
+        return {
+            required = .Collapse,
+            mapped = .Collapse,
+            numeric_value = 0,
+            supported = true,
+        }
     case .Scroll_Up:
-        return {.Scroll, .Scroll, -1, true}
+        return {
+            required = .Scroll,
+            mapped = .Scroll,
+            numeric_value = -1,
+            supported = true,
+        }
     case .Scroll_Down:
-        return {.Scroll, .Scroll, 1, true}
+        return {
+            required = .Scroll,
+            mapped = .Scroll,
+            numeric_value = 1,
+            supported = true,
+        }
     case:
         return {}
     }

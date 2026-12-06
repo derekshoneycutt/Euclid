@@ -496,7 +496,10 @@ history_search_previous_rune :: proc(value: []u8) -> struct {rune: rune, start: 
         start -= 1
     }
     character, _ := utf8.decode_rune_in_string(string(value[start:]))
-    return {character, start}
+    return {
+        rune = character,
+        start = start,
+    }
 }
 
 // Determine whether a value contains only Unicode whitespace.

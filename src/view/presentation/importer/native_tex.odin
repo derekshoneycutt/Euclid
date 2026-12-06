@@ -501,15 +501,15 @@ dynview_math_import_checkpoint :: #force_inline proc(
     runtime: ^dynviewmodel.Dynview_System) -> Dynview_Math_Import_Checkpoint {
 
     return {
-        runtime^.command_buffer.text_bytes_len,
-        runtime^.command_buffer.command_count,
-        runtime^.compile_cache.math_program_count,
-        runtime^.compile_cache.math_command_count,
-        runtime^.compile_cache.math_table_descriptor_count,
-        runtime^.compile_cache.document_text_count,
-        runtime^.compile_cache.document_count,
-        runtime^.compile_cache.document_block_count,
-        runtime^.compile_cache.document_inline_count,
+        text_bytes_len = runtime^.command_buffer.text_bytes_len,
+        command_count = runtime^.command_buffer.command_count,
+        math_program_count = runtime^.compile_cache.math_program_count,
+        math_command_count = runtime^.compile_cache.math_command_count,
+        math_table_descriptor_count = runtime^.compile_cache.math_table_descriptor_count,
+        document_text_count = runtime^.compile_cache.document_text_count,
+        document_count = runtime^.compile_cache.document_count,
+        document_block_count = runtime^.compile_cache.document_block_count,
+        document_inline_count = runtime^.compile_cache.document_inline_count,
     }
 }
 

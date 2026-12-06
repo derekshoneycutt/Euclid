@@ -124,6 +124,7 @@ prepare_ui_geometry :: proc(
     state: ^core.Euclid_General_State,
     mouse_input: input.Input_Frame,
     frame_dt: f32) -> Ui_Geometry_Preparation {
+
     ui_runtime := &state^.ui_runtime
     capture_for_frame := ui_runtime^.input.press_owner
     splitters := uisplitter.update_splitters(uisplitter.Splitter_Update_Context{
@@ -155,8 +156,11 @@ prepare_ui_geometry :: proc(
         state^.draw_surface.edge_size)
 
     track_ui_dynview_geometry(state, regions)
-    return {capture_for_frame, dyncompile.compile_is_needed(&state^.dynview),
-        splitters}
+    return {
+        pointer_capture = capture_for_frame,
+        compile_dynview = dyncompile.compile_is_needed(&state^.dynview),
+        splitters = splitters,
+    }
 }
 
 // Track the text panel and typography inputs that invalidate Dynview layout.

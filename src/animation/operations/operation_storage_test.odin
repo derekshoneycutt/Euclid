@@ -141,10 +141,10 @@ operation_storage_cold_generations :: proc(
     storage: ^Active_Operation_Storage,
     slot: Active_Operation_Execution_Slot) -> Operation_Storage_Test_Generations {
     return {
-        storage.payload_slots[slot.payload_index].generation,
-        storage.target_slots[slot.target_index].generation,
-        storage.claim_slots[slot.claim_index].generation,
-        storage.control_slots[slot.control_index].generation,
+        payload = storage.payload_slots[slot.payload_index].generation,
+        target = storage.target_slots[slot.target_index].generation,
+        claim = storage.claim_slots[slot.claim_index].generation,
+        control = storage.control_slots[slot.control_index].generation,
     }
 }
 

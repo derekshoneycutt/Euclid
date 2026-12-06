@@ -120,7 +120,11 @@ animation_controls_test_prepare_favorite_projection :: proc(
     selected_key: uuid.Identifier
     selected_key[0] = 99
     state^.ui_runtime.library.tree.selected_item_id = selected_key
-    return {projection^.items[0], projection^.build_count, selected_key}
+    return {
+        node = projection^.items[0],
+        build_count = projection^.build_count,
+        selected_key = selected_key,
+    }
 }
 
 // Verify re-append ordering while preserving the selected animation and UI state.

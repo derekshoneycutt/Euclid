@@ -59,17 +59,35 @@ math_child_style :: proc(
 
     switch role {
     case .Fraction_Numerator:
-        return {math_style_next_level(parent.level), parent.cramped}
+        return {
+            level = math_style_next_level(parent.level),
+            cramped = parent.cramped,
+        }
     case .Fraction_Denominator:
-        return {math_style_next_level(parent.level), true}
+        return {
+            level = math_style_next_level(parent.level),
+            cramped = true,
+        }
     case .Superscript:
-        return {math_style_script_level(parent.level), parent.cramped}
+        return {
+            level = math_style_script_level(parent.level),
+            cramped = parent.cramped,
+        }
     case .Subscript:
-        return {math_style_script_level(parent.level), true}
+        return {
+            level = math_style_script_level(parent.level),
+            cramped = true,
+        }
     case .Radical_Radicand:
-        return {parent.level, true}
+        return {
+            level = parent.level,
+            cramped = true,
+        }
     case .Radical_Degree:
-        return {.Script_Script, false}
+        return {
+            level = .Script_Script,
+            cramped = false,
+        }
     }
     return parent
 }

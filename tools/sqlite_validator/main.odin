@@ -127,7 +127,11 @@ prepare_next :: proc(
                 execution, "finalize", result, -1)
         }
     }
-    return {statement, after, failure}
+    return {
+        statement = statement,
+        after = after,
+        failure = failure,
+    }
 }
 
 // Process native tails, including null statements and comments, without SQL splitting.

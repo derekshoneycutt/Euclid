@@ -444,7 +444,11 @@ operation_prepare_output :: proc(
     if kind == .Animated_Gif {
         preparation, available := termattachment.animation_preparation_buffer(
             service.store, operation.decode.attachment_id)
-        return {preparation.pixels, preparation.frames, available}
+        return {
+            pixels = preparation.pixels,
+            frames = preparation.frames,
+            found = available,
+        }
     }
     output, available := termattachment.attachment_preparation_buffer(
         service.store, operation.decode.attachment_id)
@@ -619,7 +623,11 @@ texture_payload_info :: proc(
     if width <= 0 || len(payload.bytes) % payload.stride != 0 {
         return {}, false
     }
-    return {u32(width), u32(len(payload.bytes) / payload.stride), format}, true
+    return {
+        width = u32(width),
+        height = u32(len(payload.bytes) / payload.stride),
+        format = format,
+    }, true
 }
 
 // texture_candidate_take_sixel_replacement consumes pending replacement policy.

@@ -23,7 +23,10 @@ math_shaping_test_shape :: proc(
             glyph_id = 94,
             x_advance = 640,
         }
-        return {1, true}
+        return {
+            glyph_count = 1,
+            ok = true,
+        }
     }
     _ = request.projection_workspace
     if len(request.text) == 0 || request.text[0] == '?' {
@@ -40,7 +43,10 @@ math_shaping_test_shape :: proc(
         }
         glyph_count += 1
     }
-    return {glyph_count, true}
+    return {
+        glyph_count = glyph_count,
+        ok = true,
+    }
 }
 
 //   Return deterministic 26.6 extents and MATH attachment values.
@@ -84,7 +90,11 @@ math_shaping_test_variants :: proc(
         extents = {0, 1280, 1024, -1536},
         italic_correction = 96,
     }
-    return {2, true, true}
+    return {
+        count = 2,
+        extended_shape = true,
+        ok = true,
+    }
 }
 
 //   Return one deterministic bounded three-part vertical assembly.
@@ -116,7 +126,12 @@ math_shaping_test_assembly :: proc(
         full_advance = 640,
         extents = {0, 640, 512, -640},
     }
-    return {3, 64, 0, true}
+    return {
+        count = 3,
+        min_connector_overlap = 64,
+        italic_correction = 0,
+        ok = true,
+    }
 }
 
 //   Return one deterministic constant kern range for every glyph corner.
@@ -133,7 +148,10 @@ math_shaping_test_kern_table :: proc(
         max_correction_height = 0,
         kern_value = 16,
     }
-    return {1, true}
+    return {
+        count = 1,
+        ok = true,
+    }
 }
 
 //   Build deterministic OpenType MATH constants for shaping tests.

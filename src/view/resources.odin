@@ -133,9 +133,9 @@ sdl_font_texture_create :: proc(
     }
     texture := native.sdl_sampled_texture_create(owner.platform, width, height)
     return {
-        texture.handle,
-        texture.width,
-        texture.height,
+        handle = texture.handle,
+        width = texture.width,
+        height = texture.height,
     }
 }
 

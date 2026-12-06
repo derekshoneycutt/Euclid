@@ -120,7 +120,11 @@ math_accent_select_source :: proc(
         return {}
     }
     flattened := input.child_ascent > flattened_height
-    return {input.sources[int(flattened)], flattened, true}
+    return {
+        source = input.sources[int(flattened)],
+        flattened = flattened,
+        valid = true,
+    }
 }
 
 //   Resolve the source, scale, and construction used to place one glyph accent.
@@ -178,17 +182,39 @@ math_brace_accent_geometry :: proc(
         line_top := desired_bottom+bounds.bottom*scale-raster_height
         ascent := max(input.child_ascent, -desired_bottom+
             (bounds.top-bounds.bottom)*scale)
-        return {true, false, child_x, accent_x, line_top, width, ascent,
-            input.child_descent, scale, resolved.source.raster_ascent,
-            child_x+base_attachment, resolved.construction}
+        return {
+            valid = true,
+            flattened = false,
+            child_x = child_x,
+            accent_x = accent_x,
+            accent_line_top = line_top,
+            width = width,
+            ascent = ascent,
+            descent = input.child_descent,
+            scale = scale,
+            raster_ascent = resolved.source.raster_ascent,
+            top_accent_attachment = child_x+base_attachment,
+            construction = resolved.construction,
+        }
     }
     desired_top := input.child_descent+gap
     line_top := desired_top+bounds.top*scale-raster_height
     descent := max(input.child_descent, desired_top+
         (bounds.top-bounds.bottom)*scale)
-    return {true, false, child_x, accent_x, line_top, width,
-        input.child_ascent, descent, scale, resolved.source.raster_ascent,
-        child_x+base_attachment, resolved.construction}
+    return {
+        valid = true,
+        flattened = false,
+        child_x = child_x,
+        accent_x = accent_x,
+        accent_line_top = line_top,
+        width = width,
+        ascent = input.child_ascent,
+        descent = descent,
+        scale = scale,
+        raster_ascent = resolved.source.raster_ascent,
+        top_accent_attachment = child_x+base_attachment,
+        construction = resolved.construction,
+    }
 }
 
 //   Resolve one glyph accent using MATH height, attachment, and construction data.
@@ -226,7 +252,18 @@ math_glyph_accent_geometry :: proc(
     ascent := max(input.child_ascent, accent_baseline+bounds.top*scale)
     line_top := -accent_baseline-resolved.source.raster_ascent*input.font_size/
         input.constants.base_pixel_size
-    return {true, resolved.flattened, child_x, accent_x, line_top, width, ascent,
-        input.child_descent, scale, resolved.source.raster_ascent,
-        child_x+base_attachment, construction}
+    return {
+        valid = true,
+        flattened = resolved.flattened,
+        child_x = child_x,
+        accent_x = accent_x,
+        accent_line_top = line_top,
+        width = width,
+        ascent = ascent,
+        descent = input.child_descent,
+        scale = scale,
+        raster_ascent = resolved.source.raster_ascent,
+        top_accent_attachment = child_x+base_attachment,
+        construction = construction,
+    }
 }

@@ -204,7 +204,10 @@ exercise_header_panel :: proc(
     panel_width := max(
         f32(0), world.width-metrics.edge*2-button_size-metrics.gap)
     return {
-        world.x+metrics.edge, world.y+metrics.edge, panel_width, row_height,
+        x = world.x+metrics.edge,
+        y = world.y+metrics.edge,
+        width = panel_width,
+        height = row_height,
     }
 }
 

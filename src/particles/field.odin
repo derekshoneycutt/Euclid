@@ -150,11 +150,11 @@ dust_field_solve_bounds :: proc(
         return {}
     }
     return {
-        max(support.min_x - 1, i32(0)),
-        max(support.min_y - 1, i32(0)),
-        min(support.max_x + 1, i32(DUST_FIELD_DIM - 1)),
-        min(support.max_y + 1, i32(DUST_FIELD_DIM - 1)),
-        true,
+        min_x = max(support.min_x - 1, i32(0)),
+        min_y = max(support.min_y - 1, i32(0)),
+        max_x = min(support.max_x + 1, i32(DUST_FIELD_DIM - 1)),
+        max_y = min(support.max_y + 1, i32(DUST_FIELD_DIM - 1)),
+        valid = true,
     }
 }
 

@@ -645,18 +645,35 @@ math_command_site :: #force_inline proc(
     switch site {
     case .Primary:
         eligible := command.kind == .Math_Glyph_Run || command.kind == .Large_Op
-        return {command.text_offset, command.text_len, command.style_id, eligible}
+        return {
+            offset = command.text_offset,
+            count = command.text_len,
+            style_id = command.style_id,
+            eligible = eligible,
+        }
     case .Superscript:
         eligible := command.kind == .Script_Attach || command.kind == .Large_Op
-        return {command.script_sup_text_offset, command.script_sup_text_len,
-            command.script_style_id, eligible}
+        return {
+            offset = command.script_sup_text_offset,
+            count = command.script_sup_text_len,
+            style_id = command.script_style_id,
+            eligible = eligible,
+        }
     case .Subscript:
         eligible := command.kind == .Script_Attach || command.kind == .Large_Op
-        return {command.script_sub_text_offset, command.script_sub_text_len,
-            command.script_style_id, eligible}
+        return {
+            offset = command.script_sub_text_offset,
+            count = command.script_sub_text_len,
+            style_id = command.script_style_id,
+            eligible = eligible,
+        }
     case .Radical_Index:
-        return {command.radical_index_text_offset, command.radical_index_text_len,
-            command.script_style_id, command.kind == .Radical_Bar}
+        return {
+            offset = command.radical_index_text_offset,
+            count = command.radical_index_text_len,
+            style_id = command.script_style_id,
+            eligible = command.kind == .Radical_Bar,
+        }
     }
     return {}
 }

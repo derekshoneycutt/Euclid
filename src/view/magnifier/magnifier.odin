@@ -116,7 +116,12 @@ magnifier_intersection :: #force_inline proc(
     top := max(first.y, second.y)
     right := min(first.x + first.width, second.x + second.width)
     bottom := min(first.y + first.height, second.y + second.height)
-    return {left, top, max(f32(0), right - left), max(f32(0), bottom - top)}
+    return {
+        x = left,
+        y = top,
+        width = max(f32(0), right - left),
+        height = max(f32(0), bottom - top),
+    }
 }
 
 // Place above the pointer, flip below when necessary, then clamp inside the window.
@@ -138,7 +143,12 @@ magnifier_desired_rect :: proc(
               max_x >= MAGNIFIER_EDGE_PADDING {
         x = max_x - MAGNIFIER_EDGE_PADDING
     }
-    return {x, y, lens_width, lens_height}
+    return {
+        x = x,
+        y = y,
+        width = lens_width,
+        height = lens_height,
+    }
 }
 
 // Place the caret lens on the side with room, then clamp it to the window.
@@ -155,5 +165,10 @@ magnifier_input_desired_rect :: proc(
     if above_space < lens_height && below_space > above_space {
         y = source.y + MAGNIFIER_LENS_GAP
     }
-    return {x, clamp(y, f32(0), max_y), lens_width, lens_height}
+    return {
+        x = x,
+        y = clamp(y, f32(0), max_y),
+        width = lens_width,
+        height = lens_height,
+    }
 }

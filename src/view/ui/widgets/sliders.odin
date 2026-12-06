@@ -249,7 +249,11 @@ slider_resolve_value :: proc(
         mouse_input = params.mouse_input,
         track = track,
     }, owns_press)
-    return {clamped, owns_press, clamped != before_pointer}
+    return {
+        value = clamped,
+        owns_press = owns_press,
+        changed = clamped != before_pointer,
+    }
 }
 
 // slider_apply_semantic_commands applies bounded keyboard adjustments.

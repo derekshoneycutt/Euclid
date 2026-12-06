@@ -1491,7 +1491,9 @@ settings_layout_exercise_links :: proc(layout: ^Settings_View_Layout_State) {
 //   Update every settings control and report optional feature availability.
 update_settings_controls :: proc(
     ctx: Settings_View_Context,
-    rows: Settings_View_Rows, interactive := true) -> Settings_Control_Update {
+    rows: Settings_View_Rows,
+    interactive := true) -> Settings_Control_Update {
+
     result: Settings_View_Preparation = {
         rows = rows,
         text_size_percent = ctx.preferences.interface.text_size_percent,
@@ -1535,7 +1537,11 @@ update_settings_controls :: proc(
         ctx, result.magnifier_input_lock, interactive)
     settings_offer_control_size_tooltip(ctx, result.control_size, interactive)
     settings_prepare_history_delete_control(ctx, rows, interactive, &result)
-    return {result, result.simd_available, result.gpu_available}
+    return {
+        prepared = result,
+        simd_available = result.simd_available,
+        gpu_available = result.gpu_available,
+    }
 }
 
 // Prepare history deletion and publish its status after processing activation.

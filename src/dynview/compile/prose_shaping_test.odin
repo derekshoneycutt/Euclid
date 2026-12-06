@@ -112,20 +112,23 @@ prose_shaping_test_append :: proc(
     inline_index: int,
     glyphs: []fontmodel.Shaped_Glyph) -> Document_Shaped_Append {
 
-    return {{
-        inline_index = inline_index,
-        text_offset = inline_index,
-        text_count = 1,
-        requested_font_key = .Regular,
-        effective_font_key = .Regular,
-        font_generation = 7,
-        base_pixel_size = 32,
-        column_advance = 16,
-        raster_ascent = 24,
-        width = 16,
-        ascent = 20,
-        descent = 4,
-    }, glyphs}
+    return {
+        run = {
+            inline_index = inline_index,
+            text_offset = inline_index,
+            text_count = 1,
+            requested_font_key = .Regular,
+            effective_font_key = .Regular,
+            font_generation = 7,
+            base_pixel_size = 32,
+            column_advance = 16,
+            raster_ascent = 24,
+            width = 16,
+            ascent = 20,
+            descent = 4,
+        },
+        glyphs = glyphs,
+    }
 }
 
 // Verify ordered complete runs seal into immutable compile-cache aliases.

@@ -1076,20 +1076,49 @@ inline_shape_geometry :: proc(
     height := max(0.001, cmd.inline_box_height * cell_width)
     #partial switch cmd.kind {
     case .Inline_Line:
-        return {width + stroke, stroke, 0, 0, stroke}
+        return {
+            draw_width = width + stroke,
+            draw_height = stroke,
+            center_offset_x = 0,
+            center_offset_y = 0,
+            stroke = stroke,
+        }
     case .Inline_Box, .Inline_Filled_Box, .Inline_Perpendicular,
         .Inline_Triangle, .Inline_Pentagon:
-        return {width + stroke, height + stroke, 0, 0, stroke}
+        return {
+            draw_width = width + stroke,
+            draw_height = height + stroke,
+            center_offset_x = 0,
+            center_offset_y = 0,
+            stroke = stroke,
+        }
     case .Inline_Circle, .Inline_Filled_Circle:
         diameter := width * 2
-        return {diameter + stroke, diameter + stroke, 0, 0, stroke}
+        return {
+            draw_width = diameter + stroke,
+            draw_height = diameter + stroke,
+            center_offset_x = 0,
+            center_offset_y = 0,
+            stroke = stroke,
+        }
     case .Inline_Pie_Section:
         pie := pie_section_geometry(width, stroke,
             cmd.pie_start_angle_degrees, cmd.pie_end_angle_degrees)
-        return {pie.draw_width, pie.draw_height,
-            pie.center_offset_x, pie.center_offset_y, stroke}
+        return {
+            draw_width = pie.draw_width,
+            draw_height = pie.draw_height,
+            center_offset_x = pie.center_offset_x,
+            center_offset_y = pie.center_offset_y,
+            stroke = stroke,
+        }
     case:
-        return {1, 1, 0, 0, 0}
+        return {
+            draw_width = 1,
+            draw_height = 1,
+            center_offset_x = 0,
+            center_offset_y = 0,
+            stroke = 0,
+        }
     }
 }
 

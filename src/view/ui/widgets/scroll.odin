@@ -221,7 +221,11 @@ scroll_container_update_interaction :: proc(
         scroll_container_release_press(params.press_owner, params.id,
             &state.is_dragging_thumb, &state.drag_offset_y)
     }
-    return {state, scrollbar, owned_for_frame}
+    return {
+        state = state,
+        scrollbar = scrollbar,
+        owned_for_frame = owned_for_frame,
+    }
 }
 
 // Build one authoritative scroll-container result after interaction resolves.

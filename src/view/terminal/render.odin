@@ -215,7 +215,11 @@ terminal_draw_content_state :: proc(
     content_height := f32(content_line_count) * line_height
     content_height = max(content_height, terminal_raster_content_height(
         term, column_width, line_height))
-    return {line_count, prompt_visible, content_height}
+    return {
+        line_count = line_count,
+        prompt_visible = prompt_visible,
+        content_height = content_height,
+    }
 }
 
 // Draw the grapheme inverted inside one filled output cursor.

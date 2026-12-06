@@ -201,8 +201,13 @@ cycloid_tool_pose :: proc(first, second: Vector3,
     line_angle := math.atan2(tangent.y, tangent.x)
     orientation := line_angle - math.PI / 2 - value.parameter +
         value.orientation_phase
-    return {first, second, contact, contact + normal * value.rolling_radius,
-        orientation}
+    return {
+        baseline_start = first,
+        baseline_finish = second,
+        contact = contact,
+        rolling_center = contact + normal * value.rolling_radius,
+        rolling_orientation = orientation,
+    }
 }
 
 // Return whether two positive curve scales agree within floating-point noise.
@@ -228,9 +233,23 @@ curve_cusp_sequence :: proc(
         return {}
     }
     if finish < start {
-        return {last, first, -1, frequency, offset, true}
+        return {
+            first = last,
+            last = first,
+            step = -1,
+            frequency = frequency,
+            offset = offset,
+            valid = true,
+        }
     }
-    return {first, last, 1, frequency, offset, true}
+    return {
+        first = first,
+        last = last,
+        step = 1,
+        frequency = frequency,
+        offset = offset,
+        valid = true,
+    }
 }
 
 // Return the exact parameter associated with one cusp sequence member.
@@ -240,7 +259,8 @@ curve_cusp_parameter :: #force_inline proc(
 }
 
 // Insert or merge one parameter in directed order without weakening cusp intent.
-curve_insert_parameter :: proc(buffer: Curve_Parameter_Buffer,
+curve_insert_parameter :: proc(
+    buffer: Curve_Parameter_Buffer,
     count: int, parameter: f32,
     kind: Curve_Point_Kind) -> (int, bool) {
     for index in 0..<count {
@@ -268,7 +288,8 @@ curve_insert_parameter :: proc(buffer: Curve_Parameter_Buffer,
 }
 
 // Seed mandatory cusp boundaries, retaining a directed prefix on overflow.
-curve_seed_cusp_parameters :: proc(parameters: []f32, kinds: []Curve_Point_Kind,
+curve_seed_cusp_parameters :: proc(
+    parameters: []f32, kinds: []Curve_Point_Kind,
     start, finish: f32, sequence: Curve_Cusp_Sequence) -> (int, bool) {
     parameters[0] = start
     kinds[0] = .Ordinary
@@ -300,7 +321,8 @@ curve_seed_cusp_parameters :: proc(parameters: []f32, kinds: []Curve_Point_Kind,
 }
 
 // Classify closure from complete world-space output and endpoint cusp intent.
-curve_explication_topology :: proc(vertices: []Vector3, kinds: []Curve_Point_Kind,
+curve_explication_topology :: proc(
+    vertices: []Vector3, kinds: []Curve_Point_Kind,
     count: int, complete: bool) -> Curve_Topology {
     if !complete || count < 2 {
        return .Open
@@ -424,13 +446,16 @@ cycloid_explication_is_valid :: proc(first, second: Vector3,
 // Build one bounded result from sampled points and the reached frontier.
 curve_explication_result :: proc(
     vertices: []Vector3, kinds: []Curve_Point_Kind,
-    finalization: Curve_Explication_Finalization) ->
-    Curve_Explication_Result {
+    finalization: Curve_Explication_Finalization) -> Curve_Explication_Result {
     status := curve_explication_status(finalization.capacity_limited)
     topology := curve_explication_topology(
         vertices, kinds, finalization.vertex_count,
         finalization.frontier_reached && finalization.domain_finished)
-    return {finalization.vertex_count, status, topology}
+    return {
+        vertex_count = finalization.vertex_count,
+        status = status,
+        topology = topology,
+    }
 }
 
 // Emit sampled cycloid points through its requested draw frontier.
@@ -462,8 +487,10 @@ cycloid_emit_frontier_samples :: proc(
         frontier_reached = true
     }
     return {
-        vertex_count, input.capacity_limited, frontier_reached,
-        input.value.draw_parameter == input.value.parameter_finish,
+        vertex_count = vertex_count,
+        capacity_limited = input.capacity_limited,
+        frontier_reached = frontier_reached,
+        domain_finished = input.value.draw_parameter == input.value.parameter_finish,
     }
 }
 
@@ -620,8 +647,10 @@ trochoid_emit_frontier_samples :: proc(
         frontier_reached = true
     }
     return {
-        vertex_count, input.capacity_limited, frontier_reached,
-        input.value.draw_parameter == input.value.parameter_finish,
+        vertex_count = vertex_count,
+        capacity_limited = input.capacity_limited,
+        frontier_reached = frontier_reached,
+        domain_finished = input.value.draw_parameter == input.value.parameter_finish,
     }
 }
 

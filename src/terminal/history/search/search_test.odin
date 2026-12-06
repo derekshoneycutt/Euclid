@@ -373,7 +373,10 @@ history_search_parse_oracle_range :: proc(encoded: string) -> (Search_Range, boo
     }
     first, first_ok := history_search_parse_decimal(encoded[:separator])
     last, last_ok := history_search_parse_decimal(encoded[separator + 1:])
-    return {first, last}, first_ok && last_ok
+    return {
+        start_byte = first,
+        end_byte = last,
+    }, first_ok && last_ok
 }
 
 // Split one TSV row while preserving its final empty range field.

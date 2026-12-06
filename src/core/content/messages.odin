@@ -1350,26 +1350,47 @@ Content_Message_Signature :: struct {
 content_message_signature :: proc(id: Content_Message_Id) -> Content_Message_Signature {
     #partial switch id {
     case .Library_Suggestion_Action:
-        return {"query", .Text}
+        return {
+            name = "query",
+            kind = .Text,
+        }
     case .Library_Actions_For, .Library_Collection_Notes_Heading:
-        return {"name", .Text}
+        return {
+            name = "name",
+            kind = .Text,
+        }
     case .Library_Unicode_Completion:
-        return {"symbol", .Text}
+        return {
+            name = "symbol",
+            kind = .Text,
+        }
     case .Builder_Brush_Value:
-        return {"value", .Uint32}
+        return {
+            name = "value",
+            kind = .Uint32,
+        }
     case .Library_Status_Match_Count, .Library_Status_Match_Count_More,
          .Gif_Cadence_Multiple, .Share_Import_Selected,
          .Share_Missing_Animations, .Share_Exported, .Share_Imported,
          .Share_Imported_With_Omissions:
-        return {"count", .Uint32}
+        return {
+            name = "count",
+            kind = .Uint32,
+        }
     case .Settings_Stats_Dust, .Settings_Stats_Trail, .Settings_Stats_Flicker,
          .Settings_Stats_Ui_Dust, .Settings_Stats_Animation_Entries,
          .Gif_Status_Recording, .Terminal_History_Age_Seconds,
          .Terminal_History_Age_Minutes, .Terminal_History_Age_Hours,
          .Terminal_History_Age_Days:
-        return {"count", .Int64}
+        return {
+            name = "count",
+            kind = .Int64,
+        }
     case .Fps_Overlay:
-        return {"fps", .Float32_One_Decimal}
+        return {
+            name = "fps",
+            kind = .Float32_One_Decimal,
+        }
     }
     return {}
 }
@@ -1442,7 +1463,11 @@ content_message_translation :: proc(
         if status != .Ok {
             return {}, .Invalid_State
         }
-        return {message, template, ordinal}, .Ok
+        return {
+            message = message,
+            template = template,
+            ordinal = ordinal,
+        }, .Ok
     }
     return {}, .Missing_Translation
 }

@@ -624,7 +624,8 @@ draw_recursive_accent_item :: proc(
 }
 
 //   Derive the bar/hook geometry for one radical item.
-radical_bar_geometry :: proc(layout: Radical_Layout) -> Radical_Bar_Geometry {
+radical_bar_geometry :: proc(
+    layout: Radical_Layout) -> Radical_Bar_Geometry {
     g: Radical_Bar_Geometry = {}
     item := layout.item
     g.bar_thickness = max(1.0, item.accent_thickness * layout.ctx.font_size)
@@ -684,11 +685,14 @@ radical_index_layout :: proc(
         width = metrics.draw_width
     }
     right := layout.draw_x + layout.front_padding + layout.lead_width * 0.36
-    return {{
-        right - width,
-        layout.baseline_y - layout.child_program^.ascent * 0.62 -
-            ascent * 0.50 - ctx.font_size * 0.25,
-    }, font_size}
+    return {
+        position = {
+            right - width,
+            layout.baseline_y - layout.child_program^.ascent * 0.62 -
+                ascent * 0.50 - ctx.font_size * 0.25,
+        },
+        font_size = font_size,
+    }
 }
 
 //   Draw the optional radical index text left of the hook.
@@ -1583,7 +1587,11 @@ stretch_construction_select_raster :: proc(
     }
     selection, ready := viewtext.ui_text_select_glyph_ids(
         resolver, .Math_Regular, glyph_ids[:construction.count], raster_request)
-    return {raster_request, selection, ready}
+    return {
+        request = raster_request,
+        selection = selection,
+        ready = ready,
+    }
 }
 
 // Demand a complete construction from one resident raster.
@@ -1697,8 +1705,8 @@ stretch_delimiter_child_style :: #force_inline proc(
     item: dynviewmodel.Dynview_Layout_Item) -> dynmath.Math_Style {
 
     return {
-        dynmath.Math_Style_Level(item.math_style_level),
-        item.math_style_cramped,
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
     }
 }
 
@@ -2863,12 +2871,20 @@ document_shape_draw_kind :: proc(
     outline_stroke: f32) -> Document_Shape_Draw_Kind_Result {
 
     if shape.kind == .None {
-        return {{}, outline_stroke, false}
+        return {
+            kind = {},
+            outline_stroke = outline_stroke,
+            ok = false,
+        }
     }
     kinds := DOCUMENT_SHAPE_DRAW_KINDS
     kind := kinds[shape.kind]
     if shape.kind == .Point {
-        return {kind, 0, true}
+        return {
+            kind = kind,
+            outline_stroke = 0,
+            ok = true,
+        }
     }
     if shape.filled {
         #partial switch shape.kind {
@@ -2878,14 +2894,18 @@ document_shape_draw_kind :: proc(
             kind = .Inline_Filled_Box
         }
     }
-    return {kind, outline_stroke, true}
+    return {
+        kind = kind,
+        outline_stroke = outline_stroke,
+        ok = true,
+    }
 }
 
 // Resolve one resident shaped run referenced by a prose layout item.
 document_prose_shaped_run :: proc(
     ctx: Layout_Draw_Context,
-    item: dynviewmodel.Dynview_Document_Layout_Item) ->
-    (dynviewmodel.Dynview_Document_Shaped_Run, bool) {
+    item: dynviewmodel.Dynview_Document_Layout_Item) -> (
+        dynviewmodel.Dynview_Document_Shaped_Run, bool) {
     cache := &ctx.runtime^.compile_cache
     if item.shaped_run_index < 0 ||
         item.shaped_run_index >= len(cache^.document_shaped_runs) {
@@ -2916,7 +2936,12 @@ document_prose_content :: proc(
     text := string(ctx.runtime^.content.document_text[
         run.text_offset:run.text_offset+run.text_count])
     column_advance := run.column_advance*ctx.font_size/run.base_pixel_size
-    return {run, text, column_advance, true}
+    return {
+        run = run,
+        text = text,
+        column_advance = column_advance,
+        ok = true,
+    }
 }
 
 // Draw one sealed semantic prose run through its exact resident font generation.

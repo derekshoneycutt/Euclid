@@ -50,15 +50,29 @@ math_over_under_geometry :: proc(input: Over_Under_Geometry_Input) -> Stack_Geom
     if input.over {
         annotation_shift := max(shift,
             input.base.ascent+gap+input.annotation.descent)
-        return {true, annotation_x, -annotation_shift, base_x, 0, width,
-            max(input.base.ascent, annotation_shift+input.annotation.ascent),
-            input.base.descent}
+        return {
+            valid = true,
+            top_x = annotation_x,
+            top_baseline = -annotation_shift,
+            bottom_x = base_x,
+            bottom_baseline = 0,
+            width = width,
+            ascent = max(input.base.ascent, annotation_shift+input.annotation.ascent),
+            descent = input.base.descent,
+        }
     }
     annotation_shift := max(shift,
         input.base.descent+gap+input.annotation.ascent)
-    return {true, base_x, 0, annotation_x, annotation_shift, width,
-        input.base.ascent,
-        max(input.base.descent, annotation_shift+input.annotation.descent)}
+    return {
+        valid = true,
+        top_x = base_x,
+        top_baseline = 0,
+        bottom_x = annotation_x,
+        bottom_baseline = annotation_shift,
+        width = width,
+        ascent = input.base.ascent,
+        descent = max(input.base.descent, annotation_shift+input.annotation.descent),
+    }
 }
 
 //   Resolve font-driven positions for one ruleless two-part stack.
