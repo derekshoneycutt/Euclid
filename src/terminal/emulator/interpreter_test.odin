@@ -332,8 +332,8 @@ termgrid_test_interpreter_decrqss_margin_query :: proc(t: ^testing.T) {
     }
     testing.expect(t, interpreter_write(&interpreter, "\e[2;7r", producer))
     termgrid_test_expect_query_fixture(t, &interpreter, {
-        "\eP$qr\e\\",
-        {
+        request = "\eP$qr\e\\",
+        response = {
             kind = .Decrqss_Margins,
             first = 2,
             second = 7,

@@ -464,8 +464,10 @@ tex_display_finish_environment :: proc(
 
     block := &parser.output.document_blocks[input.block_index]
     block.display_row_count = parser.output.document_display_row_count-input.row_start
-    block.source = {input.source_start,
-        input.body_end+len(input.info.closer)-input.source_start}
+    block.source = {
+        offset = input.source_start,
+        length = input.body_end+len(input.info.closer)-input.source_start,
+    }
     if block.display_row_count == 0 ||
        input.info.kind == .Equation && block.display_row_count != 1 {
         return .Unexpected_Token

@@ -114,11 +114,12 @@ terminal_editable_text_geometry :: proc(
     column_width := layout.column_width
     origin_y := scroll.view_rect.y - scroll.scroll_y_out
     caret: geometry.Rectangle = {
-        layout.padded_bounds.x +
+        x = layout.padded_bounds.x +
             f32(cursor_position.prompt_prefix_columns + cursor_position.column) *
                 column_width,
-        origin_y + f32(layout.line_count + cursor_position.row) * layout.line_height,
-        max(f32(1), column_width), layout.line_height,
+        y = origin_y + f32(layout.line_count + cursor_position.row) * layout.line_height,
+        width = max(f32(1), column_width),
+        height = layout.line_height,
     }
     selection := terminal_editable_selection_geometry(
         layout, caret, cursor_position, anchor_position)
@@ -137,7 +138,12 @@ terminal_editable_selection_geometry :: proc(
     layout: terminalview.Terminal_Draw_Layout, caret: geometry.Rectangle,
     cursor, anchor: Terminal_Editable_Cursor_Position) ->
         geometry.Rectangle {
-    selection: geometry.Rectangle = {caret.x, caret.y, 0, caret.height}
+    selection: geometry.Rectangle = {
+        x = caret.x,
+        y = caret.y,
+        width = 0,
+        height = caret.height,
+    }
     if cursor.row != anchor.row {
         return selection
     }

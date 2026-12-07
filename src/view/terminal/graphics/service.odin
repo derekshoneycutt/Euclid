@@ -190,13 +190,17 @@ service_draw_resolved_raster :: proc(
         return false
     }
     uv: geometry.Rectangle = {
-        f32(source.x)/f32(entry.texture.width),
-        f32(source.y)/f32(entry.texture.height),
-        f32(source.width)/f32(entry.texture.width),
-        f32(source.height)/f32(entry.texture.height),
+        x = f32(source.x)/f32(entry.texture.width),
+        y = f32(source.y)/f32(entry.texture.height),
+        width = f32(source.width)/f32(entry.texture.width),
+        height = f32(source.height)/f32(entry.texture.height),
     }
-    destination: geometry.Rectangle = {request.destination.x, request.destination.y,
-        request.destination.width, request.destination.height}
+    destination: geometry.Rectangle = {
+        x = request.destination.x,
+        y = request.destination.y,
+        width = request.destination.width,
+        height = request.destination.height,
+    }
     if !native.draw_encoder_texture_quad(service.encoder, destination, uv, color.WHITE, {
         texture = entry.texture.handle,
         sampler = .Linear,

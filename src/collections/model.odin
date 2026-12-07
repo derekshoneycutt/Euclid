@@ -1204,7 +1204,11 @@ index_insert :: proc(table: []Index_Slot, id: uuid.Identifier, value_index: int)
     for _ in 0..<len(table) {
         slot := &table[slot_index]
         if !slot^.occupied {
-            slot^ = {id, value_index, true}
+            slot^ = {
+                id = id,
+                value_index = value_index,
+                occupied = true,
+            }
             return true
         }
         if slot^.id == id {

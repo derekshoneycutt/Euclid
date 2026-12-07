@@ -764,9 +764,11 @@ terminal_draw_overlays :: proc(
 //   - The padded rectangle content is laid out and hit-tested within.
 terminal_padded_bounds :: proc(
     bounds: geometry.Rectangle) -> geometry.Rectangle {
-    return geometry.Rectangle{
-        bounds.x + TERMINAL_PADDING, bounds.y + TERMINAL_PADDING,
-        bounds.width - TERMINAL_PADDING * 2, bounds.height - TERMINAL_PADDING * 2,
+    return {
+        x = bounds.x + TERMINAL_PADDING,
+        y = bounds.y + TERMINAL_PADDING,
+        width = bounds.width - TERMINAL_PADDING * 2,
+        height = bounds.height - TERMINAL_PADDING * 2,
     }
 }
 
@@ -1122,7 +1124,11 @@ terminal_draw_prompt_preedit_selection :: proc(
     selection_width := terminal_text_column_width(
         layout.regular, selected_text, layout.text_size_percent)
     selection_bounds: geometry.Rectangle = {
-        selection_x, position.y, selection_width, layout.line_height}
+        x = selection_x,
+        y = position.y,
+        width = selection_width,
+        height = layout.line_height,
+    }
     _ = native.draw_encoder_rectangle(
         layout.encoder, selection_bounds, layout.theme.selection_background)
     _ = native.draw_encoder_push_scissor(layout.encoder, selection_bounds)
@@ -1938,10 +1944,10 @@ terminal_shaped_glyph_uv :: proc(
     texture_width := f32(resolved.texture.width)
     texture_height := f32(resolved.texture.height)
     return {
-        resolved.source.x/texture_width,
-        resolved.source.y/texture_height,
-        resolved.source.width/texture_width,
-        resolved.source.height/texture_height,
+        x = resolved.source.x/texture_width,
+        y = resolved.source.y/texture_height,
+        width = resolved.source.width/texture_width,
+        height = resolved.source.height/texture_height,
     }
 }
 

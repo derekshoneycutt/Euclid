@@ -177,12 +177,19 @@ membership_place :: proc(state: ^core.Euclid_General_State) {
     width := min(f32(360) * scale, max(pane.width - 2*padding, 0))
     height := min(f32(menu.count)*menu.row_height + menu.header_height + padding,
         max(pane.height - 2*padding, 0))
-    menu.bounds = {clamp(menu.anchor.x + menu.anchor.width - width,
-        pane.x + padding, pane.x + max(padding, pane.width - width - padding)),
-        max(pane.y + padding, menu.anchor.y - height - 4*scale), width, height}
-    menu.clip = {menu.bounds.x + padding, menu.bounds.y + menu.header_height,
-        max(width - 2*padding, 0),
-        max(height - menu.header_height - padding, 0)}
+    menu.bounds = {
+        x = clamp(menu.anchor.x + menu.anchor.width - width,
+            pane.x + padding, pane.x + max(padding, pane.width - width - padding)),
+        y = max(pane.y + padding, menu.anchor.y - height - 4*scale),
+        width = width,
+        height = height,
+    }
+    menu.clip = {
+        x = menu.bounds.x + padding,
+        y = menu.bounds.y + menu.header_height,
+        width = max(width - 2*padding, 0),
+        height = max(height - menu.header_height - padding, 0),
+    }
     menu.scroll_y = clamp(menu.scroll_y, 0,
         max(f32(menu.count)*menu.row_height - menu.clip.height, 0))
 }

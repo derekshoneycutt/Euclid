@@ -552,7 +552,12 @@ tree_layout_append_roots :: proc(
         layout = layout,
     }
     y: f32
-    clip: geometry.Rectangle = {0, 0, ctx.panel.width, layout^.content_height}
+    clip: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = ctx.panel.width,
+        height = layout^.content_height,
+    }
     for root, steps := projection^.first_root, 0;
         root != TREE_NO_ITEM && steps < projection^.count;
         root, steps = projection^.items[root].next_sibling, steps + 1 {
@@ -580,10 +585,10 @@ tree_row_screen_geometry :: proc(
     row: viewmodel.Ui_Tree_Prepared_Row, panel: geometry.Rectangle,
     scroll_y: f32) -> viewmodel.Ui_Control_Geometry {
     bounds: geometry.Rectangle = {
-        panel.x + row.offset_x,
-        panel.y + row.content_y - scroll_y,
-        panel.width,
-        tree_prepared_row_height(row),
+        x = panel.x + row.offset_x,
+        y = panel.y + row.content_y - scroll_y,
+        width = panel.width,
+        height = tree_prepared_row_height(row),
     }
     clip := row.reveal
     clip.x += panel.x

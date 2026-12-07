@@ -302,7 +302,10 @@ history_search_sort_and_merge :: proc(
         if next^.start_byte == current^.end_byte + 1 &&
            current^.end_byte < len(source) && source[current^.end_byte] == ' ' {
             current^.end_byte = next^.end_byte
-            next^ = {next^.end_byte, next^.end_byte}
+            next^ = {
+                start_byte = next^.end_byte,
+                end_byte = next^.end_byte,
+            }
         }
     }
     output := 0

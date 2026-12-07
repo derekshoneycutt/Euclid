@@ -209,8 +209,12 @@ tree_transition_finishes_at_180_ms :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_layout_prepare(frame.geometry, frame.admission, &layout)
     initial_height := layout.content_height
@@ -246,8 +250,12 @@ tree_transition_reverses_without_a_queue :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_layout_prepare(frame.geometry, frame.admission, &layout)
     tree_transition_set_component_expanded(&state, &nodes[0], false)
@@ -274,8 +282,12 @@ tree_transition_composes_concurrent_nested_branches :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_layout_prepare(frame.geometry, frame.admission, &layout)
     tree_transition_set_component_expanded(&state, &nodes[0], false)
@@ -740,8 +752,12 @@ tree_transition_prepared_disclosure_is_frozen :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     tree_transition_set_component_expanded(&state, &nodes[0], false)
     defer viewmodel.library_search_destroy(&state.search)
     testing.expect(t, viewmodel.library_search_reserve_ids(&state.search, false, 2))
@@ -785,8 +801,12 @@ tree_layout_workspace_reuses_deep_topology :: proc(t: ^testing.T) {
     tree_transition_seed_deep_chain(&ji, nodes)
     tree_transition_geometry_seed_projection(&state.tree.projection, nodes)
     defer viewmodel.ui_tree_projection_destroy(&state.tree.projection)
-    frame := tree_transition_deep_geometry(
-        &state, &ji, {10, 20, 400, 800})
+    frame := tree_transition_deep_geometry(&state, &ji, {
+        x = 10,
+        y = 20,
+        width = 400,
+        height = 800,
+    })
     prepared: viewmodel.Ui_Tree_Prepared_Layout
     scratch: viewmodel.Ui_Tree_Prepared_Layout
     testing.expect(t, uilibrary.tree_layout_prepare(

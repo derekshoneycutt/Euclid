@@ -1922,7 +1922,10 @@ builder_surface_test_line_draw_cache_setup :: proc(
     record^.preview_active = true
     record^.preview_first = {0.2, 0.35, 0}
     record^.preview_second = {0.8, 0.35, 0}
-    record^.preview_command = {1, 7}
+    record^.preview_command = {
+        generation = 1,
+        id = 7,
+    }
     builder_select_line(&state^.builder, line)
     state^.simulation_time = BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5
     state^.shape_world.draw_cache.item_count = 1

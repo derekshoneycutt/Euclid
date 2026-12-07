@@ -1152,7 +1152,11 @@ draw_encoded_tree_row :: proc(
     item: ^viewmodel.Ui_Tree_Item,
     depth: int, row_y: f32, expanded: bool = false) {
     row: geometry.Rectangle = {
-        ctx.panel.x, row_y, ctx.panel.width, ctx.row_height}
+        x = ctx.panel.x,
+        y = row_y,
+        width = ctx.panel.width,
+        height = ctx.row_height,
+    }
     selected := ctx.state^.ui_runtime.library.tree.selected_item_id == item^.key
     if row.y + row.height >= ctx.panel.y &&
         row.y <= ctx.panel.y + ctx.panel.height {
@@ -1172,10 +1176,13 @@ draw_encoded_tree_row :: proc(
         }
         if item^.first_child != TREE_NO_ITEM {
             scale := ctx.row_height / f32(theme.TREE_ROW_HEIGHT)
-            icon: geometry.Rectangle = {row.x + f32(depth) * theme.TREE_INDENT * scale +
-                theme.TREE_ROW_ICON_OFFSET_X * scale,
-                row.y + theme.TREE_ROW_ICON_OFFSET_Y * scale,
-                theme.TREE_ROW_ICON_SIZE * scale, theme.TREE_ROW_ICON_SIZE * scale}
+            icon: geometry.Rectangle = {
+                x = row.x + f32(depth) * theme.TREE_INDENT * scale +
+                    theme.TREE_ROW_ICON_OFFSET_X * scale,
+                y = row.y + theme.TREE_ROW_ICON_OFFSET_Y * scale,
+                width = theme.TREE_ROW_ICON_SIZE * scale,
+                height = theme.TREE_ROW_ICON_SIZE * scale,
+            }
             tint := theme.draw_color(ctx.encoder, .Tree_Text) if
                 selected else theme.draw_color(ctx.encoder, .Text)
             uiwidgets.draw_encoded_disclosure(ctx.encoder, icon, expanded, tint)
@@ -2276,10 +2283,10 @@ update_tree_node_row :: proc(
     scale := row_rect.height / f32(theme.TREE_ROW_HEIGHT)
     indent_x := row_rect.x + f32(depth) * theme.TREE_INDENT * scale
     icon_rect: geometry.Rectangle = {
-        indent_x + theme.TREE_ROW_ICON_OFFSET_X * scale,
-        row_rect.y + theme.TREE_ROW_ICON_OFFSET_Y * scale,
-        theme.TREE_ROW_ICON_SIZE * scale,
-        theme.TREE_ROW_ICON_SIZE * scale,
+        x = indent_x + theme.TREE_ROW_ICON_OFFSET_X * scale,
+        y = row_rect.y + theme.TREE_ROW_ICON_OFFSET_Y * scale,
+        width = theme.TREE_ROW_ICON_SIZE * scale,
+        height = theme.TREE_ROW_ICON_SIZE * scale,
     }
     list_item_result := uiwidgets.update_list_item(uiwidgets.List_Item_Params{
         id = tree_placement_press_id(node),

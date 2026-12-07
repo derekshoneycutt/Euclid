@@ -1065,8 +1065,10 @@ draw_exercise_link_notice :: proc(
     panel := state^.ui_runtime.layout.ui_regions.world_rect
     line_height := uitheme.ui_font_size(encoder^.ui_text_size_percent)
     bounds: geometry.Rectangle = {
-        panel.x+8, max(panel.y, panel.y+panel.height-line_height-20),
-        max(f32(0), panel.width-16), line_height+12,
+        x = panel.x+8,
+        y = max(panel.y, panel.y+panel.height-line_height-20),
+        width = max(f32(0), panel.width-16),
+        height = line_height+12,
     }
     _ = native.draw_encoder_push_scissor(encoder, bounds)
     _ = native.draw_encoder_rectangle(

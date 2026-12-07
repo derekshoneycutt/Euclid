@@ -268,8 +268,12 @@ tree_actions_content_bounds :: proc(
     row: viewmodel.Ui_Tree_Prepared_Row, action: u64) -> geometry.Rectangle {
     switch action {
     case TREE_ENTRY_NAME_INPUT:
-        return {row.actions.label_clip.x + row.offset_x, row.content_y,
-            row.actions.label_clip.width, tree_prepared_row_height(row)}
+        return {
+            x = row.actions.label_clip.x + row.offset_x,
+            y = row.content_y,
+            width = row.actions.label_clip.width,
+            height = tree_prepared_row_height(row),
+        }
     case TREE_ACTION_UP:
         return row.actions.move_up_rect
     case TREE_ACTION_DOWN:

@@ -3079,10 +3079,10 @@ draw_document_link_decoration :: proc(
         semantic^.logical_focus.local_id == u64(item.link_target_offset)+1
     active := hovered || focused
     rect: geometry.Rectangle = {
-        position.x,
-        position.y+item.ascent+item.descent-1,
-        item.width,
-        2 if active else 1,
+        x = position.x,
+        y = position.y+item.ascent+item.descent-1,
+        width = item.width,
+        height = 2 if active else 1,
     }
     clip := ctx.selection_clip if ctx.selected_text else ctx.panel
     left, top := max(rect.x, clip.x), max(rect.y, clip.y)

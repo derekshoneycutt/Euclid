@@ -1968,11 +1968,19 @@ formation_accept_native_interval :: proc(
         return .Invalid
     }
     state := &ps^.formation
-    state^.native_last_interval = {step, generation, authored_seconds}
+    state^.native_last_interval = {
+        step = step,
+        generation = generation,
+        authored_seconds = authored_seconds,
+    }
     state^.native_last_interval_set = true
     if reconcile_julia {
         interval := &state^.native_time_intervals[state^.native_time_interval_count]
-        interval^ = {step, generation, authored_seconds}
+        interval^ = {
+            step = step,
+            generation = generation,
+            authored_seconds = authored_seconds,
+        }
         state^.native_time_interval_count += 1
     }
     return .Accepted
