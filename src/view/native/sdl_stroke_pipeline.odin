@@ -220,8 +220,12 @@ sdl_stroke_record_draw :: proc(
         rawptr(&draw^.vertex_uniforms), size_of(draw^.vertex_uniforms))
     sdl.PushGPUFragmentUniformData(command_buffer, 0,
         rawptr(&draw^.fragment_uniforms), size_of(draw^.fragment_uniforms))
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(
         pass, draw^.vertex_count, 1, draw^.first_vertex, 0)
 }

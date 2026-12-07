@@ -68,10 +68,12 @@ startup_outline_append_rect :: proc(
 
 // Build one startup silhouette from authoritative live-layout helpers.
 startup_outline_create :: proc(
-    metrics: viewmodel.Ui_Window_Metrics =
-        {viewmodel.WINDOW_WIDTH, viewmodel.WINDOW_HEIGHT},
-    layout: viewmodel.Ui_Layout_Mode = .Landscape,
+    metrics: viewmodel.Ui_Window_Metrics = {
+        width = viewmodel.WINDOW_WIDTH,
+        height = viewmodel.WINDOW_HEIGHT,
+    }, layout: viewmodel.Ui_Layout_Mode = .Landscape,
     preference: setting_model.Layout_Preference = .Auto) -> Startup_Outline {
+
     outline: Startup_Outline
     outline.metrics = metrics
     outline.layout = layout

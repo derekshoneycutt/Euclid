@@ -1308,7 +1308,10 @@ input_box_single_click_metadata_preserves_dragging :: proc(t: ^testing.T) {
         testing.expect_value(t, state.cursor_byte, 3)
         testing.expect(t, !state.fixed_selection)
         params.frame = {
-            mouse_position = {64, 12},
+            mouse_position = {
+                x = 64,
+                y = 12,
+            },
             mouse_released = {.Left},
         }
         _ = input_box_prepare(params, &owner)

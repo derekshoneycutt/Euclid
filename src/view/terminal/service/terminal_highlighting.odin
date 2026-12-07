@@ -131,8 +131,8 @@ terminal_highlight_record_result :: proc(
     }
     terminal_highlight_record_outcome(state, result.identity, kind, flags, {
         counts = {
-            u32(len(result.source)),
-            u32(len(result.runs)),
+            first = u32(len(result.source)),
+            second = u32(len(result.runs)),
         },
     } if accepted else {})
 }

@@ -1158,7 +1158,10 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     state^.builder.generation = 6
     state^.builder.point_count = 1
     state^.builder.points[0] = {
-        identity = {6, 1},
+        identity = {
+            generation = 6,
+            id = 1,
+        },
         creation_order = 1,
         position = {0.5, 0.3, 0},
         brush_size = 5,
@@ -1167,7 +1170,10 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     }
     state^.builder.line_count = 1
     state^.builder.lines[0] = {
-        identity = {6, 2},
+        identity = {
+            generation = 6,
+            id = 2,
+        },
         creation_order = 2,
         first_position = {0.2, 0.3, 0},
         second_position = {0.8, 0.3, 0},
@@ -1301,7 +1307,10 @@ builder_circle_hit_testing_competes_with_point :: proc(t: ^testing.T) {
     circle := builder_surface_test_circle(state)
     state^.builder.point_count = 1
     state^.builder.points[0] = {
-        identity = {1, 2},
+        identity = {
+            generation = 1,
+            id = 2,
+        },
         creation_order = 2,
         position = {0.5, 0.5, 0},
         brush_size = 5,
@@ -1504,7 +1513,10 @@ builder_circle_drag_cancel_preserves_accepted_preview :: proc(t: ^testing.T) {
         builder_select_circle(&state^.builder, circle)
         record := &state^.builder.circles[0]
         record^.preview_active = true
-        record^.preview_command = {1, 4}
+        record^.preview_command = {
+            generation = 1,
+            id = 4,
+        }
         record^.preview_geometry = {
             center = {0.4, 0.4, 0},
             radius = 0.1,
@@ -1646,7 +1658,10 @@ builder_line_body_drag_cancel_preserves_queued_preview :: proc(t: ^testing.T) {
     builder_select_line(&state^.builder, line)
     record := &state^.builder.lines[0]
     record^.preview_active = true
-    record^.preview_command = {1, 4}
+    record^.preview_command = {
+        generation = 1,
+        id = 4,
+    }
     record^.preview_first = {0.3, 0.3, 0}
     record^.preview_second = {0.8, 0.5, 0}
     press := builder_surface_test_screen(state, {0.55, 0.4, 0})

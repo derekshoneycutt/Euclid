@@ -1037,7 +1037,7 @@ AnalysisSettings(
                 certainty=:definite,
                 response=Ignore,
                 minimum_matches=8,
-                maximum_matches=8),
+                maximum_matches=9),
             ReviewedAllocationPolicy(
                 "view-sdl-draw-custom-storage",
                 "src/view/native/sdl_draw_runtime.odin",

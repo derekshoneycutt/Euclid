@@ -21,16 +21,29 @@ context_menu_test_state :: proc(t: ^testing.T) -> ^core.Euclid_General_State {
     state := make_shell_test_state(t)
     runtime := &state^.ui_runtime
     runtime^.semantic_focus = &state^.semantic_focus
-    runtime^.layout.window = {640, 400}
+    runtime^.layout.window = {
+        width = 640,
+        height = 400,
+    }
     runtime^.presentation.visible = true
-    runtime^.layout.ui_regions.text_rect = {100, 100, 400, 200}
+    runtime^.layout.ui_regions.text_rect = {
+        x = 100,
+        y = 100,
+        width = 400,
+        height = 200,
+    }
     runtime^.context_menu = {
         active = true,
         generation = 1,
         target = uipresentation.presentation_semantic_id(state),
         count = 2,
         focused = 0,
-        bounds = {120, 120, 160, 72},
+        bounds = {
+            x = 120,
+            y = 120,
+            width = 160,
+            height = 72,
+        },
         pressed_item = -1,
         viewport = uiwidgets.text_content_panel(runtime^.layout.ui_regions.text_rect),
         window = runtime^.layout.window,
@@ -109,7 +122,10 @@ context_menu_targets_visible_exercise_link_in_direct_mode :: proc(t: ^testing.T)
     runtime^.context_menu.active = false
     runtime^.preferences.values.interface.exercise_link_destination = .Builder
     runtime^.preferences.values.interface.text_size_percent = 175
-    runtime^.layout.window = {320, 400}
+    runtime^.layout.window = {
+        width = 320,
+        height = 400,
+    }
     state^.julia_interface = &state^.julia_interface_slots[0]
     documents: [1]dynviewmodel.Dynview_Document
     state^.dynview.content.documents = documents[:]

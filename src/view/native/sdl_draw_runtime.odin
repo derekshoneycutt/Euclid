@@ -978,8 +978,11 @@ sdl_draw_record_batch :: proc(
     runtime: ^Sdl_Draw_Runtime, pass: ^sdl.GPURenderPass,
     batch: Draw_Batch) {
     sdl.SetGPUScissor(pass, {
-        batch.scissor.x, batch.scissor.y,
-        i32(batch.scissor.width), i32(batch.scissor.height)})
+        x = batch.scissor.x,
+        y = batch.scissor.y,
+        w = i32(batch.scissor.width),
+        h = i32(batch.scissor.height),
+    })
     if batch.pipeline == .Textured {
         sampler := runtime^.nearest_sampler
         if batch.sampler == .Linear {

@@ -424,7 +424,12 @@ unix_control_publication_routes_numeric_value :: proc(t: ^testing.T) {
         },
     }
     testing.expect(t, unix_adapter_publish_controls(owner, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     }))
     defer unix_adapter_destroy(owner)
@@ -499,7 +504,12 @@ unix_text_action_fixture :: proc(owner: ^Adapter) -> Unix_Text_Action_Fixture {
         },
     }
     ok := unix_adapter_publish_controls(owner, {
-        root_bounds = {0, 0, 800, 600},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = 800,
+            y1 = 600,
+        },
         controls = controls[:],
     })
     return {
@@ -587,8 +597,14 @@ unix_control_publication_routes_text_selection :: proc(t: ^testing.T) {
         },
     }
     request.data.value.payload.set_text_selection = {
-        anchor = {accesskit.Node_Id(fixture.text_run_id), 1},
-        focus = {accesskit.Node_Id(fixture.text_run_id), 2},
+        anchor = {
+            node = accesskit.Node_Id(fixture.text_run_id),
+            character_index = 1,
+        },
+        focus = {
+            node = accesskit.Node_Id(fixture.text_run_id),
+            character_index = 2,
+        },
     }
     testing.expect_value(t, accesskit_copy_action_request(owner, &request),
         portable.Action_Queue_Status.Ok)

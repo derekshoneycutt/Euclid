@@ -364,7 +364,10 @@ ui_clip_accordion_child_frame :: proc(
         ui_release_geometry_capture(runtime)
     }
     filtered := input.input_frame_filter_pointer(frame, {.Screen_Position})
-    filtered.mouse_position = {-1, -1}
+    filtered.mouse_position = {
+        x = -1,
+        y = -1,
+    }
     return filtered
 }
 

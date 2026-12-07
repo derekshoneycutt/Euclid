@@ -32,7 +32,10 @@ tree_collections_root_is_always_present_but_creation_is_selected_only :: proc(
     testing.expect_value(t, root^.kind, viewmodel.Ui_Tree_Item_Kind.Collections)
     testing.expect(t, !prepared.layout.rows[0].actions.eligible)
     root^.expanded = true
-    params.mouse_input.mouse_position = {30, 30}
+    params.mouse_input.mouse_position = {
+        x = 30,
+        y = 30,
+    }
     prepared = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, !prepared.layout.rows[0].actions.eligible)
     state^.ui_runtime.library.tree.selected_item_id = root^.key

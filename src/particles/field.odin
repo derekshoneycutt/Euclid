@@ -230,7 +230,9 @@ dust_field_apply_tool_impulse :: proc(
     field: ^Dust_Field_State, position, direction: Vector2,
     directional: bool,
     profile: Dust_Field_Impulse_Profile = {
-        DUST_CONTACT_PUSH_RADIUS, DUST_CONTACT_PUSH_SPEED}) -> u64 {
+        radius = DUST_CONTACT_PUSH_RADIUS,
+        push_speed = DUST_CONTACT_PUSH_SPEED,
+    }) -> u64 {
     if !field^.support_bounds.valid {
        return 0
     }

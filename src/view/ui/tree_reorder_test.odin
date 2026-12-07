@@ -215,7 +215,10 @@ tree_reorder_foreground_owns_overlapping_pointer :: proc(t: ^testing.T) {
     owner := state^.ui_runtime.library.tree.selected_item_id
     row := tree_actions_test_row(&layout, owner)
     block := uilibrary.tree_reorder_block_clip(row^, params.list_panel, 0)
-    params.mouse_input.mouse_position = {block.x + 1, block.y + block.height * 0.5}
+    params.mouse_input.mouse_position = {
+        x = block.x + 1,
+        y = block.y + block.height * 0.5,
+    }
     params.mouse_input.mouse_pressed = {.Left}
     params.mouse_input.mouse_down = {.Left}
     prepared: uilibrary.Tree_List_Preparation

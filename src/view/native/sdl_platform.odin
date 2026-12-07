@@ -796,10 +796,17 @@ sdl_platform_service_accessibility :: proc(
         if !sdl.GetWindowPosition(platform^.window, &x, &y) {
             return
         }
-        native_accessibility.unix_adapter_set_root_bounds(
-            &platform^.accessibility,
-            {f64(x), f64(y), f64(x) + width, f64(y) + height},
-            {f64(x), f64(y), f64(x) + width, f64(y) + height})
+        native_accessibility.unix_adapter_set_root_bounds(&platform^.accessibility, {
+            x0 = f64(x),
+            y0 = f64(y),
+            x1 = f64(x) + width,
+            y1 = f64(y) + height,
+        }, {
+            x0 = f64(x),
+            y0 = f64(y),
+            x1 = f64(x) + width,
+            y1 = f64(y) + height,
+        })
     } else when ODIN_OS == .Darwin {
         native_accessibility.macos_adapter_update_focus(
             &platform^.accessibility, focused)

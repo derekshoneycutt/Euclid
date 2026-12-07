@@ -884,7 +884,12 @@ exercise_header_expansion_caps_height_and_clamps_scroll :: proc(t: ^testing.T) {
 exercise_header_keyboard_and_accessibility_actions :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
     defer destroy_shell_test_state(state)
-    state^.ui_runtime.layout.ui_regions.world_rect = {0, 0, 640, 480}
+    state^.ui_runtime.layout.ui_regions.world_rect = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
     source_text: string = "Construct an equilateral triangle on a given finite straight line, then verify the construction by comparing all three side lengths."
     source := transmute([]u8)source_text
     testing.expect(t, exerciseheader.show(&state^.exercise_header, source))

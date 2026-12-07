@@ -2542,7 +2542,10 @@ measure_math_program :: proc(
     buffer: ^dynviewmodel.Dynview_Command_Buffer,
     program: ^dynviewmodel.Dynview_Math_Program,
     font_size: f32,
-    math_style: Math_Style = {.Display, false}) -> bool {
+    math_style: Math_Style = {
+        level = .Display,
+        cramped = false,
+    }) -> bool {
 
     if !math_program_is_measurable(cache, buffer, program) {
         return false

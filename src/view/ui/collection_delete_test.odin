@@ -255,7 +255,10 @@ tree_collection_delete_pointer_multiclick_cannot_confirm :: proc(t: ^testing.T) 
     row := tree_actions_test_row(&frame.layout, id)^
     bounds := uilibrary.tree_actions_screen_rect(
         row.actions.delete_rect, params.list_panel, params.scroll_y^)
-    params.mouse_input.mouse_position = {bounds.x + 10, bounds.y + 10}
+    params.mouse_input.mouse_position = {
+        x = bounds.x + 10,
+        y = bounds.y + 10,
+    }
     params.mouse_input.mouse_pressed = {.Left}
     params.mouse_input.mouse_down = {.Left}
     params.mouse_input.mouse_left_clicks = 2

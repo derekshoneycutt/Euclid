@@ -373,8 +373,12 @@ sdl_dust_record_instanced :: proc(
     sdl.BindGPUFragmentSamplers(pass, 0, raw_data(texture_binding[:]), 1)
     sdl.PushGPUVertexUniformData(command_buffer, 0,
         rawptr(&draw^.viewport_extent), 16)
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(pass, DUST_QUAD_VERTEX_COUNT, draw^.count, 0, draw^.first)
 }
 
@@ -399,8 +403,12 @@ sdl_dust_record_light :: proc(
     sdl.BindGPUVertexBuffers(pass, 0, raw_data(bindings[:]), len(bindings))
     sdl.PushGPUVertexUniformData(command_buffer, 0,
         rawptr(&draw^.viewport_extent), 16)
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(pass, DUST_QUAD_VERTEX_COUNT, draw^.count, 0, draw^.first)
     sdl.BindGPUGraphicsPipeline(pass, runtime^.light_glow_pipeline)
     sdl.SetGPUBlendConstants(pass, {
@@ -421,7 +429,11 @@ sdl_dust_record_expanded :: proc(
     sdl.BindGPUGraphicsPipeline(pass, runtime^.textured_pipeline)
     sdl.BindGPUVertexBuffers(pass, 0, raw_data(binding[:]), 1)
     sdl.BindGPUFragmentSamplers(pass, 0, raw_data(texture_binding[:]), 1)
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(pass, draw^.count, 1, draw^.first, 0)
 }

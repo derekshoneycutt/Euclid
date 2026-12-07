@@ -657,8 +657,14 @@ accesskit_shared_routes_text_actions :: proc(t: ^testing.T) {
     request.action = .Set_Text_Selection
     request.data.value.tag = .Set_Text_Selection
     request.data.value.payload.set_text_selection = {
-        anchor = {accesskit.Node_Id(fixture.text_run_id), 1},
-        focus = {accesskit.Node_Id(fixture.text_run_id), 2},
+        anchor = {
+            node = accesskit.Node_Id(fixture.text_run_id),
+            character_index = 1,
+        },
+        focus = {
+            node = accesskit.Node_Id(fixture.text_run_id),
+            character_index = 2,
+        },
     }
     testing.expect_value(t, accesskit_copy_action_request(owner, &request),
         portable.Action_Queue_Status.Ok)

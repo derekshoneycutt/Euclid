@@ -68,13 +68,23 @@ math_accent_test_assembly_source :: proc(
         glyph_id = glyph_id,
         end_connector_length = 100,
         full_advance = 700,
-        extents = {0, 320, 700, -128},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 320,
+            width = 700,
+            height = -128,
+        },
     }
     source.assembly.values[1] = {
         glyph_id = glyph_id + 1,
         start_connector_length = 100,
         full_advance = 700,
-        extents = {0, 320, 700, -128},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 320,
+            width = 700,
+            height = -128,
+        },
     }
     return source
 }

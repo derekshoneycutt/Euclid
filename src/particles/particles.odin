@@ -1581,7 +1581,11 @@ emit_shape_world_hide_burst :: proc(
     ps: ^Particle_System,
     world: ^shapemodel.Shape_World,
     entity: shapemodel.Shape_Entity,
-    options: Hide_Burst_Options = {true, 1, 1}) -> bool {
+    options: Hide_Burst_Options = {
+        kick_dust = true,
+        projected_scale = 1,
+        opacity = 1,
+    }) -> bool {
     if ps == nil || world == nil || ps.use_max_dust_particles < 1 ||
         !(options.opacity > 0) ||
         !shapemodel.shape_registry_resolves(&world.registry, entity) {
