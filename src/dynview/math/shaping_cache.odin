@@ -543,8 +543,10 @@ math_accent_base_variant :: proc(
         return {}, false
     }
     glyph := service.glyph_workspace[0]
-    metrics := service.glyph_metrics(
-        service.user_data, {service.generation, glyph.glyph_id})
+    metrics := service.glyph_metrics(service.user_data, {
+        generation = service.generation,
+        glyph_id = glyph.glyph_id,
+    })
     if !metrics.ok {
         return {}, false
     }
@@ -711,8 +713,10 @@ measure_shaped_glyph_include :: proc(
     glyph: fontmodel.Shaped_Glyph,
     glyph_index: int) -> bool {
 
-    metrics := service.glyph_metrics(service.user_data,
-        {service.generation, glyph.glyph_id})
+    metrics := service.glyph_metrics(service.user_data, {
+        generation = service.generation,
+        glyph_id = glyph.glyph_id,
+    })
     if !metrics.ok {
         return false
     }

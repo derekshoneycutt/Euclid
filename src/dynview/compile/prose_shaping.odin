@@ -277,7 +277,11 @@ document_shape_inline :: proc(
         fontmodel.Font_Variant_Flags(item.font_flags))
     font := service.fonts[int(requested_key)]
     glyph_count, shaped := service.shape(service.user_data, {
-        font.effective_key, font.generation, text, service.glyph_workspace})
+        key = font.effective_key,
+        generation = font.generation,
+        text = text,
+        output = service.glyph_workspace,
+    })
     if !shaped || glyph_count <= 0 || glyph_count > len(service.glyph_workspace) {
         return .Invalid_Argument
     }
