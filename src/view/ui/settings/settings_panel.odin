@@ -955,7 +955,10 @@ settings_prepare_integer_slider :: proc(
     if !owns_press && !geometry.rectangle_contains(
         ctx.panel, {slider_params.mouse_input.mouse_position.x,
             slider_params.mouse_input.mouse_position.y}) {
-        slider_params.mouse_input.mouse_position = {-1, -1}
+        slider_params.mouse_input.mouse_position = {
+            x = -1,
+            y = -1,
+        }
     }
     return uiwidgets.prepare_integer_slider(slider_params, interactive)
 }

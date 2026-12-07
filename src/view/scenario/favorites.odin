@@ -92,8 +92,8 @@ scenario_pointer_frame :: proc(
         result.window_focused = true
         previous := result.mouse_position
         result.mouse_position = {
-            runtime^.pointer_position.x,
-            runtime^.pointer_position.y,
+            x = runtime^.pointer_position.x,
+            y = runtime^.pointer_position.y,
         }
         result.mouse_moved = result.mouse_moved ||
             previous.x != result.mouse_position.x ||

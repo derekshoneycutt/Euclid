@@ -99,8 +99,10 @@ sharing_layout_collections :: proc(
     layout^.collection_row_height = max(metrics.row,
         theme.ui_control_size_metric(24, options.control_percent))
     layout.export_list = {
-        collection_x, layout^.collections_heading_y + metrics.row,
-        metrics.width, f32(options.export_count) * layout^.collection_row_height,
+        x = collection_x,
+        y = layout^.collections_heading_y + metrics.row,
+        width = metrics.width,
+        height = f32(options.export_count) * layout^.collection_row_height,
     }
     layout^.export_buttons = {
         x = collection_x,

@@ -435,7 +435,13 @@ dust_label_reveal_contact_pushes_from_text :: proc(t: ^testing.T) {
     below := 122 * DUST_FIELD_DIM + 125
     ps^.dust_field.density[above] = 1
     ps^.dust_field.density[below] = 1
-    ps^.dust_field.support_bounds = {125, 122, 125, 128, true}
+    ps^.dust_field.support_bounds = {
+        min_x = 125,
+        min_y = 122,
+        max_x = 125,
+        max_y = 128,
+        valid = true,
+    }
     testing.expect(t, queue_dust_tool_contact(ps, {
         endpoint = {0.4, 0.6, 0},
         segment_first = {0.4, 0.6, 0},
@@ -459,7 +465,13 @@ dust_label_contact_uses_stronger_push :: proc(t: ^testing.T) {
     defer free(ps)
     node := 125 * DUST_FIELD_DIM + 129
     ps^.dust_field.density[node] = 1
-    ps^.dust_field.support_bounds = {129, 125, 129, 125, true}
+    ps^.dust_field.support_bounds = {
+        min_x = 129,
+        min_y = 125,
+        max_x = 129,
+        max_y = 125,
+        valid = true,
+    }
     testing.expect(t, queue_dust_tool_contact(ps, {
         endpoint = {0.5, 0.5, 0},
         source = .Label,
@@ -523,7 +535,13 @@ dust_filled_compass_sweep_covers_ruled_sector :: proc(t: ^testing.T) {
     }
     outside_node := outside.y * DUST_FIELD_DIM + outside.x
     ps^.dust_field.density[outside_node] = 1
-    ps^.dust_field.support_bounds = {110, 110, 175, 175, true}
+    ps^.dust_field.support_bounds = {
+        min_x = 110,
+        min_y = 110,
+        max_x = 175,
+        max_y = 175,
+        valid = true,
+    }
     testing.expect(t, queue_dust_tool_contact(ps, {
         endpoint = {0.4, 0.6, 0},
         previous_segment_first = {0.4, 0.4, 0},
@@ -1927,10 +1945,14 @@ polygon_material_sampling_is_stable_across_equivalent_triangulations :: proc(
     testing.expect_value(t, first^.low_particles.color[0][3], u8(128))
     base := polygon.draw.first_vertex
     world.draw_cache.polygon_triangles[polygon.draw.first_triangle] = {
-        base, base+1, base+3,
+        a = base,
+        b = base+1,
+        c = base+3,
     }
     world.draw_cache.polygon_triangles[polygon.draw.first_triangle+1] = {
-        base+1, base+2, base+3,
+        a = base+1,
+        b = base+2,
+        c = base+3,
     }
     context_b: Shape_World_Burst_Context = {
         particles = second,

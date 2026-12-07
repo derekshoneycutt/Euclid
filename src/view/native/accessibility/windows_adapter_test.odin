@@ -130,7 +130,12 @@ windows_test_expect_invalid_publication :: proc(
     owner := new(Adapter, context.allocator)
     defer free(owner, context.allocator)
     invalid_input := input
-    invalid_input.root_bounds = {10, 10, 0, 0}
+    invalid_input.root_bounds = {
+        x0 = 10,
+        y0 = 10,
+        x1 = 0,
+        y1 = 0,
+    }
     testing.expect(t, !windows_adapter_publish_controls_with_operations(
         owner, rawptr(fixture), invalid_input,
         windows_test_operations(fixture)))

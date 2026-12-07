@@ -387,7 +387,10 @@ scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testi
     testing.expect(t, viewscenario.scenario_builder_observation_matches(state, expected))
     state^.builder.circle_drag_active = true
     state^.builder.circle_drag_circle = identity
-    state^.builder.circle_drag_preview = {{0.6, 0.5, 0}, 0.1}
+    state^.builder.circle_drag_preview = {
+        center = {0.6, 0.5, 0},
+        radius = 0.1,
+    }
     testing.expect(t, !viewscenario.scenario_builder_observation_matches(state, expected))
     expected.circle_preview.center[0] = 0.6
     testing.expect(t, viewscenario.scenario_builder_observation_matches(state, expected))
@@ -600,7 +603,12 @@ scenario_runtime_focus_assertion_uses_committed_snapshot :: proc(t: ^testing.T) 
     defer free(semantic)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
     state^.ui_runtime.semantic_focus = semantic
-    semantic^.logical_focus = {.Terminal, 0, {}, 4}
+    semantic^.logical_focus = {
+        domain = .Terminal,
+        local_id = 0,
+        stable_id = {},
+        generation = 4,
+    }
     testing.expect(t, uisemantics.semantic_begin(semantic))
     testing.expect_value(t, uisemantics.semantic_register_node(semantic, {
         node = {
@@ -916,7 +924,10 @@ scenario_runtime_defers_viewport_mutations :: proc(t: ^testing.T) {
     animation := new(bridgemodel.Euclid_Julia_Animation_Interface, context.allocator)
     defer free(animation)
     state^.julia_interface^.selected_animation = animation
-    state^.ui_runtime.layout.window = {1280, 720}
+    state^.ui_runtime.layout.window = {
+        width = 1280,
+        height = 720,
+    }
     state^.ui_runtime.presentation.visible = true
     state^.ui_runtime.layout.landscape = {
         vertical_ratio = f32(900) / 1280,
@@ -959,7 +970,10 @@ scenario_runtime_defers_viewport_mutations :: proc(t: ^testing.T) {
 scenario_runtime_portrait_splitter_mutates_only_world_ratio :: proc(t: ^testing.T) {
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state)
-    state^.ui_runtime.layout.window = {1280, 720}
+    state^.ui_runtime.layout.window = {
+        width = 1280,
+        height = 720,
+    }
     state^.ui_runtime.layout.landscape = {
         vertical_ratio = f32(900) / 1280,
         horizontal_ratio = f32(500) / 720,

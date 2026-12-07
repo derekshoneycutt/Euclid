@@ -224,14 +224,17 @@ animation_collection_layout_slots :: proc(
         width += extra
     }
     slots.favorite_panel = {
-        world.x + world.width - theme.ANIMATION_CONTROL_EDGE_INSET * scale - width,
-        slots.panel.y,
-        width, height,
+        x = world.x + world.width - theme.ANIMATION_CONTROL_EDGE_INSET * scale - width,
+        y = slots.panel.y,
+        width = width,
+        height = height,
     }
-    slots.favorite = {slots.favorite_panel.x + theme.ANIMATION_CONTROL_PADDING,
-        slots.panel.y + theme.ANIMATION_CONTROL_PADDING,
-        theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
-        theme.ANIMATION_CONTROL_BUTTON_SIZE * scale}
+    slots.favorite = {
+        x = slots.favorite_panel.x + theme.ANIMATION_CONTROL_PADDING,
+        y = slots.panel.y + theme.ANIMATION_CONTROL_PADDING,
+        width = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
+        height = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
+    }
     if membership {
         slots.membership = slots.favorite
         slots.membership.x += extra

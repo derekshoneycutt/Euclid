@@ -1269,7 +1269,10 @@ builder_brush_slider_input_frame :: proc(
         return frame
     }
     filtered := frame
-    filtered.mouse_position = {-1, -1}
+    filtered.mouse_position = {
+        x = -1,
+        y = -1,
+    }
     filtered.mouse_pressed = {}
     filtered.mouse_released = {}
     filtered.mouse_down = {}

@@ -320,8 +320,14 @@ reflow_map_old_row :: proc(
     grapheme_offset := state.line_offset
     for column in 0..=len(source.cells) {
         prepared.old_to_semantic[state.old_index] = {
-            old = {source.logical_row_id, column},
-            semantic = {state.logical_line_id, grapheme_offset},
+            old = {
+                logical_row_id = source.logical_row_id,
+                column = column,
+            },
+            semantic = {
+                logical_line_id = state.logical_line_id,
+                grapheme_offset = grapheme_offset,
+            },
         }
         state.old_index += 1
         if column == len(source.cells) {

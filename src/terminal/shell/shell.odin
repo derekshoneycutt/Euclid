@@ -712,7 +712,10 @@ shell_parser_fail :: proc(parser: ^Shell_Parser, kind: Shell_Parse_Error_Kind,
     parser.result.kind = .Error
     parser.result.error = {
         kind = kind,
-        source_span = {start, end},
+        source_span = {
+            start = start,
+            end = end,
+        },
     }
 }
 

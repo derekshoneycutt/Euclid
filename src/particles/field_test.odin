@@ -103,7 +103,13 @@ dust_tool_point_adds_density_weighted_momentum :: proc(t: ^testing.T) {
     right := center + 1
     field^.density[center] = 3
     field^.density[right] = 2
-    field^.support_bounds = {125, 125, 126, 125, true}
+    field^.support_bounds = {
+        min_x = 125,
+        min_y = 125,
+        max_x = 126,
+        max_y = 125,
+        valid = true,
+    }
 
     visits := dust_field_apply_tool_point(field, {0.5, 0.5})
 
@@ -136,7 +142,13 @@ dust_tool_points_accumulate_overlaps :: proc(t: ^testing.T) {
     defer free(field)
     node := 125 * DUST_FIELD_DIM + 126
     field^.density[node] = 1
-    field^.support_bounds = {126, 125, 126, 125, true}
+    field^.support_bounds = {
+        min_x = 126,
+        min_y = 125,
+        max_x = 126,
+        max_y = 125,
+        valid = true,
+    }
 
     _ = dust_field_apply_tool_point(field, {0.5, 0.5})
     first_momentum := field^.momentum_x[node]
@@ -153,7 +165,13 @@ dust_tool_motion_pushes_exact_center_in_authored_direction :: proc(t: ^testing.T
     defer free(field)
     center := 125 * DUST_FIELD_DIM + 125
     field^.density[center] = 2
-    field^.support_bounds = {125, 125, 125, 125, true}
+    field^.support_bounds = {
+        min_x = 125,
+        min_y = 125,
+        max_x = 125,
+        max_y = 125,
+        valid = true,
+    }
 
     visits := dust_field_apply_tool_motion(field, {0.5, 0.5}, {0, 0.1})
 
@@ -167,7 +185,13 @@ dust_tool_motion_pushes_exact_center_in_authored_direction :: proc(t: ^testing.T
 dust_tool_point_respects_support_and_zero_density :: proc(t: ^testing.T) {
     field := new(Dust_Field_State, context.allocator)
     defer free(field)
-    field^.support_bounds = {0, 0, 2, 2, true}
+    field^.support_bounds = {
+        min_x = 0,
+        min_y = 0,
+        max_x = 2,
+        max_y = 2,
+        valid = true,
+    }
     field^.density[1] = 1
     outside := 3 * DUST_FIELD_DIM + 3
     field^.density[outside] = 1
@@ -180,7 +204,13 @@ dust_tool_point_respects_support_and_zero_density :: proc(t: ^testing.T) {
     testing.expect_value(t, field^.momentum_x[outside], f32(0))
     testing.expect_value(t, field^.momentum_y[outside], f32(0))
 
-    field^.support_bounds = {200, 200, 202, 202, true}
+    field^.support_bounds = {
+        min_x = 200,
+        min_y = 200,
+        max_x = 202,
+        max_y = 202,
+        valid = true,
+    }
     testing.expect_value(t,
         dust_field_apply_tool_point(field, {0, 0}), u64(0))
 }
@@ -343,7 +373,13 @@ dust_pressure_decompresses_boundedly :: proc(t: ^testing.T) {
         field^.density[node] = 1.2
     }
     field^.density[center] = 2
-    field^.support_bounds = {124, 125, 126, 125, true}
+    field^.support_bounds = {
+        min_x = 124,
+        min_y = 125,
+        max_x = 126,
+        max_y = 125,
+        valid = true,
+    }
 
     dust_field_evolve(field, f32(1.0 / 60.0))
 

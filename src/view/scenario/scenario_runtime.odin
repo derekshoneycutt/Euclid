@@ -606,7 +606,11 @@ scenario_issue_viewport_action :: proc(
         if !uipresentation.presentation_scroll_is_available(runtime.state) {
             return true, false
         }
-        runtime.pending_ui_mutation = {.View_Scroll, command.value, 0}
+        runtime.pending_ui_mutation = {
+            kind = .View_Scroll,
+            value = command.value,
+            secondary_value = 0,
+        }
         return true, true
     }
     if !uisplitter.splitter_positions_are_mutable(
@@ -614,7 +618,10 @@ scenario_issue_viewport_action :: proc(
         return true, false
     }
     runtime.pending_ui_mutation = {
-        .Splitters, command.value, command.secondary_value}
+        kind = .Splitters,
+        value = command.value,
+        secondary_value = command.secondary_value,
+    }
     return true, true
 }
 
