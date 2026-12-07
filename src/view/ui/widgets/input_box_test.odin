@@ -3,7 +3,6 @@ package uiwidgets
 import input "../../input"
 import testing "core:testing"
 import viewmodel "../model"
-import geometry "../../../core/geometry"
 import uisemantics "../semantics"
 
 // Verify reusable input boxes publish only their caller-supplied control relation.
@@ -19,8 +18,18 @@ input_box_semantics_use_owner_control_relation :: proc(t: ^testing.T) {
         local_id = 8,
     }
     params: Input_Box_Params = {
-        rect = {0, 0, 120, 24},
-        clip_rect = {0, 0, 120, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 120,
+            height = 24,
+        },
+        clip_rect = {
+            x = 0,
+            y = 0,
+            width = 120,
+            height = 24,
+        },
         descriptor = {
             id = target,
             text = "saved.gif",
@@ -114,8 +123,7 @@ input_box_keyboard_select_all_and_copy :: proc(t: ^testing.T) {
             modifiers = {.Control},
         },
     }
-    update := input_box_apply_keyboard(
-        &state, text, input_box_test_frame(events[:]))
+    update := input_box_apply_keyboard(&state, text, input_box_test_frame(events[:]))
     testing.expect(t, update.copy_requested)
     testing.expect_value(t, update.copy_start, 0)
     testing.expect_value(t, update.copy_end, len(text))
@@ -142,8 +150,7 @@ input_box_keyboard_rejects_mutation :: proc(t: ^testing.T) {
             key = .Delete,
         },
     }
-    _ = input_box_apply_keyboard(
-        &state, "path", input_box_test_frame(events[:]))
+    _ = input_box_apply_keyboard(&state, "path", input_box_test_frame(events[:]))
     testing.expect_value(t, state.cursor_byte, 2)
     testing.expect_value(t, state.anchor_byte, 1)
 }
@@ -168,8 +175,10 @@ input_box_edit_keyboard_preserves_utf8_boundaries :: proc(t: ^testing.T) {
             key = .Backspace,
         },
     }
-    update := input_box_apply_edit_keyboard(&state,
-        {buffer[:], &text_length}, input_box_test_frame(events[:]))
+    update := input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame(events[:]))
     testing.expect(t, update.changed)
     testing.expect_value(t, string(buffer[:text_length]), "az")
     testing.expect_value(t, state.cursor_byte, 1)
@@ -189,12 +198,14 @@ input_box_multiline_insert_and_clipboard_normalize_lines :: proc(t: ^testing.T) 
         kind = .Press,
         key = .Enter,
     }
-    update := input_box_apply_edit_keyboard(&state, {buffer[:], &text_length},
-        input_box_test_frame([]input.Input_Event{enter}), {
-            layout = {
-                multiline = true,
-            },
-        })
+    update := input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame([]input.Input_Event{enter}), {
+        layout = {
+            multiline = true,
+        },
+    })
     testing.expect(t, update.changed)
     testing.expect_value(t, string(buffer[:text_length]), "a\nb")
     testing.expect_value(t, state.cursor_byte, 2)
@@ -208,15 +219,15 @@ input_box_multiline_insert_and_clipboard_normalize_lines :: proc(t: ^testing.T) 
         key = .V,
         modifiers = {.Control},
     }
-    update = input_box_apply_edit_keyboard(&state,
-        {paste_buffer[:], &paste_length},
-        input_box_test_frame([]input.Input_Event{paste}),
-        {
-            clipboard_text = "first\r\nsecond\rthird",
-            layout = {
-                multiline = true,
-            },
-        })
+    update = input_box_apply_edit_keyboard(&state, {
+        bytes = paste_buffer[:],
+        length = &paste_length,
+    }, input_box_test_frame([]input.Input_Event{paste}), {
+        clipboard_text = "first\r\nsecond\rthird",
+        layout = {
+            multiline = true,
+        },
+    })
     testing.expect(t, update.changed)
     testing.expect_value(t, string(paste_buffer[:paste_length]),
         "first\nsecond\nthird")
@@ -243,12 +254,14 @@ input_box_multiline_navigation_tracks_hard_lines :: proc(t: ^testing.T) {
         modifiers = {.Shift},
     }
     events: [2]input.Input_Event = {up, down}
-    _ = input_box_apply_edit_keyboard(&state, {buffer[:], &text_length},
-        input_box_test_frame(events[:]), {
-            layout = {
-                multiline = true,
-            },
-        })
+    _ = input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame(events[:]), {
+        layout = {
+            multiline = true,
+        },
+    })
     testing.expect_value(t, state.anchor_byte, 1)
     testing.expect_value(t, state.cursor_byte, len(text))
 
@@ -261,19 +274,23 @@ input_box_multiline_navigation_tracks_hard_lines :: proc(t: ^testing.T) {
         kind = .Press,
         key = .End,
     }
-    _ = input_box_apply_edit_keyboard(&state, {buffer[:], &text_length},
-        input_box_test_frame([]input.Input_Event{home}), {
-            layout = {
-                multiline = true,
-            },
-        })
+    _ = input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame([]input.Input_Event{home}), {
+        layout = {
+            multiline = true,
+        },
+    })
     testing.expect_value(t, state.cursor_byte, 2)
-    _ = input_box_apply_edit_keyboard(&state, {buffer[:], &text_length},
-        input_box_test_frame([]input.Input_Event{end}), {
-            layout = {
-                multiline = true,
-            },
-        })
+    _ = input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame([]input.Input_Event{end}), {
+        layout = {
+            multiline = true,
+        },
+    })
     testing.expect_value(t, state.cursor_byte, len(text))
 }
 
@@ -291,12 +308,14 @@ input_box_multiline_capacity_rejects_enter_atomically :: proc(t: ^testing.T) {
         kind = .Press,
         key = .Enter,
     }
-    update := input_box_apply_edit_keyboard(&state, {buffer[:], &text_length},
-        input_box_test_frame([]input.Input_Event{enter}), {
-            layout = {
-                multiline = true,
-            },
-        })
+    update := input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame([]input.Input_Event{enter}), {
+        layout = {
+            multiline = true,
+        },
+    })
     testing.expect(t, update.edit_rejected)
     testing.expect(t, !update.changed)
     testing.expect_value(t, string(buffer[:text_length]), "note")
@@ -325,7 +344,10 @@ input_box_ime_preedit_and_commit_are_atomic :: proc(t: ^testing.T) {
         cursor_byte = 2,
         anchor_byte = 1,
     }
-    target: Input_Box_Edit_Target = {buffer[:], &text_length}
+    target: Input_Box_Edit_Target = {
+        bytes = buffer[:],
+        length = &text_length,
+    }
     preedit: input.Input_Event = {
         kind = .Text_Preedit,
         text_length = 3,
@@ -398,8 +420,18 @@ input_box_ime_target_retirement_and_blur :: proc(t: ^testing.T) {
     copy(state.preedit[:3], "仮")
     owner: viewmodel.Ui_Press_Owner_State
     params: Input_Box_Params = {
-        rect = {0, 0, 100, 24},
-        clip_rect = {0, 0, 100, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 24,
+        },
+        clip_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 24,
+        },
         descriptor = {
             id = {
                 domain = .Library_Control,
@@ -415,7 +447,10 @@ input_box_ime_target_retirement_and_blur :: proc(t: ^testing.T) {
     testing.expect(t, !state.preedit_active)
 
     params.focused = true
-    params.edit_target = {buffer[:], &text_length}
+    params.edit_target = {
+        bytes = buffer[:],
+        length = &text_length,
+    }
     commit: input.Input_Event = {
         kind = .Text_Commit,
         text_length = 3,
@@ -457,10 +492,12 @@ input_box_edit_keyboard_reports_cut_paste_and_submit :: proc(t: ^testing.T) {
             key = .Enter,
         },
     }
-    update := input_box_apply_edit_keyboard(&state,
-        {buffer[:], &text_length}, input_box_test_frame(events[:]), {
-            clipboard_text = "ééé",
-        })
+    update := input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &text_length,
+    }, input_box_test_frame(events[:]), {
+        clipboard_text = "ééé",
+    })
     testing.expect(t, update.copy_requested && update.changed)
     testing.expect_value(t, update.copy_start, 1)
     testing.expect_value(t, update.copy_end, 3)
@@ -483,8 +520,10 @@ input_box_edit_rejection_preserves_state :: proc(t: ^testing.T) {
     }
     before := buffer
     update: Input_Box_Update
-    testing.expect(t, !input_box_replace_selection(
-        &state, {buffer[:], &length}, "wide", &update))
+    testing.expect(t, !input_box_replace_selection(&state, {
+        bytes = buffer[:],
+        length = &length,
+    }, "wide", &update))
     testing.expect(t, update.edit_rejected)
     testing.expect_value(t, buffer, before)
     testing.expect_value(t, length, 4)
@@ -492,8 +531,10 @@ input_box_edit_rejection_preserves_state :: proc(t: ^testing.T) {
     testing.expect_value(t, state.anchor_byte, 1)
 
     update = {}
-    testing.expect(t, !input_box_replace_selection(
-        &state, {buffer[:], &length}, "a\nb", &update))
+    testing.expect(t, !input_box_replace_selection(&state, {
+        bytes = buffer[:],
+        length = &length,
+    }, "a\nb", &update))
     testing.expect(t, update.edit_rejected)
     testing.expect_value(t, buffer, before)
     testing.expect_value(t, state.cursor_byte, 2)
@@ -513,8 +554,10 @@ input_box_edit_rejects_partial_grapheme_selection :: proc(t: ^testing.T) {
     }
     before := buffer
     update: Input_Box_Update
-    testing.expect(t, !input_box_replace_selection(
-        &state, {buffer[:], &length}, "X", &update))
+    testing.expect(t, !input_box_replace_selection(&state, {
+        bytes = buffer[:],
+        length = &length,
+    }, "X", &update))
     testing.expect(t, update.edit_rejected)
     testing.expect_value(t, buffer, before)
     testing.expect_value(t, length, len(source))
@@ -548,7 +591,12 @@ input_box_pointer_drag_selects_borrowed_text :: proc(t: ^testing.T) {
     }
     owner: viewmodel.Ui_Press_Owner_State
     params: Input_Box_Params = {
-        rect = {10, 10, 80, 24},
+        rect = {
+            x = 10,
+            y = 10,
+            width = 80,
+            height = 24,
+        },
         descriptor = {
             id = {
                 domain = .Library_Control,
@@ -562,7 +610,10 @@ input_box_pointer_drag_selects_borrowed_text :: proc(t: ^testing.T) {
         pointer_routed = true,
         column_advance = 10,
         frame = {
-            mouse_position = {24, 15},
+            mouse_position = {
+                x = 24,
+                y = 15,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         },
@@ -571,7 +622,10 @@ input_box_pointer_drag_selects_borrowed_text :: proc(t: ^testing.T) {
     testing.expect(t, owner.active && state.dragging)
     testing.expect_value(t, state.anchor_byte, 1)
     params.frame = {
-        mouse_position = {44, 15},
+        mouse_position = {
+            x = 44,
+            y = 15,
+        },
         mouse_released = {.Left},
     }
     _ = input_box_prepare(params, &owner)
@@ -585,7 +639,12 @@ input_box_scroll_tracks_caret_navigation :: proc(t: ^testing.T) {
     state: viewmodel.Ui_Input_Box_State
     owner: viewmodel.Ui_Press_Owner_State
     params: Input_Box_Params = {
-        rect = {0, 0, 28, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 28,
+            height = 24,
+        },
         descriptor = {
             id = {
                 domain = .Library_Control,
@@ -620,8 +679,18 @@ input_box_compact_padding_aligns_utf8_pointer_selection :: proc(t: ^testing.T) {
     }
     owner: viewmodel.Ui_Press_Owner_State
     params: Input_Box_Params = {
-        rect = {10, 20, 28, 24},
-        clip_rect = {0, 0, 80, 60},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 28,
+            height = 24,
+        },
+        clip_rect = {
+            x = 0,
+            y = 0,
+            width = 80,
+            height = 60,
+        },
         descriptor = {
             text = "a界z",
             mode = .Editable,
@@ -632,19 +701,29 @@ input_box_compact_padding_aligns_utf8_pointer_selection :: proc(t: ^testing.T) {
         padding = .Compact,
         column_advance = 10,
         frame = {
-            mouse_position = {23, 32},
+            mouse_position = {
+                x = 23,
+                y = 32,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         },
     }
     pressed := input_box_prepare(params, &owner)
     testing.expect_value(t, state.anchor_byte, len("a"))
-    testing.expect_value(t, pressed.inner,
-        geometry.Rectangle{12, 20, 24, 24})
+    testing.expect_value(t, pressed.inner, {
+        x = 12,
+        y = 20,
+        width = 24,
+        height = 24,
+    })
     testing.expect_value(t, pressed.caret.x, f32(22))
 
     params.frame = {
-        mouse_position = {33, 32},
+        mouse_position = {
+            x = 33,
+            y = 32,
+        },
         mouse_released = {.Left},
     }
     released := input_box_prepare(params, &owner)
@@ -662,7 +741,12 @@ input_box_compact_padding_reveals_caret_with_compact_inset :: proc(t: ^testing.T
     state: viewmodel.Ui_Input_Box_State
     owner: viewmodel.Ui_Press_Owner_State
     params: Input_Box_Params = {
-        rect = {0, 0, 28, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 28,
+            height = 24,
+        },
         descriptor = {
             text = "abcdef",
             mode = .Read_Only,
@@ -686,7 +770,12 @@ input_box_compact_padding_maps_double_click_run :: proc(t: ^testing.T) {
     }
     owner: viewmodel.Ui_Press_Owner_State
     params: Input_Box_Params = {
-        rect = {10, 20, 28, 24},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 28,
+            height = 24,
+        },
         descriptor = {
             text = "界+z",
             mode = .Editable,
@@ -697,7 +786,10 @@ input_box_compact_padding_maps_double_click_run :: proc(t: ^testing.T) {
         padding = .Compact,
         column_advance = 10,
         frame = {
-            mouse_position = {13, 32},
+            mouse_position = {
+                x = 13,
+                y = 32,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
             mouse_left_clicks = 2,
@@ -719,8 +811,18 @@ input_box_default_padding_preserves_existing_inset :: proc(t: ^testing.T) {
         content_revision = 1,
     }
     params: Input_Box_Params = {
-        rect = {10, 20, 80, 24},
-        clip_rect = {5, 6, 100, 90},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 80,
+            height = 24,
+        },
+        clip_rect = {
+            x = 5,
+            y = 6,
+            width = 100,
+            height = 90,
+        },
         descriptor = {
             text = "aéz",
             mode = .Read_Only,
@@ -731,8 +833,12 @@ input_box_default_padding_preserves_existing_inset :: proc(t: ^testing.T) {
     }
     prepared := input_box_draw_result(params, false)
     testing.expect_value(t, params.padding, Input_Box_Padding.Default)
-    testing.expect_value(t, prepared.inner,
-        geometry.Rectangle{14, 20, 72, 24})
+    testing.expect_value(t, prepared.inner, {
+        x = 14,
+        y = 20,
+        width = 72,
+        height = 24,
+    })
     testing.expect_value(t, prepared.text_x, f32(14))
     testing.expect_value(t, prepared.selection.x, f32(24))
     testing.expect_value(t, prepared.selection.width, f32(10))
@@ -748,8 +854,18 @@ input_box_descriptor_projects_utf8_selection_geometry :: proc(t: ^testing.T) {
     }
     owner: viewmodel.Ui_Press_Owner_State
     result := input_box_prepare({
-        rect = {10, 20, 80, 24},
-        clip_rect = {5, 6, 100, 90},
+        rect = {
+            x = 10,
+            y = 20,
+            width = 80,
+            height = 24,
+        },
+        clip_rect = {
+            x = 5,
+            y = 6,
+            width = 100,
+            height = 90,
+        },
         descriptor = {
             id = {
                 domain = .Library_Control,
@@ -768,8 +884,12 @@ input_box_descriptor_projects_utf8_selection_geometry :: proc(t: ^testing.T) {
     testing.expect_value(t, result.descriptor.anchor_byte, len("a"))
     testing.expect_value(t, result.text_geometry.cursor_column, 2)
     testing.expect_value(t, result.text_geometry.anchor_column, 1)
-    testing.expect_value(t, result.text_geometry.control.clip_bounds,
-        geometry.Rectangle{5, 6, 100, 90})
+    testing.expect_value(t, result.text_geometry.control.clip_bounds, {
+        x = 5,
+        y = 6,
+        width = 100,
+        height = 90,
+    })
     testing.expect_value(t, result.text_geometry.selection.width, f32(10))
 }
 
@@ -806,7 +926,12 @@ input_box_semantic_text_actions_preserve_utf8_boundaries :: proc(t: ^testing.T) 
     semantic^.command_count = 2
     owner: viewmodel.Ui_Press_Owner_State
     result := input_box_prepare({
-        rect = {0, 0, 100, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 24,
+        },
         descriptor = {
             id = id,
             text = string(buffer[:length]),
@@ -815,7 +940,10 @@ input_box_semantic_text_actions_preserve_utf8_boundaries :: proc(t: ^testing.T) 
         },
         state = &state,
         semantic_focus = semantic,
-        edit_target = {buffer[:], &length},
+        edit_target = {
+            bytes = buffer[:],
+            length = &length,
+        },
         column_advance = 10,
     }, &owner)
     testing.expect(t, result.changed)
@@ -851,7 +979,12 @@ input_box_semantic_full_text_action_replaces_all :: proc(t: ^testing.T) {
     semantic^.command_count = 1
     owner: viewmodel.Ui_Press_Owner_State
     result := input_box_prepare({
-        rect = {0, 0, 100, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 24,
+        },
         descriptor = {
             id = id,
             text = string(buffer[:length]),
@@ -860,7 +993,10 @@ input_box_semantic_full_text_action_replaces_all :: proc(t: ^testing.T) {
         },
         state = &state,
         semantic_focus = semantic,
-        edit_target = {buffer[:], &length},
+        edit_target = {
+            bytes = buffer[:],
+            length = &length,
+        },
         column_advance = 10,
     }, &owner)
     testing.expect(t, result.changed)
@@ -898,7 +1034,10 @@ input_box_descriptor_rejects_read_only_mutation :: proc(t: ^testing.T) {
         state = &state,
         focused = true,
         frame = input_box_test_frame(events[:]),
-        edit_target = {buffer[:], &length},
+        edit_target = {
+            bytes = buffer[:],
+            length = &length,
+        },
     }, &owner)
     testing.expect(t, !result.changed)
     testing.expect_value(t, string(buffer[:length]), "path")
@@ -909,8 +1048,18 @@ input_box_test_pointer_params :: proc(
     state: ^viewmodel.Ui_Input_Box_State,
     text: string, clicks: u8, x: f32) -> Input_Box_Params {
     return {
-        rect = {0, 0, 120, 24},
-        clip_rect = {0, 0, 120, 24},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 120,
+            height = 24,
+        },
+        clip_rect = {
+            x = 0,
+            y = 0,
+            width = 120,
+            height = 24,
+        },
         descriptor = {
             id = {
                 domain = .Library_Control,
@@ -924,7 +1073,10 @@ input_box_test_pointer_params :: proc(
         pointer_routed = true,
         column_advance = 10,
         frame = {
-            mouse_position = {x, 12},
+            mouse_position = {
+                x = x,
+                y = 12,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
             mouse_left_clicks = clicks,
@@ -936,17 +1088,72 @@ input_box_test_pointer_params :: proc(
 @(test)
 input_box_double_click_selects_utf8_runs :: proc(t: ^testing.T) {
     cases := [?]struct {text: string, offset, first, last: int}{
-        {"foo_bar42 next", 4, 0, 9},
-        {"42+17", 1, 0, 2},
-        {"αβ_界9!", len("α"), 0, len("αβ_界9")},
-        {"foo...bar", 4, 3, 6},
-        {"a \t b", 2, 1, 4},
-        {"a\u00a0\u2003b", 1, 1, len("a\u00a0\u2003")},
-        {"one two", 3, 3, 4},
-        {"one two", 4, 4, 7},
-        {"one two", 99, 4, 7},
-        {"one two", -1, 0, 3},
-        {"", 0, 0, 0},
+        {
+            text = "foo_bar42 next",
+            offset = 4,
+            first = 0,
+            last = 9,
+        },
+        {
+            text = "42+17",
+            offset = 1,
+            first = 0,
+            last = 2,
+        },
+        {
+            text = "αβ_界9!",
+            offset = len("α"),
+            first = 0,
+            last = len("αβ_界9"),
+        },
+        {
+            text = "foo...bar",
+            offset = 4,
+            first = 3,
+            last = 6,
+        },
+        {
+            text = "a \t b",
+            offset = 2,
+            first = 1,
+            last = 4,
+        },
+        {
+            text = "a\u00a0\u2003b",
+            offset = 1,
+            first = 1,
+            last = len("a\u00a0\u2003"),
+        },
+        {
+            text = "one two",
+            offset = 3,
+            first = 3,
+            last = 4,
+        },
+        {
+            text = "one two",
+            offset = 4,
+            first = 4,
+            last = 7,
+        },
+        {
+            text = "one two",
+            offset = 99,
+            first = 4,
+            last = 7,
+        },
+        {
+            text = "one two",
+            offset = -1,
+            first = 0,
+            last = 3,
+        },
+        {
+            text = "",
+            offset = 0,
+            first = 0,
+            last = 0,
+        },
     }
     for item in cases {
         state: viewmodel.Ui_Input_Box_State
@@ -960,8 +1167,36 @@ input_box_double_click_selects_utf8_runs :: proc(t: ^testing.T) {
 @(test)
 input_box_double_click_hits_character_cells :: proc(t: ^testing.T) {
     cases := [?]struct {x: f32, first, last: int}{
-        {3, 0, 3}, {33, 0, 3}, {34, 3, 4},
-        {43, 3, 4}, {44, 4, 7}, {114, 4, 7},
+        {
+            x = 3,
+            first = 0,
+            last = 3,
+        },
+        {
+            x = 33,
+            first = 0,
+            last = 3,
+        },
+        {
+            x = 34,
+            first = 3,
+            last = 4,
+        },
+        {
+            x = 43,
+            first = 3,
+            last = 4,
+        },
+        {
+            x = 44,
+            first = 4,
+            last = 7,
+        },
+        {
+            x = 114,
+            first = 4,
+            last = 7,
+        },
     }
     for item in cases {
         state: viewmodel.Ui_Input_Box_State = {
@@ -1008,14 +1243,20 @@ input_box_multi_click_preserves_selection_until_release :: proc(t: ^testing.T) {
         testing.expect_value(t, state.cursor_byte, 7)
         testing.expect(t, state.dragging && state.fixed_selection && owner.active)
         params.frame = {
-            mouse_position = {14, 12},
+            mouse_position = {
+                x = 14,
+                y = 12,
+            },
             mouse_down = {.Left},
         }
         _ = input_box_prepare(params, &owner)
         testing.expect_value(t, state.anchor_byte, first)
         testing.expect_value(t, state.cursor_byte, 7)
         params.frame = {
-            mouse_position = {-10, 12},
+            mouse_position = {
+                x = -10,
+                y = 12,
+            },
             mouse_released = {.Left},
             window_focus_changed = true,
             window_focused = false,
@@ -1067,7 +1308,10 @@ input_box_single_click_metadata_preserves_dragging :: proc(t: ^testing.T) {
         testing.expect_value(t, state.cursor_byte, 3)
         testing.expect(t, !state.fixed_selection)
         params.frame = {
-            mouse_position = {64, 12},
+            mouse_position = {
+                x = 64,
+                y = 12,
+            },
             mouse_released = {.Left},
         }
         _ = input_box_prepare(params, &owner)
@@ -1149,8 +1393,10 @@ input_box_multi_click_selection_supports_edits :: proc(t: ^testing.T) {
             }
             expected = "界 end"
         }
-        update := input_box_apply_edit_keyboard(&state, {buffer[:], &length},
-            input_box_test_frame(events[:]))
+        update := input_box_apply_edit_keyboard(&state, {
+            bytes = buffer[:],
+            length = &length,
+        }, input_box_test_frame(events[:]))
         testing.expect(t, update.changed)
         testing.expect_value(t, string(buffer[:length]), expected)
         testing.expect_value(t, state.anchor_byte, state.cursor_byte)
@@ -1238,10 +1484,12 @@ input_box_triple_click_supports_cut_paste :: proc(t: ^testing.T) {
             modifiers = {.Control},
         },
     }
-    update := input_box_apply_edit_keyboard(&state, {buffer[:], &length},
-        input_box_test_frame(events[:]), {
-            clipboard_text = "replacement",
-        })
+    update := input_box_apply_edit_keyboard(&state, {
+        bytes = buffer[:],
+        length = &length,
+    }, input_box_test_frame(events[:]), {
+        clipboard_text = "replacement",
+    })
     testing.expect(t, update.changed && update.copy_requested)
     testing.expect_value(t, string(update.copied_bytes[:update.copied_length]), "αβ end")
     testing.expect_value(t, string(buffer[:length]), "replacement")

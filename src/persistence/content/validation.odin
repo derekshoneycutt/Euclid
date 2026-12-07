@@ -211,7 +211,11 @@ content_admission_template_matches_signature :: proc(
 content_admission_template_placeholder :: proc(
     template: string, opening: int) -> Content_Template_Placeholder {
     placeholder := contentdata.content_message_placeholder(template, opening)
-    return {placeholder.name, placeholder.next, placeholder.closed}
+    return {
+        name = placeholder.name,
+        next = placeholder.next,
+        closed = placeholder.closed,
+    }
 }
 
 // Return the signature position matching one exact placeholder name.

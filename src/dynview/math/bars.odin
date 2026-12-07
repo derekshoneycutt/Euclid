@@ -42,11 +42,17 @@ math_bar_constants :: #force_inline proc(
     kind: Math_Bar_Kind) -> Math_Bar_Constants {
 
     if kind == .Overbar {
-        return {.Overbar_Vertical_Gap, .Overbar_Rule_Thickness,
-            .Overbar_Extra_Ascender}
+        return {
+            gap = .Overbar_Vertical_Gap,
+            thickness = .Overbar_Rule_Thickness,
+            extra = .Overbar_Extra_Ascender,
+        }
     }
-    return {.Underbar_Vertical_Gap, .Underbar_Rule_Thickness,
-        .Underbar_Extra_Descender}
+    return {
+        gap = .Underbar_Vertical_Gap,
+        thickness = .Underbar_Rule_Thickness,
+        extra = .Underbar_Extra_Descender,
+    }
 }
 
 //   Resolve MATH-driven overbar or underbar placement around measured child ink.

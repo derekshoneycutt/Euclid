@@ -18,7 +18,12 @@ dynview_selection_repaint_preserves_fragments :: proc(t: ^testing.T) {
     commands: [2]native.Draw_Command
     encoder: native.Draw_Encoder
     view: Dynview_Selection_View = {
-        panel = {10, 20, 40, 60},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 40,
+            height = 60,
+        },
         text_padding = 5,
         row_height = 20,
         wrap_advance = 10,
@@ -32,23 +37,48 @@ dynview_selection_repaint_preserves_fragments :: proc(t: ^testing.T) {
     }
     directions: [2]bool = {false, true}
     for reversed in directions {
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {100, 100}, {100, 100}))
+        testing.expect(t, native.draw_encoder_begin(&encoder, {
+            vertices = vertices[:],
+            indices = indices[:],
+            batches = batches[:],
+            commands = commands[:],
+            custom = nil,
+        }, {100, 100}, {100, 100}))
         anchor, head := 1, 5
         if reversed {
             anchor, head = head, anchor
         }
         draw_presentation_selection(&draw, {
             encoder = &encoder,
-            selection = {.Wrapped_Text, 0, {anchor}, {head}, true, false},
+            selection = {
+                mode = .Wrapped_Text,
+                revision = 0,
+                anchor = {
+                    unit_index = anchor,
+                },
+                head = {
+                    unit_index = head,
+                },
+                active = true,
+                dragging = false,
+            },
             view = view,
         })
         testing.expect_value(t, encoder.vertex_count, 8)
         testing.expect_value(t, encoder.scissor_count, 1)
         testing.expect_value(t, encoder.batch_count, 2)
-        testing.expect_value(t, batches[0].scissor, native.Draw_Scissor{25, 25, 20, 20})
-        testing.expect_value(t, batches[1].scissor, native.Draw_Scissor{15, 45, 20, 20})
+        testing.expect_value(t, batches[0].scissor, {
+            x = 25,
+            y = 25,
+            width = 20,
+            height = 20,
+        })
+        testing.expect_value(t, batches[1].scissor, {
+            x = 15,
+            y = 45,
+            width = 20,
+            height = 20,
+        })
         for vertex in vertices {
             testing.expect_value(t,
                 vertex.color, theme.UI_TEXT_SELECTION_BACKGROUND_COLOR)
@@ -64,10 +94,19 @@ dynview_selection_repaint_culls_hidden_fragments :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
-    panel: geometry.Rectangle = {10, 20, 40, 60}
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 40,
+        height = 60,
+    }
     _ = native.draw_encoder_push_scissor(&encoder, panel)
     draw: Presentation_Selection_Draw = {
         params = {
@@ -75,12 +114,27 @@ dynview_selection_repaint_culls_hidden_fragments :: proc(t: ^testing.T) {
             panel = panel,
         },
     }
-    draw_presentation_selection_fragment(&draw, {10, 100, 20, 20})
+    draw_presentation_selection_fragment(&draw, {
+        x = 10,
+        y = 100,
+        width = 20,
+        height = 20,
+    })
     testing.expect_value(t, encoder.vertex_count, 0)
-    draw_presentation_selection_fragment(&draw, {0, 10, 20, 20})
+    draw_presentation_selection_fragment(&draw, {
+        x = 0,
+        y = 10,
+        width = 20,
+        height = 20,
+    })
     testing.expect_value(t, encoder.vertex_count, 4)
     testing.expect_value(t, encoder.scissor_count, 2)
-    testing.expect_value(t, batches[0].scissor, native.Draw_Scissor{10, 20, 10, 10})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 10,
+        y = 20,
+        width = 10,
+        height = 10,
+    })
     testing.expect_value(t, encoder.statistics.command_overflows, u32(0))
 }
 
@@ -92,14 +146,22 @@ dynview_selection_draws_fill_only :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     dynview_draw_selection_rect({
         encoder = &encoder,
         color = theme.UI_PRESENTATION_SELECTION_COLOR,
-    },
-        {10, 20, 40, 24})
+    }, {
+        x = 10,
+        y = 20,
+        width = 40,
+        height = 24,
+    })
     testing.expect_value(t, encoder.vertex_count, 4)
     testing.expect_value(t, encoder.index_count, 6)
     testing.expect_value(t, encoder.statistics.command_overflows, u32(0))
@@ -151,12 +213,11 @@ dynview_selection_test_composes_document_units :: proc(t: ^testing.T) {
         },
     }
 
-    selected := dynview_document_selection_text(text, targets,
-        {
-            unit_index = 1,
-        }, {
-            unit_index = 4,
-        })
+    selected := dynview_document_selection_text(text, targets, {
+        unit_index = 1,
+    }, {
+        unit_index = 4,
+    })
 
     testing.expect_value(t, selected, " + \\frac{a}{b} = c")
 }
@@ -176,18 +237,16 @@ dynview_selection_test_rejects_invalid_document_ranges :: proc(t: ^testing.T) {
         },
     }
 
-    testing.expect_value(t, dynview_document_selection_text(
-        text, targets, {
-            unit_index = 1,
-        }, {
-            unit_index = 1,
-        }), "")
-    testing.expect_value(t, dynview_document_selection_text(
-        text, targets, {
-            unit_index = 0,
-        }, {
-            unit_index = 2,
-        }), "")
+    testing.expect_value(t, dynview_document_selection_text(text, targets, {
+        unit_index = 1,
+    }, {
+        unit_index = 1,
+    }), "")
+    testing.expect_value(t, dynview_document_selection_text(text, targets, {
+        unit_index = 0,
+    }, {
+        unit_index = 2,
+    }), "")
 }
 
 // Verify authored separators copy while soft visual line changes remain invisible.
@@ -215,20 +274,18 @@ dynview_selection_test_composes_only_authored_separators :: proc(t: ^testing.T) 
         },
     }
 
-    selected := dynview_document_selection_text(text, targets,
-        {
-            unit_index = 0,
-        }, {
-            unit_index = 4,
-        })
+    selected := dynview_document_selection_text(text, targets, {
+        unit_index = 0,
+    }, {
+        unit_index = 4,
+    })
 
     testing.expect_value(t, selected, "ab\nc\n\nd")
-    testing.expect_value(t, dynview_document_selection_text(
-        text, targets, {
-            unit_index = 2,
-        }, {
-            unit_index = 4,
-        }), "c\n\nd")
+    testing.expect_value(t, dynview_document_selection_text(text, targets, {
+        unit_index = 2,
+    }, {
+        unit_index = 4,
+    }), "c\n\nd")
 }
 
 // Copy a soft-wrap space only when the selection crosses its boundary.
@@ -247,10 +304,26 @@ dynview_selection_test_copies_soft_wrap_space :: proc(t: ^testing.T) {
             separator_before = .Space,
         },
     }
-    forward := dynview_document_selection_text(text, targets, {0}, {2})
-    reverse := dynview_document_selection_text(text, targets, {2}, {0})
-    suffix := dynview_document_selection_text(text, targets, {1}, {2})
-    prefix := dynview_document_selection_text(text, targets, {0}, {1})
+    forward := dynview_document_selection_text(text, targets, {
+        unit_index = 0,
+    }, {
+        unit_index = 2,
+    })
+    reverse := dynview_document_selection_text(text, targets, {
+        unit_index = 2,
+    }, {
+        unit_index = 0,
+    })
+    suffix := dynview_document_selection_text(text, targets, {
+        unit_index = 1,
+    }, {
+        unit_index = 2,
+    })
+    prefix := dynview_document_selection_text(text, targets, {
+        unit_index = 0,
+    }, {
+        unit_index = 1,
+    })
     testing.expect_value(t, forward, "alpha beta")
     testing.expect_value(t, reverse, "alpha beta")
     testing.expect_value(t, suffix, "beta")
@@ -283,10 +356,16 @@ dynview_selection_test_copies_mixed_line_boundaries :: proc(t: ^testing.T) {
             separator_before = .Line,
         },
     }
-    testing.expect_value(t, dynview_document_selection_text(
-        text, targets, {0}, {4}), "a b c\nd")
-    testing.expect_value(t, dynview_document_selection_text(
-        text, targets, {3}, {1}), "b c")
+    testing.expect_value(t, dynview_document_selection_text(text, targets, {
+        unit_index = 0,
+    }, {
+        unit_index = 4,
+    }), "a b c\nd")
+    testing.expect_value(t, dynview_document_selection_text(text, targets, {
+        unit_index = 3,
+    }, {
+        unit_index = 1,
+    }), "b c")
 }
 
 // Pointer boundaries split the real width of one selectable space.
@@ -313,7 +392,12 @@ dynview_selection_test_hits_space_midpoint :: proc(t: ^testing.T) {
         },
     }
     view: Dynview_Selection_View = {
-        panel = {0, 0, 100, 40},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 40,
+        },
     }
     before := dynview_document_hit_boundary(targets, view, {12, 10})
     after := dynview_document_hit_boundary(targets, view, {18, 10})
@@ -335,8 +419,12 @@ dynview_selection_test_reflow_invalidates_indices :: proc(t: ^testing.T) {
     selection: dynviewmodel.Dynview_Selection_State = {
         mode = .Semantic_Document,
         revision = 7,
-        anchor = {0},
-        head = {2},
+        anchor = {
+            unit_index = 0,
+        },
+        head = {
+            unit_index = 2,
+        },
         active = true,
     }
 
@@ -379,12 +467,11 @@ dynview_selection_test_composes_list_items :: proc(t: ^testing.T) {
         },
     }
 
-    selected := dynview_document_selection_text(text, targets,
-        {
-            unit_index = 4,
-        }, {
-            unit_index = 0,
-        })
+    selected := dynview_document_selection_text(text, targets, {
+        unit_index = 4,
+    }, {
+        unit_index = 0,
+    })
 
     testing.expect_value(t, selected, "1. alph\n2. bet")
 }
@@ -414,8 +501,7 @@ dynview_selection_test_wrapped_copy_preserves_newlines :: proc(t: ^testing.T) {
         },
     }
 
-    testing.expect_value(t,
-        dynview_selection_text(nil, selection, "a\nbc"), "\nbc")
+    testing.expect_value(t, dynview_selection_text(nil, selection, "a\nbc"), "\nbc")
 }
 
 // Verify semantic selection reads the immutable published document bytes.
@@ -444,8 +530,7 @@ dynview_selection_test_uses_published_document_text :: proc(t: ^testing.T) {
         },
     }
 
-    testing.expect_value(t,
-        dynview_selection_text(runtime, selection, ""), "right")
+    testing.expect_value(t, dynview_selection_text(runtime, selection, ""), "right")
 }
 
 // Verify selection copy exposes only the visible label, never its hidden destination.
@@ -480,8 +565,7 @@ dynview_selection_copy_omits_exercise_link_target :: proc(t: ^testing.T) {
         },
     }
 
-    testing.expect_value(t,
-        dynview_selection_text(runtime, selection, ""), "Open")
+    testing.expect_value(t, dynview_selection_text(runtime, selection, ""), "Open")
 }
 
 // Verify semantic hit testing chooses the nearest half-open target boundary.
@@ -512,11 +596,11 @@ dynview_selection_test_hits_semantic_boundaries :: proc(t: ^testing.T) {
     }
 
     testing.expect_value(t, dynview_document_hit_boundary(
-        targets, view, geometry.Vector2{106, 56}).unit_index, 0)
+        targets, view, {106, 56}).unit_index, 0)
     testing.expect_value(t, dynview_document_hit_boundary(
-        targets, view, geometry.Vector2{112, 56}).unit_index, 1)
+        targets, view, {112, 56}).unit_index, 1)
     testing.expect_value(t, dynview_document_hit_boundary(
-        targets, view, geometry.Vector2{129, 56}).unit_index, 2)
+        targets, view, {129, 56}).unit_index, 2)
 }
 
 // Verify content revision and mode changes retire stale logical boundaries.
@@ -534,7 +618,11 @@ dynview_selection_test_reconciles_content_identity :: proc(t: ^testing.T) {
         active = true,
     }
 
-    dynview_selection_reconcile(&selection, {.Semantic_Document, 5, 4})
+    dynview_selection_reconcile(&selection, {
+        mode = .Semantic_Document,
+        revision = 5,
+        unit_count = 4,
+    })
 
     testing.expect(t, !selection.active)
     testing.expect_value(t, selection.mode,
@@ -557,10 +645,13 @@ dynview_selection_test_keyboard_selects_all :: proc(t: ^testing.T) {
         revision = 2,
     }
 
-    dynview_selection_update_keyboard(nil, &selection,
-        {.Wrapped_Text, 2, 4}, "test", {
-            events = events[:],
-        })
+    dynview_selection_update_keyboard(nil, &selection, {
+        mode = .Wrapped_Text,
+        revision = 2,
+        unit_count = 4,
+    }, "test", {
+        events = events[:],
+    })
 
     testing.expect(t, selection.active)
     testing.expect_value(t, selection.anchor.unit_index, 0)
@@ -588,10 +679,13 @@ dynview_selection_test_keyboard_moves_and_extends :: proc(t: ^testing.T) {
             modifiers = {.Shift},
         },
     }
-    dynview_selection_update_keyboard(nil, &selection,
-        {.Wrapped_Text, 2, 4}, "test", {
-            events = events[:],
-        })
+    dynview_selection_update_keyboard(nil, &selection, {
+        mode = .Wrapped_Text,
+        revision = 2,
+        unit_count = 4,
+    }, "test", {
+        events = events[:],
+    })
     testing.expect(t, selection.active)
     testing.expect_value(t, selection.anchor.unit_index, 1)
     testing.expect_value(t, selection.head.unit_index, 2)
@@ -600,10 +694,13 @@ dynview_selection_test_keyboard_moves_and_extends :: proc(t: ^testing.T) {
         kind = .Press,
         key = .Right,
     }
-    dynview_selection_update_keyboard(nil, &selection,
-        {.Wrapped_Text, 2, 4}, "test", {
-            events = events[:],
-        })
+    dynview_selection_update_keyboard(nil, &selection, {
+        mode = .Wrapped_Text,
+        revision = 2,
+        unit_count = 4,
+    }, "test", {
+        events = events[:],
+    })
     testing.expect(t, !selection.active)
     testing.expect_value(t, selection.head.unit_index, 2)
     testing.expect_value(t, selection.anchor.unit_index, 2)
@@ -628,20 +725,26 @@ dynview_selection_test_keyboard_home_end_are_bounded :: proc(t: ^testing.T) {
             key = .End,
         },
     }
-    dynview_selection_update_keyboard(nil, &selection,
-        {.Semantic_Document, 3, 5}, "", {
-            events = events[:],
-        })
+    dynview_selection_update_keyboard(nil, &selection, {
+        mode = .Semantic_Document,
+        revision = 3,
+        unit_count = 5,
+    }, "", {
+        events = events[:],
+    })
     testing.expect_value(t, selection.head.unit_index, 5)
     events[0] = {
         kind = .Press,
         key = .Home,
         modifiers = {.Shift},
     }
-    dynview_selection_update_keyboard(nil, &selection,
-        {.Semantic_Document, 3, 5}, "", {
-            events = events[:],
-        })
+    dynview_selection_update_keyboard(nil, &selection, {
+        mode = .Semantic_Document,
+        revision = 3,
+        unit_count = 5,
+    }, "", {
+        events = events[:],
+    })
     testing.expect(t, selection.active)
     testing.expect_value(t, selection.anchor.unit_index, 5)
     testing.expect_value(t, selection.head.unit_index, 0)
@@ -656,7 +759,12 @@ dynview_selection_test_drag_finalizes_wrapped_range :: proc(t: ^testing.T) {
     }
     owner: viewmodel.Ui_Press_Owner_State
     view: Dynview_Selection_View = {
-        panel = {0, 0, 100, 30},
+        panel = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 30,
+        },
         row_height = 20,
         wrap_advance = 8,
         fallback_text = "test",
@@ -664,10 +772,17 @@ dynview_selection_test_drag_finalizes_wrapped_range :: proc(t: ^testing.T) {
     dynview_selection_update_mouse({
         selection = &selection,
         press_owner = &owner,
-        content = {.Wrapped_Text, 1, 4},
+        content = {
+            mode = .Wrapped_Text,
+            revision = 1,
+            unit_count = 4,
+        },
         view = view,
         frame = {
-            mouse_position = {1, 5},
+            mouse_position = {
+                x = 1,
+                y = 5,
+            },
             mouse_pressed = {.Left},
             mouse_down = {.Left},
         },
@@ -675,10 +790,17 @@ dynview_selection_test_drag_finalizes_wrapped_range :: proc(t: ^testing.T) {
     dynview_selection_update_mouse({
         selection = &selection,
         press_owner = &owner,
-        content = {.Wrapped_Text, 1, 4},
+        content = {
+            mode = .Wrapped_Text,
+            revision = 1,
+            unit_count = 4,
+        },
         view = view,
         frame = {
-            mouse_position = {25, 5},
+            mouse_position = {
+                x = 25,
+                y = 5,
+            },
             mouse_released = {.Left},
         },
     })
@@ -696,9 +818,13 @@ dynview_selection_test_draws_merged_document_line :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {200, 100}, {200, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {200, 100}, {200, 100}))
     runtime := new(dynviewmodel.Dynview_System, context.allocator)
     defer free(runtime, context.allocator)
     runtime^.compile_cache.document_layout_lines =
@@ -729,9 +855,25 @@ dynview_selection_test_draws_merged_document_line :: proc(t: ^testing.T) {
     dynview_draw_selection({
         encoder = &encoder,
         runtime = runtime,
-        selection = {.Semantic_Document, 0, {0}, {2}, true, false},
+        selection = {
+            mode = .Semantic_Document,
+            revision = 0,
+            anchor = {
+                unit_index = 0,
+            },
+            head = {
+                unit_index = 2,
+            },
+            active = true,
+            dragging = false,
+        },
         view = {
-            panel = {100, 40, 80, 50},
+            panel = {
+                x = 100,
+                y = 40,
+                width = 80,
+                height = 50,
+            },
             text_padding = 5,
             scroll_y = 3,
         },
@@ -739,8 +881,8 @@ dynview_selection_test_draws_merged_document_line :: proc(t: ^testing.T) {
     })
 
     testing.expect_value(t, encoder.vertex_count, 4)
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{115, 44})
-    testing.expect_value(t, vertices[2].position, geometry.Vector2{139, 62})
+    testing.expect_value(t, vertices[0].position, {115, 44})
+    testing.expect_value(t, vertices[2].position, {139, 62})
 }
 
 // Verify multi-line semantic selection extends only continuation edges.
@@ -751,9 +893,13 @@ dynview_selection_test_draws_document_continuation_bands :: proc(t: ^testing.T) 
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {200, 100}, {200, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {200, 100}, {200, 100}))
     runtime := new(dynviewmodel.Dynview_System, context.allocator)
     defer free(runtime, context.allocator)
     runtime^.compile_cache.document_layout_lines =
@@ -792,21 +938,37 @@ dynview_selection_test_draws_document_continuation_bands :: proc(t: ^testing.T) 
     dynview_draw_selection({
         encoder = &encoder,
         runtime = runtime,
-        selection = {.Semantic_Document, 0, {0}, {3}, true, false},
+        selection = {
+            mode = .Semantic_Document,
+            revision = 0,
+            anchor = {
+                unit_index = 0,
+            },
+            head = {
+                unit_index = 3,
+            },
+            active = true,
+            dragging = false,
+        },
         view = {
-            panel = {10, 20, 100, 60},
+            panel = {
+                x = 10,
+                y = 20,
+                width = 100,
+                height = 60,
+            },
             text_padding = 5,
         },
         color = color.WHITE,
     })
 
     testing.expect_value(t, encoder.vertex_count, 12)
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{35, 25})
-    testing.expect_value(t, vertices[2].position, geometry.Vector2{105, 35})
-    testing.expect_value(t, vertices[4].position, geometry.Vector2{15, 39})
-    testing.expect_value(t, vertices[6].position, geometry.Vector2{105, 49})
-    testing.expect_value(t, vertices[8].position, geometry.Vector2{15, 53})
-    testing.expect_value(t, vertices[10].position, geometry.Vector2{36, 63})
+    testing.expect_value(t, vertices[0].position, {35, 25})
+    testing.expect_value(t, vertices[2].position, {105, 35})
+    testing.expect_value(t, vertices[4].position, {15, 39})
+    testing.expect_value(t, vertices[6].position, {105, 49})
+    testing.expect_value(t, vertices[8].position, {15, 53})
+    testing.expect_value(t, vertices[10].position, {36, 63})
 }
 
 // Verify wrapped selection uses full rows with partial outer fragments.
@@ -817,15 +979,35 @@ dynview_selection_test_draws_wrapped_row_bands :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
     dynview_draw_selection({
         encoder = &encoder,
-        selection = {.Wrapped_Text, 0, {1}, {5}, true, false},
+        selection = {
+            mode = .Wrapped_Text,
+            revision = 0,
+            anchor = {
+                unit_index = 1,
+            },
+            head = {
+                unit_index = 5,
+            },
+            active = true,
+            dragging = false,
+        },
         view = {
-            panel = {10, 20, 40, 60},
+            panel = {
+                x = 10,
+                y = 20,
+                width = 40,
+                height = 60,
+            },
             text_padding = 5,
             row_height = 20,
             wrap_advance = 10,
@@ -835,8 +1017,8 @@ dynview_selection_test_draws_wrapped_row_bands :: proc(t: ^testing.T) {
     })
 
     testing.expect_value(t, encoder.vertex_count, 8)
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{25, 25})
-    testing.expect_value(t, vertices[2].position, geometry.Vector2{45, 45})
-    testing.expect_value(t, vertices[4].position, geometry.Vector2{15, 45})
-    testing.expect_value(t, vertices[6].position, geometry.Vector2{35, 65})
+    testing.expect_value(t, vertices[0].position, {25, 25})
+    testing.expect_value(t, vertices[2].position, {45, 45})
+    testing.expect_value(t, vertices[4].position, {15, 45})
+    testing.expect_value(t, vertices[6].position, {35, 65})
 }

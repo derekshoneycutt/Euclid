@@ -1,13 +1,17 @@
 package ui_dust
 
 import geometry "../../core/geometry"
-import color "../../core/color"
 import testing "core:testing"
 
 // Verify material blends retain ordinary and both monochrome variants across interruption.
 @(test)
 ui_dust_reclaim_preserves_ink_variants_after_release :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_emit(system, {20, 40}, {20, 40, 60, 128}, 255, 1))
     ui_dust_begin_arrival(system, 2, .Falling_Ink)
@@ -19,14 +23,17 @@ ui_dust_reclaim_preserves_ink_variants_after_release :: proc(t: ^testing.T) {
     ui_dust_form_targets(system)
     testing.expect_value(t, system^.formation_reclaimed, 1)
     system^.incoming_elapsed = system^.particles.duration[0] / 2
-    reference: Ui_Dust_Slot_Ref = {0, system^.order[0].generation}
+    reference: Ui_Dust_Slot_Ref = {
+        index = 0,
+        generation = system^.order[0].generation,
+    }
     appearance, valid := ui_dust_evaluate(system, reference)
     testing.expect(t, valid)
-    testing.expect_value(t, appearance.tint, color.Color_RGBA8{45, 85, 120, 128})
+    testing.expect_value(t, appearance.tint, {45, 85, 120, 128})
     testing.expect_value(t,
-        appearance.ink_style.monochrome, color.Color_RGBA8{102, 112, 122, 128})
+        appearance.ink_style.monochrome, {102, 112, 122, 128})
     testing.expect_value(t,
-        appearance.ink_style.increased, color.Color_RGBA8{116, 126, 136, 128})
+        appearance.ink_style.increased, {116, 126, 136, 128})
     ui_dust_begin_departure(system, 3)
     released, released_valid := ui_dust_evaluate(system, reference)
     testing.expect(t, released_valid)
@@ -40,7 +47,7 @@ ui_dust_reclaim_preserves_ink_variants_after_release :: proc(t: ^testing.T) {
     restored, restored_valid := ui_dust_evaluate(system, reference)
     testing.expect(t, restored_valid)
     testing.expect_value(t,
-        restored.ink_style.monochrome, color.Color_RGBA8{80, 90, 100, 128})
+        restored.ink_style.monochrome, {80, 90, 100, 128})
 }
 
 // Count one material phase without relying on physical slot density.
@@ -68,7 +75,12 @@ ui_dust_test_reclaim_targets :: proc(system: ^Ui_Dust_System, count: int) {
 @(test)
 ui_dust_reclaim_population_rules :: proc(t: ^testing.T) {
     for targets in ([4]int{0, 3, 8, 12}) {
-        system := ui_dust_test_system({0, 0, 200, 200})
+        system := ui_dust_test_system({
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        })
         for index in 0..<8 {
             testing.expect(t, ui_dust_emit(system,
                 {f32(index) + 10, 40}, {20, 40, 60, 255}, 255, 1))
@@ -90,7 +102,12 @@ ui_dust_reclaim_population_rules :: proc(t: ^testing.T) {
 // Verify floor, invisible, and clipped dust never supplies targets; Independent opts out.
 @(test)
 ui_dust_reclaim_excludes_ineligible_material :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     floor := ui_dust_slot_emit(system, {
         phase = .Resting_Departure,
@@ -108,7 +125,12 @@ ui_dust_reclaim_excludes_ineligible_material :: proc(t: ^testing.T) {
     ui_dust_settle(system)
     ui_dust_validate_context(system, {
         visible = true,
-        viewport = {0, 0, 200, 200},
+        viewport = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
     })
     system^.transition = .Independent
     testing.expect(t, ui_dust_emit(system, {40, 40}, {20, 40, 60, 255}, 255, 1))
@@ -121,7 +143,12 @@ ui_dust_reclaim_excludes_ineligible_material :: proc(t: ^testing.T) {
 @(test)
 ui_dust_reclaim_comparison_styles_clear_replacements :: proc(t: ^testing.T) {
     for style in ([4]Ui_Dust_Arrival_Style{.Immediate, .Fade, .Draw_In, .Falling_Ink}) {
-        system := ui_dust_test_system({0, 0, 200, 200})
+        system := ui_dust_test_system({
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        })
         testing.expect(t, ui_dust_test_formation(system, 1, {80, 100}))
         ui_dust_advance(system, 0.12)
         ui_dust_begin_departure(system, 2, style)
@@ -129,7 +156,12 @@ ui_dust_reclaim_comparison_styles_clear_replacements :: proc(t: ^testing.T) {
         ui_dust_settle(system)
         ui_dust_validate_context(system, {
             visible = true,
-            viewport = {0, 0, 200, 200},
+            viewport = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 200,
+            },
         })
         testing.expect(t, ui_dust_emit(system, {40, 40}, {20, 40, 60, 255}, 255, 1))
         ui_dust_begin_arrival(system, 2, style)
@@ -143,7 +175,12 @@ ui_dust_reclaim_comparison_styles_clear_replacements :: proc(t: ^testing.T) {
 // Verify local matching is deterministic, has stable ties, and spans target rows.
 @(test)
 ui_dust_reclaim_locality_and_distributed_visitation :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     for position in ([3]geometry.Vector2{{10, 10}, {10, 10}, {180, 180}}) {
         testing.expect(t, ui_dust_emit(system, position, {20, 40, 60, 255}, 255, 1))
@@ -163,11 +200,19 @@ ui_dust_reclaim_locality_and_distributed_visitation :: proc(t: ^testing.T) {
 // Verify same-slot takeover keeps visible appearance, derivative, generation and age.
 @(test)
 ui_dust_reclaim_continuous_takeover_and_endpoint :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 400, 1200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 1200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_emit(system, {60, 30}, {200, 80, 40, 255}, 192, 0.7))
     ui_dust_advance(system, 0.1)
-    reference: Ui_Dust_Slot_Ref = {0, system^.order[0].generation}
+    reference: Ui_Dust_Slot_Ref = {
+        index = 0,
+        generation = system^.order[0].generation,
+    }
     before, _ := ui_dust_evaluate(system, reference)
     age := system^.particles.age[0]
     order := system^.order[0]
@@ -182,8 +227,8 @@ ui_dust_reclaim_continuous_takeover_and_endpoint :: proc(t: ^testing.T) {
     testing.expect_value(t, system^.live_count, 1)
     system^.incoming_elapsed = system^.particles.duration[0]
     landed, _ := ui_dust_evaluate(system, reference)
-    testing.expect_value(t, landed.position, geometry.Vector2{80, 100})
-    testing.expect_value(t, landed.velocity, geometry.Vector2{})
+    testing.expect_value(t, landed.position, {80, 100})
+    testing.expect_value(t, landed.velocity, {})
     testing.expect_value(t, landed.tint.b, u8(200))
     system^.incoming_elapsed = 0
     ui_dust_advance(system, 0.30)
@@ -195,10 +240,18 @@ ui_dust_reclaim_continuous_takeover_and_endpoint :: proc(t: ^testing.T) {
 @(test)
 ui_dust_reclaim_interruption_preserves_visible_history :: proc(t: ^testing.T) {
     for elapsed in ([4]f32{0, 0.06, 0.18, 0.27}) {
-        system := ui_dust_test_system({0, 0, 400, 1200})
+        system := ui_dust_test_system({
+            x = 0,
+            y = 0,
+            width = 400,
+            height = 1200,
+        })
         testing.expect(t, ui_dust_test_formation(system, 1, {80, 100}))
         ui_dust_advance(system, elapsed)
-        reference: Ui_Dust_Slot_Ref = {0, system^.order[0].generation}
+        reference: Ui_Dust_Slot_Ref = {
+            index = 0,
+            generation = system^.order[0].generation,
+        }
         before, _ := ui_dust_evaluate(system, reference)
         age := system^.particles.age[0]
         ui_dust_begin_departure(system, 2)
@@ -225,7 +278,12 @@ ui_dust_reclaim_interruption_preserves_visible_history :: proc(t: ^testing.T) {
 // Verify repeated mid-flight claims preserve order while old surplus and floor fade age.
 @(test)
 ui_dust_reclaim_repeated_replacement_preserves_surplus :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 400, 1200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 1200,
+    })
     defer free(system, context.allocator)
     for x in ([2]f32{20, 300}) {
         testing.expect(t, ui_dust_emit(system, {x, 20}, {20, 40, 60, 255}, 255, 1))
@@ -235,9 +293,15 @@ ui_dust_reclaim_repeated_replacement_preserves_surplus :: proc(t: ^testing.T) {
     surplus := system^.particles[1]
     for _ in 0..<3 {
         ui_dust_advance(system, 0.02)
-        before, _ := ui_dust_evaluate(system, {0, 1})
+        before, _ := ui_dust_evaluate(system, {
+            index = 0,
+            generation = 1,
+        })
         ui_dust_begin_departure(system, 2)
-        after, _ := ui_dust_evaluate(system, {0, 1})
+        after, _ := ui_dust_evaluate(system, {
+            index = 0,
+            generation = 1,
+        })
         ui_dust_test_appearance_near(t, before, after)
         ui_dust_test_reclaim_targets(system, 1)
         testing.expect_value(t, system^.order[0].generation, u64(1))
@@ -272,8 +336,18 @@ ui_dust_test_fill_reclaim_capacity :: proc(system: ^Ui_Dust_System) {
 // Verify full matching stays bounded and deterministic.
 @(test)
 ui_dust_reclaim_maximum_capacity :: proc(t: ^testing.T) {
-    first := ui_dust_test_system({0, 0, 400, 400})
-    second := ui_dust_test_system({0, 0, 400, 400})
+    first := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 400,
+    })
+    second := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 400,
+    })
     defer free(first, context.allocator)
     defer free(second, context.allocator)
     ui_dust_test_fill_reclaim_capacity(first)
@@ -292,7 +366,12 @@ ui_dust_reclaim_maximum_capacity :: proc(t: ^testing.T) {
 // Verify claims finish before shortages can evict the oldest claimed material.
 @(test)
 ui_dust_reclaim_shortage_eviction_keeps_deadline :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 400, 400})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 400,
+    })
     defer free(system, context.allocator)
     oldest := ui_dust_slot_emit(system, {
         phase = .Airborne_Departure,

@@ -148,7 +148,7 @@ store_export_prepare :: proc(cursor: ^Collection_Export_Cursor) -> Store_Error {
 store_export_validate_selection :: proc(
     cursor: ^Collection_Export_Cursor) -> Store_Error {
     for collection_id, index in cursor.collection_ids {
-        if collection_id == (uuid.Identifier{}) {
+        if collection_id == {} {
             return {
                 kind = .Invalid_Batch,
             }
@@ -409,7 +409,7 @@ store_export_decode_entry :: proc(
         return copy_failure
     }
     if copied != len(row.animation_id) ||
-        row.animation_id == (uuid.Identifier{}) {
+        row.animation_id == {} {
         return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
     }
     row.kind = .Entry
@@ -646,7 +646,7 @@ store_import_preflight :: proc(
 // Check every plan reference, identity, order, and stored-text bound.
 store_import_plan_valid :: proc(plan: ^Collection_Import_Plan) -> bool {
     for collection in plan.collections {
-        if collection.id == (uuid.Identifier{}) ||
+        if collection.id == {} ||
             collection.id == collections.FAVORITES_COLLECTION_ID ||
             !store_exchange_text_valid(
                 collection.name, COLLECTION_EXPORT_NAME_CAPACITY, false) {
@@ -666,8 +666,8 @@ store_import_entry_valid :: proc(
     plan: ^Collection_Import_Plan, index: int,
     entry: Import_Plan_Entry) -> bool {
     if entry.collection < 0 || entry.collection >= len(plan.collections) ||
-        entry.id == (uuid.Identifier{}) ||
-        entry.animation_id == (uuid.Identifier{}) ||
+        entry.id == {} ||
+        entry.animation_id == {} ||
         entry.sibling_order < 0 ||
         !store_exchange_text_valid(
             entry.name, COLLECTION_EXPORT_NAME_CAPACITY, true) ||

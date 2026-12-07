@@ -61,9 +61,19 @@ surface_split_tilted_circle_preserves_both_halves :: proc(t: ^testing.T) {
         projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
         projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
         runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-        buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
-        result := build_projected_curve_visible_runs(
-            {{}, points[:], kinds[:], .Closed, keep_above, false}, buffers)
+        buffers: Curve_Visible_Run_Buffers = {
+            points = projected[:],
+            kinds = projected_kinds[:],
+            runs = runs[:],
+        }
+        result := build_projected_curve_visible_runs({
+            scale = {},
+            points = points[:],
+            kinds = kinds[:],
+            topology = .Closed,
+            keep_above = keep_above,
+            shadow = false,
+        }, buffers)
         testing.expect(t, result.ok && result.run_count > 0 && result.point_count > 2)
     }
     crossings := 0

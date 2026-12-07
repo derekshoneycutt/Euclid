@@ -180,7 +180,7 @@ document_parse_commit_rejects_retired_generation :: proc(t: ^testing.T) {
     handle, status := document_store_commit(&store, "x", result)
 
     testing.expect_value(t, status, Dynview_Document_Status.Illegal_State)
-    testing.expect_value(t, handle, dynviewmodel.Dynview_Document_Handle{})
+    testing.expect_value(t, handle, {})
     testing.expect_value(t, document_store_diagnostics(&store), before)
 }
 
@@ -212,7 +212,7 @@ document_parse_split_path_fails_atomically :: proc(t: ^testing.T) {
     after := document_store_diagnostics(&store)
 
     testing.expect_value(t, status, Dynview_Document_Status.Allocation_Failed)
-    testing.expect_value(t, handle, dynviewmodel.Dynview_Document_Handle{})
+    testing.expect_value(t, handle, {})
     testing.expect_value(t, after.entry_count, before.entry_count)
     testing.expect_value(t, after.blob_bytes, before.blob_bytes)
     testing.expect_value(t, after.arena.current_used, before.arena.current_used)
@@ -495,7 +495,7 @@ document_store_rolls_back_allocation_failure :: proc(t: ^testing.T) {
 
     handle, status := document_store_intern(&store, "x", .Math, .Display)
     testing.expect_value(t, status, Dynview_Document_Status.Allocation_Failed)
-    testing.expect_value(t, handle, dynviewmodel.Dynview_Document_Handle{})
+    testing.expect_value(t, handle, {})
     testing.expect_value(t, store.entry_count, 0)
     testing.expect_value(t, store.blob_bytes, 0)
     testing.expect_value(t, store.allocation_failures, u64(1))

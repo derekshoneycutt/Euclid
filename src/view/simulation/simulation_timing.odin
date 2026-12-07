@@ -14,6 +14,7 @@ import viewevidence "../evidence"
 import capturemodel "../capture/model"
 import uilibrary "../ui/library"
 import animationmodel "../../core/animation"
+import viewmodel "../ui/model"
 
 //   Run fixed-step simulation updates and return interpolation alpha for rendering.
 accumulate_and_update_systems :: proc(
@@ -78,7 +79,9 @@ run_deterministic_fixed_step :: proc(
         julia.schedule_animation_tick(state, dt)
     }
     playback_allowed := !state^.ui_runtime.playback.construction_paused &&
-        !state^.ui_runtime.playback.animation_policy_paused
+        !state^.ui_runtime.playback.animation_policy_paused &&
+        !viewmodel.inspection_view_construction_blocked(
+            &state^.ui_runtime.inspection_view, &state^.iso_scale)
     operation_dt := dt
     if playback_allowed {
         rate := capturemodel.gif_capture_playback_rate(
@@ -110,7 +113,9 @@ run_selected_builder_fixed_step :: proc(
     allow_builder := selected_builder &&
         !julia.animation_lifecycle_update_needed(state) &&
         !state^.ui_runtime.playback.construction_paused &&
-        !state^.ui_runtime.playback.animation_policy_paused
+        !state^.ui_runtime.playback.animation_policy_paused &&
+        !viewmodel.inspection_view_construction_blocked(
+            &state^.ui_runtime.inspection_view, &state^.iso_scale)
     _ = julia.builder_fixed_step(state, allow_builder)
 }
 

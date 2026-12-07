@@ -54,7 +54,7 @@ userdata_recording_journal_check_round_trip :: proc(t: ^testing.T, store: ^Store
         Store_Error_Kind.None)
     testing.expect(t, !store_sqlite_error_is_clear(
         sqlite.connection_exec(&store^.connection,
-            "INSERT INTO temp.animation_recording_action VALUES (41, 3, 1, zeroblob(88))")))
+            "INSERT INTO temp.animation_recording_action VALUES (41, 3, 2, zeroblob(256))")))
     discard := userdata_recording_test_task(5, 41, .Discard)
     testing.expect_value(t,
         store_recording_journal_task_execute(store, &discard).kind,
@@ -144,7 +144,7 @@ userdata_recording_journal_check_capacity_and_corruption :: proc(
 
     testing.expect(t, store_sqlite_error_is_clear(sqlite.connection_exec(
         &store^.connection,
-        "UPDATE temp.animation_recording_action SET payload = zeroblob(88) WHERE sequence = 1")))
+        "UPDATE temp.animation_recording_action SET payload = zeroblob(512) WHERE sequence = 1")))
     actions: [4]recording.Recording_Action
     corrupt_result := store_recording_journal_read(store, 43, actions[:])
     testing.expect_value(t,
@@ -166,35 +166,26 @@ userdata_recording_test_task :: proc(
 // Build one valid point for journal codec and reference tests.
 userdata_recording_test_point :: proc(
     sequence, identity: u64) -> recording.Recording_Action {
-    return {
-        format_version = recording.RECORDING_FORMAT_VERSION,
-        kind = .Point,
-        sequence = sequence,
-        identity = identity,
+    return recording.recording_action_point(sequence, identity, {
         position = {0.25, 0.5, 0},
         duration = 1,
         brush = 5,
         color_packed = 0xff102030,
-    }
+    })
 }
 
 // Build one line introducing a host and its two defining-point identities.
 userdata_recording_test_line :: proc(
     sequence, identity: u64,
     first_identity, second_identity: u64) -> recording.Recording_Action {
-    return {
-        format_version = recording.RECORDING_FORMAT_VERSION,
-        kind = .Line,
-        sequence = sequence,
-        identity = identity,
-        first_identity = first_identity,
-        second_identity = second_identity,
-        position = {0.1, 0.2, 0},
-        second_position = {0.8, 0.2, 0},
-        duration = 2,
-        brush = 3,
-        color_packed = 0xffabcdef,
-    }
+    return recording.recording_action_line(
+        sequence, identity, first_identity, second_identity, {
+            first_position = {0.1, 0.2, 0},
+            second_position = {0.8, 0.2, 0},
+            duration = 2,
+            brush = 3,
+            color_packed = 0xffabcdef,
+        })
 }
 
 // Encode one valid action into the immutable userdata worker request.

@@ -84,8 +84,7 @@ screenshake_apply_origin_shifts_and_restores_fitted_origin :: proc(t: ^testing.T
 
     expect_vec2_close(t, base, fitted, "apply returns unshaken origin")
     expect_vec2_close(t, {scale.x_offset, scale.y_offset},
-        fitted + geometry.Vector2{
-            scale.screenshake_offset_x, scale.screenshake_offset_y} * 2,
+        fitted + {scale.screenshake_offset_x, scale.screenshake_offset_y} * 2,
         "shake scales with viewport fit")
     screenshake_restore_origin(&scale, base)
     expect_vec2_close(t, {scale.x_offset, scale.y_offset}, fitted, "restore")
@@ -197,7 +196,7 @@ iso_to_cartesian_components_inline_matches_projection_formula :: proc(t: ^testin
 
     projected := iso_to_cartesian_components_inline(2, -1, 3, iso)
 
-    expect_vec2_close(t, projected, geometry.Vector2{1650, -950},
+    expect_vec2_close(t, projected, {1650, -950},
         "components inline projection should match formula")
 }
 
@@ -268,11 +267,9 @@ iso_to_cartesian_components_batch_respects_shortest_input_length :: proc(t: ^tes
     count := iso_to_cartesian_components_batch(xs, ys, zs, out[:], iso)
 
     testing.expect_value(t, count, 2)
-    expect_vec2_close(t, out[0],
-        iso_to_cartesian_components_inline(0, 0, 0, iso),
+    expect_vec2_close(t, out[0], iso_to_cartesian_components_inline(0, 0, 0, iso),
         "batch projection index 0")
-    expect_vec2_close(t, out[1],
-        iso_to_cartesian_components_inline(1, 1, 0, iso),
+    expect_vec2_close(t, out[1], iso_to_cartesian_components_inline(1, 1, 0, iso),
         "batch projection index 1")
 }
 
@@ -289,14 +286,123 @@ iso_to_cartesian_components_batch_selected_scalar_path_matches_batch :: proc(
     out_batch: [4]geometry.Vector2
     out_selected: [4]geometry.Vector2
 
-    batch_count := iso_to_cartesian_components_batch(
-        xs, ys, zs, out_batch[:], iso)
-    selected_count := iso_to_cartesian_components_batch_selected(
-        Iso_Batch_Projection{xs, ys, zs, out_selected[:], iso}, false)
+    batch_count := iso_to_cartesian_components_batch(xs, ys, zs, out_batch[:], iso)
+    selected_count := iso_to_cartesian_components_batch_selected({
+        xs = xs,
+        ys = ys,
+        zs = zs,
+        out = out_selected[:],
+        scale = iso,
+    }, false)
 
     testing.expect_value(t, selected_count, batch_count)
     for i in 0..<batch_count {
         expect_vec2_close(t, out_selected[i], out_batch[i],
             "selected scalar path should match scalar batch")
     }
+}
+
+// Verify the top endpoint has square orientation, equal axes, and no Z projection.
+@(test)
+top_projection_is_square_and_height_independent :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    set_projection_progress(&scale, 1)
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+
+    center := iso_to_cartesian({0.5, 0.5, 0}, scale)
+    right := iso_to_cartesian({1, 0.5, 0}, scale)
+    up := iso_to_cartesian({0.5, 1, 0}, scale)
+    elevated := iso_to_cartesian({0.5, 0.5, 10}, scale)
+    expect_vec2_close(t, center, scale.projection_anchor, "top-view board center")
+    testing.expect_value(t, right.y, center.y)
+    testing.expect_value(t, up.x, center.x)
+    testing.expect(t, math.abs((right.x-center.x) - (center.y-up.y)) <= TEST_EPSILON)
+    expect_vec2_close(t, elevated, center, "top view removes Z projection")
+    expected: geometry.Vector3 = {0.37, 0.64, 0}
+    actual, valid := cartesian_to_iso_board(iso_to_cartesian(expected, scale), scale)
+    testing.expect(t, valid)
+    expect_vec2_close(t, {actual.x, actual.y}, {expected.x, expected.y},
+        "top-view board inverse")
+}
+
+// Verify the board and its expanded edge fit within a resized top-view viewport.
+@(test)
+top_projection_fit_contains_board_margin_and_keeps_anchor_centered :: proc(
+    t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    set_projection_progress(&scale, 1)
+    fit_iso_scale_to_viewport(&scale, 900, 500, 0.05)
+
+    corners: [4]geometry.Vector3 = {
+        {-0.05, -0.05, 0}, {-0.05, 1.05, 0},
+        {1.05, -0.05, 0}, {1.05, 1.05, 0},
+    }
+    for corner in corners {
+        projected := iso_to_cartesian(corner, scale)
+        testing.expect(t, projected.x >= -TEST_EPSILON)
+        testing.expect(t, projected.x <= 900+TEST_EPSILON)
+        testing.expect(t, projected.y >= -TEST_EPSILON)
+        testing.expect(t, projected.y <= 500+TEST_EPSILON)
+    }
+    expect_vec2_close(t, scale.projection_anchor, {450, 250},
+        "resized top-view anchor")
+    testing.expect(t, scale.projection_fit < 1)
+
+    fit_iso_scale_to_viewport(&scale, 1200, 650, 0.05)
+
+    testing.expect_value(t, scale.view_progress, f32(1))
+    expect_vec2_close(t, scale.projection_anchor, {600, 325}, "resized top-view anchor")
+}
+
+// Verify intermediate affine poses invert the same board-plane mapping.
+@(test)
+intermediate_projection_round_trips_board_coordinates :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    set_projection_progress(&scale, 0.37)
+    fit_iso_scale_to_viewport(&scale, 1100, 700, 0.05)
+    expected: geometry.Vector3 = {0.37, 0.64, 0}
+    screen := iso_to_cartesian(expected, scale)
+
+    actual, valid := cartesian_to_iso_board(screen, scale)
+
+    testing.expect(t, valid)
+    expect_vec2_close(t, {actual.x, actual.y}, {expected.x, expected.y},
+        "intermediate board inverse")
+    testing.expect_value(t, actual.z, f32(0))
+}
+
+// Verify every pose uses identical cached rows for scalar and SIMD projection.
+@(test)
+intermediate_projection_scalar_and_simd_batches_match :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    set_projection_progress(&scale, 0.63)
+    fit_iso_scale_to_viewport(&scale, 1000, 720, 0.05)
+    xs: []f32 = {0, 1, 0.3, 0.8, -0.2}
+    ys: []f32 = {0, 0, 0.7, 1.2, 0.5}
+    zs: []f32 = {0, 0.4, 1, -0.3, 2}
+    scalar: [5]geometry.Vector2
+    simd_output: [5]geometry.Vector2
+
+    scalar_count := iso_to_cartesian_components_batch(xs, ys, zs, scalar[:], scale)
+    simd_count := iso_to_cartesian_components_batch_simd(
+        xs, ys, zs, simd_output[:], scale)
+
+    testing.expect_value(t, simd_count, scalar_count)
+    for i in 0..<scalar_count {
+        expect_vec2_close(t, simd_output[i], scalar[i],
+            "intermediate scalar/SIMD parity")
+    }
+}
+
+// Verify the generalized inverse rejects singular affine mappings.
+@(test)
+projection_inverse_rejects_singular_affine_rows :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    set_projection_progress(&scale, 1)
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+    scale.screen_y_row = {0, 0, 0}
+
+    _, valid := cartesian_delta_to_iso_board({}, scale)
+
+    testing.expect(t, !valid)
 }

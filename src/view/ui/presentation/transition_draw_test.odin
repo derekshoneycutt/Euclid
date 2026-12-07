@@ -39,13 +39,12 @@ presentation_dust_instance_maps_live_content_color :: proc(t: ^testing.T) {
     testing.expect_value(t, monochrome.color[2], f32(164) / 255)
     testing.expect_value(t, monochrome.color[3], f32(0.5))
 
-    original_color := presentation_dust_instance(
-        {
-            tint = original,
-            size = 2,
-            alpha = 0.5,
-            effective_contrast = true,
-        })
+    original_color := presentation_dust_instance({
+        tint = original,
+        size = 2,
+        alpha = 0.5,
+        effective_contrast = true,
+    })
     testing.expect_value(t, original_color.color[0], f32(120) / 255)
     testing.expect_value(t, original_color.color[1], f32(80) / 255)
     testing.expect_value(t, original_color.color[2], f32(200) / 255)
@@ -65,8 +64,11 @@ presentation_dust_policy_keeps_ordinary_ink_and_alpha :: proc(t: ^testing.T) {
         },
     }
     expected: [4]color.Color_RGBA8 = {
-        {70, 130, 180, 63}, {185, 185, 185, 63},
-        {212, 212, 212, 63}, {70, 130, 180, 63}}
+        {70, 130, 180, 63},
+        {185, 185, 185, 63},
+        {212, 212, 212, 63},
+        {70, 130, 180, 63},
+    }
     for tint, index in expected {
         params.monochrome = index == 1 || index == 2
         params.effective_contrast = index >= 2
@@ -91,10 +93,13 @@ presentation_test_dust_draw :: proc(t: ^testing.T) -> ^Presentation_Dust_Test_Dr
         dust_instances = draw^.instances[:],
         dust_draws = draw^.draws[:],
     }
-    testing.expect(t, native.draw_encoder_begin(&draw^.encoder,
-        {draw^.vertices[:], draw^.indices[:], draw^.batches[:], draw^.commands[:],
-            &draw^.custom},
-        {5000, 100}, {5000, 100}))
+    testing.expect(t, native.draw_encoder_begin(&draw^.encoder, {
+        vertices = draw^.vertices[:],
+        indices = draw^.indices[:],
+        batches = draw^.batches[:],
+        commands = draw^.commands[:],
+        custom = &draw^.custom,
+    }, {5000, 100}, {5000, 100}))
     native.draw_encoder_enable_dust_instancing(&draw^.encoder, true)
     return draw
 }
@@ -120,10 +125,14 @@ presentation_test_fill_mixed_dust :: proc(
             color = {20, 40, 60, 255},
         })
     }
-    testing.expect(t, uidust.ui_dust_slot_reassign(dust,
-        {2, dust^.order[2].generation}, .Reclaimed_Arrival))
-    testing.expect(t, uidust.ui_dust_slot_retire(dust,
-        {5, dust^.order[5].generation}))
+    testing.expect(t, uidust.ui_dust_slot_reassign(dust, {
+        index = 2,
+        generation = dust^.order[2].generation,
+    }, .Reclaimed_Arrival))
+    testing.expect(t, uidust.ui_dust_slot_retire(dust, {
+        index = 5,
+        generation = dust^.order[5].generation,
+    }))
     _ = uidust.ui_dust_slot_emit(dust, {
         phase = .Airborne_Departure,
         pos_x = 5,
@@ -145,7 +154,12 @@ presentation_effects_draw_shared_pool_without_duplicates :: proc(t: ^testing.T) 
     defer free(draw, context.allocator)
     dust := new(uidust.Ui_Dust_System, context.allocator)
     defer free(dust, context.allocator)
-    viewport: geometry.Rectangle = {0, 0, 5000, 100}
+    viewport: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 5000,
+        height = 100,
+    }
     uidust.ui_dust_validate_context(dust, {
         visible = true,
         viewport = viewport,
@@ -159,10 +173,15 @@ presentation_effects_draw_shared_pool_without_duplicates :: proc(t: ^testing.T) 
         dust = dust,
         dust_atlas = rawptr(uintptr(1)),
     })
-    testing.expect_value(t, draw^.encoder.dust_instance_count,
-        uidust.UI_DUST_TOTAL_PARTICLES)
+    testing.expect_value(t,
+        draw^.encoder.dust_instance_count, uidust.UI_DUST_TOTAL_PARTICLES)
     testing.expect_value(t, draw^.encoder.dust_draw_count, 1)
-    testing.expect_value(t, draw^.draws[0].scissor, native.Draw_Scissor{0, 0, 5000, 100})
+    testing.expect_value(t, draw^.draws[0].scissor, {
+        x = 0,
+        y = 0,
+        width = 5000,
+        height = 100,
+    })
     seen: [uidust.UI_DUST_TOTAL_PARTICLES]bool
     for instance in draw^.instances {
         index := int(instance.center_diameter.x)
@@ -185,13 +204,22 @@ presentation_effects_draw_clips_outgoing_and_incoming_dust :: proc(t: ^testing.T
         dust_draws = draws[:],
     }
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], &custom},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = &custom,
+    }, {100, 100}, {100, 100}))
     native.draw_encoder_enable_dust_instancing(&encoder, true)
     dust := new(uidust.Ui_Dust_System, context.allocator)
     defer free(dust, context.allocator)
-    viewport: geometry.Rectangle = {10, 20, 50, 40}
+    viewport: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 50,
+        height = 40,
+    }
     uidust.ui_dust_validate_context(dust, {
         visible = true,
         viewport = viewport,
@@ -200,8 +228,7 @@ presentation_effects_draw_clips_outgoing_and_incoming_dust :: proc(t: ^testing.T
     testing.expect(t, uidust.ui_dust_emit(dust, {20, 30}, {1, 2, 3, 255}, 255, 1))
     uidust.ui_dust_begin_arrival(dust, 2, .Falling_Ink)
     uidust.ui_dust_begin_formation(dust)
-    testing.expect(t, uidust.ui_dust_emit_arrival(
-        dust, {40, 50}, {4, 5, 6, 255}, 255))
+    testing.expect(t, uidust.ui_dust_emit_arrival(dust, {40, 50}, {4, 5, 6, 255}, 255))
     uidust.ui_dust_advance(dust, uidust.UI_DUST_ARRIVAL_DELAY_MAX + 0.05)
 
     presentation_draw_effects(&encoder, viewport, {
@@ -211,7 +238,12 @@ presentation_effects_draw_clips_outgoing_and_incoming_dust :: proc(t: ^testing.T
 
     testing.expect_value(t, encoder.dust_instance_count, 2)
     testing.expect_value(t, draws[0].count, u32(2))
-    testing.expect_value(t, draws[0].scissor, native.Draw_Scissor{10, 20, 50, 40})
+    testing.expect_value(t, draws[0].scissor, {
+        x = 10,
+        y = 20,
+        width = 50,
+        height = 40,
+    })
     testing.expect(t, instances[1].center_diameter.y < 50)
     testing.expect(t, encoder.vertex_count > 0)
 }
@@ -224,9 +256,13 @@ presentation_test_reveal_vertices :: proc(
     batches: [4]native.Draw_Batch
     commands: [4]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     presentation_draw_effects(&encoder, viewport, {
         dust = dust,
     })
@@ -238,7 +274,12 @@ presentation_test_reveal_vertices :: proc(
 presentation_effects_draw_reveals_rows_behind_front :: proc(t: ^testing.T) {
     dust := new(uidust.Ui_Dust_System, context.allocator)
     defer free(dust, context.allocator)
-    viewport: geometry.Rectangle = {10, 20, 50, 40}
+    viewport: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 50,
+        height = 40,
+    }
     uidust.ui_dust_validate_context(dust, {
         visible = true,
         viewport = viewport,
@@ -252,8 +293,7 @@ presentation_effects_draw_reveals_rows_behind_front :: proc(t: ^testing.T) {
     testing.expect(t, cover > 0)
     uidust.ui_dust_advance(dust, dust^.reveal_rows[0].sweep / 2)
     feathered := presentation_test_reveal_vertices(t, dust, viewport)
-    testing.expect_value(t, feathered,
-        cover * (uidust.UI_DUST_DRAW_IN_FEATHER_STEPS + 1))
+    testing.expect_value(t, feathered, cover * (uidust.UI_DUST_DRAW_IN_FEATHER_STEPS + 1))
     uidust.ui_dust_advance(dust, uidust.UI_DUST_DRAW_IN_DURATION)
     testing.expect_value(t, presentation_test_reveal_vertices(t, dust, viewport), 0)
 }

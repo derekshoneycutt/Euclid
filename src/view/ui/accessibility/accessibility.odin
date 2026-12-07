@@ -161,7 +161,12 @@ accessibility_button_bounds :: proc(
         node.clip_bounds.x + node.clip_bounds.width)
     y1 := min(node.bounds.y + node.bounds.height,
         node.clip_bounds.y + node.clip_bounds.height)
-    return {f64(x0), f64(y0), f64(max(x0, x1)), f64(max(y0, y1))}
+    return {
+        x0 = f64(x0),
+        y0 = f64(y0),
+        x1 = f64(max(x0, x1)),
+        y1 = f64(max(y0, y1)),
+    }
 }
 
 // accessibility_ordinary_publication_role maps ordinary semantic controls.
@@ -318,9 +323,14 @@ accessibility_control_record :: proc(
         placeholder = uisemantics.semantic_node_text(
             snapshot, node.placeholder_offset, node.placeholder_length),
         actions = accessibility_publication_actions(node.actions),
-        range = {node.numeric_range.minimum, node.numeric_range.maximum,
-            node.numeric_range.current, node.numeric_range.step,
-            node.numeric_range.orientation == .Vertical, node.numeric_range.present},
+        range = {
+            minimum = node.numeric_range.minimum,
+            maximum = node.numeric_range.maximum,
+            current = node.numeric_range.current,
+            step = node.numeric_range.step,
+            vertical = node.numeric_range.orientation == .Vertical,
+            present = node.numeric_range.present,
+        },
         enabled = .Enabled in node.states,
         focusable = .Focusable in node.states,
         focused = semantic^.logical_focus == node.id,
@@ -399,8 +409,12 @@ publish_accessibility_controls :: proc(
         return
     }
     defer native_accessibility.adapter_projection_release(&platform^.accessibility)
-    root_bounds: accessibility.Bounds = {0, 0,
-        f64(platform^.metrics.logical_width), f64(platform^.metrics.logical_height)}
+    root_bounds: accessibility.Bounds = {
+        x0 = 0,
+        y0 = 0,
+        x1 = f64(platform^.metrics.logical_width),
+        y1 = f64(platform^.metrics.logical_height),
+    }
     if !native.sdl_platform_publish_accessibility_controls(platform,
         {
             root_bounds = root_bounds,

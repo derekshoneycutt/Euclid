@@ -54,8 +54,12 @@ checkbox_label_layout :: proc(
     measured_width, _ := viewtext.ui_text_measure_monospace(
         params.label, params.font, params.label_font_size, 0)
     measured: geometry.Vector2 = {measured_width, params.label_font_size}
-    label_rect: geometry.Rectangle = {label_x, label_y,
-        max(0.0, measured.x), max(0.0, measured.y)}
+    label_rect: geometry.Rectangle = {
+        x = label_x,
+        y = label_y,
+        width = max(0.0, measured.x),
+        height = max(0.0, measured.y),
+    }
     return label_rect, checkbox_union_rect(hit_rect, label_rect)
 }
 
@@ -126,7 +130,11 @@ checkbox_union_rect :: #force_inline proc(
     max_x := max(ax2, bx2)
     max_y := max(ay2, by2)
     return geometry.Rectangle{
-        min_x, min_y, max(0.0, max_x - min_x), max(0.0, max_y - min_y)}
+        x = min_x,
+        y = min_y,
+        width = max(0.0, max_x - min_x),
+        height = max(0.0, max_y - min_y),
+    }
 }
 
 //   Convert screen-space mouse position into local interaction space.
@@ -151,10 +159,10 @@ checkbox_box_drawn_rect :: #force_inline proc(
     center_x := drawn_rect.x + drawn_rect.width * 0.5
     center_y := drawn_rect.y + drawn_rect.height * 0.5
     return geometry.Rectangle{
-        center_x - side * 0.5,
-        center_y - side * 0.5,
-        side,
-        side,
+        x = center_x - side * 0.5,
+        y = center_y - side * 0.5,
+        width = side,
+        height = side,
     }
 }
 

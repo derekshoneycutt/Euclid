@@ -133,8 +133,11 @@ terminal_test_highlight_atomic_rejection :: proc(t: ^testing.T) {
         case 3:
             runs[0].foreground_kind = .Ansi; runs[0].foreground = 16
         }
-        testing.expect(t, !terminal_highlight_publish(&term,
-            {request.identity, source, runs[:]}))
+        testing.expect(t, !terminal_highlight_publish(&term, {
+            identity = request.identity,
+            source = source,
+            runs = runs[:],
+        }))
         testing.expect_value(t, len(terminal_live_highlight_runs(&term)), 0)
         _, retry := terminal_highlight_take_request(&term, 2)
         testing.expect(t, !retry)
@@ -185,8 +188,10 @@ terminal_test_highlight_failure_and_pending_bound :: proc(t: ^testing.T) {
     testing.expect(t, !terminal_highlight_test_publish(&term, requests[0]))
     request, ready := terminal_highlight_take_request(&term, 1)
     testing.expect(t, ready)
-    testing.expect(t, terminal_highlight_fail(&term,
-        {request.identity, .Transport_Capacity}))
+    testing.expect(t, terminal_highlight_fail(&term, {
+        identity = request.identity,
+        reason = .Transport_Capacity,
+    }))
     terminal_highlight_observe_live(&term, 2)
     _, retry := terminal_highlight_take_request(&term, 2)
     testing.expect(t, !retry)
@@ -501,9 +506,9 @@ terminal_test_highlight_identity_and_copy :: proc(t: ^testing.T) {
         weight = .Bold,
     }}
     result: protocol.Highlight_Result = {
-        request.identity,
-        request.source,
-        runs[:],
+        identity = request.identity,
+        source = request.source,
+        runs = runs[:],
     }
     result.identity.animation_generation += 1
     testing.expect(t, !terminal_highlight_publish(&term, result))

@@ -120,11 +120,13 @@ terminal_syntax_background :: proc(
     position: geometry.Vector2, width: f32) {
     if style.background.a != 0 && width > 0 {
         scale := terminal_text_scale_factor(encoder^.ui_text_size_percent)
-        _ = native.draw_encoder_rectangle(encoder,
-            {position.x, position.y, width,
-             terminal_font_size(encoder^.ui_text_size_percent) +
-             terminal_line_spacing(encoder^.ui_text_size_percent)},
-            style.background)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = position.x,
+            y = position.y,
+            width = width,
+            height = terminal_font_size(encoder^.ui_text_size_percent) +
+                terminal_line_spacing(encoder^.ui_text_size_percent),
+        }, style.background)
         _ = scale
     }
 }
@@ -196,7 +198,13 @@ terminal_draw_syntax_segment :: proc(
         request.regular, text, request.encoder^.ui_text_size_percent)
     terminal_syntax_background(request.encoder, style, position, width)
     shaped := terminal_draw_shaped_prompt_span({
-        request.encoder, request.resolver, style.key, text, position, style.foreground})
+        encoder = request.encoder,
+        resolver = request.resolver,
+        key = style.key,
+        text = text,
+        position = position,
+        color = style.foreground,
+    })
     if !shaped && terminal_text_is_ascii(text) {
         _ = viewtext.ui_text_unshaped_paged({
             encoder = request.encoder,
@@ -206,8 +214,8 @@ terminal_draw_syntax_segment :: proc(
             position = position,
             color = style.foreground,
             font = {
-                terminal_font_resolve(request.resolver, style.key),
-                terminal_font_size(request.encoder^.ui_text_size_percent),
+                font = terminal_font_resolve(request.resolver, style.key),
+                font_size = terminal_font_size(request.encoder^.ui_text_size_percent),
             },
         })
     }

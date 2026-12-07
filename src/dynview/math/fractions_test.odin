@@ -33,7 +33,10 @@ math_fraction_geometry_enforces_display_clearances :: proc(t: ^testing.T) {
         constants = math_fraction_test_constants(),
         generation = 13,
         font_size = 32,
-        style = {.Display, false},
+        style = {
+            level = .Display,
+            cramped = false,
+        },
         numerator = {
             width = 12,
             ascent = 7,
@@ -68,7 +71,10 @@ math_fraction_geometry_uses_nested_style_constants :: proc(t: ^testing.T) {
         constants = math_fraction_test_constants(),
         generation = 13,
         font_size = 32,
-        style = {.Text, false},
+        style = {
+            level = .Text,
+            cramped = false,
+        },
         numerator = {
             width = 5,
             ascent = 4,

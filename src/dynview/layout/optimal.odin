@@ -391,12 +391,18 @@ document_optimal_break_with_limits :: proc(
 
     if width.available <= 0 || lines == nil || limits.candidates < 1 ||
         limits.states < 1 || limits.work < 1 {
-        return {.Invalid_Argument, .None}
+        return {
+            status = .Invalid_Argument,
+            fallback = .None,
+        }
     }
     scratch := document_break_allocate_scratch(
         limits, len(nodes), lines.allocator)
     if scratch.status != .Ok {
-        return {scratch.status, .None}
+        return {
+            status = scratch.status,
+            fallback = .None,
+        }
     }
     candidate_count, fallback := document_break_collect_candidates(
         nodes, scratch.candidates)
@@ -426,7 +432,8 @@ document_optimal_break :: proc(
         dynviewmodel.Dynview_Document_Layout_Line),
     first_line_indent: f32 = 0) -> Document_Break_Result {
 
-    return document_optimal_break_with_limits(
-        nodes, block_index, {available_width, first_line_indent}, lines,
-        document_optimal_break_limits())
+    return document_optimal_break_with_limits(nodes, block_index, {
+        available = available_width,
+        first_line_indent = first_line_indent,
+    }, lines, document_optimal_break_limits())
 }

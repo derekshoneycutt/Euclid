@@ -127,7 +127,11 @@ prepare_next :: proc(
                 execution, "finalize", result, -1)
         }
     }
-    return {statement, after, failure}
+    return {
+        statement = statement,
+        after = after,
+        failure = failure,
+    }
 }
 
 // Process native tails, including null statements and comments, without SQL splitting.
@@ -147,7 +151,10 @@ run_step :: proc(execution: ^Case_Execution, step: Step, output: ^Step_Result) {
         if prepared.statement != nil {
             output.statement_count += 1
             output.failure = failure_value(run_statement(
-                execution, prepared.statement, step, {offset, prepared.after}, &used))
+                execution, prepared.statement, step, {
+                    first = offset,
+                    after = prepared.after,
+                }, &used))
             if output.failure != nil {
                 return
             }

@@ -475,7 +475,12 @@ draw_encoder_begin :: proc(
         encoder^.dust_expanded_vertices = storage.custom^.dust_expanded_vertices
         encoder^.dust_expanded_draws = storage.custom^.dust_expanded_draws
     }
-    encoder^.scissors[0] = {0, 0, logical_extent.x, logical_extent.y}
+    encoder^.scissors[0] = {
+        x = 0,
+        y = 0,
+        width = logical_extent.x,
+        height = logical_extent.y,
+    }
     return true
 }
 
@@ -494,7 +499,12 @@ draw_encoder_intersect :: proc(
     top := max(first.y, second.y)
     right := min(first.x + first.width, second.x + second.width)
     bottom := min(first.y + first.height, second.y + second.height)
-    return {left, top, max(f32(0), right - left), max(f32(0), bottom - top)}
+    return {
+        x = left,
+        y = top,
+        width = max(f32(0), right - left),
+        height = max(f32(0), bottom - top),
+    }
 }
 
 // draw_encoder_push_scissor intersects and pushes one logical clip.
@@ -534,7 +544,12 @@ draw_encoder_physical_scissor :: proc(encoder: ^Draw_Encoder) -> Draw_Scissor {
         left, int(encoder^.physical_extent.x))
     bottom := clamp(int(math.ceil(f64(rectangle.y + rectangle.height) * scale_y)),
         top, int(encoder^.physical_extent.y))
-    return {i32(left), i32(top), u32(right - left), u32(bottom - top)}
+    return {
+        x = i32(left),
+        y = i32(top),
+        width = u32(right - left),
+        height = u32(bottom - top),
+    }
 }
 
 // draw_encoder_batch_compatible reports whether one state extends a batch.
@@ -666,12 +681,32 @@ draw_encoder_expand_dust :: proc(
     left, right := f32(tile_x) * unit_u, f32(tile_x + 1) * unit_u
     top, bottom := f32(tile_y) * unit_v, f32(tile_y + 1) * unit_v
     tint := draw_encoder_dust_color(instance)
-    destination[0] = {{center_x - radius, center_y - radius}, {left, top}, tint, {}}
-    destination[1] = {{center_x - radius, center_y + radius}, {left, bottom}, tint, {}}
-    destination[2] = {{center_x + radius, center_y + radius}, {right, bottom}, tint, {}}
+    destination[0] = {
+        position = {center_x - radius, center_y - radius},
+        texcoord = {left, top},
+        color = tint,
+        padding = {},
+    }
+    destination[1] = {
+        position = {center_x - radius, center_y + radius},
+        texcoord = {left, bottom},
+        color = tint,
+        padding = {},
+    }
+    destination[2] = {
+        position = {center_x + radius, center_y + radius},
+        texcoord = {right, bottom},
+        color = tint,
+        padding = {},
+    }
     destination[3] = destination[0]
     destination[4] = destination[2]
-    destination[5] = {{center_x + radius, center_y - radius}, {right, top}, tint, {}}
+    destination[5] = {
+        position = {center_x + radius, center_y - radius},
+        texcoord = {right, top},
+        color = tint,
+        padding = {},
+    }
 }
 
 // draw_encoder_finish_dust publishes shared command statistics after admission.
@@ -854,7 +889,11 @@ draw_encoder_commit_textured :: proc(
         return false
     }
     batch, ready := draw_encoder_prepare(encoder, len(vertices.positions),
-        len(relative_indices), {.Textured, binding.texture, binding.sampler})
+        len(relative_indices), {
+            pipeline = .Textured,
+            texture = binding.texture,
+            sampler = binding.sampler,
+        })
     if !ready {
         return false
     }
@@ -1196,8 +1235,10 @@ draw_polyline_emit_triangle :: #force_inline proc(
 draw_polyline_emit_pair :: #force_inline proc(
     builder: ^Draw_Polyline_Builder, point, normal: geometry.Vector2,
     radius: f32) -> Draw_Polyline_Pair {
-    return {draw_polyline_emit_vertex(builder, point + normal * radius),
-        draw_polyline_emit_vertex(builder, point - normal * radius)}
+    return {
+        left = draw_polyline_emit_vertex(builder, point + normal * radius),
+        right = draw_polyline_emit_vertex(builder, point - normal * radius),
+    }
 }
 
 // draw_polyline_emit_body joins two boundary pairs without overlap.
@@ -1258,8 +1299,8 @@ draw_polyline_emit_miter :: proc(
     denominator := bisector.x * outgoing_normal.x + bisector.y * outgoing_normal.y
     offset := bisector * (radius / denominator)
     pair: Draw_Polyline_Pair = {
-        draw_polyline_emit_vertex(builder, point + offset),
-        draw_polyline_emit_vertex(builder, point - offset),
+        left = draw_polyline_emit_vertex(builder, point + offset),
+        right = draw_polyline_emit_vertex(builder, point - offset),
     }
     return {
         incoming = pair,
@@ -1292,24 +1333,42 @@ draw_polyline_emit_bevel :: proc(
         outgoing_outer := draw_polyline_emit_vertex(
             builder, point - outgoing_normal * radius)
         draw_polyline_emit_triangle(builder, incoming_outer, inside_index, outgoing_outer)
-        return {{inside_index, incoming_outer}, {outgoing_inside, outgoing_outer}}
+        return {
+            incoming = {
+                left = inside_index,
+                right = incoming_outer,
+            },
+            outgoing = {
+                left = outgoing_inside,
+                right = outgoing_outer,
+            },
+        }
     }
     incoming_outer := draw_polyline_emit_vertex(builder, point + incoming_normal * radius)
     inside_index := draw_polyline_emit_vertex(builder, point - (inside - point))
     outgoing_outer := draw_polyline_emit_vertex(builder, point + outgoing_normal * radius)
     outgoing_inside := draw_polyline_emit_vertex(builder, point - (inside - point))
     draw_polyline_emit_triangle(builder, incoming_outer, inside_index, outgoing_outer)
-    return {{incoming_outer, inside_index}, {outgoing_outer, outgoing_inside}}
+    return {
+        incoming = {
+            left = incoming_outer,
+            right = inside_index,
+        },
+        outgoing = {
+            left = outgoing_outer,
+            right = outgoing_inside,
+        },
+    }
 }
 
 // draw_polyline_emit_cusp terminates both branches and adds one outward fan.
 draw_polyline_emit_cusp :: proc(
     builder: ^Draw_Polyline_Builder, point, incoming, outgoing: geometry.Vector2,
     radius: f32) -> Draw_Polyline_Node {
-    incoming_pair := draw_polyline_emit_pair(builder, point,
-        {-incoming.y, incoming.x}, radius)
-    outgoing_pair := draw_polyline_emit_pair(builder, point,
-        {-outgoing.y, outgoing.x}, radius)
+    incoming_pair := draw_polyline_emit_pair(
+        builder, point, {-incoming.y, incoming.x}, radius)
+    outgoing_pair := draw_polyline_emit_pair(
+        builder, point, {-outgoing.y, outgoing.x}, radius)
     outward := incoming - outgoing
     length_squared := draw_polyline_distance_squared({}, outward)
     if length_squared <= DRAW_POLYLINE_MITER_EPSILON * DRAW_POLYLINE_MITER_EPSILON {
@@ -1318,7 +1377,10 @@ draw_polyline_emit_cusp :: proc(
         outward /= f32(math.sqrt(f64(length_squared)))
     }
     draw_polyline_emit_fan(builder, point, outward, radius)
-    return {incoming_pair, outgoing_pair}
+    return {
+        incoming = incoming_pair,
+        outgoing = outgoing_pair,
+    }
 }
 
 // draw_polyline_emit_join appends one classified interior topology.
@@ -1502,6 +1564,8 @@ draw_encoder_texture_quad :: proc(
         {uv_rectangle.x + uv_rectangle.width, uv_rectangle.y + uv_rectangle.height},
         {uv_rectangle.x, uv_rectangle.y + uv_rectangle.height}}
     indices: [6]u32 = {0, 1, 2, 0, 2, 3}
-    return draw_encoder_commit_textured(encoder, {positions[:], texcoords[:]},
-        indices[:], tint, binding)
+    return draw_encoder_commit_textured(encoder, {
+        positions = positions[:],
+        texcoords = texcoords[:],
+    }, indices[:], tint, binding)
 }

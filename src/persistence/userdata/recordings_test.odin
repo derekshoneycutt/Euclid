@@ -35,7 +35,7 @@ userdata_recordings_test_expect_reopened_take :: proc(t: ^testing.T, store: ^Sto
     testing.expect_value(t, read.failure.kind, Store_Error_Kind.None)
     testing.expect(t, read.found)
     testing.expect_value(t, read.action_count, 1)
-    testing.expect_value(t, actions[0].identity, 101)
+    testing.expect_value(t, actions[0].identities[0], 101)
 
     load := new(User_Recording_Load_Task, context.allocator)
     defer free(load, context.allocator)
@@ -51,7 +51,7 @@ userdata_recordings_test_expect_reopened_take :: proc(t: ^testing.T, store: ^Sto
         Store_Error_Kind.None)
     testing.expect(t, load^.found)
     testing.expect_value(t, load^.action_count, 1)
-    testing.expect_value(t, load^.actions[0].identity, 101)
+    testing.expect_value(t, load^.actions[0].identities[0], 101)
 }
 
 // Verify one exact-name result contains the expected Point identity.
@@ -61,7 +61,7 @@ userdata_recordings_test_expect_saved_point :: proc(
     read := store_user_recording_read(store, name, actions[:])
     testing.expect_value(t, read.failure.kind, Store_Error_Kind.None)
     testing.expect(t, read.found)
-    testing.expect_value(t, actions[0].identity, identity)
+    testing.expect_value(t, actions[0].identities[0], identity)
 }
 
 // Keep names case-sensitive and preserve a previous save if replacement rolls back.
@@ -129,7 +129,7 @@ userdata_recording_save_reports_read_only_and_closed_stores :: proc(t: ^testing.
     read := store_user_recording_read(&store, "Readonly", actions[:])
     testing.expect_value(t, read.failure.kind, Store_Error_Kind.None)
     testing.expect(t, read.found)
-    testing.expect_value(t, actions[0].identity, 501)
+    testing.expect_value(t, actions[0].identities[0], 501)
     testing.expect_value(t, store_close(&store).kind, Store_Error_Kind.None)
     read = store_user_recording_read(&store, "Readonly", actions[:])
     testing.expect_value(t, read.failure.kind, Store_Error_Kind.Closed)

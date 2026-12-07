@@ -14,19 +14,33 @@ splitter_draw_preserves_hover_only_blue :: proc(t: ^testing.T) {
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
     for opacity in ([3]f32{0, 0.5, 1}) {
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {100, 100}, {100, 100}))
+        testing.expect(t, native.draw_encoder_begin(&encoder, {
+            vertices = vertices[:],
+            indices = indices[:],
+            batches = batches[:],
+            commands = commands[:],
+            custom = nil,
+        }, {100, 100}, {100, 100}))
         draw_encoded_splitters(&encoder, {
             vertical = {
                 present = true,
                 opacity = opacity,
-                visible_rect = {20, 0, 3, 100},
+                visible_rect = {
+                    x = 20,
+                    y = 0,
+                    width = 3,
+                    height = 100,
+                },
             },
             horizontal = {
                 present = true,
                 opacity = opacity,
-                visible_rect = {0, 40, 100, 3},
+                visible_rect = {
+                    x = 0,
+                    y = 40,
+                    width = 100,
+                    height = 3,
+                },
             },
         })
         testing.expect_value(t, encoder.vertex_count, 0 if opacity == 0 else 8)

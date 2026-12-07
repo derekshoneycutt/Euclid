@@ -140,8 +140,10 @@ terminal_reflow_view_position :: proc(
         return {}, false
     }
     column := terminal_output_row_column_offset(cells, position.byte_offset)
-    semantic, semantic_found := termgrid.reflow_resolve_old(
-        &prepared.reflow, {logical_row, column})
+    semantic, semantic_found := termgrid.reflow_resolve_old(&prepared.reflow, {
+        logical_row_id = logical_row,
+        column = column,
+    })
     relocated, relocated_found := termgrid.reflow_resolve_semantic(
         &prepared.reflow, semantic)
     if !semantic_found || !relocated_found {
@@ -160,8 +162,10 @@ terminal_reflow_placement :: proc(
     user_data: rawptr, geometry: termattachment.Placement_Geometry) ->
     (termattachment.Placement_Geometry, bool) {
     ctx := cast(^Terminal_Placement_Reflow_Context)user_data
-    semantic, old_found := termgrid.reflow_resolve_old(
-        &ctx.primary.reflow, {geometry.logical_row, geometry.column})
+    semantic, old_found := termgrid.reflow_resolve_old(&ctx.primary.reflow, {
+        logical_row_id = geometry.logical_row,
+        column = geometry.column,
+    })
     relocated, new_found := termgrid.reflow_resolve_semantic(
         &ctx.primary.reflow, semantic)
     logical_row, row_found := termgrid.primary_reflow_logical_row(
@@ -199,7 +203,9 @@ terminal_prepare_resize_placements :: proc(
             &prepared.placements, attachments) {
         return false
     }
-    ctx: Terminal_Placement_Reflow_Context = {&prepared.primary}
+    ctx: Terminal_Placement_Reflow_Context = {
+        primary = &prepared.primary,
+    }
     return termattachment.placement_checkpoint_relocate(
         &prepared.placements, .Primary, &ctx, terminal_reflow_placement)
 }
@@ -376,7 +382,10 @@ terminal_publish_resize_resources :: proc(
     if alternate_active {
         primary_grid, alternate_grid = alternate_grid, primary_grid
     }
-    superseded: Terminal_Superseded_Display = {primary_grid^, alternate_grid^}
+    superseded: Terminal_Superseded_Display = {
+        primary = primary_grid^,
+        alternate = alternate_grid^,
+    }
     primary_grid^ = prepared.primary.grid
     prepared.primary.grid = {}
     alternate_grid^ = prepared.alternate.grid
@@ -485,7 +494,9 @@ terminal_resize_display_grids :: proc(
     }
     alternate_active := term.output_interpreter.alternate_screen_active
     old_dimensions: protocol.Terminal_Dimensions = {
-        u16(term.output_grid.columns), u16(term.output_grid.row_count)}
+        columns = u16(term.output_grid.columns),
+        rows = u16(term.output_grid.row_count),
+    }
     if !termattachment.placement_checkpoint_restore(
         &prepared.placements, term.synchronized_output.attachments) {
         terminal_discard_prepared_resize(&prepared)

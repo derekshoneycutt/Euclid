@@ -160,7 +160,9 @@ Hotkey_Registry_Entry :: struct {
 }
 
 // Requests atomic validation and activation of one staged generation.
-Hotkey_Registry_Commit :: struct {generation: u64}
+Hotkey_Registry_Commit :: struct {
+    generation: u64,
+}
 
 // Reports the whole-snapshot outcome for one committed generation.
 Hotkey_Registry_Result :: struct {
@@ -210,10 +212,14 @@ Terminal_Interactive_Input :: struct {
 }
 
 // Announces one display-owned Terminal animation generation to the Julia owner.
-Terminal_Session_Started :: struct {animation_generation: u64}
+Terminal_Session_Started :: struct {
+    animation_generation: u64,
+}
 
 // Retires one display-owned Terminal animation generation from the Julia owner.
-Terminal_Session_Closed :: struct {animation_generation: u64}
+Terminal_Session_Closed :: struct {
+    animation_generation: u64,
+}
 
 // Confirms installation or shutdown of one generation-scoped Terminal tick stream.
 Tick_Stream_Configuration_Acknowledged :: struct {
@@ -324,7 +330,9 @@ Terminal_Session_Ready :: struct {
 }
 
 // Confirms Julia retired one Terminal animation generation.
-Terminal_Session_Stopped :: struct {animation_generation: u64}
+Terminal_Session_Stopped :: struct {
+    animation_generation: u64,
+}
 
 // Requests one demand-driven fixed-update stream for a Terminal generation.
 Tick_Stream_Configure_Requested :: struct {

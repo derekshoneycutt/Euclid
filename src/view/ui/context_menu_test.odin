@@ -2,7 +2,6 @@
 package ui
 
 import viewmodel "model"
-import geometry "../../core/geometry"
 import core "../../core"
 import bridgemodel "../../bridge/model"
 import dynviewmodel "../../dynview/model"
@@ -22,16 +21,29 @@ context_menu_test_state :: proc(t: ^testing.T) -> ^core.Euclid_General_State {
     state := make_shell_test_state(t)
     runtime := &state^.ui_runtime
     runtime^.semantic_focus = &state^.semantic_focus
-    runtime^.layout.window = {640, 400}
+    runtime^.layout.window = {
+        width = 640,
+        height = 400,
+    }
     runtime^.presentation.visible = true
-    runtime^.layout.ui_regions.text_rect = {100, 100, 400, 200}
+    runtime^.layout.ui_regions.text_rect = {
+        x = 100,
+        y = 100,
+        width = 400,
+        height = 200,
+    }
     runtime^.context_menu = {
         active = true,
         generation = 1,
         target = uipresentation.presentation_semantic_id(state),
         count = 2,
         focused = 0,
-        bounds = {120, 120, 160, 72},
+        bounds = {
+            x = 120,
+            y = 120,
+            width = 160,
+            height = 72,
+        },
         pressed_item = -1,
         viewport = uiwidgets.text_content_panel(runtime^.layout.ui_regions.text_rect),
         window = runtime^.layout.window,
@@ -110,7 +122,10 @@ context_menu_targets_visible_exercise_link_in_direct_mode :: proc(t: ^testing.T)
     runtime^.context_menu.active = false
     runtime^.preferences.values.interface.exercise_link_destination = .Builder
     runtime^.preferences.values.interface.text_size_percent = 175
-    runtime^.layout.window = {320, 400}
+    runtime^.layout.window = {
+        width = 320,
+        height = 400,
+    }
     state^.julia_interface = &state^.julia_interface_slots[0]
     documents: [1]dynviewmodel.Dynview_Document
     state^.dynview.content.documents = documents[:]
@@ -179,8 +194,8 @@ context_menu_opens_from_exercise_chevron_click :: proc(t: ^testing.T) {
     indicator := uipresentation.presentation_link_indicator(
         state, visual.selection_view, visual.text_panel, 0)
     point: input.Input_Position = {
-        indicator.x + indicator.width * 0.5,
-        indicator.y + indicator.height * 0.5,
+        x = indicator.x + indicator.width * 0.5,
+        y = indicator.y + indicator.height * 0.5,
     }
     content: ui_dynview.Dynview_Selection_Content = {
         mode = .Semantic_Document,
@@ -218,7 +233,10 @@ context_menu_assert_exercise_pointer :: proc(
     panel := uiwidgets.text_content_panel(state^.ui_runtime.layout.ui_regions.text_rect)
     frame: input.Input_Frame = {
         window_focused = true,
-        mouse_position = {panel.x+15, panel.y+15},
+        mouse_position = {
+            x = panel.x+15,
+            y = panel.y+15,
+        },
         mouse_pressed = {.Right},
         mouse_down = {.Right},
     }
@@ -261,7 +279,10 @@ context_menu_outside_click_passes_through_once :: proc(t: ^testing.T) {
     state := context_menu_test_state(t)
     defer context_menu_test_destroy(state)
     frame: input.Input_Frame = {
-        mouse_position = {10, 10},
+        mouse_position = {
+            x = 10,
+            y = 10,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }
@@ -278,7 +299,10 @@ context_menu_item_click_never_reaches_underlying_content :: proc(t: ^testing.T) 
     state := context_menu_test_state(t)
     defer context_menu_test_destroy(state)
     pressed: input.Input_Frame = {
-        mouse_position = {130, 135},
+        mouse_position = {
+            x = 130,
+            y = 135,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }
@@ -331,7 +355,10 @@ context_menu_pointer_activation_claims_remaining_text :: proc(t: ^testing.T) {
     state := context_menu_test_state(t)
     defer context_menu_test_destroy(state)
     frame: input.Input_Frame = {
-        mouse_position = {130, 135},
+        mouse_position = {
+            x = 130,
+            y = 135,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }
@@ -399,8 +426,16 @@ context_menu_rejects_stale_content_and_geometry :: proc(t: ^testing.T) {
 // Verify placement is bounded at window edges and reserved chords are exact.
 @(test)
 context_menu_placement_and_opening_chords :: proc(t: ^testing.T) {
-    box := uioverlay.context_menu_place({639, 399}, {160, 72}, {640, 400})
-    testing.expect_value(t, box, geometry.Rectangle{480, 328, 160, 72})
+    box := uioverlay.context_menu_place({639, 399}, {160, 72}, {
+        width = 640,
+        height = 400,
+    })
+    testing.expect_value(t, box, {
+        x = 480,
+        y = 328,
+        width = 160,
+        height = 72,
+    })
     testing.expect(t, uioverlay.context_menu_opening_key({
         kind = .Press,
         key = .Menu,
@@ -433,17 +468,29 @@ context_menu_shadow_precedes_content_scissor :: proc(t: ^testing.T) {
     batches: [4]native.Draw_Batch
     commands: [4]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {640, 400}, {640, 400}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {640, 400}, {640, 400}))
 
     uioverlay.draw_encoded_context_menu(state, &encoder)
     testing.expect_value(t, encoder.scissor_count, 1)
     testing.expect_value(t, encoder.statistics.scissor_overflows, u32(0))
-    testing.expect_value(t, batches[0].scissor,
-        native.Draw_Scissor{0, 0, 640, 400})
-    testing.expect_value(t, batches[1].scissor,
-        native.Draw_Scissor{120, 120, 160, 72})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 400,
+    })
+    testing.expect_value(t, batches[1].scissor, {
+        x = 120,
+        y = 120,
+        width = 160,
+        height = 72,
+    })
     testing.expect_value(t, vertices[20].color,
         theme.UI_COMPONENT_BACKGROUND_COLOR)
 }
@@ -471,7 +518,10 @@ context_menu_disabled_rows_capture_all_buttons :: proc(t: ^testing.T) {
     defer context_menu_test_destroy(state)
     state^.ui_runtime.context_menu.items[0].enabled = false
     frame: input.Input_Frame = {
-        mouse_position = {130, 135},
+        mouse_position = {
+            x = 130,
+            y = 135,
+        },
         mouse_pressed = {.Left, .Middle, .Right},
         mouse_down = {.Left, .Middle, .Right},
     }
@@ -506,7 +556,10 @@ context_menu_terminal_pointer_priority :: proc(t: ^testing.T) {
     }
     frame: input.Input_Frame = {
         window_focused = true,
-        mouse_position = {150, 150},
+        mouse_position = {
+            x = 150,
+            y = 150,
+        },
         mouse_pressed = {.Right},
         mouse_down = {.Right},
     }

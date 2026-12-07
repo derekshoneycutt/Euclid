@@ -27,6 +27,23 @@ Document_Block_Placement_Result :: struct {
     status: storage.Bounded_Builder_Status,
 }
 
+Document_Vertical_Block_Preparation :: struct {
+    reservation: Vertical_Reservation,
+    lines: []dynviewmodel.Dynview_Document_Layout_Line,
+    source_block: dynviewmodel.Dynview_Document_Block,
+    spacing: f32,
+}
+
+// Document_Vertical_Block_Geometry_Input groups one block's placement inputs.
+Document_Vertical_Block_Geometry_Input :: struct {
+    ctx: Document_Vertical_Context,
+    block: ^dynviewmodel.Dynview_Document_Layout_Block,
+    block_index: int,
+    row_cursor: int,
+    spacing: f32,
+    lines: []dynviewmodel.Dynview_Document_Layout_Line,
+}
+
 // Derive stable paragraph leading from the active semantic prose size.
 document_vertical_style :: proc(font_size: f32) -> (Document_Vertical_Style, bool) {
     if font_size <= 0 {
@@ -294,6 +311,66 @@ document_adjust_label_body_spacing :: #force_inline proc(
         sources[previous_index], sources[current_index]) else spacing
 }
 
+// Place measured lines and reserve one block within the shared row grid.
+document_prepare_vertical_block_geometry :: proc(
+    input: Document_Vertical_Block_Geometry_Input) -> (Vertical_Reservation, bool) {
+
+    cache := &input.ctx.runtime^.compile_cache
+    reservation_top := f32(input.row_cursor)*cache^.last_cell_height
+    input.block.top = document_list_block_top(
+        input.ctx.builders, input.ctx.runtime^.content.document_blocks,
+        input.ctx.style, input.block_index, reservation_top+input.spacing)
+    ok: bool
+    input.block.bottom, ok = document_place_block_lines(
+        input.lines, input.block.top, input.ctx.style)
+    if !ok {
+        return {}, false
+    }
+    reservation, reserved := document_reserve_block_extent(
+        input.block.top, input.block.bottom, cache^.last_cell_height)
+    return reservation, reserved
+}
+
+// Prepare one semantic block's exact lines, spacing, and row reservation.
+document_prepare_vertical_block :: proc(
+    ctx: Document_Vertical_Context,
+    block_index, row_cursor: int) -> (Document_Vertical_Block_Preparation, bool) {
+    builders := ctx.builders
+    block := &builders^.blocks.storage[block_index]
+    content := &ctx.runtime^.content
+    if !document_vertical_block_ranges_valid(
+        block^, len(content^.document_blocks), builders^.lines.count) {
+        return {}, false
+    }
+    spacing, spacing_ok := document_block_spacing_before(
+        content^.documents, content^.document_blocks,
+        block.source_block_index, ctx.style)
+    if !spacing_ok {
+        return {}, false
+    }
+    spacing = document_adjust_label_body_spacing(
+        builders, content^.document_blocks, block_index, spacing)
+    lines := builders^.lines.storage[block.line_start:block.line_start+block.line_count]
+    reservation, reservation_ok := document_prepare_vertical_block_geometry({
+        ctx = ctx,
+        block = block,
+        block_index = block_index,
+        row_cursor = row_cursor,
+        spacing = spacing,
+        lines = lines,
+    })
+    if !reservation_ok {
+        return {}, false
+    }
+    source_block := content^.document_blocks[block.source_block_index]
+    return {
+        reservation = reservation,
+        lines = lines,
+        source_block = source_block,
+        spacing = spacing,
+    }, true
+}
+
 // Place and reserve one validated semantic block from the current outer row.
 document_place_vertical_block :: proc(
     ctx: Document_Vertical_Context,
@@ -301,37 +378,28 @@ document_place_vertical_block :: proc(
 
     builders := ctx.builders
     block := &builders^.blocks.storage[block_index]
-    content := &ctx.runtime^.content
-    if !document_vertical_block_ranges_valid(
-        block^, len(content^.document_blocks), builders^.lines.count) {
-        return {row_cursor, .Invalid_Argument}
-    }
-    spacing, ok := document_block_spacing_before(
-        content^.documents, content^.document_blocks,
-        block.source_block_index, ctx.style)
-    spacing = document_adjust_label_body_spacing(
-        builders, content^.document_blocks, block_index, spacing)
-    cache := &ctx.runtime^.compile_cache
-    reservation_top := f32(row_cursor)*cache^.last_cell_height
-    lines := builders^.lines.storage[block.line_start:block.line_start+block.line_count]
-    block.top = document_list_block_top(
-        builders, content^.document_blocks, ctx.style,
-        block_index, reservation_top+spacing)
-    block.bottom, ok = document_place_block_lines(lines, block.top, ctx.style)
+    preparation, ok :=
+        document_prepare_vertical_block(ctx, block_index, row_cursor)
     if !ok {
-        return {row_cursor, .Invalid_Argument}
+        return {
+            next_row = row_cursor,
+            status = .Invalid_Argument,
+        }
     }
-    reservation, reserved := document_reserve_block_extent(
-        block.top, block.bottom, cache^.last_cell_height)
-    if !reserved {
-        return {row_cursor, .Invalid_Argument}
+    if !document_place_block_contents(
+        ctx, block^, preparation.source_block, preparation.lines) {
+        return {
+            next_row = row_cursor,
+            status = .Invalid_Argument,
+        }
     }
-    source_block := content^.document_blocks[block.source_block_index]
-    if !document_place_block_contents(ctx, block^, source_block, lines) {
-        return {row_cursor, .Invalid_Argument}
+    document_publish_block_reservation(
+        block, preparation.spacing, preparation.reservation)
+    return {
+        next_row = max(row_cursor,
+            preparation.reservation.row_start+preparation.reservation.row_count),
+        status = .Ok,
     }
-    document_publish_block_reservation(block, spacing, reservation)
-    return {max(row_cursor, reservation.row_start+reservation.row_count), .Ok}
 }
 
 // Position one block horizontally and publish every line's child contents.
@@ -343,9 +411,12 @@ document_place_block_contents :: proc(
 
     font_size := ctx.runtime^.compile_cache.last_font_size
     first_line_indent := document_block_first_line_indent(source_block, font_size)
-    document_place_block_horizontally(
-        source_block, lines, ctx.runtime^.content.document_display_rows,
-        {block.content_width, first_line_indent, block.content_origin})
+    document_place_block_horizontally(source_block, lines,
+        ctx.runtime^.content.document_display_rows, {
+            available_width = block.content_width,
+            first_line_indent = first_line_indent,
+            content_origin = block.content_origin,
+        })
     for line, relative_index in lines {
         if !document_place_line_contents(
             ctx.builders, block.line_start+relative_index, line) {

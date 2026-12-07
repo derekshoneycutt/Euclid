@@ -1,7 +1,6 @@
 #+test
 package magnifier
 
-import geometry "../../core/geometry"
 import testing "core:testing"
 import viewmodel "../ui/model"
 
@@ -9,13 +8,28 @@ import viewmodel "../ui/model"
 @(test)
 magnifier_placement_flips_and_clamps_to_window :: proc(t: ^testing.T) {
     above := magnifier_desired_rect({160, 220}, 320, 480)
-    testing.expect_value(t, above, geometry.Rectangle{40, 44, 240, 160})
+    testing.expect_value(t, above, {
+        x = 40,
+        y = 44,
+        width = 240,
+        height = 160,
+    })
 
     below := magnifier_desired_rect({160, 80}, 320, 480)
-    testing.expect_value(t, below, geometry.Rectangle{40, 96, 240, 160})
+    testing.expect_value(t, below, {
+        x = 40,
+        y = 96,
+        width = 240,
+        height = 160,
+    })
 
     edge := magnifier_desired_rect({319, 479}, 320, 480)
-    testing.expect_value(t, edge, geometry.Rectangle{72, 303, 240, 160})
+    testing.expect_value(t, edge, {
+        x = 72,
+        y = 303,
+        width = 240,
+        height = 160,
+    })
 }
 
 // Hide without fallback outside the window and reset lens interpolation state.
@@ -78,8 +92,18 @@ magnifier_input_lock_tracks_visible_caret_without_pointer_fallback :: proc(
     frame: Magnifier_Frame_Input = {
         enabled = true,
         input_lock = true,
-        caret_anchor = {180, 8, 2, 20},
-        caret_clip = {0, 0, 320, 480},
+        caret_anchor = {
+            x = 180,
+            y = 8,
+            width = 2,
+            height = 20,
+        },
+        caret_clip = {
+            x = 0,
+            y = 0,
+            width = 320,
+            height = 480,
+        },
         caret_valid = true,
         window_focused = true,
         pointer = {300, 400},
@@ -89,12 +113,17 @@ magnifier_input_lock_tracks_visible_caret_without_pointer_fallback :: proc(
     }
     visible := magnifier_prepare(&state, frame)
     testing.expect(t, visible.visible)
-    testing.expect_value(t, visible.source, geometry.Vector2{181, 18})
+    testing.expect_value(t, visible.source, {181, 18})
     testing.expect_value(t, visible.lens_rect.y, f32(34))
 
-    frame.caret_anchor = {180, 300, 2, 20}
+    frame.caret_anchor = {
+        x = 180,
+        y = 300,
+        width = 2,
+        height = 20,
+    }
     centered := magnifier_prepare(&state, frame)
-    testing.expect_value(t, centered.source, geometry.Vector2{181, 310})
+    testing.expect_value(t, centered.source, {181, 310})
     testing.expect(t, centered.lens_rect.y < 134)
     testing.expect(t, centered.lens_rect.y > visible.lens_rect.y)
 }
@@ -107,8 +136,18 @@ magnifier_input_lock_hides_without_an_eligible_visible_caret :: proc(
     frame: Magnifier_Frame_Input = {
         enabled = true,
         input_lock = true,
-        caret_anchor = {180, 200, 2, 20},
-        caret_clip = {0, 0, 320, 480},
+        caret_anchor = {
+            x = 180,
+            y = 200,
+            width = 2,
+            height = 20,
+        },
+        caret_clip = {
+            x = 0,
+            y = 0,
+            width = 320,
+            height = 480,
+        },
         caret_valid = true,
         window_focused = true,
         pointer = {120, 160},

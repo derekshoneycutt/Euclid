@@ -160,11 +160,19 @@ builder_enqueue_point :: proc(
     initial_color: color.Color_RGBA8, brush_size: f32) -> Builder_Point_Enqueue_Result {
     if state == nil || !builder_vector_is_finite(position) ||
         !shapemodel.shape_scalar_is_finite(brush_size) || brush_size < 0 {
-        return {{}, {}, .Invalid_Argument}
+        return {
+            point = {},
+            command = {},
+            status = .Invalid_Argument,
+        }
     }
     status := builder_point_enqueue_status(&state^.builder)
     if status != .Ok {
-        return {{}, {}, status}
+        return {
+            point = {},
+            command = {},
+            status = status,
+        }
     }
     return builder_enqueue_point_job(state, position, initial_color, brush_size)
 }
@@ -241,7 +249,12 @@ builder_enqueue_circle_job :: proc(
         }
     }
     record^.creation_order = command.id
-    return {identity, command, circle, .Ok}
+    return {
+        circle = identity,
+        command = command,
+        circle_geometry = circle,
+        status = .Ok,
+    }
 }
 
 // Preflight every bounded resource needed to admit a logical circle.
@@ -272,15 +285,27 @@ builder_enqueue_line :: proc(
     initial_color: color.Color_RGBA8, brush_size: f32) -> Builder_Line_Enqueue_Result {
     if state == nil || !shapemodel.shape_scalar_is_finite(brush_size) ||
         brush_size < 0 {
-        return {{}, {}, .Invalid_Argument}
+        return {
+            line = {},
+            command = {},
+            status = .Invalid_Argument,
+        }
     }
     resolved, geometry_ok := buildermodel.line_resolve_creation(first, requested_second)
     if !geometry_ok {
-        return {{}, {}, .Invalid_Argument}
+        return {
+            line = {},
+            command = {},
+            status = .Invalid_Argument,
+        }
     }
     status := builder_line_enqueue_status(&state^.builder)
     if status != .Ok {
-        return {{}, {}, status}
+        return {
+            line = {},
+            command = {},
+            status = status,
+        }
     }
     return builder_enqueue_line_job(state, resolved, initial_color, brush_size)
 }
@@ -329,10 +354,18 @@ builder_enqueue_line_job :: proc(
         state^.builder.lines[state^.builder.line_count - 1] = {}
         state^.builder.line_count -= 1
         state^.builder.next_line_id -= 1
-        return {{}, {}, enqueue_status}
+        return {
+            line = {},
+            command = {},
+            status = enqueue_status,
+        }
     }
     record^.creation_order = command.id
-    return {identity, command, .Ok}
+    return {
+        line = identity,
+        command = command,
+        status = .Ok,
+    }
 }
 
 // Preflight every bounded resource needed to admit a logical line.
@@ -392,10 +425,18 @@ builder_enqueue_point_job :: proc(
         state^.builder.points[state^.builder.point_count - 1] = {}
         state^.builder.point_count -= 1
         state^.builder.next_point_id -= 1
-        return {{}, {}, enqueue_status}
+        return {
+            point = {},
+            command = {},
+            status = enqueue_status,
+        }
     }
     record^.creation_order = command.id
-    return {point_id, command, .Ok}
+    return {
+        point = point_id,
+        command = command,
+        status = .Ok,
+    }
 }
 
 // Preflight every bounded resource needed to admit a logical point.
@@ -641,7 +682,11 @@ builder_enqueue_circle_move :: proc(
     record^.preview_active = true
     record^.preview_geometry = job.circle_geometry
     record^.preview_command = identity
-    return {identity, job.circle_geometry, .Ok}
+    return {
+        command = identity,
+        circle_geometry = job.circle_geometry,
+        status = .Ok,
+    }
 }
 
 // Build a complete FIFO job from the current effective circle and handle intent.
@@ -1730,8 +1775,14 @@ builder_next_line_handle :: proc(
     }
     return {
         shape = shape,
-        first = {shape.slot + 1, first_generation},
-        second = {shape.slot + 2, second_generation},
+        first = {
+            slot = shape.slot + 1,
+            generation = first_generation,
+        },
+        second = {
+            slot = shape.slot + 2,
+            generation = second_generation,
+        },
     }, true
 }
 

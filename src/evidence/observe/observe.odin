@@ -103,6 +103,9 @@ Display :: struct {
     interface_reduce_motion: bool,
     presentation_visible: bool,
     presentation_effects: Presentation_Effects,
+    inspection_view_progress: f32,
+    inspection_view_target_progress: f32,
+    inspection_view_moving: bool,
     // Fixed-step simulation clock and display-owned pause control.
     fixed_step: u64,
     simulation_time: f32,
@@ -234,6 +237,9 @@ Display_Source :: struct {
     ui_presentation: ^viewmodel.Ui_Presentation_Interaction_State,
     ui_preferences: ^viewmodel.Ui_Preference_State,
     ui_playback: ^viewmodel.Ui_Playback_Control_State,
+    inspection_view_progress: f32,
+    inspection_view_target_progress: f32,
+    inspection_view_moving: bool,
     ui_tooltip: ^viewmodel.Ui_Tooltip_State,
     ui_platform_reduce_motion: bool,
     presentation_effects: Presentation_Effects,
@@ -605,6 +611,9 @@ display :: proc(source: ^Display_Source) -> Display {
     result: Display = {
         fixed_step = source.fixed_step,
         simulation_time = source.simulation_time,
+        inspection_view_progress = source.inspection_view_progress,
+        inspection_view_target_progress = source.inspection_view_target_progress,
+        inspection_view_moving = source.inspection_view_moving,
         required_evidence_complete = source.required_evidence_complete &&
             evidence_trace.ring_evidence_complete(source.evidence_ring),
         trace = trace_state(source.evidence_ring),

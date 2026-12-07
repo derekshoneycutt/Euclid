@@ -5,7 +5,12 @@ import testing "core:testing"
 // Verify crisp opacity and forming opacity remain complementary during handoff.
 @(test)
 ui_dust_visibility_preserves_complementary_handoff :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_formation(system, 1, {80, 90}))
     system^.particles.delay[0] = 0
@@ -22,7 +27,12 @@ ui_dust_visibility_preserves_complementary_handoff :: proc(t: ^testing.T) {
 // Verify draw-in departure samples mirror hidden, feathered and fully revealed ink.
 @(test)
 ui_dust_visibility_tracks_draw_in_masks :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_reveal(system))
     visibility := ui_dust_crisp_visibility(system)

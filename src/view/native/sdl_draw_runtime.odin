@@ -434,9 +434,20 @@ sdl_draw_runtime_allocate_core_storage :: proc(
         shadow_command_error != nil {
         return false
     }
-    runtime^.storage = {vertices, indices, batches, commands, nil}
+    runtime^.storage = {
+        vertices = vertices,
+        indices = indices,
+        batches = batches,
+        commands = commands,
+        custom = nil,
+    }
     runtime^.shadow_storage = {
-        shadow_vertices, shadow_indices, shadow_batches, shadow_commands, nil}
+        vertices = shadow_vertices,
+        indices = shadow_indices,
+        batches = shadow_batches,
+        commands = shadow_commands,
+        custom = nil,
+    }
     return true
 }
 
@@ -967,8 +978,11 @@ sdl_draw_record_batch :: proc(
     runtime: ^Sdl_Draw_Runtime, pass: ^sdl.GPURenderPass,
     batch: Draw_Batch) {
     sdl.SetGPUScissor(pass, {
-        batch.scissor.x, batch.scissor.y,
-        i32(batch.scissor.width), i32(batch.scissor.height)})
+        x = batch.scissor.x,
+        y = batch.scissor.y,
+        w = i32(batch.scissor.width),
+        h = i32(batch.scissor.height),
+    })
     if batch.pipeline == .Textured {
         sampler := runtime^.nearest_sampler
         if batch.sampler == .Linear {
@@ -1054,10 +1068,10 @@ sdl_draw_record_commands :: proc(
     runtime: ^Sdl_Draw_Runtime, encoder: ^Draw_Encoder,
     command_buffer: ^sdl.GPUCommandBuffer, pass: ^sdl.GPURenderPass) {
     ctx: Sdl_Draw_Record_Context = {
-        runtime,
-        encoder,
-        command_buffer,
-        pass,
+        runtime = runtime,
+        encoder = encoder,
+        command_buffer = command_buffer,
+        pass = pass,
     }
     state: Sdl_Draw_Command_State = {
         active_kind = .Batch,

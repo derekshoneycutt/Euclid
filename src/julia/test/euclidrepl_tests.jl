@@ -241,8 +241,12 @@ function OdinJuliaBridge.commit_recording_action!(
     if action.kind in (
         OdinJuliaBridge.RECORDING_ACTION_POINT,
         OdinJuliaBridge.RECORDING_ACTION_LINE,
-        OdinJuliaBridge.RECORDING_ACTION_CIRCLE)
-        push!(fixture.host_ids, action.identity)
+        OdinJuliaBridge.RECORDING_ACTION_CIRCLE,
+        OdinJuliaBridge.RECORDING_ACTION_CYCLOID,
+        OdinJuliaBridge.RECORDING_ACTION_TROCHOID,
+        OdinJuliaBridge.RECORDING_ACTION_POLYGON,
+        OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION)
+        push!(fixture.host_ids, action.identities[1])
     end
     fixture.next_sequence += UInt64(1)
     return OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED
@@ -659,6 +663,9 @@ function OdinJuliaBridge.create_new_trochoid(
     state == C_NULL ||
         return OdinJuliaBridge.create_new_trochoid(state, Tuple(center); kwargs...)
     id = record_test_curve_domain!(kwargs)
+    REPL_TEST_POSITIONS[id] = Tuple(center)
+    REPL_TEST_KINDS[id] = OdinJuliaBridge.SHAPE_KIND_TROCHOID
+    REPL_TEST_ORIENTATIONS[id] = (0f0, 0f0, 0f0, 1f0)
     return OdinJuliaBridge.BridgeShapeTrochoidResult(OdinJuliaBridge.BRIDGE_STATUS_OK, id)
 end
 
@@ -668,6 +675,10 @@ function OdinJuliaBridge.create_new_cycloid(
     state == C_NULL || return OdinJuliaBridge.create_new_cycloid(
         state, Tuple(first), Tuple(second); kwargs...)
     id = record_test_curve_domain!(kwargs)
+    REPL_TEST_KINDS[id] = OdinJuliaBridge.SHAPE_KIND_CYCLOID
+    REPL_TEST_ORIENTATIONS[id] = (0f0, 0f0, 0f0, 1f0)
+    REPL_TEST_POSITIONS[id + 100] = Tuple(first)
+    REPL_TEST_POSITIONS[id + 200] = Tuple(second)
     return OdinJuliaBridge.BridgeShapeCycloidResult(
         OdinJuliaBridge.BRIDGE_STATUS_OK, id, id + 100, id + 200)
 end
@@ -1058,7 +1069,7 @@ end
         context_module, runtime, TEST_STATE_PTR)
 
     @test isdefined(context_module, :show!)
-    @test isnothing(getfield(context_module, :show!)(51))
+    @test isnothing(Core.eval(context_module, :(show!(51))))
     @test runtime.session.active_job.payload.visible
 end
 
@@ -1075,11 +1086,11 @@ end
     @test isdefined(context_module, :play_recording!)
     @test isdefined(context_module, :recording_status)
     @test isdefined(context_module, :wait!)
-    getfield(context_module, :start_recording!)()
-    @test isnothing(getfield(context_module, :wait!)(0.25f0))
-    getfield(context_module, :end_recording!)()
-    getfield(context_module, :save_recording!)("Helper Take")
-    @test getfield(context_module, :recording_status)().save_admitted
+    Core.eval(context_module, :(start_recording!()))
+    @test isnothing(Core.eval(context_module, :(wait!(0.25f0))))
+    Core.eval(context_module, :(end_recording!()))
+    Core.eval(context_module, :(save_recording!("Helper Take")))
+    @test Core.eval(context_module, :(recording_status())).save_admitted
     EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
 end
 
@@ -1224,7 +1235,7 @@ end
 end
 
 @testset "Terminal recording captures admitted action values and order" begin
-    @test sizeof(OdinJuliaBridge.BridgeRecordingAction) == 96
+    @test sizeof(OdinJuliaBridge.BridgeRecordingAction) == 536
     @test sizeof(OdinJuliaBridge.BridgeRecordingPlaybackStatus) == 24
     @test sizeof(OdinJuliaBridge.BridgeRecordingPlaybackIdentity) == 32
     @test sizeof(OdinJuliaBridge.BridgeRecordingReservation) == 24
@@ -1261,25 +1272,35 @@ end
     EuclidRepl.hide!(runtime, TEST_STATE_PTR, point)
     EuclidRepl.show!(runtime, TEST_STATE_PTR, point)
     EuclidRepl.clear!(runtime, TEST_STATE_PTR)
-    @test_logs (:warn, r"not recorded") EuclidRepl.highlight_pen!(
+    EuclidRepl.highlight_pen!(
         runtime, TEST_STATE_PTR, [0, 0, 0], [1, 0, 0])
+    EuclidRepl.highlight_compass!(
+        runtime, TEST_STATE_PTR, [0.5, 0.5, 0], [0.8, 0.5, 0],
+        -Float32(pi / 2), 0.3; filled=true, duration=1f0)
 
     actions = fixture.actions
-    @test length(actions) == 8
-    @test getfield.(actions, :sequence) == UInt64.(1:8)
+    @test length(actions) == 10
+    @test getfield.(actions, :sequence) == UInt64.(1:10)
     @test actions[2].kind == OdinJuliaBridge.RECORDING_ACTION_POINT
+    @test actions[2].identity_count == 1
+    @test actions[2].identity_roles[1] == OdinJuliaBridge.RECORDING_IDENTITY_HOST
+    @test actions[2].identities[1] == point.index
     @test actions[2].position == (0.25f0, 0.4f0, 0f0)
     @test actions[2].duration == 1f0
     @test actions[2].brush == 3f0
     @test actions[2].color_packed == 0xff302010
     @test actions[3].kind == OdinJuliaBridge.RECORDING_ACTION_LINE
-    @test actions[3].identity == line.host_id
-    @test actions[3].first_identity == line.joint1_id
-    @test actions[3].second_identity == line.joint2_id
+    @test actions[3].identity_count == 3
+    @test actions[3].identity_roles[1:3] == (
+        OdinJuliaBridge.RECORDING_IDENTITY_HOST,
+        OdinJuliaBridge.RECORDING_IDENTITY_FIRST_DEFINING_POINT,
+        OdinJuliaBridge.RECORDING_IDENTITY_SECOND_DEFINING_POINT)
+    @test actions[3].identities[1:3] ==
+        (line.host_id, line.joint1_id, line.joint2_id)
     @test actions[3].position == (0.25f0, 0.4f0, 0f0)
     @test actions[3].second_position == (0.75f0, 0.4f0, 0f0)
     @test actions[4].kind == OdinJuliaBridge.RECORDING_ACTION_CIRCLE
-    @test actions[4].identity == circle.host_id
+    @test actions[4].identities[1] == circle.host_id
     @test actions[4].radius == 0.2f0
     @test actions[4].start_theta == 0.25f0
     @test actions[4].sweep_theta == -1.5f0
@@ -1287,10 +1308,22 @@ end
     @test actions[5].kind == OdinJuliaBridge.RECORDING_ACTION_WAIT
     @test actions[5].duration == 0.5f0
     @test actions[6].kind == OdinJuliaBridge.RECORDING_ACTION_HIDE
-    @test actions[6].identity == point.index
+    @test actions[6].identity_roles[1] == OdinJuliaBridge.RECORDING_IDENTITY_TARGET
+    @test actions[6].identities[1] == point.index
     @test actions[7].kind == OdinJuliaBridge.RECORDING_ACTION_SHOW
-    @test actions[7].identity == point.index
+    @test actions[7].identities[1] == point.index
     @test actions[8].kind == OdinJuliaBridge.RECORDING_ACTION_CLEAR
+    @test actions[9].kind == OdinJuliaBridge.RECORDING_ACTION_PEN_HIGHLIGHT
+    @test actions[9].position == (0f0, 0f0, 0f0)
+    @test actions[9].second_position == (1f0, 0f0, 0f0)
+    @test actions[9].radius == EuclidAnimations.PenLength
+    @test actions[9].start_theta == EuclidAnimations.PenDrawLineAngle
+    @test actions[10].kind == OdinJuliaBridge.RECORDING_ACTION_COMPASS_HIGHLIGHT
+    @test actions[10].position == (0.5f0, 0.5f0, 0f0)
+    @test actions[10].second_position == (0.8f0, 0.5f0, 0f0)
+    @test actions[10].radius == 0.3f0
+    @test actions[10].sweep_theta == -Float32(pi / 2)
+    @test actions[10].filled
 
     EuclidRepl.end_recording!(runtime, TEST_STATE_PTR)
     EuclidRepl.save_recording!(runtime, TEST_STATE_PTR, "Exact Name")
@@ -1312,6 +1345,206 @@ end
         fixture.events)
     @test first.(admitted)[end-1:end] == [:close, :save]
     @test last(admitted) == (:save, "Exact Name")
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal recording captures Phase 4 action values" begin
+    color = OdinJuliaBridge.BridgeColor(0x10, 0x20, 0x30, 0xff)
+    label_source = "A label: α"
+    label = EuclidRepl.recording_shape_action(
+        EuclidRepl.LabelPayload(710, label_source, Float32[0.2, 0.3, 0],
+            color, 3f0, 1.25f0), 1.25f0, UInt64(1))
+    @test label.kind == OdinJuliaBridge.RECORDING_ACTION_LABEL
+    @test label.identity_count == 1
+    @test label.position == (0.2f0, 0.3f0, 0f0)
+    @test label.duration == 1.25f0
+    @test label.brush == 3f0
+    @test String(collect(label.label_source[1:Int(label.label_length)])) ==
+        label_source
+
+    parabola = EuclidRepl.recording_shape_action(
+        EuclidRepl.ParabolaPayload(711, Float32[0.4, 0.5, 0],
+            0.1f0, 0.3f0, 1f0, -1f0, -0.5f0, 0.2f0, color, 2f0),
+        2f0, UInt64(2))
+    @test parabola.kind == OdinJuliaBridge.RECORDING_ACTION_PARABOLA
+    @test parabola.data[1:8] ==
+        (0.1f0, 0.3f0, 1f0, -1f0, -0.5f0, 0.2f0, 2f0, 2f0)
+
+    hyperbola = EuclidRepl.recording_shape_action(
+        EuclidRepl.HyperbolaPayload(712, Float32[0.5, 0.5, 0],
+            0.12f0, 0.08f0, 0.6f0, 1f0, -1f0, 0.5f0, 0.3f0,
+            :negative, color, 2f0), 2f0, UInt64(3))
+    @test hyperbola.kind == OdinJuliaBridge.RECORDING_ACTION_HYPERBOLA
+    @test hyperbola.payload_mode == OdinJuliaBridge.RECORDING_HYPERBOLA_NEGATIVE
+    @test hyperbola.data[1:9] ==
+        (0.12f0, 0.08f0, 0.6f0, 1f0, -1f0, 0.5f0, 0.3f0, 2f0, 2f0)
+end
+
+@testset "Terminal recording captures ordered polygons and circle regions" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    polygon_color = OdinJuliaBridge.BridgeColor(0x10, 0x20, 0x30, 0xff)
+    triangle_points = [[0, 0, 0], [2, 0, 0], [0, 2, 0]]
+    square_points = [[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]]
+    pentagon_points = [[0, 0, 0], [2, 0, 0], [3, 1, 0], [1.5, 2, 0], [0, 1, 0]]
+    EuclidRepl.queue_polygon!(runtime, TEST_STATE_PTR, triangle_points, polygon_color,
+        1f0, :triangle, (_, _) ->
+            OdinJuliaBridge.BridgeShapeTriangle(
+                OdinJuliaBridge.BRIDGE_STATUS_OK, 600, 601, 602, 603))
+    EuclidRepl.queue_polygon!(runtime, TEST_STATE_PTR, square_points, :plum1,
+        2f0, :square, (_, _) ->
+            OdinJuliaBridge.BridgeShapeSquare(
+                OdinJuliaBridge.BRIDGE_STATUS_OK, 610, 611, 612, 613, 614))
+    EuclidRepl.queue_polygon!(runtime, TEST_STATE_PTR, pentagon_points, :seagreen,
+        3f0, :pentagon, (_, _) ->
+            OdinJuliaBridge.BridgeShapePentagon(
+                OdinJuliaBridge.BRIDGE_STATUS_OK, 620, 621, 622, 623, 624, 625))
+    region_constructor = (state, first, first_radius, second, second_radius;
+        color) -> OdinJuliaBridge.BridgeShapeCircleRegion(
+            OdinJuliaBridge.BRIDGE_STATUS_OK, 630, 631, 632)
+    EuclidRepl.queue_circle_region!(runtime, TEST_STATE_PTR,
+        [0, 0, 0], 1, [1.5, 0, 0], 1, :lens, region_constructor;
+        color=:steelblue, duration=4f0)
+    second_region_constructor = (state, first, first_radius, second, second_radius;
+        color) -> OdinJuliaBridge.BridgeShapeCircleRegion(
+            OdinJuliaBridge.BRIDGE_STATUS_OK, 640, 641, 642)
+    EuclidRepl.queue_circle_region!(runtime, TEST_STATE_PTR,
+        [0, 0, 0], 1, [1.5, 0, 0], 1, :lune, second_region_constructor;
+        color=:plum1, duration=5f0)
+
+    actions = REPL_TEST_RECORDING.actions
+    @test getfield.(actions, :sequence) == UInt64.(1:6)
+    triangle, square, pentagon, lens, lune = actions[2:6]
+    @test triangle.kind == OdinJuliaBridge.RECORDING_ACTION_POLYGON
+    @test triangle.identity_count == 4
+    @test triangle.identity_roles[1:4] ==
+        (OdinJuliaBridge.RECORDING_IDENTITY_HOST,
+            OdinJuliaBridge.RECORDING_IDENTITY_POLYGON_VERTEX,
+            OdinJuliaBridge.RECORDING_IDENTITY_POLYGON_VERTEX,
+            OdinJuliaBridge.RECORDING_IDENTITY_POLYGON_VERTEX)
+    @test triangle.identities[1:4] == (600, 601, 602, 603)
+    @test triangle.position == (0f0, 0f0, 0f0)
+    @test triangle.second_position == (2f0, 0f0, 0f0)
+    @test triangle.axis_b == (0f0, 2f0, 0f0)
+    @test triangle.data[7] == 1f0
+    @test triangle.color_packed == 0xff302010
+    @test square.identity_count == 5
+    @test square.data[1:3] == (0f0, 2f0, 0f0)
+    @test square.data[7] == 2f0
+    @test pentagon.identity_count == 6
+    @test pentagon.data[1:6] == (1.5f0, 2f0, 0f0, 0f0, 1f0, 0f0)
+    @test pentagon.data[7] == 3f0
+    @test lens.kind == OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION
+    @test lune.kind == OdinJuliaBridge.RECORDING_ACTION_CIRCLE_REGION
+    @test lens.identities[1:3] == (630, 631, 632)
+    @test lens.position == (0f0, 0f0, 0f0)
+    @test lens.second_position == (1.5f0, 0f0, 0f0)
+    @test lens.radius == 1f0
+    @test lens.data[1] == 1f0
+    @test lens.duration == 4f0
+    @test lens.payload_mode == OdinJuliaBridge.RECORDING_CIRCLE_REGION_LENS
+    @test lune.payload_mode == OdinJuliaBridge.RECORDING_CIRCLE_REGION_LUNE
+    @test runtime.session.recording_local_ids ==
+        UInt64[600, 601, 602, 603, 610, 611, 612, 613, 614,
+            620, 621, 622, 623, 624, 625, 630, 631, 632,
+            640, 641, 642]
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal recording rolls back rejected polygon and region admission" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    fixture = REPL_TEST_RECORDING
+    fixture.fail_commit = true
+    @test_throws ErrorException EuclidRepl.queue_polygon!(
+        runtime, TEST_STATE_PTR, [[0, 0, 0], [2, 0, 0], [0, 2, 0]],
+        :steelblue, 1f0, :triangle, (_, _) ->
+            OdinJuliaBridge.BridgeShapeTriangle(
+                OdinJuliaBridge.BRIDGE_STATUS_OK, 700, 701, 702, 703))
+    @test fixture.rolled_back_ids == UInt64[700]
+    @test isempty(fixture.prepared)
+    fixture.fail_commit = true
+    @test_throws ErrorException EuclidRepl.queue_circle_region!(
+        runtime, TEST_STATE_PTR, [0, 0, 0], 1, [1.5, 0, 0], 1, :lune,
+        (state, first, first_radius, second, second_radius; color) ->
+            OdinJuliaBridge.BridgeShapeCircleRegion(
+                OdinJuliaBridge.BRIDGE_STATUS_OK, 710, 711, 712))
+    @test fixture.rolled_back_ids == UInt64[700, 710]
+    @test isempty(fixture.prepared)
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal recording captures resolved rolling curves and transforms" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+
+    center = Float32[0.5, 0.5, 0]
+    trochoid = EuclidRepl.eleven_half_hypocycloid!(
+        runtime, TEST_STATE_PTR, center, 0.44f0)
+    cycloid = EuclidRepl.cycloid!(
+        runtime, TEST_STATE_PTR, [0, 0, 0], [8, 0, 0];
+        rolling_radius=0.1f0, tracer_distance=0.05f0, tracer_phase=0.25f0,
+        parameter_start=4f0 * Float32(pi), parameter_finish=0f0,
+        draw_parameter=2f0 * Float32(pi), duration=3f0)
+    EuclidRepl.rotate_z!(runtime, TEST_STATE_PTR, trochoid, 2f0 * Float32(pi);
+        pivot=center, duration=2f0)
+    EuclidRepl.translate!(runtime, TEST_STATE_PTR, trochoid, [0.1, 0, 0];
+        duration=1f0)
+    EuclidRepl.reflect!(runtime, TEST_STATE_PTR, trochoid,
+        [0.5, 0.5, 0], [1.5, 0.5, 0]; duration=1f0)
+    EuclidRepl.reflect!(runtime, TEST_STATE_PTR, trochoid,
+        [1.5, 0.5, 0], [0.5, 0.5, 0]; duration=1f0)
+
+    actions = REPL_TEST_RECORDING.actions
+    @test length(actions) == 7
+    @test actions[2].kind == OdinJuliaBridge.RECORDING_ACTION_TROCHOID
+    @test actions[2].payload_mode == OdinJuliaBridge.RECORDING_TROCHOID_INTERNAL
+    @test collect(actions[2].data[1:8]) ≈
+        [0.44f0, 0.44f0 / 5.5f0, 0.44f0 / 5.5f0, 0f0, 0f0,
+            0f0, 4f0 * Float32(pi), 4f0 * Float32(pi)]
+    @test actions[3].kind == OdinJuliaBridge.RECORDING_ACTION_CYCLOID
+    @test actions[3].identities[1:3] ==
+        (cycloid.host_id, cycloid.first_id, cycloid.second_id)
+    @test actions[3].data[4:6] ==
+        (4f0 * Float32(pi), 0f0, 2f0 * Float32(pi))
+    @test actions[3].data[7] == 3f0
+
+    rotation, translation = actions[4], actions[5]
+    @test rotation.kind == OdinJuliaBridge.RECORDING_ACTION_TRANSFORM
+    @test rotation.payload_mode == OdinJuliaBridge.RECORDING_TRANSFORM_ROTATE
+    @test rotation.reference_identity == trochoid.host_id
+    @test rotation.identities[1] == trochoid.host_id
+    @test rotation.data[1] == 2f0 * Float32(pi)
+    @test translation.payload_mode == OdinJuliaBridge.RECORDING_TRANSFORM_TRANSLATE
+    @test translation.position == (0.1f0, 0f0, 0f0)
+    @test actions[6].payload_mode == OdinJuliaBridge.RECORDING_TRANSFORM_REFLECT
+    @test actions[7].payload_mode == OdinJuliaBridge.RECORDING_TRANSFORM_REFLECT
+    @test actions[6].second_position == (0.5f0, 0.5f0, 0f0)
+    @test actions[7].second_position == (1.5f0, 0.5f0, 0f0)
+    @test runtime.session.recording_local_ids ==
+        UInt64[trochoid.host_id, cycloid.host_id, cycloid.first_id, cycloid.second_id]
+    EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
+end
+
+@testset "Terminal recording omits old and mixed-target transforms atomically" begin
+    reset_recording_fixture!()
+    runtime = EuclidRepl.create_runtime()
+    old_point = EuclidRepl.point!(runtime, TEST_STATE_PTR, [0.2, 0.3, 0])
+    EuclidRepl.start_recording!(runtime, TEST_STATE_PTR)
+    new_point = EuclidRepl.point!(runtime, TEST_STATE_PTR, [0.6, 0.7, 0])
+
+    @test_logs (:warn, r"created before recording") EuclidRepl.translate!(
+        runtime, TEST_STATE_PTR, old_point, [0.1, 0, 0])
+    @test_logs (:warn, r"created before recording") EuclidRepl.translate_points!(
+        runtime, TEST_STATE_PTR, [old_point.index, new_point.index], [0, 0.1, 0])
+
+    @test count(action ->
+        action.kind == OdinJuliaBridge.RECORDING_ACTION_TRANSFORM,
+        REPL_TEST_RECORDING.actions) == 0
+    @test runtime.session.recording_local_ids == UInt64[new_point.index]
     EuclidRepl.reset_session!(runtime, TEST_STATE_PTR)
 end
 

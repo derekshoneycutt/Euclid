@@ -100,9 +100,12 @@ presentation_note_revision :: proc(
     state: ^core.Euclid_General_State) -> Presentation_Note_Revision {
     note := &state^.ui_runtime.library.collection_note
     return {
-        note^.request_id, 0 if note^.editing else note^.revision, note^.generation,
-        uipresentation.presentation_note_is_current(state),
-        note^.editing, !note^.editing && note^.notes_on_top,
+        request_id = note^.request_id,
+        revision = 0 if note^.editing else note^.revision,
+        generation = note^.generation,
+        ready = uipresentation.presentation_note_is_current(state),
+        editing = note^.editing,
+        on_top = !note^.editing && note^.notes_on_top,
     }
 }
 
@@ -194,9 +197,10 @@ presentation_composition_append :: proc(
     work^.count += len(source)
     index := work^.body_count
     work^.sources[index] = string(work^.bytes[start:work^.count])
-    work^.parses[index] = presentation_parse_key(
-        {mime, transmute([]u8)work^.sources[index]}, work^.store_generation,
-        work^.has_notes)
+    work^.parses[index] = presentation_parse_key({
+        mime = mime,
+        bytes = transmute([]u8)work^.sources[index],
+    }, work^.store_generation, work^.has_notes)
     work^.body_count += 1
 }
 

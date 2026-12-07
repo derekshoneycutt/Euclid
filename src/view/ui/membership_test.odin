@@ -37,7 +37,12 @@ membership_test_fixture :: proc(t: ^testing.T, state: ^core.Euclid_General_State
     _ = tree_collections_fixture(t, state, ji, nodes)
     state.julia_interface = ji
     ji.selected_animation = &nodes[1]
-    state.ui_runtime.layout.ui_regions.world_rect = {0, 0, 640, 480}
+    state.ui_runtime.layout.ui_regions.world_rect = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
 }
 
 // Text-required rows keep their prior height until the independent target scale exceeds it.
@@ -64,7 +69,12 @@ membership_popup_preserves_focus_modality :: proc(t: ^testing.T) {
     _ = membership_test_head(t, state, 1)
     focus := state.ui_runtime.semantic_focus
     focus.focus_origin = .Pointer
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     testing.expect_value(t, focus.focus_origin, viewmodel.Ui_Focus_Origin.Pointer)
     uioverlay.membership_key(state, {
         kind = .Press,
@@ -74,13 +84,21 @@ membership_popup_preserves_focus_modality :: proc(t: ^testing.T) {
     row := uioverlay.membership_row(&state.ui_runtime.membership, 0)
     uioverlay.membership_pointer(state, {
         window_focused = true,
-        mouse_position = {row.x + 50, row.y + row.height * 0.5},
+        mouse_position = {
+            x = row.x + 50,
+            y = row.y + row.height * 0.5,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     })
     testing.expect_value(t, focus.focus_origin, viewmodel.Ui_Focus_Origin.Pointer)
     uioverlay.membership_close(state, true)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     testing.expect_value(t, focus.focus_origin, viewmodel.Ui_Focus_Origin.Keyboard)
 }
 
@@ -96,7 +114,12 @@ membership_popup_uses_custom_heads_and_retains_accepted_membership :: proc(
     testing.expect(t, !uioverlay.membership_available(state))
     first := membership_test_head(t, state, 1)
     second := membership_test_head(t, state, 2)
-    slots := uianimation.animation_control_layout_slots({0, 0, 640, 480}, true, true)
+    slots := uianimation.animation_control_layout_slots({
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }, true, true)
     testing.expect(t, uioverlay.membership_open(state, slots.membership))
     menu := &state.ui_runtime.membership
     testing.expect_value(t, menu.count, 2)
@@ -127,7 +150,12 @@ membership_popup_rejection_does_not_publish_optimistic_checks :: proc(t: ^testin
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     id := membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     store: userdata.Store
     state.preferences_runtime.settings_store = &store
     defer state.preferences_runtime.settings_store = nil
@@ -154,9 +182,17 @@ membership_popup_pointer_and_semantic_routes_share_accepted_checkboxes :: proc(
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     id := membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     row := uioverlay.membership_row(&state.ui_runtime.membership, 0)
-    point: input.Input_Position = {row.x + 50, row.y + row.height*0.5}
+    point: input.Input_Position = {
+        x = row.x + 50,
+        y = row.y + row.height*0.5,
+    }
     storage: [input.INPUT_EVENT_CAPACITY]input.Input_Event
     routed := uioverlay.membership_route(state, {
         window_focused = true,
@@ -215,7 +251,12 @@ membership_popup_scrolls_and_reuses_workspace :: proc(t: ^testing.T) {
     for index in 1..=40 {
         last = membership_test_head(t, state, u8(index))
     }
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     menu := &state.ui_runtime.membership
     address := raw_data(menu.order)
     uioverlay.membership_key(state, {
@@ -229,7 +270,12 @@ membership_popup_scrolls_and_reuses_workspace :: proc(t: ^testing.T) {
     testing.expect(t, uioverlay.membership_order(state))
     testing.expect_value(t, raw_data(menu.order), address)
     uioverlay.membership_close(state, true)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     testing.expect_value(t, raw_data(menu.order), address)
 }
 
@@ -242,7 +288,12 @@ membership_popup_invalidates_opening_context :: proc(t: ^testing.T) {
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     id := membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     uioverlay.membership_request(state, id)
     ji.selected_animation = &nodes[2]
     uioverlay.membership_commit(state)
@@ -250,7 +301,12 @@ membership_popup_invalidates_opening_context :: proc(t: ^testing.T) {
     uioverlay.membership_prepare(state)
     testing.expect(t, !state.ui_runtime.membership.active)
     for reason in 0..<3 {
-        testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+        testing.expect(t, uioverlay.membership_open(state, {
+            x = 580,
+            y = 430,
+            width = 30,
+            height = 30,
+        }))
         if reason == 0 {
             ji.content_generation += 1
         }
@@ -274,7 +330,12 @@ membership_popup_keyboard_dismissal_and_held_activation :: proc(t: ^testing.T) {
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     _ = membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     uioverlay.membership_key(state, {
         kind = .Press,
         key = .Space,
@@ -304,7 +365,12 @@ membership_popup_dismissal_preserves_unrelated_text :: proc(t: ^testing.T) {
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     _ = membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     uioverlay.membership_key(state, {
         kind = .Press,
         key = .Space,
@@ -358,7 +424,12 @@ membership_popup_focus_loss_and_outside_press_dismiss :: proc(t: ^testing.T) {
     membership_test_fixture(t, state, &ji, &nodes)
     _ = membership_test_head(t, state, 1)
     storage: [input.INPUT_EVENT_CAPACITY]input.Input_Event
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     _ = uioverlay.membership_route(state, {
         window_focused = true,
     }, storage[:])
@@ -367,10 +438,18 @@ membership_popup_focus_loss_and_outside_press_dismiss :: proc(t: ^testing.T) {
         window_focused = false,
     }, storage[:])
     testing.expect(t, !state.ui_runtime.membership.active)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     routed := uioverlay.membership_route(state, {
         window_focused = true,
-        mouse_position = {-1, -1},
+        mouse_position = {
+            x = -1,
+            y = -1,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
     }, storage[:])
@@ -387,10 +466,20 @@ membership_popup_rejects_retired_native_identity :: proc(t: ^testing.T) {
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     id := membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     stale := uioverlay.membership_id(&state.ui_runtime.membership, id)
     uioverlay.membership_close(state, true)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     state.semantic_focus.commands[0] = {
         kind = .Toggle,
         target = stale,
@@ -411,7 +500,12 @@ membership_popup_revalidates_writable_destination :: proc(t: ^testing.T) {
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     membership_test_fixture(t, state, &ji, &nodes)
     id := membership_test_head(t, state, 1)
-    testing.expect(t, uioverlay.membership_open(state, {580, 430, 30, 30}))
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
     uioverlay.membership_request(state, id)
     uioverlay.membership_commit(state)
     set := &state.preferences_runtime.collections_state

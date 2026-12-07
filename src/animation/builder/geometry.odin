@@ -33,7 +33,10 @@ circle_resolve_creation :: proc(
     radius := clamp(
         circle_distance_xy(center, requested_point),
         BUILDER_CIRCLE_MIN_RADIUS, maximum)
-    result: Circle_Geometry = {center, radius}
+    result: Circle_Geometry = {
+        center = center,
+        radius = radius,
+    }
     return result, circle_geometry_is_valid(result)
 }
 
@@ -136,7 +139,10 @@ line_resolve_creation :: proc(
         return {}, false
     }
     if line_distance_xy(first, requested_second) >= BUILDER_LINE_MIN_LENGTH {
-        return {first, requested_second}, true
+        return {
+            first = first,
+            second = requested_second,
+        }, true
     }
     direction: coregeometry.Vector3 = {1, 0, 0}
     delta := requested_second - first
@@ -190,7 +196,10 @@ line_resolve_translation :: proc(
             min(1 - line.first.y, 1 - line.second.y)),
         0,
     }
-    resolved: Line_Geometry = {line.first + delta, line.second + delta}
+    resolved: Line_Geometry = {
+        first = line.first + delta,
+        second = line.second + delta,
+    }
     if !line_geometry_is_valid(resolved) {
         resolved = line_translation_repair_rounding(resolved)
     }
@@ -264,11 +273,17 @@ line_resolve_minimum_direction :: proc(
     }
     endpoint, fits := line_minimum_endpoint(anchor, normalized)
     if fits {
-        return {anchor, endpoint}, true
+        return {
+            first = anchor,
+            second = endpoint,
+        }, true
     }
     endpoint, fits = line_minimum_endpoint(anchor, -normalized)
     if fits {
-        return {anchor, endpoint}, true
+        return {
+            first = anchor,
+            second = endpoint,
+        }, true
     }
     return line_nearest_feasible_direction(anchor, normalized)
 }
@@ -283,11 +298,9 @@ line_nearest_feasible_direction :: proc(
         if math.abs(offset_x) <= radius {
             offset_y := math.sqrt(max(0, radius * radius - offset_x * offset_x))
             line_consider_candidate(
-                anchor, {boundary_x, anchor.y + offset_y, 0},
-                requested, &selection)
+                anchor, {boundary_x, anchor.y + offset_y, 0}, requested, &selection)
             line_consider_candidate(
-                anchor, {boundary_x, anchor.y - offset_y, 0},
-                requested, &selection)
+                anchor, {boundary_x, anchor.y - offset_y, 0}, requested, &selection)
         }
     }
     for boundary_y in ([2]f32{0, 1}) {
@@ -295,11 +308,9 @@ line_nearest_feasible_direction :: proc(
         if math.abs(offset_y) <= radius {
             offset_x := math.sqrt(max(0, radius * radius - offset_y * offset_y))
             line_consider_candidate(
-                anchor, {anchor.x + offset_x, boundary_y, 0},
-                requested, &selection)
+                anchor, {anchor.x + offset_x, boundary_y, 0}, requested, &selection)
             line_consider_candidate(
-                anchor, {anchor.x - offset_x, boundary_y, 0},
-                requested, &selection)
+                anchor, {anchor.x - offset_x, boundary_y, 0}, requested, &selection)
         }
     }
     return selection.geometry, selection.found
@@ -319,7 +330,10 @@ line_consider_candidate :: proc(
     if !selection^.found || dot > selection^.direction_dot ||
         (dot == selection^.direction_dot &&
             line_point_precedes(candidate, selection^.geometry.second)) {
-        selection^.geometry = {anchor, candidate}
+        selection^.geometry = {
+            first = anchor,
+            second = candidate,
+        }
         selection^.direction_dot = dot
         selection^.found = true
     }

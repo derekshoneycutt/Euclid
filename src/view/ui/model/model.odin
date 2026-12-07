@@ -997,6 +997,44 @@ Ui_Playback_Control_State :: struct {
     rate: animationmodel.Playback_Rate,
 }
 
+// Ui_Inspection_View_Continuation is one copied action held until the view returns.
+Ui_Inspection_View_Continuation_Kind :: enum u8 {
+    None,
+    Play,
+    Restart,
+    Select_Animation,
+}
+
+Ui_Inspection_View_Continuation :: struct {
+    kind: Ui_Inspection_View_Continuation_Kind,
+    animation_id: uuid.Identifier,
+    placement_id: uuid.Identifier,
+}
+
+// Ui_Inspection_View_State owns the bounded automatic-return handoff.
+Ui_Inspection_View_State :: struct {
+    return_requested: bool,
+    return_active: bool,
+    control_request_pending: bool,
+    control_request_top: bool,
+    continuation: Ui_Inspection_View_Continuation,
+}
+
+// Ui_Inspection_View_Control_Status is the shared control admission snapshot.
+Ui_Inspection_View_Control_Status :: struct {
+    visible: bool,
+    enabled: bool,
+    returning: bool,
+    capture_locked: bool,
+    target_top: bool,
+}
+
+Ui_Inspection_View_Admission :: enum u8 {
+    Apply,
+    Deferred,
+    Rejected,
+}
+
 // Ui_Magnifier_State retains the display-owned lens position between frames.
 Ui_Magnifier_State :: struct {
     initialized: bool,
@@ -1066,6 +1104,7 @@ Euclid_Ui_Runtime_State :: struct {
     preferences: Ui_Preference_State,
     rendering: Ui_Rendering_Control_State,
     playback: Ui_Playback_Control_State,
+    inspection_view: Ui_Inspection_View_State,
     magnifier: Ui_Magnifier_State,
     platform_reduce_motion: bool,
     platform_increased_contrast: bool,

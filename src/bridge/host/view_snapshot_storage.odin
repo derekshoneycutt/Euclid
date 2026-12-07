@@ -373,9 +373,18 @@ seal_view_snapshot_record_payloads :: proc(
         block_status != .Ok || inline_status != .Ok || row_status != .Ok {
         return {}, false
     }
-    return {commands, programs, descriptors, math_commands, nodes,
-        document_text, documents, document_blocks, document_inlines,
-        document_display_rows}, true
+    return {
+        commands = commands,
+        programs = programs,
+        descriptors = descriptors,
+        math_commands = math_commands,
+        nodes = nodes,
+        document_text = document_text,
+        documents = documents,
+        document_blocks = document_blocks,
+        document_inlines = document_inlines,
+        document_display_rows = document_display_rows,
+    }, true
 }
 
 //   Reset worker-only semantic emission storage for one generation.

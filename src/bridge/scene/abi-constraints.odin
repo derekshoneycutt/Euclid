@@ -187,7 +187,13 @@ solve_constraints_to_error :: proc "c" (
     max_iterations: i32) -> Bridge_Solve_Result {
     context = state^.saved_context
     if allowable_error < 0 {
-        return make_solve_result(bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT, 0, 0, 0, 0)
+        return {
+            status = bridgemodel.BRIDGE_STATUS_INVALID_ARGUMENT,
+            iterations = 0,
+            initial_error = 0,
+            final_error = 0,
+            converged = 0,
+        }
     }
     iteration_limit := max_iterations
     if iteration_limit <= 0 {
@@ -211,12 +217,11 @@ solve_constraints_to_error :: proc "c" (
     converged := error <= allowable_error
     status := converged ? i32(bridgemodel.BRIDGE_STATUS_OK) :
         i32(bridgemodel.BRIDGE_STATUS_NON_CONVERGED)
-    return make_solve_result(status, iterations, initial_error, error, to_u8(converged))
-}
-
-// Build one bridge-safe solver outcome.
-make_solve_result :: proc(
-    status, iterations: i32, initial_error, final_error: f32,
-    converged: u8) -> Bridge_Solve_Result {
-    return {status, iterations, initial_error, final_error, converged}
+    return {
+        status = status,
+        iterations = iterations,
+        initial_error = initial_error,
+        final_error = error,
+        converged = to_u8(converged),
+    }
 }

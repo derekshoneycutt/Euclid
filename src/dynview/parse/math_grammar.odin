@@ -406,16 +406,16 @@ tex_math_scalar_class :: proc(
 //   Classify one non-ASCII scalar using the frozen TeX atom sets.
 tex_math_unicode_atom_class :: proc(scalar: string) -> Tex_Math_Atom_Class {
     if strings.contains(TEX_MATH_BINARY_SCALARS, scalar) {
-        return .Bin 
+        return .Bin
     }
     if strings.contains(TEX_MATH_RELATION_SCALARS, scalar) {
-        return .Rel 
+        return .Rel
     }
     if strings.contains(TEX_MATH_OPEN_SCALARS, scalar) {
-        return .Open 
+        return .Open
     }
     if strings.contains(TEX_MATH_CLOSE_SCALARS, scalar) {
-        return .Close 
+        return .Close
     }
     return .Ord
 }
@@ -586,13 +586,13 @@ tex_math_fixed_delimiter_policy :: proc(
     }
     suffix := command[len(command)-1]
     if suffix == 'l' {
-        return growth, .Open 
+        return growth, .Open
     }
     if suffix == 'r' {
-        return growth, .Close 
+        return growth, .Close
     }
     if suffix == 'm' {
-        return growth, .Rel 
+        return growth, .Rel
     }
     return growth, .Ord
 }
@@ -652,17 +652,35 @@ tex_math_resolve_glue :: proc(
     command: string) -> (Tex_Math_Glue_Result, bool) {
     switch command {
     case "\\;":
-        return {.Thick, " "}, true
+        return {
+            kind = .Thick,
+            text = " ",
+        }, true
     case "\\:", "\\>", "\\ ", "\\enspace":
-        return {.Space, " "}, true
+        return {
+            kind = .Space,
+            text = " ",
+        }, true
     case "\\!":
-        return {.Negative_Thin, ""}, true
+        return {
+            kind = .Negative_Thin,
+            text = "",
+        }, true
     case "\\quad":
-        return {.Quad, " "}, true
+        return {
+            kind = .Quad,
+            text = " ",
+        }, true
     case "\\qquad":
-        return {.Quad, "  "}, true
+        return {
+            kind = .Quad,
+            text = "  ",
+        }, true
     case "\\,":
-        return {.Thin, " "}, true
+        return {
+            kind = .Thin,
+            text = " ",
+        }, true
     }
     return {}, false
 }
@@ -702,7 +720,7 @@ tex_math_append_text_run :: proc(
     atom_class: Tex_Math_Atom_Class) -> (int, Tex_Parse_Status) {
     span, ok := tex_semantic_append_text(parser.output, text)
     if !ok {
-        return -1, .Work_Limit 
+        return -1, .Work_Limit
     }
     index := tex_semantic_append_op(parser.output, program_id, {
         kind = .Text_Run,
@@ -732,7 +750,7 @@ tex_math_take_nested_raw_group :: proc(
             return {}, false
         }
         if token.kind == .Left_Brace {
-            depth += 1 
+            depth += 1
         }
         if token.kind == .Right_Brace {
             depth -= 1
@@ -952,13 +970,62 @@ tex_math_delimiter_valid :: proc(delimiter: string) -> bool {
 //   Resolve one authored delimiter spelling to its renderer-independent kind.
 tex_math_delimiter_kind :: proc(delimiter: string) -> Tex_Delimiter_Kind {
     entries := [?]struct{text: string, kind: Tex_Delimiter_Kind}{
-        {"(", .Left_Paren}, {")", .Right_Paren},
-        {"[", .Left_Bracket}, {"]", .Right_Bracket},
-        {"\\{", .Left_Brace}, {"\\}", .Right_Brace},
-        {"|", .Vert}, {"\\|", .Double_Vert},
-        {"\\lceil", .Left_Ceil}, {"\\rceil", .Right_Ceil},
-        {"\\lfloor", .Left_Floor}, {"\\rfloor", .Right_Floor},
-        {"\\langle", .Left_Angle}, {"\\rangle", .Right_Angle},
+        {
+            text = "(",
+            kind = .Left_Paren,
+        },
+        {
+            text = ")",
+            kind = .Right_Paren,
+        },
+        {
+            text = "[",
+            kind = .Left_Bracket,
+        },
+        {
+            text = "]",
+            kind = .Right_Bracket,
+        },
+        {
+            text = "\\{",
+            kind = .Left_Brace,
+        },
+        {
+            text = "\\}",
+            kind = .Right_Brace,
+        },
+        {
+            text = "|",
+            kind = .Vert,
+        },
+        {
+            text = "\\|",
+            kind = .Double_Vert,
+        },
+        {
+            text = "\\lceil",
+            kind = .Left_Ceil,
+        },
+        {
+            text = "\\rceil",
+            kind = .Right_Ceil,
+        },
+        {
+            text = "\\lfloor",
+            kind = .Left_Floor,
+        },
+        {
+            text = "\\rfloor",
+            kind = .Right_Floor,
+        },
+        {
+            text = "\\langle",
+            kind = .Left_Angle,
+        },
+        {
+            text = "\\rangle",
+            kind = .Right_Angle,
+        },
     }
     for entry in entries {
         if entry.text == delimiter {

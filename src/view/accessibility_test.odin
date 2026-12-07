@@ -41,8 +41,18 @@ accessibility_favorites_disclosure_preserves_identity_relation_and_state :: proc
         role = .Button,
         states = {.Visible, .Enabled, .Focusable, .Expanded},
         actions = {.Focus, .Activate, .Expand, .Collapse},
-        bounds = {10, 20, 22, 24},
-        clip_bounds = {12, 22, 100, 100},
+        bounds = {
+            x = 10,
+            y = 20,
+            width = 22,
+            height = 24,
+        },
+        clip_bounds = {
+            x = 12,
+            y = 22,
+            width = 100,
+            height = 100,
+        },
         label = "Actions for Line",
     }), viewmodel.Ui_Semantic_Status.Ok)
     semantic^.logical_focus = toggle
@@ -55,7 +65,12 @@ accessibility_favorites_disclosure_preserves_identity_relation_and_state :: proc
     testing.expect_value(t, record.parent_identity.owner_domain,
         u16(viewmodel.Ui_Node_Domain.Animation_Tree))
     testing.expect_value(t, record.control.label, "Actions for Line")
-    testing.expect_value(t, record.control.bounds, accessibility.Bounds{12, 22, 32, 44})
+    testing.expect_value(t, record.control.bounds, {
+        x0 = 12,
+        y0 = 22,
+        x1 = 32,
+        y1 = 44,
+    })
     testing.expect(t, record.control.expanded && record.control.focused)
     testing.expect(t, .Expand in record.control.actions &&
         .Collapse in record.control.actions)
@@ -75,8 +90,18 @@ accessibility_favorites_disabled_move_is_not_focusable :: proc(t: ^testing.T) {
         },
         role = .Button,
         states = {.Visible},
-        bounds = {10, 20, 80, 24},
-        clip_bounds = {0, 0, 200, 200},
+        bounds = {
+            x = 10,
+            y = 20,
+            width = 80,
+            height = 24,
+        },
+        clip_bounds = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
         label = "Move Up",
     }), viewmodel.Ui_Semantic_Status.Ok)
     snapshot := uisemantics.semantic_staging_snapshot(semantic)
@@ -136,8 +161,18 @@ accessibility_test_publish_large_tree :: proc(
         role = .Tree,
         states = {.Visible, .Enabled},
         label = "Library",
-        bounds = {0, 0, 200, 200},
-        clip_bounds = {0, 0, 200, 200},
+        bounds = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
+        clip_bounds = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        },
     }), viewmodel.Ui_Semantic_Status.Ok)
     for index in 0..<5000 {
         testing.expect_value(t, uisemantics.semantic_register_control(semantic, {
@@ -150,8 +185,18 @@ accessibility_test_publish_large_tree :: proc(
             role = .Tree_Item,
             states = {.Visible, .Enabled},
             label = index == 4999 ? label : "Committed item",
-            bounds = {0, f32(index * 24), 200, 24},
-            clip_bounds = {0, 0, 200, 200},
+            bounds = {
+                x = 0,
+                y = f32(index * 24),
+                width = 200,
+                height = 24,
+            },
+            clip_bounds = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 200,
+            },
             level = 2,
             position_in_set = u32(index + 1),
             set_size = 5000,

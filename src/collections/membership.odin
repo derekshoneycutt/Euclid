@@ -10,7 +10,7 @@ collection_animation_identity :: proc(
     if set == nil || !set.initialized {
         return {}, .Invalid_Set
     }
-    if animation_id == (uuid.Identifier{}) {
+    if animation_id == {} {
         return {}, .Invalid_Identity
     }
     if find_collection(set, collection_id) < 0 {
@@ -19,7 +19,11 @@ collection_animation_identity :: proc(
     for entry in set.entries[:set.entry_count] {
         if entry.collection_id == collection_id && entry.kind == .Animation &&
             entry.animation_id == animation_id {
-            return {collection_id, entry.parent_entry_id, entry.id}, .None
+            return {
+                collection_id = collection_id,
+                parent_entry_id = entry.parent_entry_id,
+                entry_id = entry.id,
+            }, .None
         }
     }
     return {}, .Not_In_Collection
@@ -33,7 +37,7 @@ make_collection_animation_add_mutation :: proc(
     if failure != .None {
         return {}, failure
     }
-    if entry_id == (uuid.Identifier{}) || animation_id == (uuid.Identifier{}) ||
+    if entry_id == {} || animation_id == {} ||
         find_entry(set, entry_id) >= 0 {
         return {}, .Invalid_Identity
     }
@@ -82,7 +86,7 @@ maximum_collection_root_order :: proc(
     maximum_order: i64 = -1
     for entry in set.entries[:set.entry_count] {
         if entry.collection_id == collection_id &&
-            entry.parent_entry_id == (uuid.Identifier{}) &&
+            entry.parent_entry_id == {} &&
             entry.sibling_order > maximum_order {
             maximum_order = entry.sibling_order
         }
@@ -94,7 +98,7 @@ maximum_collection_root_order :: proc(
 apply_collection_animation_add_mutation :: proc(
     set: ^Set, mutation: Mutation) -> Mutation_Error {
     if mutation.placement.entry_id != mutation.entry_id ||
-        mutation.placement.parent_entry_id != (uuid.Identifier{}) {
+        mutation.placement.parent_entry_id != {} {
         return .Invalid_Entry
     }
     _, failure := make_collection_animation_add_mutation(
@@ -123,7 +127,7 @@ apply_collection_animation_add_mutation :: proc(
 apply_collection_animation_remove_mutation :: proc(
     set: ^Set, mutation: Mutation) -> Mutation_Error {
     if mutation.entry_id != mutation.placement.entry_id ||
-        mutation.animation_id == (uuid.Identifier{}) {
+        mutation.animation_id == {} {
         return .Invalid_Entry
     }
     current, failure := make_collection_animation_remove_mutation(

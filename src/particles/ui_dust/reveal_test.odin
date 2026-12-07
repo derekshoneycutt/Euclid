@@ -19,7 +19,12 @@ ui_dust_test_reveal :: proc(system: ^Ui_Dust_System) -> bool {
 // Verify ink bins merge into rows whose bands tile the viewport.
 @(test)
 ui_dust_reveal_rows_tile_viewport :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_reveal(system))
     testing.expect_value(t, system^.reveal_row_count, 2)
@@ -40,7 +45,12 @@ ui_dust_reveal_rows_tile_viewport :: proc(t: ^testing.T) {
 // Verify every row's front starts before its ink and finishes past it in time.
 @(test)
 ui_dust_reveal_front_sweeps_each_row :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_reveal(system))
     testing.expect_value(t, ui_dust_reveal_progress(system, 0), f32(0))
@@ -59,7 +69,12 @@ ui_dust_reveal_front_sweeps_each_row :: proc(t: ^testing.T) {
 // Verify accents deposit when the feather midpoint reaches their ink and expire.
 @(test)
 ui_dust_reveal_accents_follow_contact :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     testing.expect(t, ui_dust_test_reveal(system))
     target: geometry.Vector2 = {55, 20}
@@ -81,7 +96,12 @@ ui_dust_reveal_accents_follow_contact :: proc(t: ^testing.T) {
 // Verify draw-in without any ink samples degrades to the fade.
 @(test)
 ui_dust_reveal_without_ink_falls_back_to_fade :: proc(t: ^testing.T) {
-    system := ui_dust_test_system({0, 0, 200, 200})
+    system := ui_dust_test_system({
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     defer free(system, context.allocator)
     ui_dust_begin_arrival(system, 4, .Draw_In)
     ui_dust_begin_formation(system)

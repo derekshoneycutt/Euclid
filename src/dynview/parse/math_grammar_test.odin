@@ -125,10 +125,22 @@ tex_parse_math_matches_explicit_style_fixtures :: proc(t: ^testing.T) {
         source: string,
         level: Tex_Math_Style_Level,
     }{
-        {"{\\displaystyle a+b}", .Display},
-        {"{\\textstyle a+b}", .Text},
-        {"{\\scriptstyle a+b}", .Script},
-        {"{\\scriptscriptstyle a+b}", .Script_Script},
+        {
+            source = "{\\displaystyle a+b}",
+            level = .Display,
+        },
+        {
+            source = "{\\textstyle a+b}",
+            level = .Text,
+        },
+        {
+            source = "{\\scriptstyle a+b}",
+            level = .Script,
+        },
+        {
+            source = "{\\scriptscriptstyle a+b}",
+            level = .Script_Script,
+        },
     }
     for test_case in cases {
         output := tex_math_test_output()
@@ -288,9 +300,18 @@ tex_parse_math_matches_fixed_and_middle_delimiters :: proc(t: ^testing.T) {
 @(test)
 tex_parse_math_matches_command_whitespace_fixtures :: proc(t: ^testing.T) {
     cases := [?]Tex_Math_Plain_Test_Case{
-        {"\\angle ABC", "∠ABC"},
-        {"\\angle\\ ABC", "∠ ABC"},
-        {"\\angle~ABC", "∠\u00a0ABC"},
+        {
+            source = "\\angle ABC",
+            expected = "∠ABC",
+        },
+        {
+            source = "\\angle\\ ABC",
+            expected = "∠ ABC",
+        },
+        {
+            source = "\\angle~ABC",
+            expected = "∠\u00a0ABC",
+        },
     }
     for test_case in cases {
         output := tex_math_test_output()
@@ -357,13 +378,26 @@ tex_parse_math_matches_text_run_fixtures :: proc(t: ^testing.T) {
 @(test)
 tex_parse_math_matches_cyclic_group_fixture :: proc(t: ^testing.T) {
     cases := [?]Tex_Math_Plain_Test_Case{
-        {"C_n", "{C}_{n}"},
-        {"\\frac{2\\pi}{n}", "{2π}/{n}"},
-        {"\\rho", "ρ"},
-        {"C_n=\\{e,\\rho,\\rho^2,\\dots,\\rho^{n-1}\\}",
-            "{C}_{n}={e,ρ,{ρ}^{2},…,{ρ}^{n-1}}"},
-        {"\\rho^i\\rho^j=\\rho^{i+j\\;\\mathrm{mod}\\;n}",
-            "{ρ}^{i}{ρ}^{j}={ρ}^{i+j mod n}"},
+        {
+            source = "C_n",
+            expected = "{C}_{n}",
+        },
+        {
+            source = "\\frac{2\\pi}{n}",
+            expected = "{2π}/{n}",
+        },
+        {
+            source = "\\rho",
+            expected = "ρ",
+        },
+        {
+            source = "C_n=\\{e,\\rho,\\rho^2,\\dots,\\rho^{n-1}\\}",
+            expected = "{C}_{n}={e,ρ,{ρ}^{2},…,{ρ}^{n-1}}",
+        },
+        {
+            source = "\\rho^i\\rho^j=\\rho^{i+j\\;\\mathrm{mod}\\;n}",
+            expected = "{ρ}^{i}{ρ}^{j}={ρ}^{i+j mod n}",
+        },
     }
     output := tex_math_test_output()
     defer free(output)

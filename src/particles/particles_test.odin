@@ -435,7 +435,13 @@ dust_label_reveal_contact_pushes_from_text :: proc(t: ^testing.T) {
     below := 122 * DUST_FIELD_DIM + 125
     ps^.dust_field.density[above] = 1
     ps^.dust_field.density[below] = 1
-    ps^.dust_field.support_bounds = {125, 122, 125, 128, true}
+    ps^.dust_field.support_bounds = {
+        min_x = 125,
+        min_y = 122,
+        max_x = 125,
+        max_y = 128,
+        valid = true,
+    }
     testing.expect(t, queue_dust_tool_contact(ps, {
         endpoint = {0.4, 0.6, 0},
         segment_first = {0.4, 0.6, 0},
@@ -459,7 +465,13 @@ dust_label_contact_uses_stronger_push :: proc(t: ^testing.T) {
     defer free(ps)
     node := 125 * DUST_FIELD_DIM + 129
     ps^.dust_field.density[node] = 1
-    ps^.dust_field.support_bounds = {129, 125, 129, 125, true}
+    ps^.dust_field.support_bounds = {
+        min_x = 129,
+        min_y = 125,
+        max_x = 129,
+        max_y = 125,
+        valid = true,
+    }
     testing.expect(t, queue_dust_tool_contact(ps, {
         endpoint = {0.5, 0.5, 0},
         source = .Label,
@@ -523,7 +535,13 @@ dust_filled_compass_sweep_covers_ruled_sector :: proc(t: ^testing.T) {
     }
     outside_node := outside.y * DUST_FIELD_DIM + outside.x
     ps^.dust_field.density[outside_node] = 1
-    ps^.dust_field.support_bounds = {110, 110, 175, 175, true}
+    ps^.dust_field.support_bounds = {
+        min_x = 110,
+        min_y = 110,
+        max_x = 175,
+        max_y = 175,
+        valid = true,
+    }
     testing.expect(t, queue_dust_tool_contact(ps, {
         endpoint = {0.4, 0.6, 0},
         previous_segment_first = {0.4, 0.4, 0},
@@ -1293,8 +1311,11 @@ emit_shape_world_polygon_burst_uses_rendered_concave_triangles :: proc(
     testing.expect(t, prepared)
     testing.expect(t, draw.triangle_count > 10)
 
-    testing.expect(t, emit_shape_world_hide_burst(
-        ps, world, polygon.shape, {false, 1, 1}))
+    testing.expect(t, emit_shape_world_hide_burst(ps, world, polygon.shape, {
+        kick_dust = false,
+        projected_scale = 1,
+        opacity = 1,
+    }))
     for index in 0..<ps^.use_max_dust_particles {
         x := ps^.low_particles.pos_x[index]
         y := ps^.low_particles.pos_y[index]
@@ -1912,18 +1933,34 @@ polygon_material_sampling_is_stable_across_equivalent_triangulations :: proc(
     polygon := particle_test_visible_square(world, 0, vertices[:])
     testing.expect(t, polygon.prepared)
     tint: color.Color_RGBA8 = {120, 180, 220, 128}
-    context_a: Shape_World_Burst_Context = {first, world, tint, 1, true}
+    context_a: Shape_World_Burst_Context = {
+        particles = first,
+        world = world,
+        color = tint,
+        projected_scale = 1,
+        authored_ink = true,
+    }
     testing.expect(t, emit_shape_world_cached_polygon_burst(
         context_a, polygon.entity))
     testing.expect_value(t, first^.low_particles.color[0][3], u8(128))
     base := polygon.draw.first_vertex
     world.draw_cache.polygon_triangles[polygon.draw.first_triangle] = {
-        base, base+1, base+3,
+        a = base,
+        b = base+1,
+        c = base+3,
     }
     world.draw_cache.polygon_triangles[polygon.draw.first_triangle+1] = {
-        base+1, base+2, base+3,
+        a = base+1,
+        b = base+2,
+        c = base+3,
     }
-    context_b: Shape_World_Burst_Context = {second, world, tint, 1, true}
+    context_b: Shape_World_Burst_Context = {
+        particles = second,
+        world = world,
+        color = tint,
+        projected_scale = 1,
+        authored_ink = true,
+    }
     testing.expect(t, emit_shape_world_cached_polygon_burst(
         context_b, polygon.entity))
 
@@ -1955,7 +1992,11 @@ emit_shape_world_polygon_burst_rejects_stale_draw_generation :: proc(
 
     _, cached := shape_world_cached_polygon_draw(world, polygon)
     testing.expect(t, !cached)
-    _ = emit_shape_world_hide_burst(ps, world, polygon, {false, 1, 1})
+    _ = emit_shape_world_hide_burst(ps, world, polygon, {
+        kick_dust = false,
+        projected_scale = 1,
+        opacity = 1,
+    })
     testing.expect_value(t, count_live_low_particles(ps), 0)
     testing.expect_value(t, ps^.departure_capture_failures, u64(1))
 }
@@ -1986,8 +2027,11 @@ emit_shape_world_lune_burst_respects_material_cutout :: proc(t: ^testing.T) {
     style^.visible = true
     shapes.build_shape_world_draw_cache(world, 1)
 
-    testing.expect(t, emit_shape_world_hide_burst(
-        ps, world, lune.shape, {false, 1, 1}))
+    testing.expect(t, emit_shape_world_hide_burst( ps, world, lune.shape, {
+        kick_dust = false,
+        projected_scale = 1,
+        opacity = 1,
+    }))
     testing.expect(t, count_live_low_particles(ps) > 10)
     for index in 0..<ps^.use_max_dust_particles {
         if !ps^.low_particles.alive[index] {
@@ -2010,9 +2054,21 @@ polygon_fill_cached_triangles_skips_degenerate_and_invalid_indices :: proc(
     cache.polygon_vertices[0] = {0, 0, 0}
     cache.polygon_vertices[1] = {1, 0, 0}
     cache.polygon_vertices[2] = {0, 1, 0}
-    cache.polygon_triangles[0] = {0, 1, 2}
-    cache.polygon_triangles[1] = {0, 0, 1}
-    cache.polygon_triangles[2] = {0, 1, MAX_DEPARTURE_MATERIAL_SAMPLES}
+    cache.polygon_triangles[0] = {
+        a = 0,
+        b = 1,
+        c = 2,
+    }
+    cache.polygon_triangles[1] = {
+        a = 0,
+        b = 0,
+        c = 1,
+    }
+    cache.polygon_triangles[2] = {
+        a = 0,
+        b = 1,
+        c = MAX_DEPARTURE_MATERIAL_SAMPLES,
+    }
     cache.polygon_vertex_count = 3
     cache.polygon_triangle_count = 3
 
@@ -2049,8 +2105,14 @@ emit_departure_material_burst_preserves_coverage_and_plane :: proc(t: ^testing.T
     defer free(ps)
     ps^.use_max_dust_particles = 2
     samples: [2]Departure_Material_Sample = {
-        {{0.25, 0.4, 0.3}, 128},
-        {{0.75, 0.6, 0.5}, 255},
+        {
+            position = {0.25, 0.4, 0.3},
+            coverage = 128,
+        },
+        {
+            position = {0.75, 0.6, 0.5},
+            coverage = 255,
+        },
     }
     tint: Color = {20, 40, 60, 200}
 

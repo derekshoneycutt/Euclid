@@ -143,7 +143,9 @@ tooltip_frame_resolve :: proc(
 // tooltip_place positions a tooltip relative to its anchor and clamps to window margins.
 tooltip_place :: proc(
     anchor: geometry.Rectangle, size: geometry.Vector2,
-    window: geometry.Rectangle, prefer_above: bool = false) -> geometry.Rectangle {
+    window: geometry.Rectangle,
+    prefer_above: bool = false) -> geometry.Rectangle {
+
     left_limit := window.x + TOOLTIP_WINDOW_MARGIN
     right_limit := window.x + window.width - TOOLTIP_WINDOW_MARGIN - size.x
     x := anchor.x + (anchor.width - size.x) * 0.5
@@ -166,7 +168,12 @@ tooltip_place :: proc(
             y = max(top_limit, min(y, bottom_limit - size.y))
         }
     }
-    return {x, y, size.x, size.y}
+    return {
+        x = x,
+        y = y,
+        width = size.x,
+        height = size.y,
+    }
 }
 
 // draw_encoded_tooltip encodes the visible tooltip above all other UI content.
@@ -186,10 +193,15 @@ draw_encoded_tooltip :: proc(
         return
     }
     window := state^.ui_runtime.layout.window
-    box := tooltip_place(geometry.Rectangle(tooltip^.shown.anchor),
-        {width + TOOLTIP_PADDING_X * 2, TOOLTIP_HEIGHT},
-        {0, 0, f32(window.width), f32(window.height)},
-        tooltip^.shown.prefer_above)
+    box := tooltip_place(tooltip^.shown.anchor, {
+        width + TOOLTIP_PADDING_X * 2,
+        TOOLTIP_HEIGHT,
+    }, {
+        x = 0,
+        y = 0,
+        width = f32(window.width),
+        height = f32(window.height),
+    }, tooltip^.shown.prefer_above)
     draw_encoded_tooltip_panel(encoder, box)
     viewtext.draw_encoded_label(
         &state^.font_cache, encoder, text, box.x + TOOLTIP_PADDING_X,

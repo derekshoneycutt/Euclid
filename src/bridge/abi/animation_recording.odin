@@ -9,7 +9,7 @@ import recording "../../animation/recording"
 animation_recording_begin :: proc "c" (
     state: ^core.Euclid_General_State,
     take_generation: u64,
-    clear_action: recording.Recording_Action) -> i32 {
+    clear_action: recording.Recording_Action_Bridge) -> i32 {
     if state == nil {
         return i32(recording.Journal_Admission_Result.Invalid_Request)
     }
@@ -40,7 +40,7 @@ animation_recording_prepare :: proc "c" (
 animation_recording_commit :: proc "c" (
     state: ^core.Euclid_General_State,
     token: u64,
-    action: recording.Recording_Action) -> i32 {
+    action: recording.Recording_Action_Bridge) -> i32 {
     if state == nil {
         return i32(recording.Journal_Admission_Result.Invalid_Request)
     }

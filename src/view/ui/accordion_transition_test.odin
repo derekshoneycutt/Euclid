@@ -17,7 +17,12 @@ import uisettings "settings"
 accordion_transition_test_context :: proc(
     transition: ^viewmodel.Ui_Accordion_Transition) -> uiaccordion.Accordion_Context {
     return {
-        panel = {10, 20, 300, 700},
+        panel = {
+            x = 10,
+            y = 20,
+            width = 300,
+            height = 700,
+        },
         transition = transition,
     }
 }
@@ -182,7 +187,10 @@ accordion_child_input_is_clipped_without_discarding_keyboard :: proc(t: ^testing
         key = .Tab,
     }}
     frame: input.Input_Frame = {
-        mouse_position = {clip.x + 1, clip.y + 20},
+        mouse_position = {
+            x = clip.x + 1,
+            y = clip.y + 20,
+        },
         mouse_pressed = {.Left},
         mouse_down = {.Left},
         mouse_wheel_delta = 1,
@@ -198,8 +206,8 @@ accordion_child_input_is_clipped_without_discarding_keyboard :: proc(t: ^testing
     testing.expect(t, uiwidgets.input_frame_left_pressed(shown))
     testing.expect_value(t, shown.mouse_wheel_delta, f32(1))
     runtime^.layout.accordion_transition.clips[clip_index].height = 0
-    testing.expect(t, !ui_accordion_pointer_is_revealed(
-        &runtime^.layout, .Library, {clip.x, clip.y}))
+    testing.expect(t,
+        !ui_accordion_pointer_is_revealed(&runtime^.layout, .Library, {clip.x, clip.y}))
 }
 
 // Releasing outside a reveal cancels child capture without admitting a hidden activation.
@@ -254,16 +262,34 @@ accordion_visual_checkbox_preserves_actions_and_press_ownership :: proc(t: ^test
     before := owner
     params: uiwidgets.Checkbox_Params = {
         id = 4006,
-        rect = {0, 0, 20, 20},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 20,
+            height = 20,
+        },
         enabled = true,
         interaction_enabled = true,
         semantic_focus = semantic,
         semantic_domain = .Settings_Control,
-        semantic_clip = {0, 0, 100, 100},
-        interaction_space_rect = {0, 0, 100, 100},
+        semantic_clip = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        },
+        interaction_space_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        },
         mouse = {
             mouse_released = {.Left},
-            mouse_position = {5, 5},
+            mouse_position = {
+                x = 5,
+                y = 5,
+            },
         },
     }
     drawn := uiwidgets.prepare_checkbox(params, &owner, false)
@@ -282,7 +308,12 @@ accordion_semantic_children_respect_the_selected_reveal :: proc(t: ^testing.T) {
     defer viewmodel.ui_semantic_focus_destroy(semantic)
     testing.expect(t, uisemantics.semantic_begin(semantic))
     semantic^.staging_accordion_clip_set = true
-    semantic^.staging_accordion_clip = {0, 0, 100, 10}
+    semantic^.staging_accordion_clip = {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 10,
+    }
     for index in 0..<2 {
         testing.expect_value(t, uisemantics.semantic_register_control(semantic, {
             id = uisemantics.semantic_control_id(.Settings_Control, 4006 + index),
@@ -290,13 +321,27 @@ accordion_semantic_children_respect_the_selected_reveal :: proc(t: ^testing.T) {
             states = {.Visible, .Enabled, .Focusable, .Tab_Stop},
             actions = {.Focus},
             region = .Accordion_Content,
-            bounds = {0, f32(index * 20), 20, 20},
-            clip_bounds = {0, 0, 100, 100},
+            bounds = {
+                x = 0,
+                y = f32(index * 20),
+                width = 20,
+                height = 20,
+            },
+            clip_bounds = {
+                x = 0,
+                y = 0,
+                width = 100,
+                height = 100,
+            },
         }), viewmodel.Ui_Semantic_Status.Ok)
     }
     snapshot := uisemantics.semantic_staging_snapshot(semantic)
-    testing.expect_value(t, snapshot^.nodes[0].clip_bounds,
-        geometry.Rectangle{0, 0, 100, 10})
+    testing.expect_value(t, snapshot^.nodes[0].clip_bounds, {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 10,
+    })
     testing.expect(t, uisemantics.semantic_node_is_tab_stop(snapshot^.nodes[0]))
     testing.expect(t, !uisemantics.semantic_node_is_focus_candidate(snapshot^.nodes[1]))
     testing.expect(t, .Visible not_in snapshot^.nodes[1].states)
@@ -337,7 +382,12 @@ accordion_settings_scroll_is_retained_and_visual_preparation_is_pure :: proc(
     })
     testing.expect_value(t, command, viewmodel.Ui_Focus_Command_Kind.Scroll_Page)
     testing.expect_value(t, amount, i32(1))
-    panel: geometry.Rectangle = {0, 0, 600, 290}
+    panel: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 600,
+        height = 290,
+    }
     ctx: uisettings.Settings_View_Context = {
         panel = panel,
         settings_panel = &state^.ui_runtime.settings_panel,
@@ -352,10 +402,12 @@ accordion_settings_scroll_is_retained_and_visual_preparation_is_pure :: proc(
     selected := uisettings.prepare_settings_scroll(ctx, true)
     testing.expect(t, selected.scroll_y_out > 0)
     testing.expect(t, selected.scroll_y_out <= selected.maximum)
-    rows := uisettings.settings_view_layout_rows({theme.SETTINGS_PANEL_INSET,
-        theme.SETTINGS_HEADER_TOP_OFFSET - selected.scroll_y_out,
-        panel.width - theme.SETTINGS_PANEL_INSET * 2,
-        panel.height - theme.SETTINGS_HEADER_TOP_OFFSET})
+    rows := uisettings.settings_view_layout_rows({
+        x = theme.SETTINGS_PANEL_INSET,
+        y = theme.SETTINGS_HEADER_TOP_OFFSET - selected.scroll_y_out,
+        width = panel.width - theme.SETTINGS_PANEL_INSET * 2,
+        height = panel.height - theme.SETTINGS_HEADER_TOP_OFFSET,
+    })
     testing.expect(t, rows.particles_header_y < panel.height)
     retained := uisettings.prepare_settings_scroll(ctx, false)
     testing.expect_value(t, retained.scroll_y_out, selected.scroll_y_out)

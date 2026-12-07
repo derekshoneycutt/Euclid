@@ -588,6 +588,10 @@ function launch_terminal_recording_phase(
     bundle = EuclidEvidence.inspect_bundle(artifact_path)
     bundle.allocations.bad_frees == 0 ||
         error("Terminal recording phase reported bad frees: $(record.name)")
+    process_output = read(joinpath(artifact_path, "process.stdout.log"), String) *
+        read(joinpath(artifact_path, "process.stderr.log"), String)
+    !occursin("Accepted Terminal action is not recorded", process_output) ||
+        error("Terminal recording phase accepted an unrecorded animation action")
     validate_settings_process(read(joinpath(artifact_path, "process.stdout.log"), String))
     return record
 end
@@ -606,17 +610,17 @@ end
 function validate_terminal_recording_rows(database::String)
     definitions = terminal_recording_query(database,
         "SELECT name,format_version,action_count FROM user_recording " *
-        "WHERE name='Phase 5 Take'")
+        "WHERE name='Phase 4 Take'")
     length(definitions) == 1 || error("Saved Terminal recording is missing")
     definition = only(definitions)
-    definition["format_version"] == 1 && definition["action_count"] == 9 ||
+    definition["format_version"] == 2 && definition["action_count"] == 15 ||
         error("Saved Terminal recording metadata changed")
     actions = terminal_recording_query(database,
         "SELECT sequence,format_version,length(payload) AS payload_bytes " *
-        "FROM user_recording_action WHERE name='Phase 5 Take' ORDER BY sequence")
-    [row["sequence"] for row in actions] == collect(1:9) ||
+        "FROM user_recording_action WHERE name='Phase 4 Take' ORDER BY sequence")
+    [row["sequence"] for row in actions] == collect(1:15) ||
         error("Saved Terminal recording action order is incomplete")
-    all(row -> row["format_version"] == 1 && row["payload_bytes"] == 88, actions) ||
+    all(row -> row["format_version"] == 2 && row["payload_bytes"] == 512, actions) ||
         error("Saved Terminal recording action encoding is invalid")
     return actions
 end
@@ -628,7 +632,7 @@ function validate_terminal_recording_trace(record)
         kind="recording_playback_action_completed", limit=32)
     completions = EuclidEvidence.query_trace(trace_path;
         kind="recording_playback_completed", limit=4)
-    expected_kinds = UInt32[5, 0, 1, 2, 6, 3, 4, 5, 0]
+    expected_kinds = UInt32[5, 0, 1, 2, 6, 3, 4, 5, 0, 12, 13, 14, 9, 15, 16]
     identity = validate_terminal_recording_actions(actions, expected_kinds)
     validate_terminal_recording_completion(completions, identity, actions)
     return nothing
@@ -641,7 +645,7 @@ function validate_terminal_recording_actions(actions, expected_kinds)
     identity = first(actions)
     identity.correlation != 0 && identity.generation != 0 ||
         error("Playback action evidence lacks request identity")
-    [event.revision for event in actions] == UInt64.(1:9) ||
+    [event.revision for event in actions] == UInt64.(1:length(expected_kinds)) ||
         error("Playback action evidence is out of order")
     [event.payload.first for event in actions] == expected_kinds ||
         error("Playback action evidence changed action kinds")
@@ -660,7 +664,8 @@ function validate_terminal_recording_completion(completions, identity, actions)
     completed = only(completions)
     completed.correlation == identity.correlation &&
         completed.generation == identity.generation &&
-        completed.payload.first == 9 && completed.payload.second == 9 &&
+        completed.payload.first == length(actions) &&
+        completed.payload.second == length(actions) &&
         completed.sequence > last(actions).sequence ||
         error("Playback completion does not follow the complete ordered take")
     return nothing

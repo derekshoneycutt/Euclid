@@ -172,7 +172,10 @@ library_search_input_params :: proc(
         control_scale = theme.ui_effective_control_scale(
             text_percent,
             state^.ui_runtime.preferences.values.interface.control_size_percent),
-        edit_target = {search^.query[:], &search^.query_length},
+        edit_target = {
+            bytes = search^.query[:],
+            length = &search^.query_length,
+        },
         edit_policy = {
             unicode_completion = true,
             end_suggestion = string(search^.suggestion[:search^.suggestion_length]),
@@ -244,7 +247,10 @@ library_search_suggestion_label :: proc(
         return viewmessages.shell_message(state, .Library_Suggestion_Action_Fallback)
     }
     return viewmessages.shell_format(state, .Library_Suggestion_Action,
-        []contentdata.Content_Format_Argument{{"query", suggestion}}, storage)
+        []contentdata.Content_Format_Argument{{
+            name = "query",
+            value = suggestion,
+        }}, storage)
 }
 
 // library_search_status_text formats one bounded meaningful search milestone.
@@ -267,9 +273,10 @@ library_search_status_text :: proc(
     if search^.more_available {
         id = .Library_Status_Match_Count_More
     }
-    return viewmessages.shell_format(state, id,
-        []contentdata.Content_Format_Argument{{"count", search.total_match_count}},
-        storage)
+    return viewmessages.shell_format(state, id, []contentdata.Content_Format_Argument{{
+        name = "count",
+        value = search.total_match_count,
+    }}, storage)
 }
 
 // prepare_library_search_status publishes bounded result and error feedback.
@@ -301,8 +308,10 @@ prepare_library_unicode_status :: proc(
     }
     storage: [192]u8
     value := viewmessages.shell_format(state, .Library_Unicode_Completion,
-        []contentdata.Content_Format_Argument{
-            {"symbol", prepared.unicode_completion.text}}, storage[:])
+        []contentdata.Content_Format_Argument{{
+            name = "symbol",
+            value = prepared.unicode_completion.text,
+        }}, storage[:])
     _ = uisemantics.semantic_register_control(state^.ui_runtime.semantic_focus, {
         id = uisemantics.semantic_control_id(
             .Library_Control, LIBRARY_SEARCH_UNICODE_STATUS_ID),

@@ -133,9 +133,9 @@ sdl_font_texture_create :: proc(
     }
     texture := native.sdl_sampled_texture_create(owner.platform, width, height)
     return {
-        texture.handle,
-        texture.width,
-        texture.height,
+        handle = texture.handle,
+        width = texture.width,
+        height = texture.height,
     }
 }
 
@@ -147,7 +147,11 @@ sdl_font_texture_upload :: proc(
         return false
     }
     texture := request.texture
-    sampled: native.Sampled_Texture = {texture.handle, texture.width, texture.height}
+    sampled: native.Sampled_Texture = {
+        handle = texture.handle,
+        width = texture.width,
+        height = texture.height,
+    }
     queued := native.texture_operation_enqueue_upload(
         &owner.runtime^.texture_operations, {
             kind = .Create,
@@ -157,8 +161,8 @@ sdl_font_texture_upload :: proc(
             identity = request.identity,
             generation = request.generation,
             callback = {
-                native.Texture_Operation_Completion(request.completion),
-                request.completion_data,
+                handler = native.Texture_Operation_Completion(request.completion),
+                user_data = request.completion_data,
             },
         })
     if !queued || !owner.submit_immediately {
@@ -176,9 +180,9 @@ sdl_font_texture_release :: proc(
         return
     }
     sampled: native.Sampled_Texture = {
-        texture.handle,
-        texture.width,
-        texture.height,
+        handle = texture.handle,
+        width = texture.width,
+        height = texture.height,
     }
     native.sdl_sampled_texture_release(owner.platform, &sampled)
 }

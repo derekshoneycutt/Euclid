@@ -73,13 +73,22 @@ draw_sampled_surface_curve :: proc(
     projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
     projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
     runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
-    result := build_projected_curve_visible_runs({state.iso_scale,
-        vertices, kinds[:len(vertices)], params.topology,
-        params.keep_above, params.shadow}, buffers)
+    buffers: Curve_Visible_Run_Buffers = {
+        points = projected[:],
+        kinds = projected_kinds[:],
+        runs = runs[:],
+    }
+    result := build_projected_curve_visible_runs({
+        scale = state.iso_scale,
+        points = vertices,
+        kinds = kinds[:len(vertices)],
+        topology = params.topology,
+        keep_above = params.keep_above,
+        shadow = params.shadow,
+    }, buffers)
     assert(result.ok)
     reduction := reduce_projected_curve_visible_runs(buffers, result, params.width,
-        curve_reduction_budget(state.iso_scale.half_scale))
+        curve_reduction_budget(state.iso_scale.effective_projection_size))
     assert(reduction.ok)
     result.point_count = reduction.retained_count
     native.draw_encoder_record_curve_reduction(

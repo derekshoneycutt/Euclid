@@ -7,7 +7,9 @@ import foundation "core:sys/darwin/Foundation"
 import objc "core:sys/darwin/ObjectiveC"
 
 @(objc_class="NSWorkspace")
-Sdl_Motion_Workspace :: struct {using _: foundation.Object}
+Sdl_Motion_Workspace :: struct {
+    using _: foundation.Object,
+}
 
 // sdl_query_reduced_motion reads NSWorkspace accessibility policy on the display owner.
 sdl_query_reduced_motion :: proc() -> (bool, Sdl_Motion_Status) {

@@ -75,7 +75,8 @@ terminal_output_logical_row :: proc(
 
 // Return semantic line identity and starting grapheme ordinal for one output row.
 terminal_output_semantic_row :: proc(
-    term: ^viewterminalmodel.Terminal_State, line: int) -> Terminal_Output_Semantic_Row {
+    term: ^viewterminalmodel.Terminal_State,
+    line: int) -> Terminal_Output_Semantic_Row {
     if term == nil || line < 0 {
         return {}
     }
@@ -84,10 +85,18 @@ terminal_output_semantic_row :: proc(
         if term.synchronized_output.active {
             row, ok := termgrid.display_checkpoint_scrollback_row(
                 &term.synchronized_output.checkpoint, line)
-            return {row.logical_line_id, row.grapheme_offset, ok}
+            return {
+                logical_line_id = row.logical_line_id,
+                grapheme_offset = row.grapheme_offset,
+                present = ok,
+            }
         }
         row, ok := termgrid.scrollback_row(&term.output_scrollback, line)
-        return {row.logical_line_id, row.grapheme_offset, ok}
+        return {
+            logical_line_id = row.logical_line_id,
+            grapheme_offset = row.grapheme_offset,
+            present = ok,
+        }
     }
     screen_row := line - scrollback_count
     if term.synchronized_output.active {
@@ -96,13 +105,21 @@ terminal_output_semantic_row :: proc(
             return {}
         }
         row := rows[screen_row]
-        return {row.logical_line_id, row.grapheme_offset, true}
+        return {
+            logical_line_id = row.logical_line_id,
+            grapheme_offset = row.grapheme_offset,
+            present = true,
+        }
     }
     if screen_row < 0 || screen_row >= len(term.output_grid.rows) {
         return {}
     }
     row := &term.output_grid.rows[screen_row]
-    return {row.logical_line_id, row.grapheme_offset, true}
+    return {
+        logical_line_id = row.logical_line_id,
+        grapheme_offset = row.grapheme_offset,
+        present = true,
+    }
 }
 
 // Return whether one presented physical row soft-wraps into its successor.

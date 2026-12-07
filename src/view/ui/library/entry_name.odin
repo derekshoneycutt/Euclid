@@ -74,7 +74,10 @@ library_entry_name_input_params :: proc(
         font_size = theme.ui_font_size(text_percent),
         font = params.font,
         resolver = params.font_resolver,
-        edit_target = {draft^.value[:], &draft^.value_length},
+        edit_target = {
+            bytes = draft^.value[:],
+            length = &draft^.value_length,
+        },
         edit_policy = {
             unicode_completion = true,
         },

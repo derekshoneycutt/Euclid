@@ -160,8 +160,14 @@ terminal_explorer_register_help_document :: proc(
         clip_bounds = prepared.explorer.bounds,
         label = viewmessages.shell_message(state, .Terminal_History_Help_Label),
         value = viewmessages.shell_message(state, message),
-        numeric_range = {0, f64(maximum),
-            f64(min(state.terminal.history_explorer.help_scroll_lines, maximum)),
-            1, .Vertical, true},
+        numeric_range = {
+            minimum = 0,
+            maximum = f64(maximum),
+            current = f64(
+                min(state.terminal.history_explorer.help_scroll_lines, maximum)),
+            step = 1,
+            orientation = .Vertical,
+            present = true,
+        },
     })
 }

@@ -193,6 +193,10 @@ Content_Message_Id :: enum u16 {
     Animation_Completed = 1414,
     Animation_Play_From_Beginning = 1415,
     Animation_Completion_Failed = 1416,
+    Animation_Inspection_View_Top = 1417,
+    Animation_Inspection_View_Isometric = 1418,
+    Animation_Inspection_View_Returning = 1419,
+    Animation_Inspection_View_Capture_Locked = 1420,
     Navigation_Sharing = 1501,
     Png_Save = 1502,
     Png_Description = 1503,
@@ -269,259 +273,1028 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 251
+CONTENT_SHIPPED_MESSAGE_COUNT :: 255
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
-    {1001, "ui.navigation.library"},
-    {1002, "ui.gif.save"},
-    {1003, "ui.navigation.settings"},
-    {1004, "ui.animation.default_title"},
-    {1005, "ui.presentation.accessible_label"},
-    {1006, "ui.library.tree_accessible_label"},
-    {1007, "ui.context_menu.label"},
-    {1008, "ui.context_menu.copy"},
-    {1009, "ui.context_menu.select_all"},
-    {1010, "ui.context_menu.paste"},
-    {1011, "ui.terminal.accessible_label"},
-    {1020, "ui.terminal.history.query"},
-    {1021, "ui.terminal.history.hints"},
-    {1022, "ui.terminal.history.compact"},
-    {1023, "ui.terminal.history.searching"},
-    {1024, "ui.terminal.history.empty"},
-    {1025, "ui.terminal.history.unavailable"},
-    {1026, "ui.terminal.history.failed"},
-    {1027, "ui.terminal.history.capacity"},
-    {1028, "ui.terminal.history.ready"},
-    {1029, "ui.terminal.history.preview"},
-    {1030, "ui.terminal.history.preview_loading"},
-    {1031, "ui.terminal.history.preview_failed"},
-    {1032, "ui.terminal.history.preview_capacity"},
-    {1033, "ui.terminal.history.age_now"},
-    {1034, "ui.terminal.history.age_seconds"},
-    {1035, "ui.terminal.history.age_minutes"},
-    {1036, "ui.terminal.history.age_hours"},
-    {1037, "ui.terminal.history.age_days"},
-    {1038, "ui.terminal.history.help_short"},
-    {1039, "ui.terminal.history.help_grammar"},
-    {1040, "ui.terminal.history.help_keys"},
-    {1041, "ui.terminal.history.help_hints"},
-    {1042, "ui.terminal.history.help_compact"},
-    {1043, "ui.terminal.history.skipped"},
-    {1044, "ui.terminal.history.ranges_failed"},
-    {1045, "ui.terminal.history.resource_failed"},
-    {1046, "ui.terminal.history.sql_failed"},
-    {1047, "ui.terminal.history.cancelled"},
-    {1048, "ui.terminal.history.invalid_query"},
-    {1049, "ui.terminal.history.help_label"},
-    {1050, "ui.terminal.history.help_prefixes"},
-    {1051, "ui.terminal.history.help_modes"},
-    {1052, "ui.terminal.history.help_matches"},
-    {1053, "ui.terminal.history.help_usage"},
-    {1054, "ui.terminal.history.help_case"},
-    {1055, "ui.terminal.history.help_escapes"},
-    {1056, "ui.terminal.history.help_skips"},
-    {1057, "ui.terminal.history.help_fuzzy"},
-    {1058, "ui.terminal.history.help_pages"},
-    {1059, "ui.terminal.history.help_scroll"},
-    {1060, "ui.terminal.history.help_limits"},
-    {1061, "ui.terminal.history.help_duplicates"},
-    {1101, "ui.library.search_input"},
-    {1102, "ui.library.clear_search"},
-    {1103, "ui.library.search_status_label"},
-    {1104, "ui.library.suggestion_prompt"},
-    {1105, "ui.library.suggestion_action_fallback"},
-    {1106, "ui.library.suggestion_action"},
-    {1107, "ui.library.status.invalid"},
-    {1108, "ui.library.status.searching"},
-    {1109, "ui.library.status.no_matches"},
-    {1110, "ui.library.status.match_count"},
-    {1111, "ui.library.status.match_count_more"},
-    {1112, "ui.library.actions_for"},
-    {1113, "ui.library.move_up"},
-    {1114, "ui.library.move_down"},
-    {1115, "ui.library.unicode_completion"},
-    {1116, "ui.library.entry_name"},
-    {1117, "ui.library.create_collection"},
-    {1118, "ui.library.new_collection"},
-    {1119, "ui.library.delete_collection"},
-    {1120, "ui.library.confirm_delete"},
-    {1121, "ui.library.edit_notes"},
-    {1122, "ui.library.done_editing"},
-    {1123, "ui.library.notes_on_top"},
-    {1124, "ui.library.collection_notes_heading"},
-    {1125, "ui.library.notes_loading"},
-    {1126, "ui.library.notes_unavailable"},
-    {1201, "ui.settings.display_fps"},
-    {1202, "ui.settings.limit_fps"},
-    {1203, "ui.settings.drawing_sound"},
-    {1204, "ui.settings.simd_available"},
-    {1205, "ui.settings.simd_unavailable"},
-    {1206, "ui.settings.gpu_dust_available"},
-    {1207, "ui.settings.gpu_dust_unavailable"},
-    {1208, "ui.settings.maximum_dust"},
-    {1209, "ui.settings.stats.dust"},
-    {1210, "ui.settings.stats.trail"},
-    {1211, "ui.settings.stats.flicker"},
-    {1212, "ui.settings.stats.animation_entries"},
-    {1213, "ui.fps.overlay"},
-    {1214, "ui.settings.save.saved"},
-    {1215, "ui.settings.save.pending"},
-    {1216, "ui.settings.save.saving"},
-    {1217, "ui.settings.save.unavailable"},
-    {1218, "ui.settings.save.failed"},
-    {1219, "ui.settings.reduce_motion"},
-    {1220, "ui.settings.system_reduce_motion"},
-    {1221, "ui.settings.stats.ui_dust"},
-    {1222, "ui.settings.stats.interval"},
-    {1223, "ui.settings.increased_contrast"},
-    {1224, "ui.settings.system_increased_contrast"},
-    {1225, "ui.settings.text_size"},
-    {1226, "ui.settings.section.accessibility"},
-    {1227, "ui.settings.section.particles"},
-    {1228, "ui.settings.section.other"},
-    {1229, "ui.settings.section.history"},
-    {1230, "ui.settings.persist_terminal_history"},
-    {1231, "ui.settings.delete_terminal_history"},
-    {1232, "ui.settings.confirm_delete_terminal_history"},
-    {1233, "ui.settings.history_delete.confirm_value"},
-    {1234, "ui.settings.history_delete.pending"},
-    {1235, "ui.settings.history_delete.succeeded"},
-    {1236, "ui.settings.history_delete.failed"},
-    {1237, "ui.settings.animation_scale"},
-    {1238, "ui.settings.animation_scale.tooltip"},
-    {1239, "ui.settings.animation_scale.default"},
-    {1240, "ui.settings.monochrome"},
-    {1241, "ui.settings.hover_focus"},
-    {1242, "ui.settings.hover_focus.tooltip"},
-    {1243, "ui.settings.control_size"},
-    {1244, "ui.settings.control_size.tooltip"},
-    {1245, "ui.settings.show_magnifier"},
-    {1246, "ui.settings.show_magnifier.tooltip"},
-    {1247, "ui.settings.magnifier_input_lock"},
-    {1248, "ui.settings.magnifier_input_lock.tooltip"},
-    {1249, "ui.settings.enable_particle_effects"},
-    {1250, "ui.settings.open_completed"},
-    {1251, "ui.settings.particle_effects_help"},
-    {1252, "ui.settings.open_completed_help"},
-    {1301, "ui.gif.output_scale"},
-    {1302, "ui.gif.capture_every"},
-    {1303, "ui.gif.playback_timing"},
-    {1304, "ui.gif.timing.animation"},
-    {1305, "ui.gif.timing.recorded"},
-    {1306, "ui.gif.timing.animation_description"},
-    {1307, "ui.gif.timing.recorded_description"},
-    {1308, "ui.gif.downsample_accessible"},
-    {1309, "ui.gif.saved_path.label"},
-    {1310, "ui.gif.saved_path.accessible"},
-    {1311, "ui.gif.output_scale.100"},
-    {1312, "ui.gif.output_scale.50"},
-    {1313, "ui.gif.output_scale.33"},
-    {1314, "ui.gif.output_scale.25"},
-    {1315, "ui.gif.cadence.single"},
-    {1316, "ui.gif.cadence.multiple"},
-    {1317, "ui.gif.action.cancel"},
-    {1318, "ui.gif.action.recording"},
-    {1319, "ui.gif.action.saving"},
-    {1320, "ui.gif.status.idle"},
-    {1321, "ui.gif.status.armed"},
-    {1322, "ui.gif.status.recording"},
-    {1323, "ui.gif.status.saving"},
-    {1324, "ui.gif.status.saved"},
-    {1325, "ui.gif.status.error"},
-    {1326, "ui.gif.accessibility.idle"},
-    {1327, "ui.gif.accessibility.armed"},
-    {1328, "ui.gif.accessibility.recording"},
-    {1329, "ui.gif.accessibility.saving"},
-    {1330, "ui.gif.accessibility.saved"},
-    {1331, "ui.gif.accessibility.error"},
-    {1332, "ui.gif.error.begin"},
-    {1333, "ui.gif.error.finalize"},
-    {1334, "ui.gif.cancelled_during_pause"},
-    {1335, "ui.gif.error.submit_frame"},
-    {1336, "ui.gif.cancelled_window_resize"},
-    {1401, "ui.animation.restart"},
-    {1402, "ui.animation.pause"},
-    {1403, "ui.animation.resume"},
-    {1404, "ui.animation.add_favorite"},
-    {1405, "ui.animation.remove_favorite"},
-    {1406, "ui.animation.add_collections"},
-    {1407, "ui.animation.hide_controls"},
-    {1408, "ui.animation.show_controls"},
-    {1409, "ui.animation.speed_normal"},
-    {1410, "ui.animation.speed_double"},
-    {1411, "ui.animation.speed_quadruple"},
-    {1412, "ui.animation.speed_capture"},
-    {1413, "ui.animation.show_completed"},
-    {1414, "ui.animation.completed"},
-    {1415, "ui.animation.play_from_beginning"},
-    {1416, "ui.animation.completion_failed"},
-    {1501, "ui.navigation.sharing"},
-    {1502, "ui.png.save"},
-    {1503, "ui.png.description"},
-    {1504, "ui.png.status.idle"},
-    {1505, "ui.png.status.pending"},
-    {1506, "ui.png.status.saved"},
-    {1507, "ui.png.status.error"},
-    {1508, "ui.png.status.gif_active"},
-    {1509, "ui.png.saved_path.accessible"},
-    {1510, "ui.share_collections.heading"},
-    {1511, "ui.share_collections.export"},
-    {1512, "ui.share_collections.import"},
-    {1513, "ui.share_collections.import_selected"},
-    {1514, "ui.share_collections.cancel"},
-    {1515, "ui.share_collections.missing_animations"},
-    {1516, "ui.share_collections.not_importable"},
-    {1517, "ui.share_collections.reason.empty"},
-    {1518, "ui.share_collections.reason.invalid"},
-    {1519, "ui.share_collections.exported"},
-    {1520, "ui.share_collections.imported"},
-    {1521, "ui.share_collections.imported_with_omissions"},
-    {1522, "ui.share_collections.error.read"},
-    {1523, "ui.share_collections.error.unsupported"},
-    {1524, "ui.share_collections.error.write"},
-    {1525, "ui.builder.tool.point"},
-    {1526, "ui.builder.tool.active"},
-    {1527, "ui.builder.tool.inactive"},
-    {1528, "ui.builder.palette.steelblue"},
-    {1529, "ui.builder.palette.palevioletred"},
-    {1530, "ui.builder.palette.khaki"},
-    {1531, "ui.builder.palette.grey"},
-    {1532, "ui.builder.brush.label"},
-    {1533, "ui.builder.brush.value"},
-    {1534, "ui.builder.hide"},
-    {1535, "ui.builder.show"},
-    {1536, "ui.builder.status.idle"},
-    {1537, "ui.builder.status.armed"},
-    {1538, "ui.builder.status.selected"},
-    {1539, "ui.builder.status.constructing"},
-    {1540, "ui.builder.status.point_failed"},
-    {1541, "ui.builder.status.hidden"},
-    {1542, "ui.builder.status.queued"},
-    {1543, "ui.builder.status.queue_full"},
-    {1544, "ui.builder.status.point_capacity"},
-    {1545, "ui.builder.status.failed"},
-    {1546, "ui.builder.tool.select"},
-    {1547, "ui.builder.tool.line"},
-    {1548, "ui.builder.status.line_armed"},
-    {1549, "ui.builder.status.line_selected"},
-    {1550, "ui.builder.status.line_constructing"},
-    {1551, "ui.builder.status.line_failed"},
-    {1552, "ui.builder.status.line_capacity"},
-    {1553, "ui.builder.status.line_queued"},
-    {1554, "ui.builder.tool.circle"},
-    {1555, "ui.builder.status.circle_armed"},
-    {1556, "ui.builder.status.circle_selected"},
-    {1557, "ui.builder.status.circle_constructing"},
-    {1558, "ui.builder.status.circle_failed"},
-    {1559, "ui.builder.status.circle_capacity"},
-    {1560, "ui.builder.status.circle_queued"},
-    {1561, "ui.builder.status.circle_infeasible"},
-    {1562, "ui.context.open_exercise_builder"},
-    {1563, "ui.context.open_exercise_terminal"},
-    {1564, "ui.settings.exercise_links"},
-    {1565, "ui.settings.exercise_links.ask"},
-    {1566, "ui.settings.exercise_links.builder"},
-    {1567, "ui.settings.exercise_links.terminal"},
-    {1568, "ui.exercise_link.open_failed"},
+    {
+        native_id = 1001,
+        key = "ui.navigation.library",
+    },
+    {
+        native_id = 1002,
+        key = "ui.gif.save",
+    },
+    {
+        native_id = 1003,
+        key = "ui.navigation.settings",
+    },
+    {
+        native_id = 1004,
+        key = "ui.animation.default_title",
+    },
+    {
+        native_id = 1005,
+        key = "ui.presentation.accessible_label",
+    },
+    {
+        native_id = 1006,
+        key = "ui.library.tree_accessible_label",
+    },
+    {
+        native_id = 1007,
+        key = "ui.context_menu.label",
+    },
+    {
+        native_id = 1008,
+        key = "ui.context_menu.copy",
+    },
+    {
+        native_id = 1009,
+        key = "ui.context_menu.select_all",
+    },
+    {
+        native_id = 1010,
+        key = "ui.context_menu.paste",
+    },
+    {
+        native_id = 1011,
+        key = "ui.terminal.accessible_label",
+    },
+    {
+        native_id = 1020,
+        key = "ui.terminal.history.query",
+    },
+    {
+        native_id = 1021,
+        key = "ui.terminal.history.hints",
+    },
+    {
+        native_id = 1022,
+        key = "ui.terminal.history.compact",
+    },
+    {
+        native_id = 1023,
+        key = "ui.terminal.history.searching",
+    },
+    {
+        native_id = 1024,
+        key = "ui.terminal.history.empty",
+    },
+    {
+        native_id = 1025,
+        key = "ui.terminal.history.unavailable",
+    },
+    {
+        native_id = 1026,
+        key = "ui.terminal.history.failed",
+    },
+    {
+        native_id = 1027,
+        key = "ui.terminal.history.capacity",
+    },
+    {
+        native_id = 1028,
+        key = "ui.terminal.history.ready",
+    },
+    {
+        native_id = 1029,
+        key = "ui.terminal.history.preview",
+    },
+    {
+        native_id = 1030,
+        key = "ui.terminal.history.preview_loading",
+    },
+    {
+        native_id = 1031,
+        key = "ui.terminal.history.preview_failed",
+    },
+    {
+        native_id = 1032,
+        key = "ui.terminal.history.preview_capacity",
+    },
+    {
+        native_id = 1033,
+        key = "ui.terminal.history.age_now",
+    },
+    {
+        native_id = 1034,
+        key = "ui.terminal.history.age_seconds",
+    },
+    {
+        native_id = 1035,
+        key = "ui.terminal.history.age_minutes",
+    },
+    {
+        native_id = 1036,
+        key = "ui.terminal.history.age_hours",
+    },
+    {
+        native_id = 1037,
+        key = "ui.terminal.history.age_days",
+    },
+    {
+        native_id = 1038,
+        key = "ui.terminal.history.help_short",
+    },
+    {
+        native_id = 1039,
+        key = "ui.terminal.history.help_grammar",
+    },
+    {
+        native_id = 1040,
+        key = "ui.terminal.history.help_keys",
+    },
+    {
+        native_id = 1041,
+        key = "ui.terminal.history.help_hints",
+    },
+    {
+        native_id = 1042,
+        key = "ui.terminal.history.help_compact",
+    },
+    {
+        native_id = 1043,
+        key = "ui.terminal.history.skipped",
+    },
+    {
+        native_id = 1044,
+        key = "ui.terminal.history.ranges_failed",
+    },
+    {
+        native_id = 1045,
+        key = "ui.terminal.history.resource_failed",
+    },
+    {
+        native_id = 1046,
+        key = "ui.terminal.history.sql_failed",
+    },
+    {
+        native_id = 1047,
+        key = "ui.terminal.history.cancelled",
+    },
+    {
+        native_id = 1048,
+        key = "ui.terminal.history.invalid_query",
+    },
+    {
+        native_id = 1049,
+        key = "ui.terminal.history.help_label",
+    },
+    {
+        native_id = 1050,
+        key = "ui.terminal.history.help_prefixes",
+    },
+    {
+        native_id = 1051,
+        key = "ui.terminal.history.help_modes",
+    },
+    {
+        native_id = 1052,
+        key = "ui.terminal.history.help_matches",
+    },
+    {
+        native_id = 1053,
+        key = "ui.terminal.history.help_usage",
+    },
+    {
+        native_id = 1054,
+        key = "ui.terminal.history.help_case",
+    },
+    {
+        native_id = 1055,
+        key = "ui.terminal.history.help_escapes",
+    },
+    {
+        native_id = 1056,
+        key = "ui.terminal.history.help_skips",
+    },
+    {
+        native_id = 1057,
+        key = "ui.terminal.history.help_fuzzy",
+    },
+    {
+        native_id = 1058,
+        key = "ui.terminal.history.help_pages",
+    },
+    {
+        native_id = 1059,
+        key = "ui.terminal.history.help_scroll",
+    },
+    {
+        native_id = 1060,
+        key = "ui.terminal.history.help_limits",
+    },
+    {
+        native_id = 1061,
+        key = "ui.terminal.history.help_duplicates",
+    },
+    {
+        native_id = 1101,
+        key = "ui.library.search_input",
+    },
+    {
+        native_id = 1102,
+        key = "ui.library.clear_search",
+    },
+    {
+        native_id = 1103,
+        key = "ui.library.search_status_label",
+    },
+    {
+        native_id = 1104,
+        key = "ui.library.suggestion_prompt",
+    },
+    {
+        native_id = 1105,
+        key = "ui.library.suggestion_action_fallback",
+    },
+    {
+        native_id = 1106,
+        key = "ui.library.suggestion_action",
+    },
+    {
+        native_id = 1107,
+        key = "ui.library.status.invalid",
+    },
+    {
+        native_id = 1108,
+        key = "ui.library.status.searching",
+    },
+    {
+        native_id = 1109,
+        key = "ui.library.status.no_matches",
+    },
+    {
+        native_id = 1110,
+        key = "ui.library.status.match_count",
+    },
+    {
+        native_id = 1111,
+        key = "ui.library.status.match_count_more",
+    },
+    {
+        native_id = 1112,
+        key = "ui.library.actions_for",
+    },
+    {
+        native_id = 1113,
+        key = "ui.library.move_up",
+    },
+    {
+        native_id = 1114,
+        key = "ui.library.move_down",
+    },
+    {
+        native_id = 1115,
+        key = "ui.library.unicode_completion",
+    },
+    {
+        native_id = 1116,
+        key = "ui.library.entry_name",
+    },
+    {
+        native_id = 1117,
+        key = "ui.library.create_collection",
+    },
+    {
+        native_id = 1118,
+        key = "ui.library.new_collection",
+    },
+    {
+        native_id = 1119,
+        key = "ui.library.delete_collection",
+    },
+    {
+        native_id = 1120,
+        key = "ui.library.confirm_delete",
+    },
+    {
+        native_id = 1121,
+        key = "ui.library.edit_notes",
+    },
+    {
+        native_id = 1122,
+        key = "ui.library.done_editing",
+    },
+    {
+        native_id = 1123,
+        key = "ui.library.notes_on_top",
+    },
+    {
+        native_id = 1124,
+        key = "ui.library.collection_notes_heading",
+    },
+    {
+        native_id = 1125,
+        key = "ui.library.notes_loading",
+    },
+    {
+        native_id = 1126,
+        key = "ui.library.notes_unavailable",
+    },
+    {
+        native_id = 1201,
+        key = "ui.settings.display_fps",
+    },
+    {
+        native_id = 1202,
+        key = "ui.settings.limit_fps",
+    },
+    {
+        native_id = 1203,
+        key = "ui.settings.drawing_sound",
+    },
+    {
+        native_id = 1204,
+        key = "ui.settings.simd_available",
+    },
+    {
+        native_id = 1205,
+        key = "ui.settings.simd_unavailable",
+    },
+    {
+        native_id = 1206,
+        key = "ui.settings.gpu_dust_available",
+    },
+    {
+        native_id = 1207,
+        key = "ui.settings.gpu_dust_unavailable",
+    },
+    {
+        native_id = 1208,
+        key = "ui.settings.maximum_dust",
+    },
+    {
+        native_id = 1209,
+        key = "ui.settings.stats.dust",
+    },
+    {
+        native_id = 1210,
+        key = "ui.settings.stats.trail",
+    },
+    {
+        native_id = 1211,
+        key = "ui.settings.stats.flicker",
+    },
+    {
+        native_id = 1212,
+        key = "ui.settings.stats.animation_entries",
+    },
+    {
+        native_id = 1213,
+        key = "ui.fps.overlay",
+    },
+    {
+        native_id = 1214,
+        key = "ui.settings.save.saved",
+    },
+    {
+        native_id = 1215,
+        key = "ui.settings.save.pending",
+    },
+    {
+        native_id = 1216,
+        key = "ui.settings.save.saving",
+    },
+    {
+        native_id = 1217,
+        key = "ui.settings.save.unavailable",
+    },
+    {
+        native_id = 1218,
+        key = "ui.settings.save.failed",
+    },
+    {
+        native_id = 1219,
+        key = "ui.settings.reduce_motion",
+    },
+    {
+        native_id = 1220,
+        key = "ui.settings.system_reduce_motion",
+    },
+    {
+        native_id = 1221,
+        key = "ui.settings.stats.ui_dust",
+    },
+    {
+        native_id = 1222,
+        key = "ui.settings.stats.interval",
+    },
+    {
+        native_id = 1223,
+        key = "ui.settings.increased_contrast",
+    },
+    {
+        native_id = 1224,
+        key = "ui.settings.system_increased_contrast",
+    },
+    {
+        native_id = 1225,
+        key = "ui.settings.text_size",
+    },
+    {
+        native_id = 1226,
+        key = "ui.settings.section.accessibility",
+    },
+    {
+        native_id = 1227,
+        key = "ui.settings.section.particles",
+    },
+    {
+        native_id = 1228,
+        key = "ui.settings.section.other",
+    },
+    {
+        native_id = 1229,
+        key = "ui.settings.section.history",
+    },
+    {
+        native_id = 1230,
+        key = "ui.settings.persist_terminal_history",
+    },
+    {
+        native_id = 1231,
+        key = "ui.settings.delete_terminal_history",
+    },
+    {
+        native_id = 1232,
+        key = "ui.settings.confirm_delete_terminal_history",
+    },
+    {
+        native_id = 1233,
+        key = "ui.settings.history_delete.confirm_value",
+    },
+    {
+        native_id = 1234,
+        key = "ui.settings.history_delete.pending",
+    },
+    {
+        native_id = 1235,
+        key = "ui.settings.history_delete.succeeded",
+    },
+    {
+        native_id = 1236,
+        key = "ui.settings.history_delete.failed",
+    },
+    {
+        native_id = 1237,
+        key = "ui.settings.animation_scale",
+    },
+    {
+        native_id = 1238,
+        key = "ui.settings.animation_scale.tooltip",
+    },
+    {
+        native_id = 1239,
+        key = "ui.settings.animation_scale.default",
+    },
+    {
+        native_id = 1240,
+        key = "ui.settings.monochrome",
+    },
+    {
+        native_id = 1241,
+        key = "ui.settings.hover_focus",
+    },
+    {
+        native_id = 1242,
+        key = "ui.settings.hover_focus.tooltip",
+    },
+    {
+        native_id = 1243,
+        key = "ui.settings.control_size",
+    },
+    {
+        native_id = 1244,
+        key = "ui.settings.control_size.tooltip",
+    },
+    {
+        native_id = 1245,
+        key = "ui.settings.show_magnifier",
+    },
+    {
+        native_id = 1246,
+        key = "ui.settings.show_magnifier.tooltip",
+    },
+    {
+        native_id = 1247,
+        key = "ui.settings.magnifier_input_lock",
+    },
+    {
+        native_id = 1248,
+        key = "ui.settings.magnifier_input_lock.tooltip",
+    },
+    {
+        native_id = 1249,
+        key = "ui.settings.enable_particle_effects",
+    },
+    {
+        native_id = 1250,
+        key = "ui.settings.open_completed",
+    },
+    {
+        native_id = 1251,
+        key = "ui.settings.particle_effects_help",
+    },
+    {
+        native_id = 1252,
+        key = "ui.settings.open_completed_help",
+    },
+    {
+        native_id = 1301,
+        key = "ui.gif.output_scale",
+    },
+    {
+        native_id = 1302,
+        key = "ui.gif.capture_every",
+    },
+    {
+        native_id = 1303,
+        key = "ui.gif.playback_timing",
+    },
+    {
+        native_id = 1304,
+        key = "ui.gif.timing.animation",
+    },
+    {
+        native_id = 1305,
+        key = "ui.gif.timing.recorded",
+    },
+    {
+        native_id = 1306,
+        key = "ui.gif.timing.animation_description",
+    },
+    {
+        native_id = 1307,
+        key = "ui.gif.timing.recorded_description",
+    },
+    {
+        native_id = 1308,
+        key = "ui.gif.downsample_accessible",
+    },
+    {
+        native_id = 1309,
+        key = "ui.gif.saved_path.label",
+    },
+    {
+        native_id = 1310,
+        key = "ui.gif.saved_path.accessible",
+    },
+    {
+        native_id = 1311,
+        key = "ui.gif.output_scale.100",
+    },
+    {
+        native_id = 1312,
+        key = "ui.gif.output_scale.50",
+    },
+    {
+        native_id = 1313,
+        key = "ui.gif.output_scale.33",
+    },
+    {
+        native_id = 1314,
+        key = "ui.gif.output_scale.25",
+    },
+    {
+        native_id = 1315,
+        key = "ui.gif.cadence.single",
+    },
+    {
+        native_id = 1316,
+        key = "ui.gif.cadence.multiple",
+    },
+    {
+        native_id = 1317,
+        key = "ui.gif.action.cancel",
+    },
+    {
+        native_id = 1318,
+        key = "ui.gif.action.recording",
+    },
+    {
+        native_id = 1319,
+        key = "ui.gif.action.saving",
+    },
+    {
+        native_id = 1320,
+        key = "ui.gif.status.idle",
+    },
+    {
+        native_id = 1321,
+        key = "ui.gif.status.armed",
+    },
+    {
+        native_id = 1322,
+        key = "ui.gif.status.recording",
+    },
+    {
+        native_id = 1323,
+        key = "ui.gif.status.saving",
+    },
+    {
+        native_id = 1324,
+        key = "ui.gif.status.saved",
+    },
+    {
+        native_id = 1325,
+        key = "ui.gif.status.error",
+    },
+    {
+        native_id = 1326,
+        key = "ui.gif.accessibility.idle",
+    },
+    {
+        native_id = 1327,
+        key = "ui.gif.accessibility.armed",
+    },
+    {
+        native_id = 1328,
+        key = "ui.gif.accessibility.recording",
+    },
+    {
+        native_id = 1329,
+        key = "ui.gif.accessibility.saving",
+    },
+    {
+        native_id = 1330,
+        key = "ui.gif.accessibility.saved",
+    },
+    {
+        native_id = 1331,
+        key = "ui.gif.accessibility.error",
+    },
+    {
+        native_id = 1332,
+        key = "ui.gif.error.begin",
+    },
+    {
+        native_id = 1333,
+        key = "ui.gif.error.finalize",
+    },
+    {
+        native_id = 1334,
+        key = "ui.gif.cancelled_during_pause",
+    },
+    {
+        native_id = 1335,
+        key = "ui.gif.error.submit_frame",
+    },
+    {
+        native_id = 1336,
+        key = "ui.gif.cancelled_window_resize",
+    },
+    {
+        native_id = 1401,
+        key = "ui.animation.restart",
+    },
+    {
+        native_id = 1402,
+        key = "ui.animation.pause",
+    },
+    {
+        native_id = 1403,
+        key = "ui.animation.resume",
+    },
+    {
+        native_id = 1404,
+        key = "ui.animation.add_favorite",
+    },
+    {
+        native_id = 1405,
+        key = "ui.animation.remove_favorite",
+    },
+    {
+        native_id = 1406,
+        key = "ui.animation.add_collections",
+    },
+    {
+        native_id = 1407,
+        key = "ui.animation.hide_controls",
+    },
+    {
+        native_id = 1408,
+        key = "ui.animation.show_controls",
+    },
+    {
+        native_id = 1409,
+        key = "ui.animation.speed_normal",
+    },
+    {
+        native_id = 1410,
+        key = "ui.animation.speed_double",
+    },
+    {
+        native_id = 1411,
+        key = "ui.animation.speed_quadruple",
+    },
+    {
+        native_id = 1412,
+        key = "ui.animation.speed_capture",
+    },
+    {
+        native_id = 1413,
+        key = "ui.animation.show_completed",
+    },
+    {
+        native_id = 1414,
+        key = "ui.animation.completed",
+    },
+    {
+        native_id = 1415,
+        key = "ui.animation.play_from_beginning",
+    },
+    {
+        native_id = 1416,
+        key = "ui.animation.completion_failed",
+    },
+    {
+        native_id = 1417,
+        key = "ui.animation.inspection_view.top",
+    },
+    {
+        native_id = 1418,
+        key = "ui.animation.inspection_view.isometric",
+    },
+    {
+        native_id = 1419,
+        key = "ui.animation.inspection_view.returning",
+    },
+    {
+        native_id = 1420,
+        key = "ui.animation.inspection_view.capture_locked",
+    },
+    {
+        native_id = 1501,
+        key = "ui.navigation.sharing",
+    },
+    {
+        native_id = 1502,
+        key = "ui.png.save",
+    },
+    {
+        native_id = 1503,
+        key = "ui.png.description",
+    },
+    {
+        native_id = 1504,
+        key = "ui.png.status.idle",
+    },
+    {
+        native_id = 1505,
+        key = "ui.png.status.pending",
+    },
+    {
+        native_id = 1506,
+        key = "ui.png.status.saved",
+    },
+    {
+        native_id = 1507,
+        key = "ui.png.status.error",
+    },
+    {
+        native_id = 1508,
+        key = "ui.png.status.gif_active",
+    },
+    {
+        native_id = 1509,
+        key = "ui.png.saved_path.accessible",
+    },
+    {
+        native_id = 1510,
+        key = "ui.share_collections.heading",
+    },
+    {
+        native_id = 1511,
+        key = "ui.share_collections.export",
+    },
+    {
+        native_id = 1512,
+        key = "ui.share_collections.import",
+    },
+    {
+        native_id = 1513,
+        key = "ui.share_collections.import_selected",
+    },
+    {
+        native_id = 1514,
+        key = "ui.share_collections.cancel",
+    },
+    {
+        native_id = 1515,
+        key = "ui.share_collections.missing_animations",
+    },
+    {
+        native_id = 1516,
+        key = "ui.share_collections.not_importable",
+    },
+    {
+        native_id = 1517,
+        key = "ui.share_collections.reason.empty",
+    },
+    {
+        native_id = 1518,
+        key = "ui.share_collections.reason.invalid",
+    },
+    {
+        native_id = 1519,
+        key = "ui.share_collections.exported",
+    },
+    {
+        native_id = 1520,
+        key = "ui.share_collections.imported",
+    },
+    {
+        native_id = 1521,
+        key = "ui.share_collections.imported_with_omissions",
+    },
+    {
+        native_id = 1522,
+        key = "ui.share_collections.error.read",
+    },
+    {
+        native_id = 1523,
+        key = "ui.share_collections.error.unsupported",
+    },
+    {
+        native_id = 1524,
+        key = "ui.share_collections.error.write",
+    },
+    {
+        native_id = 1525,
+        key = "ui.builder.tool.point",
+    },
+    {
+        native_id = 1526,
+        key = "ui.builder.tool.active",
+    },
+    {
+        native_id = 1527,
+        key = "ui.builder.tool.inactive",
+    },
+    {
+        native_id = 1528,
+        key = "ui.builder.palette.steelblue",
+    },
+    {
+        native_id = 1529,
+        key = "ui.builder.palette.palevioletred",
+    },
+    {
+        native_id = 1530,
+        key = "ui.builder.palette.khaki",
+    },
+    {
+        native_id = 1531,
+        key = "ui.builder.palette.grey",
+    },
+    {
+        native_id = 1532,
+        key = "ui.builder.brush.label",
+    },
+    {
+        native_id = 1533,
+        key = "ui.builder.brush.value",
+    },
+    {
+        native_id = 1534,
+        key = "ui.builder.hide",
+    },
+    {
+        native_id = 1535,
+        key = "ui.builder.show",
+    },
+    {
+        native_id = 1536,
+        key = "ui.builder.status.idle",
+    },
+    {
+        native_id = 1537,
+        key = "ui.builder.status.armed",
+    },
+    {
+        native_id = 1538,
+        key = "ui.builder.status.selected",
+    },
+    {
+        native_id = 1539,
+        key = "ui.builder.status.constructing",
+    },
+    {
+        native_id = 1540,
+        key = "ui.builder.status.point_failed",
+    },
+    {
+        native_id = 1541,
+        key = "ui.builder.status.hidden",
+    },
+    {
+        native_id = 1542,
+        key = "ui.builder.status.queued",
+    },
+    {
+        native_id = 1543,
+        key = "ui.builder.status.queue_full",
+    },
+    {
+        native_id = 1544,
+        key = "ui.builder.status.point_capacity",
+    },
+    {
+        native_id = 1545,
+        key = "ui.builder.status.failed",
+    },
+    {
+        native_id = 1546,
+        key = "ui.builder.tool.select",
+    },
+    {
+        native_id = 1547,
+        key = "ui.builder.tool.line",
+    },
+    {
+        native_id = 1548,
+        key = "ui.builder.status.line_armed",
+    },
+    {
+        native_id = 1549,
+        key = "ui.builder.status.line_selected",
+    },
+    {
+        native_id = 1550,
+        key = "ui.builder.status.line_constructing",
+    },
+    {
+        native_id = 1551,
+        key = "ui.builder.status.line_failed",
+    },
+    {
+        native_id = 1552,
+        key = "ui.builder.status.line_capacity",
+    },
+    {
+        native_id = 1553,
+        key = "ui.builder.status.line_queued",
+    },
+    {
+        native_id = 1554,
+        key = "ui.builder.tool.circle",
+    },
+    {
+        native_id = 1555,
+        key = "ui.builder.status.circle_armed",
+    },
+    {
+        native_id = 1556,
+        key = "ui.builder.status.circle_selected",
+    },
+    {
+        native_id = 1557,
+        key = "ui.builder.status.circle_constructing",
+    },
+    {
+        native_id = 1558,
+        key = "ui.builder.status.circle_failed",
+    },
+    {
+        native_id = 1559,
+        key = "ui.builder.status.circle_capacity",
+    },
+    {
+        native_id = 1560,
+        key = "ui.builder.status.circle_queued",
+    },
+    {
+        native_id = 1561,
+        key = "ui.builder.status.circle_infeasible",
+    },
+    {
+        native_id = 1562,
+        key = "ui.context.open_exercise_builder",
+    },
+    {
+        native_id = 1563,
+        key = "ui.context.open_exercise_terminal",
+    },
+    {
+        native_id = 1564,
+        key = "ui.settings.exercise_links",
+    },
+    {
+        native_id = 1565,
+        key = "ui.settings.exercise_links.ask",
+    },
+    {
+        native_id = 1566,
+        key = "ui.settings.exercise_links.builder",
+    },
+    {
+        native_id = 1567,
+        key = "ui.settings.exercise_links.terminal",
+    },
+    {
+        native_id = 1568,
+        key = "ui.exercise_link.open_failed",
+    },
 }
 
 // Explicit formatting failure; no error is a successful English fallback.
@@ -577,26 +1350,47 @@ Content_Message_Signature :: struct {
 content_message_signature :: proc(id: Content_Message_Id) -> Content_Message_Signature {
     #partial switch id {
     case .Library_Suggestion_Action:
-        return {"query", .Text}
+        return {
+            name = "query",
+            kind = .Text,
+        }
     case .Library_Actions_For, .Library_Collection_Notes_Heading:
-        return {"name", .Text}
+        return {
+            name = "name",
+            kind = .Text,
+        }
     case .Library_Unicode_Completion:
-        return {"symbol", .Text}
+        return {
+            name = "symbol",
+            kind = .Text,
+        }
     case .Builder_Brush_Value:
-        return {"value", .Uint32}
+        return {
+            name = "value",
+            kind = .Uint32,
+        }
     case .Library_Status_Match_Count, .Library_Status_Match_Count_More,
          .Gif_Cadence_Multiple, .Share_Import_Selected,
          .Share_Missing_Animations, .Share_Exported, .Share_Imported,
          .Share_Imported_With_Omissions:
-        return {"count", .Uint32}
+        return {
+            name = "count",
+            kind = .Uint32,
+        }
     case .Settings_Stats_Dust, .Settings_Stats_Trail, .Settings_Stats_Flicker,
          .Settings_Stats_Ui_Dust, .Settings_Stats_Animation_Entries,
          .Gif_Status_Recording, .Terminal_History_Age_Seconds,
          .Terminal_History_Age_Minutes, .Terminal_History_Age_Hours,
          .Terminal_History_Age_Days:
-        return {"count", .Int64}
+        return {
+            name = "count",
+            kind = .Int64,
+        }
     case .Fps_Overlay:
-        return {"fps", .Float32_One_Decimal}
+        return {
+            name = "fps",
+            kind = .Float32_One_Decimal,
+        }
     }
     return {}
 }
@@ -669,7 +1463,11 @@ content_message_translation :: proc(
         if status != .Ok {
             return {}, .Invalid_State
         }
-        return {message, template, ordinal}, .Ok
+        return {
+            message = message,
+            template = template,
+            ordinal = ordinal,
+        }, .Ok
     }
     return {}, .Missing_Translation
 }

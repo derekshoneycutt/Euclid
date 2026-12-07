@@ -1051,8 +1051,18 @@ publication_build :: proc(
         child_id = STATIC_CHILD_ID,
         child_parent_id = SYNTHETIC_ROOT_ID,
         child_role = .Label,
-        root_bounds = {0, 0, width, height},
-        child_bounds = {0, 0, width, height},
+        root_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = width,
+            y1 = height,
+        },
+        child_bounds = {
+            x0 = 0,
+            y0 = 0,
+            x1 = width,
+            y1 = height,
+        },
         window_focused = focused,
     }
     label := "Euclid workspace"

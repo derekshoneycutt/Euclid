@@ -101,24 +101,42 @@ bridge_shape_abi_round_trips_packed_line_handles :: proc(t: ^testing.T) {
 bridge_shape_abi_queries_arc_geometry_snapshot :: proc(t: ^testing.T) {
     state := bridge_shape_test_state()
     defer free(state)
-    created := bridge_scene.shape_create_arc(state, {1, 2, 3}, {4, 0.5, -1.5},
-        bridge_shape_test_input({}).style)
+    created := bridge_scene.shape_create_arc(state, {1, 2, 3}, {
+        radius = 4,
+        start_theta = 0.5,
+        sweep_theta = -1.5,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, created.status, i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t, bridge_scene.shape_get_arc(state, created.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{4, 0.5, -1.5})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 4,
+            start_theta = 0.5,
+            sweep_theta = -1.5,
+        })
     snapshot := new(bridgemodel.Animation_Query_Snapshot, context.allocator)
     defer free(snapshot)
     bridge_scene.capture_animation_query_snapshot(state, snapshot)
     state.animation_query_snapshot_target = snapshot
     defer {state.animation_query_snapshot_target = nil}
 
-    testing.expect_value(t, bridge_scene.shape_set_arc(state, created.shape, {2, 1, 3}),
-        i32(bridgemodel.BRIDGE_STATUS_OK))
+    testing.expect_value(t, bridge_scene.shape_set_arc(state, created.shape, {
+        radius = 2,
+        start_theta = 1,
+        sweep_theta = 3,
+    }), i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t, bridge_scene.shape_get_arc(state, created.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{4, 0.5, -1.5})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 4,
+            start_theta = 0.5,
+            sweep_theta = -1.5,
+        })
     state.animation_query_snapshot_target = nil
     testing.expect_value(t, bridge_scene.shape_get_arc(state, created.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{2, 1, 3})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 2,
+            start_theta = 1,
+            sweep_theta = 3,
+        })
 }
 
 // Verify the generic ABI preserves semantic operation and direct center identities.
@@ -127,9 +145,12 @@ bridge_shape_abi_creates_circle_region :: proc(t: ^testing.T) {
     state := bridge_shape_test_state()
     defer free(state)
     world := &state^.shape_world
-    result := bridge_scene.shape_create_circle_region(state, {0, 0, 0}, {1, 0, 0},
-        {i32(shapemodel.Shape_Circle_Region_Operation.Difference), 1, 1},
-        bridge_shape_test_input({}).style)
+    result := bridge_scene.shape_create_circle_region(
+        state, {0, 0, 0}, {1, 0, 0}, {
+            operation = i32(shapemodel.Shape_Circle_Region_Operation.Difference),
+            first_radius = 1,
+            second_radius = 1,
+        }, bridge_shape_test_input({}).style)
     testing.expect_value(t, result.status, i32(bridgemodel.BRIDGE_STATUS_OK))
     shape := shapemodel.shape_entity_unpack(result.shape)
     first := shapemodel.shape_entity_unpack(result.first_center)
@@ -152,9 +173,12 @@ bridge_animation_reveals_are_transactional_and_independent :: proc(t: ^testing.T
     defer bridge_reveal_test_state_destroy(state)
     label := bridge_scene.shape_create_label(state, cstring("A′"),
         i32(shapemodel.Shape_Text_Mime.Text_Plain), bridge_shape_test_input({}))
-    region := bridge_scene.shape_create_circle_region(state, {0.3, 0.5, 0}, {0.7, 0.5, 0},
-        {i32(shapemodel.Shape_Circle_Region_Operation.Intersection), 0.4, 0.4},
-        bridge_shape_test_input({}).style)
+    region := bridge_scene.shape_create_circle_region(
+        state, {0.3, 0.5, 0}, {0.7, 0.5, 0}, {
+            operation = i32(shapemodel.Shape_Circle_Region_Operation.Intersection),
+            first_radius = 0.4,
+            second_radius = 0.4,
+        }, bridge_shape_test_input({}).style)
     snapshot := bridge_reveal_test_snapshot(state)
     defer free(snapshot)
     batch: bridge_scene.Scene_Command_Batch
@@ -177,10 +201,18 @@ bridge_animation_reveals_are_transactional_and_independent :: proc(t: ^testing.T
     formation := &state^.particle_system.formation
     testing.expect_value(t, formation.accepted_progress, 0.25)
     testing.expect_value(t, formation.reveal_count, 2)
+    bridge_reveal_test_expect_committed(t, state, label.entity, region.shape)
+}
+
+// Verify reveal slots retain the committed endpoint and each authored duration.
+bridge_reveal_test_expect_committed :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    label_entity: u64, region_shape: u64) {
+    formation := &state^.particle_system.formation
     label_slot := particles.formation_find_reveal(
-        &state^.particle_system.formation, .Label, label.entity, 4)
+        formation, .Label, label_entity, 4)
     region_slot := particles.formation_find_reveal(
-        &state^.particle_system.formation, .Region, region.shape, 4)
+        formation, .Region, region_shape, 4)
     testing.expect_value(t, formation.reveals[label_slot].start_progress, 0.25)
     testing.expect_value(t, formation.reveals[label_slot].duration, 1.5)
     testing.expect_value(t, formation.reveals[region_slot].start_progress, 0.25)
@@ -466,18 +498,28 @@ bridge_shape_abi_rejects_stale_arc_generation :: proc(t: ^testing.T) {
     world := &state^.shape_world
     testing.expect_value(t, shapemodel.shape_world_freeze_baseline(
         world), shapemodel.Shape_World_Status.Ok)
-    stale := bridge_scene.shape_create_arc(
-        state, {}, {1, 0, 1}, bridge_shape_test_input({}).style)
+    stale := bridge_scene.shape_create_arc(state, {}, {
+        radius = 1,
+        start_theta = 0,
+        sweep_theta = 1,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, shapemodel.shape_world_rewind_animation(
         world), shapemodel.Shape_World_Status.Ok)
-    current := bridge_scene.shape_create_arc(
-        state, {}, {2, 0, 2}, bridge_shape_test_input({}).style)
+    current := bridge_scene.shape_create_arc(state, {}, {
+        radius = 2,
+        start_theta = 0,
+        sweep_theta = 2,
+    }, bridge_shape_test_input({}).style)
 
     testing.expect(t, stale.shape != current.shape)
     testing.expect_value(t, bridge_scene.shape_get_arc(state, stale.shape).status,
         i32(bridgemodel.BRIDGE_STATUS_NOT_FOUND))
     testing.expect_value(t, bridge_scene.shape_get_arc(state, current.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{2, 0, 2})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 2,
+            start_theta = 0,
+            sweep_theta = 2,
+        })
 }
 
 // Verify a captured complete arc mutation becomes visible only at batch commit.
@@ -489,19 +531,33 @@ bridge_shape_arc_mutation_is_atomic_at_scene_commit :: proc(t: ^testing.T) {
     defer free(state^.julia_interface, context.allocator)
     state^.julia_interface^.current_animation =
         &state^.julia_interface^.null_animation
-    created := bridge_scene.shape_create_arc(
-        state, {}, {1, 0, 1}, bridge_shape_test_input({}).style)
+    created := bridge_scene.shape_create_arc(state, {}, {
+        radius = 1,
+        start_theta = 0,
+        sweep_theta = 1,
+    }, bridge_shape_test_input({}).style)
     batch: bridge_scene.Scene_Command_Batch
 
     bridge_scene.begin_scene_command_batch(state, &batch)
-    testing.expect_value(t, bridge_scene.shape_set_arc(state, created.shape, {3, -1, -2}),
-        i32(bridgemodel.BRIDGE_STATUS_OK))
+    testing.expect_value(t, bridge_scene.shape_set_arc(state, created.shape, {
+        radius = 3,
+        start_theta = -1,
+        sweep_theta = -2,
+    }), i32(bridgemodel.BRIDGE_STATUS_OK))
     testing.expect_value(t, bridge_scene.shape_get_arc(state, created.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{1, 0, 1})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 1,
+            start_theta = 0,
+            sweep_theta = 1,
+        })
     bridge_scene.end_scene_command_batch(state)
     testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
     testing.expect_value(t, bridge_scene.shape_get_arc(state, created.shape).arc,
-        shapemodel.Bridge_Arc_Geometry{3, -1, -2})
+        shapemodel.Bridge_Arc_Geometry{
+            radius = 3,
+            start_theta = -1,
+            sweep_theta = -2,
+        })
     kind, _ := bridge_scene.scene_command_evidence(&batch.commands[0])
     testing.expect_value(t, kind, evidence_trace.Kind.Arc_Geometry_Committed)
 }

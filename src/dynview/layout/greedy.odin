@@ -137,7 +137,7 @@ document_greedy_break :: proc(
             block_index = block_index,
             available_width = line_width,
         }, {
-            lines,
+            value = lines,
         })
         if status != .Ok {
             return status

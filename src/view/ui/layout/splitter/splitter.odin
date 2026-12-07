@@ -127,11 +127,28 @@ splitter_axis_preparation :: proc(
         present = layout^.current_layout_mode == .Landscape
     }
     window_rect: geometry.Rectangle = {
-        0, 0, f32(layout^.window.width), f32(layout^.window.height)}
-    return {{geometry.Rectangle(shape.hit_rect), window_rect},
-        shape.visible_rect, value, minimum, maximum, 8, value != original,
-        sources, orientation, vertical ? layout^.vertical_split_hover :
-            layout^.horizontal_split_hover, present}
+        x = 0,
+        y = 0,
+        width = f32(layout^.window.width),
+        height = f32(layout^.window.height),
+    }
+    return {
+        control_geometry = {
+            bounds = shape.hit_rect,
+            clip_bounds = window_rect,
+        },
+        visible_rect = shape.visible_rect,
+        value = value,
+        minimum = minimum,
+        maximum = maximum,
+        step = 8,
+        changed = value != original,
+        sources = sources,
+        orientation = orientation,
+        opacity = vertical ? layout^.vertical_split_hover :
+            layout^.horizontal_split_hover,
+        present = present,
+    }
 }
 
 // Assemble pane geometry facts with the default control-size scale when omitted.
@@ -140,8 +157,14 @@ splitter_geometry_context :: proc(
     split_x, split_y: f32,
     window: viewmodel.Ui_Window_Metrics,
     control_size_percent := theme.CONTROL_SIZE_DEFAULT_PERCENT) ->
-    Splitter_Geometry_Context {
-    return {mode, split_x, split_y, window, control_size_percent}
+        Splitter_Geometry_Context {
+    return {
+        mode = mode,
+        split_x = split_x,
+        split_y = split_y,
+        window = window,
+        control_size_percent = control_size_percent,
+    }
 }
 
 // Build centered visible and hit rectangles for one splitter axis.
@@ -154,10 +177,18 @@ splitter_geometry :: proc(
 
     if axis == .Vertical {
         return {
-            visible_rect = {ctx.split_x - visible_width * 0.5, 0,
-                visible_width, f32(ctx.window.height)},
-            hit_rect = {ctx.split_x - hit_width * 0.5, 0,
-                hit_width, f32(ctx.window.height)},
+            visible_rect = {
+                x = ctx.split_x - visible_width * 0.5,
+                y = 0,
+                width = visible_width,
+                height = f32(ctx.window.height),
+            },
+            hit_rect = {
+                x = ctx.split_x - hit_width * 0.5,
+                y = 0,
+                width = hit_width,
+                height = f32(ctx.window.height),
+            },
         }
     }
     horizontal_width := ctx.split_x
@@ -165,10 +196,18 @@ splitter_geometry :: proc(
         horizontal_width = f32(ctx.window.width)
     }
     return {
-        visible_rect = {0, ctx.split_y - visible_width * 0.5,
-            horizontal_width, visible_width},
-        hit_rect = {0, ctx.split_y - hit_width * 0.5,
-            horizontal_width, hit_width},
+        visible_rect = {
+            x = 0,
+            y = ctx.split_y - visible_width * 0.5,
+            width = horizontal_width,
+            height = visible_width,
+        },
+        hit_rect = {
+            x = 0,
+            y = ctx.split_y - hit_width * 0.5,
+            width = horizontal_width,
+            height = hit_width,
+        },
     }
 }
 
@@ -291,7 +330,11 @@ set_splitter_positions :: proc(
         horizontal, layout^.window.height)
     prepared := splitter_preparation({
         layout = layout,
-        values = {vertical_value, horizontal_value, {.Scenario}},
+        values = {
+            vertical = vertical_value,
+            horizontal = horizontal_value,
+            sources = {.Scenario},
+        },
         control_size_percent = theme.CONTROL_SIZE_DEFAULT_PERCENT,
     })
     apply_splitter_preparation(layout, prepared)
@@ -426,7 +469,10 @@ splitter_resolve_values :: proc(ctx: Splitter_Update_Context) -> Splitter_Value_
     semantic_focus := ctx.semantic_focus
     mouse_input := ctx.mouse_input
     result: Splitter_Value_Result = {
-        layout^.vertical_split_x, layout^.horizontal_split_y, {}}
+        vertical = layout^.vertical_split_x,
+        horizontal = layout^.horizontal_split_y,
+        sources = {},
+    }
     if ctx.locked {
         splitter_release_capture(layout, press_owner)
         return result
@@ -526,8 +572,16 @@ register_splitter_semantics :: proc(
         prepared: Splitter_Axis_Preparation,
         label: string,
     } = {
-        {.Vertical, prepared.vertical, "Resize left and right panes"},
-        {.Horizontal, prepared.horizontal, "Resize upper and lower panes"},
+        {
+            axis = .Vertical,
+            prepared = prepared.vertical,
+            label = "Resize left and right panes",
+        },
+        {
+            axis = .Horizontal,
+            prepared = prepared.horizontal,
+            label = "Resize upper and lower panes",
+        },
     }
     for entry, order in axes {
         if !entry.prepared.present {
@@ -543,12 +597,12 @@ register_splitter_semantics :: proc(
             bounds = entry.prepared.control_geometry.bounds,
             clip_bounds = entry.prepared.control_geometry.clip_bounds,
             numeric_range = {
-                f64(entry.prepared.minimum),
-                f64(entry.prepared.maximum),
-                f64(entry.prepared.value),
-                f64(entry.prepared.step),
-                entry.prepared.orientation,
-                true,
+                minimum = f64(entry.prepared.minimum),
+                maximum = f64(entry.prepared.maximum),
+                current = f64(entry.prepared.value),
+                step = f64(entry.prepared.step),
+                orientation = entry.prepared.orientation,
+                present = true,
             },
             label = entry.label,
         })

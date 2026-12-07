@@ -35,6 +35,43 @@ tree_actions_test_registry :: proc(
     ji^.selected_animation = &nodes[1]
 }
 
+// A failed dirty-note save must block placement selection without dropping the pending target.
+@(test)
+tree_selection_waits_for_failed_dirty_note_save :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    note := &state^.ui_runtime.library.collection_note
+    note^.dirty = true
+    note^.editing = true
+    note^.save_failed = true
+    note^.identity.entry_id[0] = 1
+
+    item: viewmodel.Ui_Tree_Item = {
+        selectable = true,
+    }
+    item.key[0] = 2
+    item.target_animation_id[0] = 3
+
+    admission := uilibrary.tree_request_placement_selection(state, &item)
+    testing.expect_value(t, admission, .Rejected)
+    testing.expect_value(t, note^.pending_selection_entry_id, item.key)
+    testing.expect(t, note^.dirty && note^.save_failed && note^.editing)
+}
+
+// A copied tree selection must not commit after its placement leaves the projection.
+@(test)
+tree_apply_inspection_selection_rejects_stale_placement :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    placement_id: uuid.Identifier
+    placement_id[0] = 1
+    animation_id: uuid.Identifier
+    animation_id[0] = 2
+
+    testing.expect(t, !uilibrary.tree_apply_inspection_selection(
+        state, placement_id, animation_id))
+}
+
 // tree_actions_test_semantic_frame commits one ordinary prepared frame and consumes commands.
 tree_actions_test_semantic_frame :: proc(
     t: ^testing.T,
@@ -79,7 +116,9 @@ tree_actions_test_semantic_click :: proc(
     t: ^testing.T, params: ^uilibrary.Tree_List_Params,
     bounds: geometry.Rectangle) -> uilibrary.Tree_List_Preparation {
     params^.mouse_input.mouse_position = {
-        bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5}
+        x = bounds.x + bounds.width * 0.5,
+        y = bounds.y + bounds.height * 0.5,
+    }
     params^.mouse_input.mouse_pressed = {.Left}
     params^.mouse_input.mouse_released = {}
     params^.mouse_input.mouse_down = {.Left}
@@ -97,6 +136,7 @@ tree_actions_test_fixture :: proc(
     nodes: ^[3]bridgemodel.Euclid_Julia_Animation_Interface) ->
         uilibrary.Tree_List_Params {
     tree_actions_test_registry(ji, nodes)
+    state^.julia_interface = ji
     set := &state^.preferences_runtime.collections_state
     collections.initialize(set)
     for index in 0..<len(nodes^) {
@@ -118,11 +158,19 @@ tree_actions_test_fixture :: proc(
         collections = set,
         collections_revision = 1,
         ui_runtime = &state^.ui_runtime,
-        list_panel = {10, 20, 220, 180},
+        list_panel = {
+            x = 10,
+            y = 20,
+            width = 220,
+            height = 180,
+        },
         scroll_y = &state^.ui_runtime.library.tree.scroll_y,
         mouse_input = {
             sample_time_seconds = 1,
-            mouse_position = {-1, -1},
+            mouse_position = {
+                x = -1,
+                y = -1,
+            },
         },
         visibility = {
             search = &state^.ui_runtime.library.search,
@@ -190,7 +238,9 @@ tree_actions_test_click_move :: proc(
     bounds := uilibrary.tree_actions_screen_rect(
         rect, params^.list_panel, prepared^.scroll.scroll_y_out)
     result := tree_actions_test_click(params, {
-        bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5})
+        x = bounds.x + bounds.width * 0.5,
+        y = bounds.y + bounds.height * 0.5,
+    })
     params^.collections_revision =
         params^.general_state^.preferences_runtime.collection_revision
     return result
@@ -212,7 +262,9 @@ tree_actions_test_open_drawer :: proc(
     toggle := uilibrary.tree_actions_screen_rect(
         row^.actions.toggle_rect, params^.list_panel, 0)
     open := tree_actions_test_click(params, {
-        toggle.x + toggle.width * 0.5, toggle.y + toggle.height * 0.5})
+        x = toggle.x + toggle.width * 0.5,
+        y = toggle.y + toggle.height * 0.5,
+    })
     testing.expect(t, params^.ui_runtime^.library.actions.drawer.open)
     testing.expect_value(
         t, params^.ui_runtime^.library.tree.selected_item_id, selected_id)
@@ -314,8 +366,7 @@ tree_actions_motion_uses_disclosure_policy_without_closing_actions :: proc(
     tree_actions_test_closing_controls(t, &params, row)
 
     tree_actions_test_advance_motion(&params, 1, &prepared.layout)
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 }
 
 // tree_actions_test_advance_motion samples layout after a fraction of disclosure duration.
@@ -334,15 +385,15 @@ tree_actions_test_closing_controls :: proc(
     row: ^viewmodel.Ui_Tree_Prepared_Row) {
     hit: uilibrary.Tree_Hit
     params^.mouse_input.mouse_position = {
-        params^.list_panel.x + row^.actions.move_down_rect.x + 4,
-        params^.list_panel.y + row^.actions.move_down_rect.y + 4,
+        x = params^.list_panel.x + row^.actions.move_down_rect.x + 4,
+        y = params^.list_panel.y + row^.actions.move_down_rect.y + 4,
     }
     prepared: uilibrary.Tree_List_Preparation
     uilibrary.tree_actions_prepare_controls(params^, row, &prepared, {
         panel = params^.list_panel,
         allow_clicks = true,
     }, &hit)
-    testing.expect_value(t, hit.actions_move_id, uuid.Identifier{})
+    testing.expect_value(t, hit.actions_move_id, {})
 }
 
 // Verify responsive geometry, endpoint disabling, and clipping use prepared drawer bounds.
@@ -421,12 +472,10 @@ tree_actions_close_when_owner_context_changes :: proc(t: ^testing.T) {
     uilibrary.tree_actions_toggle(params, owner)
     state^.ui_runtime.library.tree.selected_item_id = params.collections^.entries[2].id
     uilibrary.tree_actions_reconcile(params)
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_prepare_layout(params, &layout)
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 
     state^.ui_runtime.library.tree.selected_item_id = owner
     uilibrary.tree_actions_toggle(params, owner)
@@ -434,22 +483,19 @@ tree_actions_close_when_owner_context_changes :: proc(t: ^testing.T) {
         &state^.ui_runtime.library.tree.projection, collections.FAVORITES_COLLECTION_ID)
     state^.ui_runtime.library.tree.projection.items[favorites].expanded = false
     uilibrary.tree_actions_reconcile(params)
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 
     state^.ui_runtime.library.tree.projection.items[favorites].expanded = true
     uilibrary.tree_actions_toggle(params, owner)
     params.visibility.search^.active = true
     uilibrary.tree_actions_reconcile(params)
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 
     params.visibility.search^.active = false
     uilibrary.tree_actions_toggle(params, owner)
     prepared: uilibrary.Tree_List_Preparation
     uilibrary.prepare_tree_visual(params, &prepared)
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 }
 
 // Verify removal and generation reload discard stale drawer ownership.
@@ -462,13 +508,13 @@ tree_actions_close_when_owner_removed_or_content_reloaded :: proc(t: ^testing.T)
     params := tree_actions_test_fixture(state, &ji, &nodes)
     owner := state^.ui_runtime.library.tree.selected_item_id
     uilibrary.tree_actions_toggle(params, owner)
-    testing.expect_value(t, collections.favorites_remove(
-        params.collections, owner), collections.Policy_Error.None)
+    testing.expect_value(t,
+        collections.favorites_remove(params.collections, owner),
+        collections.Policy_Error.None)
     state^.preferences_runtime.collection_revision += 1
     params.collections_revision = state^.preferences_runtime.collection_revision
     testing.expect(t, uilibrary.tree_projection_prepare(params))
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 
     remaining := params.collections^.entries[0].id
     state^.ui_runtime.library.tree.selected_item_id = remaining
@@ -476,8 +522,7 @@ tree_actions_close_when_owner_removed_or_content_reloaded :: proc(t: ^testing.T)
     ji.content_generation += 1
     params.collections_revision += 1
     testing.expect(t, uilibrary.tree_projection_prepare(params))
-    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id,
-        uuid.Identifier{})
+    testing.expect_value(t, state^.ui_runtime.library.actions.drawer.entry_id, {})
 }
 
 // Verify the drawer extends the whole selected row behind two borderless button fills.
@@ -494,29 +539,40 @@ tree_actions_draw_geometry_balances_clips :: proc(t: ^testing.T) {
     row := tree_actions_test_row(&prepared.layout, owner)
     drawer := uilibrary.tree_actions_screen_rect(
         row^.actions.drawer_rect, params.list_panel, prepared.scroll.scroll_y_out)
+    tree_actions_test_draw_geometry(t, row, params.list_panel,
+        prepared.scroll.scroll_y_out, drawer)
+}
 
+// Encode and verify the balanced drawer surface for one prepared selected row.
+tree_actions_test_draw_geometry :: proc(
+    t: ^testing.T, row: ^viewmodel.Ui_Tree_Prepared_Row,
+    panel: geometry.Rectangle, scroll_y: f32, drawer: geometry.Rectangle) {
     vertices: [1024]native.Draw_Vertex
     indices: [2048]u32
     batches: [256]native.Draw_Batch
     commands: [256]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {800, 800}, {800, 800}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {800, 800}, {800, 800}))
     uilibrary.draw_tree_actions_drawer_surfaces({
         encoder = &encoder,
-        panel = params.list_panel,
-        scroll_y = prepared.scroll.scroll_y_out,
+        panel = panel,
+        scroll_y = scroll_y,
     }, row^)
     testing.expect_value(t, encoder.scissor_count, 1)
     testing.expect_value(t, encoder.statistics.scissor_overflows, u32(0))
     testing.expect_value(t, encoder.statistics.command_overflows, u32(0))
-    testing.expect_value(t, drawer.x, params.list_panel.x)
-    testing.expect_value(t, drawer.width, params.list_panel.width)
+    testing.expect_value(t, drawer.x, panel.x)
+    testing.expect_value(t, drawer.width, panel.width)
     testing.expect_value(t, encoder.vertex_count, 12)
-    testing.expect_value(t, vertices[0].position, (geometry.Vector2{drawer.x, drawer.y}))
+    testing.expect_value(t, vertices[0].position, {drawer.x, drawer.y})
     testing.expect_value(t,
-        vertices[1].position.x, params.list_panel.x + params.list_panel.width)
+        vertices[1].position.x, panel.x + panel.width)
     for vertex in vertices[:4] {
         testing.expect_value(t, vertex.color, theme.UI_BORDER_COLOR)
     }
@@ -530,10 +586,19 @@ tree_actions_button_surface_is_borderless_feedback :: proc(t: ^testing.T) {
     batches: [8]native.Draw_Batch
     commands: [8]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {800, 800}, {800, 800}))
-    rect: geometry.Rectangle = {10, 20, 80, 24}
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {800, 800}, {800, 800}))
+    rect: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 80,
+        height = 24,
+    }
     uilibrary.draw_tree_actions_button_surface(&encoder, rect, {}, true)
     for vertex in vertices[:4] {
         testing.expect_value(t, vertex.color, theme.UI_COMPONENT_BACKGROUND_COLOR)
@@ -560,12 +625,12 @@ tree_actions_button_surface_is_borderless_feedback :: proc(t: ^testing.T) {
 // Verify ellipsis contrast follows both selected rows and logically open drawers.
 @(test)
 tree_actions_toggle_inverts_only_while_open :: proc(t: ^testing.T) {
-    vertices: [512]native.Draw_Vertex
-    indices: [1024]u32
-    batches: [8]native.Draw_Batch
-    commands: [8]native.Draw_Command
-    encoder: native.Draw_Encoder
-    rect: geometry.Rectangle = {10, 20, 22, theme.TREE_ROW_HEIGHT}
+    rect: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 22,
+        height = theme.TREE_ROW_HEIGHT,
+    }
     styles: [4]uilibrary.Tree_Action_Toggle_Style = {
         {},
         {
@@ -580,28 +645,59 @@ tree_actions_toggle_inverts_only_while_open :: proc(t: ^testing.T) {
         },
     }
     for style in styles {
-        testing.expect(t, native.draw_encoder_begin(&encoder,
-            {vertices[:], indices[:], batches[:], commands[:], nil},
-            {800, 800}, {800, 800}))
-        uilibrary.draw_tree_actions_toggle(&encoder, rect, {}, style)
-        dot_start := 4 if style.open else 0
-        dot_color := theme.UI_TREE_SELECTION_TEXT_COLOR if
-            style.selected else theme.UI_TEXT_COLOR
-        if style.open {
-            dot_color = theme.UI_TREE_SELECTION_TEXT_COLOR
-            for vertex in vertices[:4] {
-                testing.expect_value(t,
-                    vertex.color, theme.UI_TREE_SELECTION_BACKGROUND_COLOR)
-            }
-        }
-        testing.expect(t, encoder.vertex_count > dot_start)
-        for vertex in vertices[dot_start:encoder.vertex_count] {
-            testing.expect_value(t, vertex.color, dot_color)
+        tree_actions_test_toggle_style(t, rect, style)
+    }
+    tree_actions_test_toggle_hover(t, rect)
+}
+
+// Encode and verify one resting or open toggle style.
+tree_actions_test_toggle_style :: proc(
+    t: ^testing.T, rect: geometry.Rectangle,
+    style: uilibrary.Tree_Action_Toggle_Style) {
+    vertices: [512]native.Draw_Vertex
+    indices: [1024]u32
+    batches: [8]native.Draw_Batch
+    commands: [8]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {800, 800}, {800, 800}))
+    uilibrary.draw_tree_actions_toggle(&encoder, rect, {}, style)
+    dot_start := 4 if style.open else 0
+    dot_color := theme.UI_TREE_SELECTION_TEXT_COLOR if
+        style.selected else theme.UI_TEXT_COLOR
+    if style.open {
+        dot_color = theme.UI_TREE_SELECTION_TEXT_COLOR
+        for vertex in vertices[:4] {
+            testing.expect_value(t,
+                vertex.color, theme.UI_TREE_SELECTION_BACKGROUND_COLOR)
         }
     }
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {800, 800}, {800, 800}))
+    testing.expect(t, encoder.vertex_count > dot_start)
+    for vertex in vertices[dot_start:encoder.vertex_count] {
+        testing.expect_value(t, vertex.color, dot_color)
+    }
+}
+
+// Encode and verify hover feedback on the resting toggle surface.
+tree_actions_test_toggle_hover :: proc(
+    t: ^testing.T, rect: geometry.Rectangle) {
+    vertices: [512]native.Draw_Vertex
+    indices: [1024]u32
+    batches: [8]native.Draw_Batch
+    commands: [8]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {800, 800}, {800, 800}))
     uilibrary.draw_tree_actions_toggle(&encoder, rect, {
         hovered = true,
     }, {})

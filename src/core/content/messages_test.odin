@@ -98,6 +98,8 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Playback speed: 4x. Change to 1x", "Playback speed: 1x. Locked during GIF capture",
     "Show completed figure", "Completed figure", "Play animation from beginning",
     "Could not show completed figure",
+    "Switch to top view", "Return to isometric view",
+    "Returning to isometric view", "View locked during capture",
     "Sharing", "Save PNG", "Save the current animation frame.",
     "Status: Idle", "Status: Saving", "Status: Saved",
     "Could not save PNG.", "Available after GIF saving finishes.", "Saved PNG path",
@@ -333,26 +335,66 @@ content_message_test_reject :: proc(
 content_messages_validate_named_argument_values :: proc(t: ^testing.T) {
     generation := content_message_test_generation(t)
     defer content_message_test_destroy(generation)
+    content_message_test_reject_named_signatures(t, generation)
+    content_message_test_reject_invalid_values(t, generation)
+}
+
+// Reject wrong names, missing values, and duplicate or incorrect wire kinds.
+content_message_test_reject_named_signatures :: proc(
+    t: ^testing.T, generation: ^Content_Generation) {
     content_message_test_reject(t, generation, .Library_Status_Match_Count, nil,
         .Signature_Mismatch)
     content_message_test_reject(t, generation, .Library_Status_Match_Count,
-        []Content_Format_Argument{{"other", u32(1)}}, .Signature_Mismatch)
+        []Content_Format_Argument{{
+            name = "other",
+            value = u32(1),
+        }}, .Signature_Mismatch)
     content_message_test_reject(t, generation, .Library_Status_Match_Count,
-        []Content_Format_Argument{{"count", i64(1)}}, .Signature_Mismatch)
+        []Content_Format_Argument{{
+            name = "count",
+            value = i64(1),
+        }}, .Signature_Mismatch)
     content_message_test_reject(t, generation, .Library_Status_Match_Count,
-        []Content_Format_Argument{{"count", u32(1)}, {"count", u32(2)}},
+        []Content_Format_Argument{
+            {
+                name = "count",
+                value = u32(1),
+            },
+            {
+                name = "count",
+                value = u32(2),
+            },
+        },
         .Signature_Mismatch)
+}
+
+// Reject invalid scalar values and text outside format and storage bounds.
+content_message_test_reject_invalid_values :: proc(
+    t: ^testing.T, generation: ^Content_Generation) {
     content_message_test_reject(t, generation, .Settings_Stats_Dust,
-        []Content_Format_Argument{{"count", i64(-1)}}, .Invalid_Argument)
-    content_message_test_reject(t, generation, .Fps_Overlay,
-        []Content_Format_Argument{{"fps", f32(math.nan_f64())}}, .Invalid_Argument)
-    content_message_test_reject(t, generation, .Fps_Overlay,
-        []Content_Format_Argument{{"fps", f32(math.inf_f64(1))}}, .Invalid_Argument)
+        []Content_Format_Argument{{
+            name = "count",
+            value = i64(-1),
+        }}, .Invalid_Argument)
+    content_message_test_reject(t, generation, .Fps_Overlay, []Content_Format_Argument{{
+        name = "fps",
+        value = f32(math.nan_f64()),
+    }}, .Invalid_Argument)
+    content_message_test_reject(t, generation, .Fps_Overlay, []Content_Format_Argument{{
+        name = "fps",
+        value = f32(math.inf_f64(1)),
+    }}, .Invalid_Argument)
     content_message_test_reject(t, generation, .Library_Suggestion_Action,
-        []Content_Format_Argument{{"query", string("\x80")}}, .Invalid_Argument)
+        []Content_Format_Argument{{
+            name = "query",
+            value = string("\x80"),
+        }}, .Invalid_Argument)
     oversized: [UI_FORMAT_TEXT_BYTE_CAPACITY + 1]u8
     content_message_test_reject(t, generation, .Library_Suggestion_Action,
-        []Content_Format_Argument{{"query", string(oversized[:])}}, .Invalid_Argument)
+        []Content_Format_Argument{{
+            name = "query",
+            value = string(oversized[:]),
+        }}, .Invalid_Argument)
 }
 
 // Defensive grammar validation rejects corruption instead of interpreting more syntax.
@@ -363,11 +405,17 @@ content_messages_reject_malformed_and_unknown_placeholders :: proc(t: ^testing.T
         "{unknown}", "{count", "count}", "No substitutions"}
     for template in cases {
         _, status := content_message_expand(template,
-            []Content_Format_Argument{{"count", u32(1)}}, storage[:])
+            []Content_Format_Argument{{
+                name = "count",
+                value = u32(1),
+            }}, storage[:])
         testing.expect_value(t, status, Content_Message_Status.Invalid_Template)
     }
     text_count, valid := content_message_expand("{count} again {count}",
-        []Content_Format_Argument{{"count", u32(7)}}, storage[:])
+        []Content_Format_Argument{{
+            name = "count",
+            value = u32(7),
+        }}, storage[:])
     testing.expect_value(t, valid, Content_Message_Status.Ok)
     testing.expect_value(t, string(storage[:text_count]), "7 again 7")
 }
@@ -381,7 +429,10 @@ content_messages_enforce_exact_output_capacity :: proc(t: ^testing.T) {
     for &byte in query[:] {
         byte = 'q'
     }
-    arguments: []Content_Format_Argument = {{"query", string(query[:])}}
+    arguments: []Content_Format_Argument = {{
+        name = "query",
+        value = string(query[:]),
+    }}
     exact: [534]u8
     text, status := content_message_format(
         generation, .Library_Suggestion_Action, arguments, exact[:])
@@ -411,19 +462,28 @@ content_messages_preserve_numeric_precision_and_owner_pressure :: proc(t: ^testi
     storage: [UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     for _ in 0..<1000 {
         text, status := content_message_format(generation, .Library_Status_Match_Count,
-            []Content_Format_Argument{{"count", max(u32)}}, storage[:])
+            []Content_Format_Argument{{
+                name = "count",
+                value = max(u32),
+            }}, storage[:])
         testing.expect_value(t, status, Content_Message_Status.Ok)
         testing.expect_value(t, text, "Matching animations: 4294967295")
     }
     values := [?]f32{0, -0.0, 59.25, 59.75, 1000.125, -1.25, max(f32)}
     for value in values {
         text, status := content_message_format(generation, .Fps_Overlay,
-            []Content_Format_Argument{{"fps", value}}, storage[:])
+            []Content_Format_Argument{{
+                name = "fps",
+                value = value,
+            }}, storage[:])
         testing.expect_value(t, status, Content_Message_Status.Ok)
         testing.expect_value(t, text, fmt.tprintf("FPS %.1f", value))
     }
     text, status := content_message_format(generation, .Settings_Stats_Dust,
-        []Content_Format_Argument{{"count", max(i64)}}, storage[:])
+        []Content_Format_Argument{{
+            name = "count",
+            value = max(i64),
+        }}, storage[:])
     testing.expect_value(t, status, Content_Message_Status.Ok)
     testing.expect_value(t, text, "Dust particles Rendered: 9223372036854775807")
     testing.expect_value(t, generation.text_builder.count, text_count)
@@ -447,8 +507,14 @@ proc(t: ^testing.T) {
         },
     }
     arguments: []Content_Format_Argument = {
-        {"query", string("Elements")},
-        {"count", u32(42)},
+        {
+            name = "query",
+            value = string("Elements"),
+        },
+        {
+            name = "count",
+            value = u32(42),
+        },
     }
     testing.expect_value(t,
         content_message_validate_arguments(generation, &message, arguments),
@@ -458,7 +524,10 @@ proc(t: ^testing.T) {
         "{query}: {count} again {query}", arguments, storage[:])
     testing.expect_value(t, status, Content_Message_Status.Ok)
     testing.expect_value(t, string(storage[:count]), "Elements: 42 again Elements")
-    arguments[1] = {"query", string("duplicate")}
+    arguments[1] = {
+        name = "query",
+        value = string("duplicate"),
+    }
     testing.expect_value(t,
         content_message_validate_arguments(generation, &message, arguments),
         Content_Message_Status.Signature_Mismatch)
@@ -479,11 +548,15 @@ content_messages_hot_path_allocates_nothing :: proc(t: ^testing.T) {
         _, static_status := content_message_lookup(
             generation, .Navigation_Library)
         _, text_status := content_message_format(
-            generation, .Library_Suggestion_Action,
-            []Content_Format_Argument{{"query", string("Elements")}}, storage[:])
+            generation, .Library_Suggestion_Action, []Content_Format_Argument{{
+                name = "query",
+                value = string("Elements"),
+            }}, storage[:])
         _, number_status := content_message_format(
-            generation, .Fps_Overlay,
-            []Content_Format_Argument{{"fps", f32(59.75)}}, storage[:])
+            generation, .Fps_Overlay, []Content_Format_Argument{{
+                name = "fps",
+                value = f32(59.75),
+            }}, storage[:])
         testing.expect(t, static_status == .Ok && text_status == .Ok &&
             number_status == .Ok)
     }

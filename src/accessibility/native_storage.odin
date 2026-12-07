@@ -210,7 +210,7 @@ native_id_resolve :: proc(
 native_id_admit_slot :: proc(registry: ^Native_Id_Registry) -> (int, bool) {
     index := registry^.free_head - 1
     if index < 0 {
-        _, error := append(&registry^.entries, Native_Id_Entry{})
+        _, error := append(&registry^.entries, {})
         if error != nil {
             return -1, false
         }

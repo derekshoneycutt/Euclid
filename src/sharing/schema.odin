@@ -451,7 +451,7 @@ sharing_entry_validate :: proc(
     record := event.record
     animation_text, animation_present := sharing_record_string(record, "animation_id")
     animation_id, id_error := uuid.read(animation_text)
-    if !animation_present || id_error != .None || animation_id == (uuid.Identifier{}) {
+    if !animation_present || id_error != .None || animation_id == {} {
         return {
             failure = sharing_reader_fail(
                 reader, .Invalid_Animation_Id, event.line, ""),

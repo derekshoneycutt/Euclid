@@ -32,7 +32,10 @@ tree_collections_root_is_always_present_but_creation_is_selected_only :: proc(
     testing.expect_value(t, root^.kind, viewmodel.Ui_Tree_Item_Kind.Collections)
     testing.expect(t, !prepared.layout.rows[0].actions.eligible)
     root^.expanded = true
-    params.mouse_input.mouse_position = {30, 30}
+    params.mouse_input.mouse_position = {
+        x = 30,
+        y = 30,
+    }
     prepared = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, !prepared.layout.rows[0].actions.eligible)
     state^.ui_runtime.library.tree.selected_item_id = root^.key
@@ -51,6 +54,7 @@ tree_collections_fixture :: proc(
     nodes: ^[3]bridgemodel.Euclid_Julia_Animation_Interface) ->
         uilibrary.Tree_List_Params {
     tree_actions_test_registry(ji, nodes)
+    state^.julia_interface = ji
     testing.expect(t,
         collections.initialize(&state^.preferences_runtime.collections_state))
     state^.ui_runtime.semantic_focus = &state^.semantic_focus
@@ -61,11 +65,19 @@ tree_collections_fixture :: proc(
         ji = ji,
         collections = &state^.preferences_runtime.collections_state,
         ui_runtime = &state^.ui_runtime,
-        list_panel = {10, 20, 240, 500},
+        list_panel = {
+            x = 10,
+            y = 20,
+            width = 240,
+            height = 500,
+        },
         scroll_y = &state^.ui_runtime.library.tree.scroll_y,
         mouse_input = {
             sample_time_seconds = 1,
-            mouse_position = {-1, -1},
+            mouse_position = {
+                x = -1,
+                y = -1,
+            },
         },
         visibility = {
             search = &state^.ui_runtime.library.search,

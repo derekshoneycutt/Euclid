@@ -427,7 +427,10 @@ shape_create_parabola :: proc "c" (
         }
         record_conic_creation_evidence(state, &command)
     }
-    return {bridge_shape_status(status), shapemodel.shape_entity_pack(entity)}
+    return {
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(entity),
+    }
 }
 
 // Create one analytic hyperbola host owning both branches.
@@ -456,7 +459,10 @@ shape_create_hyperbola :: proc "c" (
         }
         record_conic_creation_evidence(state, &command)
     }
-    return {bridge_shape_status(status), shapemodel.shape_entity_pack(entity)}
+    return {
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(entity),
+    }
 }
 
 // Create one triangle with direct packed ordered vertex handles.
@@ -468,11 +474,11 @@ shape_create_triangle :: proc "c" (
     handle, status := shapes.world_create_triangle(
         &state.shape_world, vertices, bridge_shape_style(style))
     return {
-        bridge_shape_status(status),
-        shapemodel.shape_entity_pack(handle.shape),
-        shapemodel.shape_entity_pack(handle.first),
-        shapemodel.shape_entity_pack(handle.second),
-        shapemodel.shape_entity_pack(handle.third),
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(handle.shape),
+        first = shapemodel.shape_entity_pack(handle.first),
+        second = shapemodel.shape_entity_pack(handle.second),
+        third = shapemodel.shape_entity_pack(handle.third),
     }
 }
 
@@ -489,9 +495,9 @@ shape_create_square :: proc "c" (
         packed[index] = shapemodel.shape_entity_pack(entity)
     }
     return {
-        bridge_shape_status(status),
-        shapemodel.shape_entity_pack(handle.shape),
-        packed,
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(handle.shape),
+        vertices = packed,
     }
 }
 
@@ -508,9 +514,9 @@ shape_create_pentagon :: proc "c" (
         packed[index] = shapemodel.shape_entity_pack(entity)
     }
     return {
-        bridge_shape_status(status),
-        shapemodel.shape_entity_pack(handle.shape),
-        packed,
+        status = bridge_shape_status(status),
+        shape = shapemodel.shape_entity_pack(handle.shape),
+        vertices = packed,
     }
 }
 
@@ -636,15 +642,15 @@ shape_get_trochoid :: proc "c" (
         status = bridgemodel.BRIDGE_STATUS_OK,
         shape = packed,
         geometry = {
-            i32(value.mode),
-            value.fixed_radius,
-            value.rolling_radius,
-            value.tracer_distance,
-            value.tracer_phase,
-            value.rotation,
-            value.parameter_start,
-            value.parameter_finish,
-            value.draw_parameter,
+            mode = i32(value.mode),
+            fixed_radius = value.fixed_radius,
+            rolling_radius = value.rolling_radius,
+            tracer_distance = value.tracer_distance,
+            tracer_phase = value.tracer_phase,
+            rotation = value.rotation,
+            parameter_start = value.parameter_start,
+            parameter_finish = value.parameter_finish,
+            draw_parameter = value.draw_parameter,
         },
     }
 }
@@ -671,10 +677,21 @@ shape_get_cycloid :: proc "c" (
             shape = packed,
         }
     }
-    geometry: shapemodel.Bridge_Cycloid_Geometry = {value.rolling_radius,
-        value.tracer_distance, value.tracer_phase, value.parameter_start,
-        value.parameter_finish, value.draw_parameter}
-    return {bridgemodel.BRIDGE_STATUS_OK, packed, line.first, line.second, geometry}
+    geometry: shapemodel.Bridge_Cycloid_Geometry = {
+        rolling_radius = value.rolling_radius,
+        tracer_distance = value.tracer_distance,
+        tracer_phase = value.tracer_phase,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        draw_parameter = value.draw_parameter,
+    }
+    return {
+        status = bridgemodel.BRIDGE_STATUS_OK,
+        shape = packed,
+        first = line.first,
+        second = line.second,
+        geometry = geometry,
+    }
 }
 
 // Return one resolved parabola's complete analytic description.
@@ -701,8 +718,13 @@ shape_get_parabola :: proc "c" (
     return {
         status = bridgemodel.BRIDGE_STATUS_OK,
         shape = packed,
-        geometry = {value.focal_distance, value.rotation, value.parameter_start,
-            value.parameter_finish, value.draw_parameter},
+        geometry = {
+            focal_distance = value.focal_distance,
+            rotation = value.rotation,
+            parameter_start = value.parameter_start,
+            parameter_finish = value.parameter_finish,
+            draw_parameter = value.draw_parameter,
+        },
     }
 }
 
@@ -730,8 +752,14 @@ shape_get_hyperbola :: proc "c" (
     return {
         status = bridgemodel.BRIDGE_STATUS_OK,
         shape = packed,
-        geometry = {value.semimajor, value.semiminor, value.rotation,
-            value.parameter_start, value.parameter_finish, value.draw_parameter},
+        geometry = {
+            semimajor = value.semimajor,
+            semiminor = value.semiminor,
+            rotation = value.rotation,
+            parameter_start = value.parameter_start,
+            parameter_finish = value.parameter_finish,
+            draw_parameter = value.draw_parameter,
+        },
         branches = value.branches,
     }
 }
@@ -1159,9 +1187,12 @@ shape_emit_hide_departure :: proc(
         }
         return emitted
     }
-    return particles.emit_shape_world_hide_burst(
-        &state^.particle_system, &state^.shape_world, entity,
-        {kick_dust, state^.iso_scale.scale, opacity})
+    return particles.emit_shape_world_hide_burst(&state^.particle_system,
+        &state^.shape_world, entity, {
+            kick_dust = kick_dust,
+            projected_scale = state^.iso_scale.scale,
+            opacity = opacity,
+        })
 }
 
 // Set one live render style's visibility by packed entity identity.
@@ -1366,7 +1397,10 @@ bridge_collect_label_ink :: proc(
         text = source,
         position = screen,
         color = color.WHITE,
-        font = {view_font.cache_borrow(&state^.font_cache, .Regular), font_size},
+        font = {
+            font = view_font.cache_borrow(&state^.font_cache, .Regular),
+            font_size = font_size,
+        },
     }, output)
 }
 
@@ -1376,7 +1410,8 @@ bridge_resample_label_ink :: proc(
     anchor: Vector3,
     scale: worldmodel.Iso_Scale,
     output: []particles.Departure_Material_Sample) -> int {
-    if len(ink) == 0 || scale.half_scale <= 0 || scale.quarter_scale <= 0 {
+    _, valid_projection := projection.cartesian_delta_to_iso_board({}, scale)
+    if len(ink) == 0 || !valid_projection {
         return 0
     }
     total_weight: u64
@@ -1391,9 +1426,13 @@ bridge_resample_label_ink :: proc(
     for output_index in 0..<count {
         target := (u64(output_index)*2+1)*total_weight/u64(count*2)
         sample := bridge_label_ink_at_weight(ink, target)
+        position, valid := bridge_label_ink_world_position(
+            sample.position, anchor, anchor_screen, scale)
+        if !valid {
+            return 0
+        }
         output[output_index] = {
-            position = bridge_label_ink_world_position(sample.position,
-                anchor, anchor_screen, scale),
+            position = position,
             coverage = sample.coverage,
         }
     }
@@ -1418,14 +1457,13 @@ bridge_label_ink_at_weight :: proc(
 bridge_label_ink_world_position :: proc(
     screen: geometry.Vector2, anchor: Vector3,
     anchor_screen: geometry.Vector2,
-    scale: worldmodel.Iso_Scale) -> Vector3 {
-    dx := (screen.x - anchor_screen.x)/scale.half_scale
-    dy := -(screen.y - anchor_screen.y)/scale.quarter_scale
-    return {
-        anchor.x + (dx + dy)*0.5,
-        anchor.y + (dy - dx)*0.5,
-        anchor.z,
+    scale: worldmodel.Iso_Scale) -> (Vector3, bool) {
+    delta := screen - anchor_screen
+    offset, valid := projection.cartesian_delta_to_iso_board(delta, scale)
+    if !valid {
+        return {}, false
     }
+    return {anchor.x + offset.x, anchor.y + offset.y, anchor.z}, true
 }
 
 // Emit one bulk clear from last-presented geometry and freshly copied label ink.
@@ -1453,9 +1491,12 @@ emit_shape_world_clear_departures :: proc(
             emitted = emit_label_departure_material(
                 state, entity, style.color, style.brush_size, opacity) || emitted
         } else {
-            emitted = particles.emit_shape_world_hide_burst(
-                &state^.particle_system, world, entity,
-                {false, state^.iso_scale.scale, opacity}) || emitted
+            emitted = particles.emit_shape_world_hide_burst(&state^.particle_system,
+                world, entity, {
+                    kick_dust = false,
+                    projected_scale = state^.iso_scale.scale,
+                    opacity = opacity,
+                }) || emitted
         }
     }
     return emitted

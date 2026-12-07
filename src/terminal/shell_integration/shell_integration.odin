@@ -62,7 +62,7 @@ shell_integration_init :: proc(
     }
     blocks, allocation_error := make([]termmodel.Command_Block, capacity, allocator)
     if allocation_error != nil {
-        return false 
+        return false
     }
     state^ = {
         allocator = allocator,
@@ -74,7 +74,7 @@ shell_integration_init :: proc(
 // Release command-block storage and clear all shell integration state.
 shell_integration_destroy :: proc(state: ^Shell_Integration_State) {
     if state == nil {
-        return 
+        return
     }
     delete(state.command_blocks, state.allocator)
     state^ = {}
@@ -85,7 +85,7 @@ shell_command_block :: proc(
     state: ^Shell_Integration_State,
     index: int) -> (termmodel.Command_Block, bool) {
     if state == nil || index < 0 {
-        return {}, false 
+        return {}, false
     }
     if index < state.command_count {
         slot := (state.command_first + index) % len(state.command_blocks)
@@ -100,7 +100,7 @@ shell_command_block :: proc(
 // Return the number of closed and active blocks currently available for navigation.
 shell_command_block_count :: proc(state: ^Shell_Integration_State) -> int {
     if state == nil {
-        return 0 
+        return 0
     }
     return state.command_count + int(state.active_command_present)
 }
@@ -109,7 +109,7 @@ shell_command_block_count :: proc(state: ^Shell_Integration_State) -> int {
 shell_command_next_generation :: proc(state: ^Shell_Integration_State) -> u32 {
     state.next_generation += 1
     if state.next_generation == 0 {
-        state.next_generation = 1 
+        state.next_generation = 1
     }
     return state.next_generation
 }
@@ -117,7 +117,7 @@ shell_command_next_generation :: proc(state: ^Shell_Integration_State) -> u32 {
 // Append the active candidate to the bounded chronological ring and clear it.
 shell_command_close_active :: proc(state: ^Shell_Integration_State) {
     if !state.active_command_present || len(state.command_blocks) == 0 {
-        return 
+        return
     }
     slot := (state.command_first + state.command_count) % len(state.command_blocks)
     if state.command_count == len(state.command_blocks) {
@@ -188,7 +188,7 @@ shell_command_admit_marker :: proc(
     state: ^Shell_Integration_State, admission: Shell_Marker_Admission,
     position: termmodel.Terminal_Semantic_Position) {
     if len(state.command_blocks) == 0 {
-        return 
+        return
     }
     if admission.kind == .Prompt {
         if state.active_command_present &&
@@ -210,7 +210,7 @@ shell_command_admit_marker :: proc(
         shell_command_apply_marker(&state.active_command, admission, position)
     }
     if admission.kind == .Finished {
-        shell_command_close_active(state) 
+        shell_command_close_active(state)
     }
 }
 
@@ -218,13 +218,13 @@ shell_command_admit_marker :: proc(
 shell_command_evict_through :: proc(
     state: ^Shell_Integration_State, logical_line_id: i64) {
     if state == nil {
-        return 
+        return
     }
     for state.command_count > 0 {
         block := &state.command_blocks[state.command_first]
         last := shell_command_last_position(block)
         if i64(last.logical_line_id) > logical_line_id {
-            break 
+            break
         }
         if state.search_match_generation == block.generation {
             state.search_match_generation = 0
@@ -252,12 +252,12 @@ shell_command_evict_through :: proc(
 shell_command_generation_retained :: proc(
     state: ^Shell_Integration_State, generation: u32) -> bool {
     if state == nil || generation == 0 {
-        return false 
+        return false
     }
     for index in 0..<state.command_count {
         slot := (state.command_first + index) % len(state.command_blocks)
         if state.command_blocks[slot].generation == generation {
-            return true 
+            return true
         }
     }
     return state.active_command_present &&
@@ -268,13 +268,13 @@ shell_command_generation_retained :: proc(
 shell_command_first_position :: proc(
     block: ^termmodel.Command_Block) -> termmodel.Terminal_Semantic_Position {
     if .Prompt in block.present {
-        return block.prompt 
+        return block.prompt
     }
     if .Command in block.present {
-        return block.command 
+        return block.command
     }
     if .Execution in block.present {
-        return block.execution 
+        return block.execution
     }
     return block.finished
 }
@@ -283,13 +283,13 @@ shell_command_first_position :: proc(
 shell_command_last_position :: proc(
     block: ^termmodel.Command_Block) -> termmodel.Terminal_Semantic_Position {
     if .Finished in block.present {
-        return block.finished 
+        return block.finished
     }
     if .Execution in block.present {
-        return block.execution 
+        return block.execution
     }
     if .Command in block.present {
-        return block.command 
+        return block.command
     }
     return block.prompt
 }
@@ -392,10 +392,15 @@ shell_integration_parse_marker :: proc(payload: []u8) -> Shell_Marker_Admission 
             }
         }
         if payload[1] != ';' {
-            return {} 
+            return {}
         }
         status, valid := shell_integration_parse_status(payload[2:])
-        return {.Finished, status, valid, valid}
+        return {
+            kind = .Finished,
+            status = status,
+            status_present = valid,
+            valid = valid,
+        }
     }
     return {}
 }

@@ -26,17 +26,31 @@ draw_encoder_glyph_sink_excludes_non_ink_and_occlusion :: proc(t: ^testing.T) {
     commands: [1]Draw_Command
     encoder: Draw_Encoder
     state: Draw_Ink_Sample_Test_State
-    excluded: [1]geometry.Rectangle = {{10, 10, 10, 10}}
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    excluded: [1]geometry.Rectangle = {{
+        x = 10,
+        y = 10,
+        width = 10,
+        height = 10,
+    }}
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     draw_encoder_set_ink_sink(&encoder, {
         user_data = &state,
         record = draw_encoder_test_record_ink,
         glyphs_only = true,
         excluded = excluded[:],
     })
-    testing.expect(t, draw_encoder_rectangle(&encoder, {0, 0, 50, 50}, color.WHITE))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 0,
+        y = 0,
+        width = 50,
+        height = 50,
+    }, color.WHITE))
     testing.expect_value(t, state.count, 0)
     draw_encoder_record_ink_sample(&encoder, {12, 12}, color.WHITE, 255)
     testing.expect_value(t, state.count, 0)
@@ -54,13 +68,32 @@ draw_encoder_world_boundary_seals_compatible_batches :: proc(t: ^testing.T) {
     batches: [3]Draw_Batch
     commands: [3]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {200, 200}))
-    testing.expect(t, draw_encoder_rectangle(&encoder, {0, 0, 10, 10}, {1, 2, 3, 255}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {200, 200}))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 0,
+        y = 0,
+        width = 10,
+        height = 10,
+    }, {1, 2, 3, 255}))
     draw_encoder_seal_world(&encoder)
-    testing.expect(t, draw_encoder_rectangle(&encoder, {0, 0, 10, 10}, {4, 5, 6, 255}))
-    testing.expect(t, draw_encoder_rectangle(&encoder, {0, 0, 10, 10}, {7, 8, 9, 255}))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 0,
+        y = 0,
+        width = 10,
+        height = 10,
+    }, {4, 5, 6, 255}))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 0,
+        y = 0,
+        width = 10,
+        height = 10,
+    }, {7, 8, 9, 255}))
     testing.expect_value(t, encoder.world_command_count, 1)
     testing.expect_value(t, encoder.command_count, 2)
     testing.expect_value(t, encoder.batch_count, 2)
@@ -94,10 +127,19 @@ draw_encoder_test_ink_sink_captures_clipped_triangle :: proc(t: ^testing.T) {
     commands: [1]Draw_Command
     encoder: Draw_Encoder
     state: Draw_Ink_Sample_Test_State = {}
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {200, 200}))
-    testing.expect(t, draw_encoder_push_scissor(&encoder, {10, 10, 20, 20}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {200, 200}))
+    testing.expect(t, draw_encoder_push_scissor(&encoder, {
+        x = 10,
+        y = 10,
+        width = 20,
+        height = 20,
+    }))
     draw_encoder_set_ink_sink(&encoder, {
         user_data = &state,
         record = draw_encoder_test_record_ink,
@@ -133,9 +175,13 @@ draw_encoder_test_ink_sink_spans_thin_line :: proc(t: ^testing.T) {
     commands: [1]Draw_Command
     encoder: Draw_Encoder
     state: Draw_Ink_Sample_Test_State = {}
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     draw_encoder_set_ink_sink(&encoder, {
         user_data = &state,
         record = draw_encoder_test_record_ink,
@@ -158,20 +204,33 @@ draw_encoder_test_rectangles_merge_adjacent_batch :: proc(t: ^testing.T) {
     batches: [2]Draw_Batch
     commands: [2]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     draw_color: color.Color_RGBA8 = {10, 20, 30, 40}
-    testing.expect(t, draw_encoder_rectangle(&encoder, {1, 2, 3, 4}, draw_color))
-    testing.expect(t, draw_encoder_rectangle(&encoder, {10, 20, 30, 40}, draw_color))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 1,
+        y = 2,
+        width = 3,
+        height = 4,
+    }, draw_color))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 40,
+    }, draw_color))
     testing.expect_value(t, encoder.vertex_count, 8)
     testing.expect_value(t, encoder.index_count, 12)
     testing.expect_value(t, encoder.batch_count, 1)
     testing.expect_value(t, batches[0].index_count, u32(12))
-    testing.expect_value(t, indices,
-        [12]u32{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7})
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{1, 2})
-    testing.expect_value(t, vertices[2].position, geometry.Vector2{4, 6})
+    testing.expect_value(t, indices, [12]u32{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7})
+    testing.expect_value(t, vertices[0].position, {1, 2})
+    testing.expect_value(t, vertices[2].position, {4, 6})
     testing.expect_value(t, vertices[0].color, draw_color)
 }
 
@@ -183,18 +242,37 @@ draw_encoder_test_scissor_intersects_and_scales_outward :: proc(t: ^testing.T) {
     batches: [2]Draw_Batch
     commands: [2]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {150, 200}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {150, 200}))
     draw_color := color.WHITE
     testing.expect(t, draw_encoder_triangle(
         &encoder, {0, 0}, {1, 0}, {0, 1}, draw_color))
-    testing.expect(t, draw_encoder_push_scissor(&encoder, {10.2, 20.2, 40.1, 30.1}))
+    testing.expect(t, draw_encoder_push_scissor(&encoder, {
+        x = 10.2,
+        y = 20.2,
+        width = 40.1,
+        height = 30.1,
+    }))
     testing.expect(t, draw_encoder_triangle(
         &encoder, {2, 2}, {3, 2}, {2, 3}, draw_color))
     testing.expect_value(t, encoder.batch_count, 2)
-    testing.expect_value(t, batches[0].scissor, Draw_Scissor{0, 0, 150, 200})
-    testing.expect_value(t, batches[1].scissor, Draw_Scissor{15, 40, 61, 61})
+    testing.expect_value(t, batches[0].scissor, {
+        x = 0,
+        y = 0,
+        width = 150,
+        height = 200,
+    })
+    testing.expect_value(t, batches[1].scissor, {
+        x = 15,
+        y = 40,
+        width = 61,
+        height = 61,
+    })
     testing.expect(t, draw_encoder_pop_scissor(&encoder))
 }
 
@@ -206,11 +284,19 @@ draw_encoder_test_overflow_is_atomic :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
-    testing.expect(t, !draw_encoder_rectangle(
-        &encoder, {1, 2, 3, 4}, color.WHITE))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
+    testing.expect(t, !draw_encoder_rectangle(&encoder, {
+        x = 1,
+        y = 2,
+        width = 3,
+        height = 4,
+    }, color.WHITE))
     testing.expect_value(t, encoder.vertex_count, 0)
     testing.expect_value(t, encoder.index_count, 0)
     testing.expect_value(t, encoder.batch_count, 0)
@@ -225,16 +311,32 @@ draw_encoder_test_rejects_invalid_frame_and_scissor_misuse :: proc(t: ^testing.T
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    storage: Draw_Storage = {vertices[:], indices[:], batches[:], commands[:], nil}
+    storage: Draw_Storage = {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }
     testing.expect(t, !draw_encoder_begin(
         &encoder, storage, {0, 100}, {100, 100}))
     testing.expect(t, draw_encoder_begin(
         &encoder, storage, {100, 100}, {100, 100}))
     testing.expect(t, !draw_encoder_pop_scissor(&encoder))
     for _ in 1..<DRAW_SCISSOR_STACK_CAPACITY {
-        testing.expect(t, draw_encoder_push_scissor(&encoder, {0, 0, 100, 100}))
+        testing.expect(t, draw_encoder_push_scissor(&encoder, {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 100,
+        }))
     }
-    testing.expect(t, !draw_encoder_push_scissor(&encoder, {0, 0, 100, 100}))
+    testing.expect(t, !draw_encoder_push_scissor(&encoder, {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 100,
+    }))
     testing.expect_value(t, encoder.statistics.scissor_overflows, u32(2))
 }
 
@@ -246,12 +348,16 @@ draw_encoder_test_line_circle_and_ring_topology :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     testing.expect(t, draw_encoder_line(&encoder, {10, 10}, {20, 10}, 4, color.WHITE))
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{8, 8})
-    testing.expect_value(t, vertices[2].position, geometry.Vector2{22, 12})
+    testing.expect_value(t, vertices[0].position, {8, 8})
+    testing.expect_value(t, vertices[2].position, {22, 12})
     testing.expect(t, draw_encoder_circle(&encoder, {30, 30}, 5, color.WHITE))
     testing.expect(t, draw_encoder_ring(&encoder, {50, 50}, 3, 5, color.WHITE))
     testing.expect_value(t, encoder.vertex_count, len(vertices))
@@ -267,9 +373,13 @@ draw_encoder_test_polyline_round_caps :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     points: [2]geometry.Vector2 = {{10, 10}, {20, 10}}
     style: Draw_Polyline_Style = {
         width = 4,
@@ -283,8 +393,8 @@ draw_encoder_test_polyline_round_caps :: proc(t: ^testing.T) {
     testing.expect(t, draw_encoder_polyline(&encoder, points[:], nil, style))
     testing.expect_value(t, encoder.vertex_count, 32)
     testing.expect_value(t, encoder.index_count, 78)
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{10, 12})
-    testing.expect_value(t, vertices[1].position, geometry.Vector2{10, 8})
+    testing.expect_value(t, vertices[0].position, {10, 12})
+    testing.expect_value(t, vertices[1].position, {10, 8})
 }
 
 // draw_encoder_test_polyline_diagonal_round_caps verifies rotated cap geometry.
@@ -295,9 +405,13 @@ draw_encoder_test_polyline_diagonal_round_caps :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     points: [2]geometry.Vector2 = {{10, 10}, {20, 20}}
     style: Draw_Polyline_Style = {
         width = 4,
@@ -324,9 +438,13 @@ draw_encoder_test_polyline_miter_shares_boundary :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     points: [3]geometry.Vector2 = {{10, 10}, {20, 10}, {20, 20}}
     style: Draw_Polyline_Style = {
         width = 4,
@@ -338,10 +456,9 @@ draw_encoder_test_polyline_miter_shares_boundary :: proc(t: ^testing.T) {
     testing.expect(t, draw_encoder_polyline(&encoder, points[:], nil, style))
     testing.expect_value(t, encoder.vertex_count, 6)
     testing.expect_value(t, encoder.index_count, 12)
-    testing.expect_value(t, vertices[2].position, geometry.Vector2{18, 12})
-    testing.expect_value(t, vertices[3].position, geometry.Vector2{22, 8})
-    testing.expect_value(t, indices,
-        [12]u32{0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4})
+    testing.expect_value(t, vertices[2].position, {18, 12})
+    testing.expect_value(t, vertices[3].position, {22, 8})
+    testing.expect_value(t, indices, [12]u32{0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4})
 }
 
 // draw_encoder_test_polyline_miter_limit verifies exact bounded classification.
@@ -371,9 +488,13 @@ draw_encoder_test_polyline_bevel_is_finite :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     points: [3]geometry.Vector2 = {{0, 0}, {10, 0}, {0.1, 0.1}}
     style: Draw_Polyline_Style = {
         width = 4,
@@ -398,9 +519,13 @@ draw_encoder_test_polyline_cusp_emits_one_fan :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     points: [3]geometry.Vector2 = {{10, 10}, {20, 10}, {10, 10.001}}
     kinds: [3]Draw_Polyline_Point_Kind = {.Ordinary, .Cusp, .Ordinary}
     style: Draw_Polyline_Style = {
@@ -432,17 +557,25 @@ draw_encoder_test_polyline_closure :: proc(t: ^testing.T) {
         color = color.WHITE,
         topology = .Closed,
     }
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {smooth_vertices[:], smooth_indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = smooth_vertices[:],
+        indices = smooth_indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     testing.expect(t, draw_encoder_polyline(&encoder, triangle[:], nil, style))
     testing.expect_value(t, encoder.vertex_count, 6)
     testing.expect_value(t, encoder.index_count, 18)
 
     kinds: [4]Draw_Polyline_Point_Kind = {.Ordinary, .Ordinary, .Ordinary, .Cusp}
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {cusp_vertices[:], cusp_indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = cusp_vertices[:],
+        indices = cusp_indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     testing.expect(t, draw_encoder_polyline(&encoder, triangle[:], kinds[:], style))
     testing.expect_value(t, encoder.vertex_count, 22)
     testing.expect_value(t, encoder.index_count, 54)
@@ -478,9 +611,13 @@ draw_encoder_test_polyline_overflow_is_atomic :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     points: [3]geometry.Vector2 = {{10, 10}, {20, 10}, {20, 20}}
     style: Draw_Polyline_Style = {
         width = 4,
@@ -506,18 +643,39 @@ draw_encoder_test_textured_quad_records_state_and_uvs :: proc(t: ^testing.T) {
     commands: [2]Draw_Command
     encoder: Draw_Encoder
     texture := rawptr(uintptr(1))
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
-    testing.expect(t, draw_encoder_rectangle(&encoder, {0, 0, 5, 5}, color.WHITE))
-    testing.expect(t, draw_encoder_texture_quad(&encoder, {10, 20, 30, 40},
-        {0.25, 0.5, 0.5, 0.25}, color.WHITE, {texture, .Linear}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 0,
+        y = 0,
+        width = 5,
+        height = 5,
+    }, color.WHITE))
+    testing.expect(t, draw_encoder_texture_quad(&encoder, {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 40,
+    }, {
+        x = 0.25,
+        y = 0.5,
+        width = 0.5,
+        height = 0.25,
+    }, color.WHITE, {
+        texture = texture,
+        sampler = .Linear,
+    }))
     testing.expect_value(t, encoder.batch_count, 2)
     testing.expect_value(t, batches[1].pipeline, Draw_Pipeline.Textured)
     testing.expect_value(t, batches[1].texture, texture)
     testing.expect_value(t, batches[1].sampler, Draw_Sampler.Linear)
-    testing.expect_value(t, vertices[4].texcoord, geometry.Vector2{0.25, 0.5})
-    testing.expect_value(t, vertices[6].texcoord, geometry.Vector2{0.75, 0.75})
+    testing.expect_value(t, vertices[4].texcoord, {0.25, 0.5})
+    testing.expect_value(t, vertices[6].texcoord, {0.75, 0.75})
 }
 
 // Verify non-font texture callers can retain nearest-neighbor sampling.
@@ -529,12 +687,28 @@ draw_encoder_test_nearest_sampler_remains_available :: proc(t: ^testing.T) {
     commands: [1]Draw_Command
     encoder: Draw_Encoder
     texture := rawptr(uintptr(1))
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
-    testing.expect(t, draw_encoder_texture_quad(&encoder, {10, 20, 30, 40},
-        {0, 0, 1, 1}, color.WHITE, {texture, .Nearest}))
+    testing.expect(t, draw_encoder_texture_quad(&encoder, {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 40,
+    }, {
+        x = 0,
+        y = 0,
+        width = 1,
+        height = 1,
+    }, color.WHITE, {
+        texture = texture,
+        sampler = .Nearest,
+    }))
 
     testing.expect_value(t, encoder.batch_count, 1)
     testing.expect_value(t, batches[0].sampler, Draw_Sampler.Nearest)
@@ -574,19 +748,31 @@ sdl_draw_test_statistics_accumulate_and_track_high_water :: proc(t: ^testing.T) 
     commands: [2]Draw_Command
     encoder: Draw_Encoder
     runtime: Sdl_Draw_Runtime
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
-    testing.expect(t, draw_encoder_rectangle(
-        &encoder, {1, 2, 3, 4}, color.WHITE))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 1,
+        y = 2,
+        width = 3,
+        height = 4,
+    }, color.WHITE))
     encoder.dust_instance_count = 3
     encoder.dust_draw_count = 1
     encoder.statistics.primitive_overflows = 2
     encoder.statistics.dust_overflows = 1
     draw_encoder_record_curve_reduction(&encoder, 10, 4)
     sdl_draw_record_statistics(&runtime, &encoder, 1, 96, 24)
-    testing.expect(t, draw_encoder_rectangle(
-        &encoder, {5, 6, 7, 8}, color.WHITE))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 5,
+        y = 6,
+        width = 7,
+        height = 8,
+    }, color.WHITE))
     encoder.dust_instance_count = 0
     encoder.dust_draw_count = 0
     encoder.dust_expanded_vertex_count = 6
@@ -612,7 +798,12 @@ sdl_draw_shadow_storage_survives_candidate_move :: proc(t: ^testing.T) {
     encoder: Draw_Encoder
     testing.expect(t, draw_encoder_begin(&encoder, runtime.shadow_storage,
         {100, 100}, {100, 100}))
-    testing.expect(t, draw_encoder_rectangle(&encoder, {1, 2, 3, 4}, color.WHITE))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 1,
+        y = 2,
+        width = 3,
+        height = 4,
+    }, color.WHITE))
     testing.expect_value(t, encoder.batch_count, 1)
     testing.expect_value(t, runtime.shadow_storage.batches[0].index_count, u32(6))
 }
@@ -625,20 +816,44 @@ draw_encoder_test_custom_commands_preserve_batch_order :: proc(t: ^testing.T) {
     batches: [2]Draw_Batch
     commands: [3]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
-    testing.expect(t, draw_encoder_rectangle(
-        &encoder, {1, 2, 3, 4}, color.WHITE))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 1,
+        y = 2,
+        width = 3,
+        height = 4,
+    }, color.WHITE))
     testing.expect(t, draw_encoder_append_custom_command(&encoder, .Tool, 7))
-    testing.expect(t, draw_encoder_rectangle(
-        &encoder, {10, 20, 30, 40}, color.WHITE))
+    testing.expect(t, draw_encoder_rectangle(&encoder, {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 40,
+    }, color.WHITE))
 
     testing.expect_value(t, encoder.batch_count, 2)
     testing.expect_value(t, encoder.command_count, 3)
-    testing.expect_value(t, commands,
-        [3]Draw_Command{{.Batch, 0}, {.Tool, 7}, {.Batch, 1}})
+    testing.expect_value(t, commands, [3]Draw_Command{
+        {
+            kind = .Batch,
+            index = 0,
+        },
+        {
+            kind = .Tool,
+            index = 7,
+        },
+        {
+            kind = .Batch,
+            index = 1,
+        },
+    })
 }
 
 // Verify command-capacity rejection does not mutate prior ordered state.
@@ -649,18 +864,29 @@ draw_encoder_test_custom_command_overflow_is_atomic :: proc(t: ^testing.T) {
     batches: [1]Draw_Batch
     commands: [1]Draw_Command
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     testing.expect(t, draw_encoder_append_custom_command(
         &encoder, .Dust_Instanced, 3))
 
-    testing.expect(t, !draw_encoder_rectangle(
-        &encoder, {1, 2, 3, 4}, color.WHITE))
+    testing.expect(t, !draw_encoder_rectangle(&encoder, {
+        x = 1,
+        y = 2,
+        width = 3,
+        height = 4,
+    }, color.WHITE))
     testing.expect_value(t, encoder.vertex_count, 0)
     testing.expect_value(t, encoder.batch_count, 0)
     testing.expect_value(t, encoder.command_count, 1)
-    testing.expect_value(t, commands[0], Draw_Command{.Dust_Instanced, 3})
+    testing.expect_value(t, commands[0], {
+        kind = .Dust_Instanced,
+        index = 3,
+    })
 }
 
 // Verify custom GPU-facing records retain their reflected byte contracts.
@@ -691,9 +917,13 @@ draw_encoder_test_append_stroke_is_atomic_and_ordered :: proc(t: ^testing.T) {
         stroke_draws = stroke_draws[:],
     }
     encoder: Draw_Encoder
-    testing.expect(t, draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], &custom},
-        {100, 100}, {200, 200}))
+    testing.expect(t, draw_encoder_begin(&encoder, Draw_Storage{
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = &custom,
+    }, {100, 100}, {200, 200}))
     source: [3]Stroke_Vertex = {
         {
             position = {1, 2, 0},
@@ -718,10 +948,17 @@ draw_encoder_test_append_stroke_is_atomic_and_ordered :: proc(t: ^testing.T) {
     testing.expect_value(t, encoder.stroke_vertex_count, 3)
     testing.expect_value(t, encoder.stroke_draw_count, 1)
     testing.expect_value(t, encoder.command_count, 1)
-    testing.expect_value(t, commands[0], Draw_Command{.Tool, 0})
+    testing.expect_value(t, commands[0], {
+        kind = .Tool,
+        index = 0,
+    })
     testing.expect_value(t, stroke_vertices, source)
-    testing.expect_value(t, stroke_draws[0].scissor,
-        Draw_Scissor{0, 0, 200, 200})
+    testing.expect_value(t, stroke_draws[0].scissor, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    })
     testing.expect_value(t, stroke_draws[0].fragment_uniforms.ambient, f32(0.4))
 }
 
@@ -747,7 +984,10 @@ draw_encoder_test_dust_capacity_is_one_instanced_draw :: proc(t: ^testing.T) {
     testing.expect(t, draw_encoder_commit_dust(
         &encoder, DUST_INSTANCE_CAPACITY, rawptr(uintptr(1))))
     testing.expect_value(t, encoder.dust_instance_count, DUST_INSTANCE_CAPACITY)
-    testing.expect_value(t, commands[0], Draw_Command{.Dust_Instanced, 0})
+    testing.expect_value(t, commands[0], {
+        kind = .Dust_Instanced,
+        index = 0,
+    })
     testing.expect_value(t, draws[0].count, u32(DUST_INSTANCE_CAPACITY))
     testing.expect_value(t, draws[0].viewport_extent, [2]f32{100, 100})
 }
@@ -783,11 +1023,13 @@ draw_encoder_test_dust_expanded_fallback_is_capacity_safe :: proc(t: ^testing.T)
 
     testing.expect(t, draw_encoder_commit_dust(
         &encoder, len(instances), rawptr(uintptr(1))))
-    testing.expect_value(t, commands[0], Draw_Command{.Dust_Expanded, 0})
+    testing.expect_value(t, commands[0], {
+        kind = .Dust_Expanded,
+        index = 0,
+    })
     testing.expect_value(t, encoder.dust_expanded_vertex_count, 12)
-    testing.expect_value(t, vertices[0].position, geometry.Vector2{8, 18})
-    testing.expect_value(t, vertices[0].texcoord,
-        geometry.Vector2{f32(1.0 / 3.0), f32(1.0 / 3.0)})
+    testing.expect_value(t, vertices[0].position, {8, 18})
+    testing.expect_value(t, vertices[0].texcoord, {f32(1.0 / 3.0), f32(1.0 / 3.0)})
 }
 
 // Fill two ordered dust batches and verify a third commit cannot exceed capacity.
@@ -838,14 +1080,20 @@ draw_encoder_test_dust_batches_append_in_both_modes :: proc(t: ^testing.T) {
             testing.expect_value(t, len(draw_encoder_dust_staging(&encoder)), 0)
             testing.expect_value(t, instances[0].center_diameter.x, f32(10))
             testing.expect_value(t, instances[2].center_diameter.x, f32(50))
-            testing.expect_value(t, commands[1], Draw_Command{.Dust_Instanced, 1})
+            testing.expect_value(t, commands[1], {
+                kind = .Dust_Instanced,
+                index = 1,
+            })
             testing.expect_value(t, draws[1].first, u32(2))
             testing.expect_value(t, draws[1].count, u32(1))
         } else {
-            testing.expect_value(t, commands[1], Draw_Command{.Dust_Expanded, 1})
+            testing.expect_value(t, commands[1], {
+                kind = .Dust_Expanded,
+                index = 1,
+            })
             testing.expect_value(t, encoder.dust_expanded_vertex_count, 18)
             testing.expect_value(t, draws[1].first, u32(12))
-            testing.expect_value(t, vertices[12].position, geometry.Vector2{49, 59})
+            testing.expect_value(t, vertices[12].position, {49, 59})
         }
     }
 }

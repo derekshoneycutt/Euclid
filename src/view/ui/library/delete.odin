@@ -21,11 +21,14 @@ TREE_DELETE_SHAKE_SECONDS :: f64(0.3)
 tree_collection_delete_layout :: proc(
     layout: ^viewmodel.Ui_Tree_Actions_Layout,
     inner: geometry.Rectangle, item_index: int,
-    scale := f32(1)) {
-    layout.delete_rect = {inner.x,
-        layout.move_down_rect.y +
+    scale: f32 = 1) {
+    layout.delete_rect = {
+        x = inner.x,
+        y = layout.move_down_rect.y +
             (TREE_ACTION_BUTTON_HEIGHT + TREE_ACTION_BUTTON_GAP) * scale,
-        inner.width, TREE_ACTION_BUTTON_HEIGHT * scale}
+        width = inner.width,
+        height = TREE_ACTION_BUTTON_HEIGHT * scale,
+    }
     layout.delete_id = tree_actions_control_id(item_index, 3)
 }
 
@@ -178,11 +181,12 @@ tree_collection_delete_publish :: proc(
         return
     }
     tree_actions_publish_button(params,
-        tree_actions_semantic_id(params, row.item^.key, TREE_COLLECTION_DELETE),
-        {tree_actions_screen_rect(row.actions.delete_rect, panel, scroll_y),
-            tree_actions_screen_clip(row, panel, scroll_y)}, row.actions.delete_enabled,
-        viewmessages.shell_message(params.general_state,
-            tree_collection_delete_message(params.ui_runtime, row.item^.key)))
+        tree_actions_semantic_id(params, row.item^.key, TREE_COLLECTION_DELETE), {
+            bounds = tree_actions_screen_rect(row.actions.delete_rect, panel, scroll_y),
+            clip_bounds = tree_actions_screen_clip(row, panel, scroll_y),
+        }, row.actions.delete_enabled,
+            viewmessages.shell_message(params.general_state,
+                tree_collection_delete_message(params.ui_runtime, row.item^.key)))
 }
 
 // Hit-test the published delete rectangle through the ordinary text-button capture owner.
@@ -195,9 +199,11 @@ tree_collection_delete_prepare :: proc(
     bounds := tree_actions_screen_rect(row^.actions.delete_rect, ctx.panel, ctx.scroll_y)
     clip := tree_actions_screen_clip(row^, ctx.panel, ctx.scroll_y)
     prepared^.actions_delete = uiwidgets.update_text_button(tree_actions_button_params(
-        params, row^.actions.delete_id, {bounds, clip},
-        row.actions.delete_enabled, ctx.allow_clicks),
-        &params.ui_runtime^.input.press_owner)
+        params, row^.actions.delete_id, {
+            bounds = bounds,
+            clip_bounds = clip,
+        }, row.actions.delete_enabled, ctx.allow_clicks),
+            &params.ui_runtime^.input.press_owner)
     if prepared^.actions_delete.clicked {
         hit^.actions_delete_id = row^.item^.key
     }

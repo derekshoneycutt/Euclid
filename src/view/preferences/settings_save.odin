@@ -1347,9 +1347,9 @@ settings_save_record_event :: proc(
             generation = runtime^.settings_save_handle.generation,
             payload = {
                 counts = {
-                    u32(runtime^.settings_save_payload.changes.count +
+                    first = u32(runtime^.settings_save_payload.changes.count +
                         runtime^.settings_save_payload.mutation_count),
-                    detail,
+                    second = detail,
                 },
             },
         })

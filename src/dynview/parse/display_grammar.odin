@@ -88,14 +88,54 @@ tex_document_display_info :: proc(
     parser: ^Tex_Document_Parser) -> Tex_Document_Display_Info {
 
     infos := [?]Tex_Document_Display_Info{
-        {.Equation, "\\begin{equation*}", "\\end{equation*}", false},
-        {.Equation, "\\begin{equation}", "\\end{equation}", true},
-        {.Align, "\\begin{align*}", "\\end{align*}", false},
-        {.Align, "\\begin{align}", "\\end{align}", true},
-        {.Gather, "\\begin{gather*}", "\\end{gather*}", false},
-        {.Gather, "\\begin{gather}", "\\end{gather}", true},
-        {.Multline, "\\begin{multline*}", "\\end{multline*}", false},
-        {.Multline, "\\begin{multline}", "\\end{multline}", true},
+        {
+            kind = .Equation,
+            opener = "\\begin{equation*}",
+            closer = "\\end{equation*}",
+            numbered = false,
+        },
+        {
+            kind = .Equation,
+            opener = "\\begin{equation}",
+            closer = "\\end{equation}",
+            numbered = true,
+        },
+        {
+            kind = .Align,
+            opener = "\\begin{align*}",
+            closer = "\\end{align*}",
+            numbered = false,
+        },
+        {
+            kind = .Align,
+            opener = "\\begin{align}",
+            closer = "\\end{align}",
+            numbered = true,
+        },
+        {
+            kind = .Gather,
+            opener = "\\begin{gather*}",
+            closer = "\\end{gather*}",
+            numbered = false,
+        },
+        {
+            kind = .Gather,
+            opener = "\\begin{gather}",
+            closer = "\\end{gather}",
+            numbered = true,
+        },
+        {
+            kind = .Multline,
+            opener = "\\begin{multline*}",
+            closer = "\\end{multline*}",
+            numbered = false,
+        },
+        {
+            kind = .Multline,
+            opener = "\\begin{multline}",
+            closer = "\\end{multline}",
+            numbered = true,
+        },
     }
     for info in infos {
         if tex_document_starts(parser, info.opener) {
@@ -141,24 +181,42 @@ tex_display_scan_control :: proc(
         } else if environment_depth^ > 0 {
             environment_depth^ -= 1
         } else {
-            return {.Invalid, offset}
+            return {
+                action = .Invalid,
+                next = offset,
+            }
         }
-        return {.Continue, command_end}
+        return {
+            action = .Continue,
+            next = command_end,
+        }
     }
     if environment_depth^ == 0 && offset <= len(source)-2 &&
         source[offset:offset+2] == "\\\\" {
         row^.end = offset
-        return {.Row_End, offset+2}
+        return {
+            action = .Row_End,
+            next = offset+2,
+        }
     }
     if environment_depth^ != 0 ||
         !tex_display_command_at(source, offset, "\\notag") {
-        return {.None, offset}
+        return {
+            action = .None,
+            next = offset,
+        }
     }
     if kind != .Align || row^.notag >= 0 {
-        return {.Invalid, offset}
+        return {
+            action = .Invalid,
+            next = offset,
+        }
     }
     row^.notag = offset
-    return {.Continue, offset+len("\\notag")}
+    return {
+        action = .Continue,
+        next = offset+len("\\notag"),
+    }
 }
 
 // Validate and record one top-level alignment marker.
@@ -178,9 +236,15 @@ tex_display_scan_step :: proc(
         state.source[offset], state.brace_depth)
     if brace_handled {
         if !brace_valid {
-            return {.Invalid, offset}
+            return {
+                action = .Invalid,
+                next = offset,
+            }
         }
-        return {.Continue, offset + 1}
+        return {
+            action = .Continue,
+            next = offset + 1,
+        }
     }
     if state.source[offset] == '\\' && state.brace_depth^ == 0 {
         control := tex_display_scan_control(
@@ -191,12 +255,21 @@ tex_display_scan_step :: proc(
     }
     if state.source[offset] == '&' && state.brace_depth^ == 0 &&
         state.environment_depth^ == 0 &&
-        !tex_display_scan_alignment(
-            {state.kind, state.brace_depth^, state.environment_depth^, state.row},
-            offset) {
-        return {.Invalid, offset}
+        !tex_display_scan_alignment({
+            kind = state.kind,
+            brace_depth = state.brace_depth^,
+            environment_depth = state.environment_depth^,
+            row = state.row,
+        }, offset) {
+        return {
+            action = .Invalid,
+            next = offset,
+        }
     }
-    return {.Continue, offset + tex_utf8_sequence_width(state.source, offset)}
+    return {
+        action = .Continue,
+        next = offset + tex_utf8_sequence_width(state.source, offset),
+    }
 }
 
 // Scan one row through a top-level separator while preserving nested math tables.
@@ -215,17 +288,34 @@ tex_display_scan_row :: proc(
     environment_depth := 0
     offset := row_start
     for offset < body_end {
-        step := tex_display_scan_step(
-            {source, kind, &brace_depth, &environment_depth, &result}, offset)
+        step := tex_display_scan_step({
+            source = source,
+            kind = kind,
+            brace_depth = &brace_depth,
+            environment_depth = &environment_depth,
+            row = &result,
+        }, offset)
         if step.action == .Invalid {
-            return {result, offset, false}
+            return {
+                row = result,
+                next = offset,
+                ok = false,
+            }
         }
         if step.action == .Row_End {
-            return {result, step.next, true}
+            return {
+                row = result,
+                next = step.next,
+                ok = true,
+            }
         }
         offset = step.next
     }
-    return {result, body_end, brace_depth == 0 && environment_depth == 0}
+    return {
+        row = result,
+        next = body_end,
+        ok = brace_depth == 0 && environment_depth == 0,
+    }
 }
 
 // Update nested brace depth and report whether one byte was consumed.
@@ -281,7 +371,10 @@ tex_display_append_inline :: proc(
     }
     if !tex_semantic_append_document_inline(parser.output, block_index, {
         kind = .Math,
-        source = {segment.source_start, segment.source_end - segment.source_start},
+        source = {
+            offset = segment.source_start,
+            length = segment.source_end - segment.source_start,
+        },
         text = span,
         color = segment.color,
         root_style = .Display,
@@ -352,7 +445,10 @@ tex_display_commit_row :: proc(
         }
     }
     row_index := tex_semantic_append_document_display_row(parser.output, {
-        source = {row.start, row.end - row.start},
+        source = {
+            offset = row.start,
+            length = row.end - row.start,
+        },
         primary_program = primary,
         secondary_program = secondary,
         alignment = .Center,
@@ -368,8 +464,10 @@ tex_display_finish_environment :: proc(
 
     block := &parser.output.document_blocks[input.block_index]
     block.display_row_count = parser.output.document_display_row_count-input.row_start
-    block.source = {input.source_start,
-        input.body_end+len(input.info.closer)-input.source_start}
+    block.source = {
+        offset = input.source_start,
+        length = input.body_end+len(input.info.closer)-input.source_start,
+    }
     if block.display_row_count == 0 ||
        input.info.kind == .Equation && block.display_row_count != 1 {
         return .Unexpected_Token
@@ -425,7 +523,10 @@ tex_document_parse_display_environment :: proc(
     block_index := tex_semantic_append_document_block(parser.output, {
         kind = .Display,
         inline_start = parser.output.document_inline_count,
-        source = {source_start, body_end + len(info.closer) - source_start},
+        source = {
+            offset = source_start,
+            length = body_end + len(info.closer) - source_start,
+        },
         format = tex_document_block_format(parser, .Center),
         display_kind = info.kind,
         display_row_start = row_start,

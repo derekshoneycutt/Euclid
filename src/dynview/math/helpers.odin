@@ -27,7 +27,11 @@ script_draw_offsets :: #force_inline proc(
     sub_lift_px := max(0.5, script_font_size * 0.06)
     sup_raise_px := max(0.0, sup_raise * font_size - sup_vertical_bias)
     sub_drop_px := max(0.0, sub_drop * font_size - sub_vertical_bias - sub_lift_px)
-    return Script_Draw_Offsets{script_font_size, sup_raise_px, sub_drop_px}
+    return Script_Draw_Offsets{
+        script_font_size = script_font_size,
+        sup_raise_px = sup_raise_px,
+        sub_drop_px = sub_drop_px,
+    }
 }
 
 //   Return conservative script padding to avoid rasterized edge truncation.

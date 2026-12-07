@@ -285,7 +285,7 @@ grid_row_grapheme_count :: proc(row: ^Row) -> u32 {
     result: u32
     for &cell in row.cells {
         if !cell.continuation && cell.grapheme_len > 0 {
-            result += 1 
+            result += 1
         }
     }
     return result
@@ -298,7 +298,7 @@ grid_row_grapheme_offset :: proc(row: ^Row, column: int) -> u32 {
     for cell_index in 0..<limit {
         cell := &row.cells[cell_index]
         if !cell.continuation && cell.grapheme_len > 0 {
-            result += 1 
+            result += 1
         }
     }
     return result
@@ -368,7 +368,7 @@ grid_init_state :: proc(
 //   - Allocates cell/row storage and binds each row slice into the cell allocation.
 grid_init :: proc(
     grid: ^Grid, columns, rows: int, allocator: mem.Allocator,
-    options := Grid_Init_Options{}) -> bool {
+    options: Grid_Init_Options = {}) -> bool {
 
     if grid == nil || columns < 1 || rows < 1 || len(grid.cells) != 0 {
         return false
@@ -1267,7 +1267,7 @@ grid_place_rune :: proc(
     column := grid.cursor.column
     grid_clear_cell(grid, grid.cursor.row, column)
     if rune_width == 2 {
-        grid_clear_cell(grid, grid.cursor.row, column + 1) 
+        grid_clear_cell(grid, grid.cursor.row, column + 1)
     }
     cell := &row.cells[column]
     cell.style = grid.style
@@ -1280,7 +1280,7 @@ grid_place_rune :: proc(
     if rune_width == 2 {
         row.cells[column + 1] = {
             continuation = true,
-        } 
+        }
     }
     grid_mark_dirty(row, column, column + int(rune_width))
 }

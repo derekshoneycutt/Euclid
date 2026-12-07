@@ -513,8 +513,12 @@ sdl_platform_present_draw :: proc(
         }
         return .Unavailable
     }
-    if !sdl_draw_submit(platform, runtime, encoder,
-        {command_buffer, image, clear_color, magnifier}) {
+    if !sdl_draw_submit(platform, runtime, encoder, {
+        command_buffer = command_buffer,
+        image = image,
+        clear_color = clear_color,
+        magnifier = magnifier,
+    }) {
         return .Failed
     }
     return .Presented
@@ -537,7 +541,11 @@ sdl_capture_transfer_layout :: proc(
         return {}
     }
     transfer_bytes := pitch_bytes * int(height)
-    return {pitch_bytes, transfer_bytes, transfer_bytes <= int(math.max(u32))}
+    return {
+        pitch_bytes = pitch_bytes,
+        transfer_bytes = transfer_bytes,
+        valid = transfer_bytes <= int(math.max(u32)),
+    }
 }
 
 // sdl_capture_copy_rgba8 normalizes padded top-left rows into tight storage.
@@ -788,10 +796,17 @@ sdl_platform_service_accessibility :: proc(
         if !sdl.GetWindowPosition(platform^.window, &x, &y) {
             return
         }
-        native_accessibility.unix_adapter_set_root_bounds(
-            &platform^.accessibility,
-            {f64(x), f64(y), f64(x) + width, f64(y) + height},
-            {f64(x), f64(y), f64(x) + width, f64(y) + height})
+        native_accessibility.unix_adapter_set_root_bounds(&platform^.accessibility, {
+            x0 = f64(x),
+            y0 = f64(y),
+            x1 = f64(x) + width,
+            y1 = f64(y) + height,
+        }, {
+            x0 = f64(x),
+            y0 = f64(y),
+            x1 = f64(x) + width,
+            y1 = f64(y) + height,
+        })
     } else when ODIN_OS == .Darwin {
         native_accessibility.macos_adapter_update_focus(
             &platform^.accessibility, focused)

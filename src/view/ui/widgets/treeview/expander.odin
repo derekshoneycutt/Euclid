@@ -42,5 +42,9 @@ update_tree_expander :: proc(params: Tree_Expander_Params) -> Tree_Expander_Resu
         geometry.rectangle_contains(params.interaction_space_rect, local_mouse)
     pressed := hovered && .Left in params.mouse.mouse_down
 
-    return {hovered, pressed, hovered && params.toggle_triggered}
+    return {
+        hovered = hovered,
+        pressed = pressed,
+        clicked = hovered && params.toggle_triggered,
+    }
 }

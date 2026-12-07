@@ -131,7 +131,10 @@ exercise_header_expand_layout :: proc(
     body_width := max(f32(0), panel.width-metrics.padding*2)
     text_width := max(f32(0), body_width-scrollbar_width)
     body_text_rect: geometry.Rectangle = {
-        panel.x+metrics.padding, panel.y+row_height+metrics.padding, text_width, 0,
+        x = panel.x+metrics.padding,
+        y = panel.y+row_height+metrics.padding,
+        width = text_width,
+        height = 0,
     }
     max_chars := dyncore.chars_per_text_row(
         max(f32(0), body_text_rect.width-metrics.padding*2), metrics.wrap_advance)
@@ -144,8 +147,10 @@ exercise_header_expand_layout :: proc(
     viewport_height := min(content_height, max_text_height)
     layout^.slots.panel.height = row_height + metrics.padding*2 + viewport_height
     layout^.slots.scroll = {
-        panel.x+metrics.padding, panel.y+row_height+metrics.padding,
-        body_width, viewport_height,
+        x = panel.x+metrics.padding,
+        y = panel.y+row_height+metrics.padding,
+        width = body_width,
+        height = viewport_height,
     }
     layout^.slots.content = body_text_rect
     layout^.slots.content.height = viewport_height
@@ -159,21 +164,27 @@ exercise_header_row_slots :: proc(
     overflow: bool) -> Exercise_Header_Row_Slots {
     result: Exercise_Header_Row_Slots = {
         close = {
-            panel.x+max(0, panel.width-padding-button_size),
-            panel.y+(panel.height-button_size)*0.5,
-            min(button_size, max(0, panel.width-padding)),
-            button_size,
+            x = panel.x+max(0, panel.width-padding-button_size),
+            y = panel.y+(panel.height-button_size)*0.5,
+            width = min(button_size, max(0, panel.width-padding)),
+            height = button_size,
         },
     }
     text_x := panel.x+padding
     if overflow {
-        result.disclosure = {text_x, panel.y+(panel.height-button_size)*0.5,
-            button_size, button_size}
+        result.disclosure = {
+            x = text_x,
+            y = panel.y+(panel.height-button_size)*0.5,
+            width = button_size,
+            height = button_size,
+        }
         text_x += button_size+gap
     }
     result.text = {
-        text_x, panel.y,
-        max(0, result.close.x-gap-text_x), panel.height,
+        x = text_x,
+        y = panel.y,
+        width = max(0, result.close.x-gap-text_x),
+        height = panel.height,
     }
     return result
 }
@@ -201,7 +212,10 @@ exercise_header_panel :: proc(
     panel_width := max(
         f32(0), world.width-metrics.edge*2-button_size-metrics.gap)
     return {
-        world.x+metrics.edge, world.y+metrics.edge, panel_width, row_height,
+        x = world.x+metrics.edge,
+        y = world.y+metrics.edge,
+        width = panel_width,
+        height = row_height,
     }
 }
 

@@ -48,8 +48,7 @@ Terminal_Test_Clipboard_Writes :: struct {
 terminal_init :: proc(
     term: ^viewterminalmodel.Terminal_State,
     ambiguous_width: termgrid.Ambiguous_Width_Mode = .Narrow) -> bool {
-    return terminal_init_with_allocator(
-        term, context.allocator, 1, ambiguous_width)
+    return terminal_init_with_allocator(term, context.allocator, 1, ambiguous_width)
 }
 
 // Verify Terminal glyph emission records linear texture filtering.
@@ -61,13 +60,21 @@ terminal_test_shaped_glyph_uses_linear_sampling :: proc(t: ^testing.T) {
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
     ink: font.Font_Cache
-    coverage: [1]font.Font_Glyph_Coverage_Sample = {{2, 3, 128}}
+    coverage: [1]font.Font_Glyph_Coverage_Sample = {{
+        x = 2,
+        y = 3,
+        coverage = 128,
+    }}
     testing.expect(t, font.cache_ink_capture_init(&ink, context.allocator))
     defer font.cache_ink_capture_destroy(&ink, context.allocator)
     texture := rawptr(uintptr(1))
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     font.cache_ink_capture_begin(&ink)
     native.draw_encoder_set_ink_sink(&encoder, {
         user_data = &ink,
@@ -75,39 +82,34 @@ terminal_test_shaped_glyph_uses_linear_sampling :: proc(t: ^testing.T) {
         glyphs_only = true,
     })
 
-    terminal_draw_shaped_glyph(
-        &encoder,
-        {
-            texture = {
-                handle = texture,
-                width = 32,
-                height = 32,
-            },
-            source = {
-                x = 1,
-                y = 2,
-                width = 8,
-                height = 10,
-            },
-            offset_x = 6,
-            offset_y = 20,
-            raster_pixel_height = 24,
-            raster_ascent = 18,
-            canonical_pixel_height = 32,
-            canonical_raster_ascent = 24,
-            coverage_samples = coverage[:],
+    terminal_draw_shaped_glyph(&encoder, {
+        texture = {
+            handle = texture,
+            width = 32,
+            height = 32,
         },
-        {
-            x_offset = 64,
-            y_offset = 64,
-        }, {10, 20}, Color{255, 255, 255, 255})
+        source = {
+            x = 1,
+            y = 2,
+            width = 8,
+            height = 10,
+        },
+        offset_x = 6,
+        offset_y = 20,
+        raster_pixel_height = 24,
+        raster_ascent = 18,
+        canonical_pixel_height = 32,
+        canonical_raster_ascent = 24,
+        coverage_samples = coverage[:],
+    }, {
+        x_offset = 64,
+        y_offset = 64,
+    }, {10, 20}, {255, 255, 255, 255})
 
     testing.expect_value(t, encoder.batch_count, 1)
     testing.expect_value(t, batches[0].sampler, native.Draw_Sampler.Linear)
-    testing.expect_value(t, vertices[0].position.x,
-        f32(15))
-    testing.expect_value(t, vertices[0].position.y,
-        f32(34))
+    testing.expect_value(t, vertices[0].position.x, f32(15))
+    testing.expect_value(t, vertices[0].position.y, f32(34))
     font.cache_ink_capture_mark_drawn(&ink, .Terminal)
     font.cache_ink_capture_publish(&ink)
     terminal_test_expect_shaped_glyph_ink(t, &ink)
@@ -132,7 +134,6 @@ terminal_test_expect_shaped_glyph_ink :: proc(t: ^testing.T, ink: ^font.Font_Cac
 terminal_test_shape_high_glyph :: proc(
     _: rawptr, _: font.Font_Key, _: string,
     output: []font.Shaped_Glyph) -> (int, bool) {
-
     if len(output) == 0 {
         return 0, false
     }
@@ -146,9 +147,7 @@ terminal_test_shape_high_glyph :: proc(
 // Resolve the fake high glyph only after the test marks its page resident.
 terminal_test_resolve_high_glyph :: proc(
     user_data: rawptr, _: font.Font_Key,
-    glyph_id: u32, _: font.Font_Raster_Request) ->
-    (font.Resolved_Glyph, bool) {
-
+    glyph_id: u32, _: font.Font_Raster_Request) -> (font.Resolved_Glyph, bool) {
     state := cast(^Terminal_Test_Shaped_Font)user_data
     state.resolve_count += 1
     if !state.resident || glyph_id != 4000 {
@@ -187,19 +186,17 @@ terminal_test_theme_preserves_explicit_ansi_foreground :: proc(t: ^testing.T) {
     direct := termpalette.terminal_color_direct(0xAABBCCFF)
     testing.expect_value(t,
         terminal_resolve_foreground(&palette, direct, themed_default),
-        Color{0xAA, 0xBB, 0xCC, 0xFF})
-    testing.expect(t, termpalette.terminal_palette_apply_operation(&palette,
-        {
-            target = .Foreground,
-            rgba = palette.default_foreground,
-        }))
+        {0xAA, 0xBB, 0xCC, 0xFF})
+    testing.expect(t, termpalette.terminal_palette_apply_operation(&palette, {
+        target = .Foreground,
+        rgba = palette.default_foreground,
+    }))
     testing.expect_value(t, terminal_resolve_foreground(&palette, {}, themed_default),
         terminal_packed_color(palette.default_foreground))
-    testing.expect(t, termpalette.terminal_palette_apply_operation(&palette,
-        {
-            target = .Foreground,
-            reset = true,
-        }))
+    testing.expect(t, termpalette.terminal_palette_apply_operation(&palette, {
+        target = .Foreground,
+        reset = true,
+    }))
     testing.expect_value(t, terminal_resolve_foreground(&palette, {}, themed_default),
         themed_default)
 }
@@ -279,11 +276,10 @@ terminal_test_raster_fit_and_explicit_geometry :: proc(t: ^testing.T) {
             content_offset_y = 5,
         },
     }
-    fit := terminal_raster_geometry(
-        placement, {
-            width = 100,
-            height = 50,
-        }, geometry.Vector2{10, 20}, 20, 20)
+    fit := terminal_raster_geometry(placement, {
+        width = 100,
+        height = 50,
+    }, {10, 20}, 20, 20)
     testing.expect(t, fit.valid)
     testing.expect_value(t, fit.destination.x, f32(13))
     testing.expect_value(t, fit.destination.y, f32(25))
@@ -291,11 +287,10 @@ terminal_test_raster_fit_and_explicit_geometry :: proc(t: ^testing.T) {
     testing.expect_value(t, fit.destination.height, f32(40))
 
     placement.geometry.sizing = .Explicit_Cells
-    explicit := terminal_raster_geometry(
-        placement, {
-            width = 100,
-            height = 50,
-        }, geometry.Vector2{10, 20}, 20, 20)
+    explicit := terminal_raster_geometry(placement, {
+        width = 100,
+        height = 50,
+    }, {10, 20}, 20, 20)
     testing.expect_value(t, explicit.destination.width, f32(80))
     testing.expect_value(t, explicit.destination.height, f32(40))
 }
@@ -310,11 +305,10 @@ terminal_test_raster_fill_and_source_validation :: proc(t: ^testing.T) {
             sizing = .Fill,
         },
     }
-    fill := terminal_raster_geometry(
-        placement, {
-            width = 100,
-            height = 50,
-        }, {}, 10, 20)
+    fill := terminal_raster_geometry(placement, {
+        width = 100,
+        height = 50,
+    }, {}, 10, 20)
     testing.expect(t, fill.valid)
     testing.expect_value(t, fill.source.x, 25)
     testing.expect_value(t, fill.source.width, 50)
@@ -324,11 +318,10 @@ terminal_test_raster_fill_and_source_validation :: proc(t: ^testing.T) {
         width = 20,
         height = 10,
     }
-    testing.expect(t, !terminal_raster_geometry(
-        placement, {
-            width = 100,
-            height = 50,
-        }, {}, 10, 20).valid)
+    testing.expect(t, !terminal_raster_geometry(placement, {
+        width = 100,
+        height = 50,
+    }, {}, 10, 20).valid)
 }
 
 // Verify negative placements sit behind text while zero and positive z sit above it.
@@ -384,10 +377,9 @@ terminal_test_shell_integration_navigation :: proc(t: ^testing.T) {
             modifiers = {.Control, .Shift},
         },
     }
-    event_index, handled := terminal_update_shell_navigation(
-        &term, {
-            events = events[:],
-        })
+    event_index, handled := terminal_update_shell_navigation(&term, {
+        events = events[:],
+    })
     testing.expect(t, handled)
     testing.expect_value(t, event_index, 1)
     testing.expect_value(t, term.scroll_offset_y, f32(40))
@@ -430,17 +422,25 @@ terminal_test_shell_command_navigation_and_selection :: proc(t: ^testing.T) {
 
     testing.expect(t, terminal_test_apply_shell_shortcut(&term, .C))
     testing.expect(t, term.view_selection_active)
-    testing.expect_value(t, term.view_selection_anchor,
-        viewterminalmodel.Terminal_View_Position{2, 3})
-    testing.expect_value(t, term.view_selection_head,
-        viewterminalmodel.Terminal_View_Position{2, 8})
+    testing.expect_value(t, term.view_selection_anchor, {
+        line = 2,
+        byte_offset = 3,
+    })
+    testing.expect_value(t, term.view_selection_head, {
+        line = 2,
+        byte_offset = 8,
+    })
     testing.expect_value(t, terminal_view_selection_text(&term), "false")
 
     testing.expect(t, terminal_test_apply_shell_shortcut(&term, .O))
-    testing.expect_value(t, term.view_selection_anchor,
-        viewterminalmodel.Terminal_View_Position{2, 8})
-    testing.expect_value(t, term.view_selection_head,
-        viewterminalmodel.Terminal_View_Position{3, 3})
+    testing.expect_value(t, term.view_selection_anchor, {
+        line = 2,
+        byte_offset = 8,
+    })
+    testing.expect_value(t, term.view_selection_head, {
+        line = 3,
+        byte_offset = 3,
+    })
     testing.expect_value(t, terminal_view_selection_text(&term), "bad")
 }
 
@@ -450,21 +450,24 @@ terminal_test_shell_command_search_wrap_and_graphemes :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 20,
-            rows = 4,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 20,
+        rows = 4,
+    }, term.output_grid.allocator))
     terminal_append_ansi_output(&term,
         "\e]133;A\a\e]133;B\aabcdefghijklmnopqrstuv\e]133;C\a" +
         "\e]133;D;0\a\r\n\e]133;A\a\e]133;B\aéx\e]133;C\a\e]133;D;0\a")
 
     testing.expect(t, terminal_command_search_set_query(&term, "stuv"))
     testing.expect(t, terminal_command_search(&term, 1))
-    testing.expect_value(t, term.view_selection_anchor,
-        viewterminalmodel.Terminal_View_Position{0, 18})
-    testing.expect_value(t, term.view_selection_head,
-        viewterminalmodel.Terminal_View_Position{1, 2})
+    testing.expect_value(t, term.view_selection_anchor, {
+        line = 0,
+        byte_offset = 18,
+    })
+    testing.expect_value(t, term.view_selection_head, {
+        line = 1,
+        byte_offset = 2,
+    })
     first_generation := term.shell_integration.search_match_generation
     testing.expect(t, terminal_command_search(&term, 1))
     testing.expect_value(t,
@@ -474,10 +477,14 @@ terminal_test_shell_command_search_wrap_and_graphemes :: proc(t: ^testing.T) {
     testing.expect(t, !terminal_command_search(&term, 1))
     testing.expect(t, terminal_command_search_set_query(&term, "é"))
     testing.expect(t, terminal_command_search(&term, -1))
-    testing.expect_value(t, term.view_selection_anchor,
-        viewterminalmodel.Terminal_View_Position{2, 0})
-    testing.expect_value(t, term.view_selection_head,
-        viewterminalmodel.Terminal_View_Position{2, 3})
+    testing.expect_value(t, term.view_selection_anchor, {
+        line = 2,
+        byte_offset = 0,
+    })
+    testing.expect_value(t, term.view_selection_head, {
+        line = 2,
+        byte_offset = 3,
+    })
     query: [termshellintegration.SHELL_COMMAND_SEARCH_QUERY_BYTE_CAPACITY]u8
     testing.expect(t, terminal_command_search_set_query(&term, string(query[:])))
 }
@@ -488,8 +495,7 @@ terminal_test_shell_command_search_input :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    terminal_append_ansi_output(&term,
-        "\e]133;A\a\e]133;B\aecho β\e]133;C\a\e]133;D;0\a")
+    terminal_append_ansi_output(&term, "\e]133;A\a\e]133;B\aecho β\e]133;C\a\e]133;D;0\a")
     testing.expect(t, terminal_command_search_begin(&term))
     events: [3]input.Input_Event = {
         {
@@ -515,17 +521,15 @@ terminal_test_shell_command_search_input :: proc(t: ^testing.T) {
     testing.expect(t, shell.search_match_generation != 0)
     testing.expect_value(t, term.view_selection_anchor.byte_offset, 5)
     testing.expect_value(t, term.view_selection_head.byte_offset, 7)
-    testing.expect(t, terminal_update_command_search(
-        &term, {
-            kind = .Press,
-            key = .Backspace,
-        }))
+    testing.expect(t, terminal_update_command_search(&term, {
+        kind = .Press,
+        key = .Backspace,
+    }))
     testing.expect_value(t, shell.search_query_byte_count, 0)
-    testing.expect(t, terminal_update_command_search(
-        &term, {
-            kind = .Press,
-            key = .Escape,
-        }))
+    testing.expect(t, terminal_update_command_search(&term, {
+        kind = .Press,
+        key = .Escape,
+    }))
     testing.expect(t, !shell.search_editing)
     testing.expect_value(t, terminal_command_status_color(0),
         Color{0x38, 0x98, 0x26, 0xFF})
@@ -549,7 +553,7 @@ terminal_test_cell :: proc(
 terminal_test_expect_query_geometry :: proc(
     t: ^testing.T, actual: termmodel.Terminal_Query_Geometry,
     dimensions: protocol.Terminal_Dimensions, cell_width, cell_height: u32) {
-    testing.expect_value(t, actual, termmodel.Terminal_Query_Geometry{
+    testing.expect_value(t, actual, {
         window_width = u32(dimensions.columns) * cell_width,
         window_height = u32(dimensions.rows) * cell_height,
         cell_width = cell_width,
@@ -564,11 +568,10 @@ terminal_test_dimensions_from_viewport :: proc(t: ^testing.T) {
     limits := TERMINAL_DIMENSION_LIMITS
     exact := terminal_dimensions_from_viewport(1280, 612, 10, 18, limits)
     testing.expect(t, exact.valid)
-    testing.expect_value(t, exact.dimensions,
-        protocol.Terminal_Dimensions{
-            columns = 128,
-            rows = 34,
-        })
+    testing.expect_value(t, exact.dimensions, {
+        columns = 128,
+        rows = 34,
+    })
     fractional := terminal_dimensions_from_viewport(1289.9, 629.9, 10, 18, limits)
     testing.expect_value(t, fractional.dimensions, exact.dimensions)
     clamped := terminal_dimensions_from_viewport(9999, 9999, 10, 18, limits)
@@ -595,59 +598,52 @@ terminal_test_accept_geometry_generation :: proc(t: ^testing.T) {
             title_state = &retained,
         },
     }
-    unchanged := terminal_accept_geometry(&term,
-        {
-            dimensions = term.geometry.dimensions,
-            valid = true,
-        }, 10, 18)
+    unchanged := terminal_accept_geometry(&term, {
+        dimensions = term.geometry.dimensions,
+        valid = true,
+    }, 10, 18)
     testing.expect(t, !unchanged.changed)
     testing.expect_value(t, term.geometry.generation, u64(1))
     testing.expect_value(t, term.geometry.column_width, f32(10))
     testing.expect_value(t, term.geometry.line_height, f32(18))
-    terminal_test_expect_query_geometry(
-        t, retained.query_geometry, {
-            columns = 128,
-            rows = 34,
-        }, 10, 18)
-    changed := terminal_accept_geometry(&term,
-        {
-            dimensions = {
-                columns = 100,
-                rows = 30,
-            },
-            valid = true,
-        }, 10, 18)
+    terminal_test_expect_query_geometry(t, retained.query_geometry, {
+        columns = 128,
+        rows = 34,
+    }, 10, 18)
+    changed := terminal_accept_geometry(&term, {
+        dimensions = {
+            columns = 100,
+            rows = 30,
+        },
+        valid = true,
+    }, 10, 18)
     testing.expect(t, changed.changed)
-    testing.expect_value(t, changed.previous,
-        protocol.Terminal_Dimensions{
-            columns = 128,
-            rows = 34,
-        })
+    testing.expect_value(t, changed.previous, {
+        columns = 128,
+        rows = 34,
+    })
     testing.expect_value(t, changed.generation, u64(2))
     terminal_accept_geometry(&term, {}, 10, 18)
     testing.expect_value(t, term.geometry.generation, u64(2))
-    testing.expect_value(t, term.geometry.dimensions,
-        protocol.Terminal_Dimensions{
-            columns = 100,
-            rows = 30,
-        })
+    testing.expect_value(t, term.geometry.dimensions, {
+        columns = 100,
+        rows = 30,
+    })
     testing.expect_value(t, term.rejected_geometry_count, u64(1))
-    latest := terminal_accept_geometry(&term,
-        {
-            dimensions = {
-                columns = 90,
-                rows = 20,
-            },
-            valid = true,
-        }, 12, 21)
+    latest := terminal_accept_geometry(&term, {
+        dimensions = {
+            columns = 90,
+            rows = 20,
+        },
+        valid = true,
+    }, 12, 21)
     testing.expect_value(t, latest.generation, u64(3))
     testing.expect_value(t, term.geometry.column_width, f32(12))
     testing.expect_value(t, term.geometry.line_height, f32(21))
-    terminal_test_expect_query_geometry(
-        t, retained.query_geometry, {
-            columns = 90,
-            rows = 20,
-        }, 12, 21)
+    terminal_test_expect_query_geometry(t, retained.query_geometry, {
+        columns = 90,
+        rows = 20,
+    }, 12, 21)
 }
 
 // Verify semantic drawing and hit-test bounds use accepted cell dimensions.
@@ -663,13 +659,12 @@ terminal_test_accepted_bounds_follow_dynamic_geometry :: proc(t: ^testing.T) {
             line_height = 18,
         },
     }
-    bounds := terminal_accepted_padded_bounds(
-        &term, {
-            x = 5,
-            y = 7,
-            width = 1000,
-            height = 800,
-        })
+    bounds := terminal_accepted_padded_bounds(&term, {
+        x = 5,
+        y = 7,
+        width = 1000,
+        height = 800,
+    })
     testing.expect_value(t, bounds.width, f32(160))
     testing.expect_value(t, bounds.height, f32(72))
 }
@@ -723,16 +718,14 @@ terminal_test_resolve_mouse_frame_uses_live_grid :: proc(t: ^testing.T) {
     }, bounds)
     testing.expect(t, inside.terminal_mouse_inside)
     testing.expect(t, inside.terminal_mouse_owned)
-    testing.expect_value(t, inside.terminal_mouse_position,
-        input.Input_Terminal_Position{
-            column = 3,
-            row = 3,
-        })
-    testing.expect_value(t, inside.terminal_mouse_pixel_position,
-        input.Input_Terminal_Position{
-            column = 18,
-            row = 38,
-        })
+    testing.expect_value(t, inside.terminal_mouse_position, {
+        column = 3,
+        row = 3,
+    })
+    testing.expect_value(t, inside.terminal_mouse_pixel_position, {
+        column = 18,
+        row = 38,
+    })
 
     outside := terminal_resolve_mouse_frame(&term, {
         mouse_position = {
@@ -743,16 +736,14 @@ terminal_test_resolve_mouse_frame_uses_live_grid :: proc(t: ^testing.T) {
     }, bounds)
     testing.expect(t, !outside.terminal_mouse_inside)
     testing.expect(t, !outside.terminal_mouse_owned)
-    testing.expect_value(t, outside.terminal_mouse_position,
-        input.Input_Terminal_Position{
-            column = 20,
-            row = 4,
-        })
-    testing.expect_value(t, outside.terminal_mouse_pixel_position,
-        input.Input_Terminal_Position{
-            column = 160,
-            row = 72,
-        })
+    testing.expect_value(t, outside.terminal_mouse_position, {
+        column = 20,
+        row = 4,
+    })
+    testing.expect_value(t, outside.terminal_mouse_pixel_position, {
+        column = 160,
+        row = 72,
+    })
 }
 
 // Verify resize preserves a valid fixed-shape checkpoint without changing scrollback.
@@ -803,11 +794,10 @@ terminal_test_primary_grid_resize_failure_is_uncommitted :: proc(t: ^testing.T) 
     mem.arena_init(&failure_arena, failure_storage[:])
     failing_allocator := mem.arena_allocator(&failure_arena)
 
-    testing.expect(t, !terminal_resize_display_grids(
-        &term, {
-            columns = 100,
-            rows = 30,
-        }, failing_allocator))
+    testing.expect(t, !terminal_resize_display_grids(&term, {
+        columns = 100,
+        rows = 30,
+    }, failing_allocator))
     testing.expect_value(t, term.output_grid.columns, columns)
     testing.expect_value(t, term.output_grid.row_count, rows)
     testing.expect_value(t, term.geometry.dimensions, dimensions)
@@ -827,12 +817,10 @@ terminal_test_second_grid_resize_failure_is_uncommitted :: proc(t: ^testing.T) {
     failure_arena: mem.Arena
     mem.arena_init(&failure_arena, failure_storage[:])
 
-    testing.expect(t, !terminal_resize_display_grids(
-        &term, {
-            columns = 100,
-            rows = 30,
-        },
-        mem.arena_allocator(&failure_arena)))
+    testing.expect(t, !terminal_resize_display_grids(&term, {
+        columns = 100,
+        rows = 30,
+    }, mem.arena_allocator(&failure_arena)))
     testing.expect_value(t, raw_data(term.output_grid.cells), active_cells)
     testing.expect_value(t,
         raw_data(term.output_alternate_grid.cells), inactive_cells)
@@ -847,11 +835,10 @@ terminal_test_resized_grid_commits_new_width_scrollback :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
     testing.expect(t, termemulator.interpreter_write(
         &term.output_interpreter, "first\r\nsecond\r\nthird"))
 
@@ -867,16 +854,14 @@ terminal_test_expect_narrow_reflow :: proc(
     line_id: termmodel.Terminal_Logical_Line_Id) {
     testing.expect_value(t, term.output_scrollback.count, 1)
     testing.expect(t, term.view_selection_active)
-    testing.expect_value(t, term.view_selection_anchor,
-        viewterminalmodel.Terminal_View_Position{
-            line = 2,
-            byte_offset = 2,
-        })
-    testing.expect_value(t, term.view_selection_head,
-        viewterminalmodel.Terminal_View_Position{
-            line = 0,
-            byte_offset = 1,
-        })
+    testing.expect_value(t, term.view_selection_anchor, {
+        line = 2,
+        byte_offset = 2,
+    })
+    testing.expect_value(t, term.view_selection_head, {
+        line = 0,
+        byte_offset = 1,
+    })
     history, history_found := termgrid.scrollback_row(&term.output_scrollback, 0)
     testing.expect(t, history_found)
     testing.expect_value(t, history.logical_line_id, line_id)
@@ -888,14 +873,13 @@ terminal_test_primary_reflow_round_trip_preserves_selection :: proc(t: ^testing.
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
     term.output_started = true
-    testing.expect(t, termemulator.interpreter_write(
-        &term.output_interpreter, "abcdefghi"))
+    testing.expect(t,
+        termemulator.interpreter_write(&term.output_interpreter, "abcdefghi"))
     line_id := term.output_grid.rows[0].logical_line_id
     term.view_selection_active = true
     term.view_selection_anchor = {
@@ -907,11 +891,10 @@ terminal_test_primary_reflow_round_trip_preserves_selection :: proc(t: ^testing.
         byte_offset = 1,
     }
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 3,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 3,
+        rows = 2,
+    }, term.output_grid.allocator))
     terminal_test_expect_narrow_reflow(t, &term, line_id)
     term.view_selection_anchor = {
         line = 0,
@@ -922,31 +905,28 @@ terminal_test_primary_reflow_round_trip_preserves_selection :: proc(t: ^testing.
         byte_offset = 2,
     }
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 9,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 9,
+        rows = 2,
+    }, term.output_grid.allocator))
     testing.expect_value(t, term.output_scrollback.count, 0)
     testing.expect_value(t,
         terminal_output_row_text(term.output_grid.rows[0].cells), "abcdefghi")
     testing.expect_value(t, term.output_grid.rows[0].logical_line_id, line_id)
-    testing.expect_value(t, term.view_selection_anchor,
-        viewterminalmodel.Terminal_View_Position{
-            line = 0,
-            byte_offset = 1,
-        })
-    testing.expect_value(t, term.view_selection_head,
-        viewterminalmodel.Terminal_View_Position{
-            line = 0,
-            byte_offset = 8,
-        })
+    testing.expect_value(t, term.view_selection_anchor, {
+        line = 0,
+        byte_offset = 1,
+    })
+    testing.expect_value(t, term.view_selection_head, {
+        line = 0,
+        byte_offset = 8,
+    })
 }
 
 // Admit one tiny raster attachment for terminal placement resize fixtures.
 terminal_test_admit_reflow_attachment :: proc(
-    store: ^termattachment.Store) ->
-    (termattachment.Attachment_Id, termattachment.Admission_Outcome) {
+    store: ^termattachment.Store) -> (
+        termattachment.Attachment_Id, termattachment.Admission_Outcome) {
     payload: [4]u8 = {1, 2, 3, 4}
     return termattachment.attachment_admit(store, {
         metadata = {
@@ -966,8 +946,9 @@ terminal_test_admit_reflow_attachment :: proc(
 // Admit one one-cell placement at a specified screen-local anchor.
 terminal_test_admit_reflow_placement :: proc(
     store: ^termattachment.Store, attachment: termattachment.Attachment_Id,
-    screen: termattachment.Screen_Identity, logical_row: i64, column: int) ->
-    (termattachment.Placement_Id, termattachment.Admission_Outcome) {
+    screen: termattachment.Screen_Identity,
+    logical_row: i64,
+    column: int) -> (termattachment.Placement_Id, termattachment.Admission_Outcome) {
     return termattachment.placement_admit(store, {
         attachment_id = attachment,
         geometry = {
@@ -991,11 +972,10 @@ terminal_test_raster_resolves_blank_grid_row :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
     term.output_started = true
     termgrid.grid_set_cursor(&term.output_grid, 1, 0)
 
@@ -1011,22 +991,19 @@ terminal_test_raster_extends_content_height :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
     term.output_started = true
     termgrid.grid_set_cursor(&term.output_grid, 1, 0)
     attachment, attachment_outcome := terminal_test_admit_reflow_attachment(
         term.synchronized_output.attachments)
-    testing.expect_value(t, attachment_outcome,
-        termattachment.Admission_Outcome.Admitted)
+    testing.expect_value(t, attachment_outcome, termattachment.Admission_Outcome.Admitted)
     _, placement_outcome := terminal_test_admit_reflow_placement(
         term.synchronized_output.attachments, attachment, .Primary,
         term.output_grid.rows[1].logical_id, 0)
-    testing.expect_value(t, placement_outcome,
-        termattachment.Admission_Outcome.Admitted)
+    testing.expect_value(t, placement_outcome, termattachment.Admission_Outcome.Admitted)
 
     content_height := terminal_raster_content_height(&term, 8, 20)
     testing.expect(t, content_height > f32(terminal_line_count(&term)) * 20)
@@ -1038,21 +1015,19 @@ terminal_test_primary_reflow_relocates_viewport_anchor :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 3,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 3,
+        rows = 2,
+    }, term.output_grid.allocator))
     term.output_started = true
-    testing.expect(t, termemulator.interpreter_write(
-        &term.output_interpreter, "abcdefghi"))
+    testing.expect(t,
+        termemulator.interpreter_write(&term.output_interpreter, "abcdefghi"))
     term.scroll_offset_y = TERMINAL_FONT_SIZE + TERMINAL_LINE_SPACING
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
     testing.expect_value(t, term.scroll_offset_y, f32(0))
     testing.expect_value(t,
         terminal_output_row_text(term.output_grid.rows[0].cells), "abcdef")
@@ -1064,33 +1039,28 @@ terminal_test_primary_reflow_relocates_placements :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
-    testing.expect(t, termemulator.interpreter_write(
-        &term.output_interpreter, "abcdefghi"))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
+    testing.expect(t,
+        termemulator.interpreter_write(&term.output_interpreter, "abcdefghi"))
     store := term.synchronized_output.attachments
-    attachment, attachment_outcome :=
-        terminal_test_admit_reflow_attachment(store)
-    testing.expect_value(t, attachment_outcome,
-        termattachment.Admission_Outcome.Admitted)
+    attachment, attachment_outcome := terminal_test_admit_reflow_attachment(store)
+    testing.expect_value(t, attachment_outcome, termattachment.Admission_Outcome.Admitted)
     primary, primary_outcome := terminal_test_admit_reflow_placement(
         store, attachment, .Primary, term.output_grid.rows[0].logical_id, 4)
-    testing.expect_value(t, primary_outcome,
-        termattachment.Admission_Outcome.Admitted)
+    testing.expect_value(t, primary_outcome, termattachment.Admission_Outcome.Admitted)
     alternate_row := term.output_alternate_grid.rows[0].logical_id
     alternate, alternate_outcome := terminal_test_admit_reflow_placement(
         store, attachment, .Alternate, alternate_row, 2)
     testing.expect_value(t, alternate_outcome,
         termattachment.Admission_Outcome.Admitted)
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 3,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 3,
+        rows = 2,
+    }, term.output_grid.allocator))
     primary_metadata, primary_found := termattachment.placement_metadata(
         store, primary)
     alternate_metadata, alternate_found := termattachment.placement_metadata(
@@ -1109,37 +1079,31 @@ terminal_test_primary_reflow_preserves_delayed_wrap :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
-    testing.expect(t, termemulator.interpreter_write(
-        &term.output_interpreter, "abcdef"))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
+    testing.expect(t, termemulator.interpreter_write(&term.output_interpreter, "abcdef"))
     testing.expect(t, term.output_grid.cursor.wrap_pending)
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 3,
-            rows = 2,
-        }, term.output_grid.allocator))
-    testing.expect_value(t, term.output_grid.cursor,
-        termgrid.Cursor{
-            row = 1,
-            column = 2,
-            wrap_pending = true,
-        })
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 6,
-            rows = 2,
-        }, term.output_grid.allocator))
-    testing.expect_value(t, term.output_grid.cursor,
-        termgrid.Cursor{
-            row = 0,
-            column = 5,
-            wrap_pending = true,
-        })
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 3,
+        rows = 2,
+    }, term.output_grid.allocator))
+    testing.expect_value(t, term.output_grid.cursor, {
+        row = 1,
+        column = 2,
+        wrap_pending = true,
+    })
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 6,
+        rows = 2,
+    }, term.output_grid.allocator))
+    testing.expect_value(t, term.output_grid.cursor, {
+        row = 0,
+        column = 5,
+        wrap_pending = true,
+    })
 }
 
 // Verify rollback checkpoint content reflows independently from later live output.
@@ -1148,11 +1112,10 @@ terminal_test_primary_reflow_rebuilds_semantic_checkpoint :: proc(t: ^testing.T)
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 9,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 9,
+        rows = 2,
+    }, term.output_grid.allocator))
     testing.expect(t, termemulator.interpreter_write(
         &term.output_interpreter, "abcdefghi"))
     testing.expect(t, termgrid.display_checkpoint_capture(
@@ -1160,11 +1123,10 @@ terminal_test_primary_reflow_rebuilds_semantic_checkpoint :: proc(t: ^testing.T)
     testing.expect(t, termemulator.interpreter_write(
         &term.output_interpreter, "\rLIVE"))
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 3,
-            rows = 2,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 3,
+        rows = 2,
+    }, term.output_grid.allocator))
     testing.expect(t, termgrid.display_checkpoint_restore(
         term.output_checkpoint, &term.output_grid, &term.output_scrollback))
     history, history_found := termgrid.scrollback_row(
@@ -1194,11 +1156,10 @@ terminal_test_resize_reconciles_view_selection :: proc(t: ^testing.T) {
         byte_offset = 30,
     }
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 20,
-            rows = 4,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 20,
+        rows = 4,
+    }, term.output_grid.allocator))
     testing.expect(t, !term.view_selection_active)
     testing.expect(t, !term.view_selection_dragging)
 }
@@ -1220,11 +1181,10 @@ terminal_test_resize_preserves_valid_view_selection :: proc(t: ^testing.T) {
         byte_offset = 10,
     }
 
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 20,
-            rows = 4,
-        }, term.output_grid.allocator))
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 20,
+        rows = 4,
+    }, term.output_grid.allocator))
     testing.expect(t, term.view_selection_active)
 }
 
@@ -1251,26 +1211,23 @@ terminal_test_alternate_screen_resize_restores_resized_primary :: proc(
     testing.expect_value(t, term.output_alternate_grid.columns, 10)
     testing.expect_value(t,
         termgrid.cell_text(&term.output_grid.rows[3].cells[0]), "A")
-    testing.expect_value(t,
-        interpreter.saved_cursor, termgrid.Cursor{
-            row = 3,
-            column = 3,
-        })
+    testing.expect_value(t, interpreter.saved_cursor, {
+        row = 3,
+        column = 3,
+    })
 
     testing.expect(t, termemulator.interpreter_write(interpreter, "\e[?1049l"))
     testing.expect_value(t,
         termgrid.cell_text(&term.output_grid.rows[3].cells[0]), "P")
-    testing.expect_value(t, term.output_grid.cursor, termgrid.Cursor{
+    testing.expect_value(t, term.output_grid.cursor, {
         row = 3,
         column = 7,
     })
-    testing.expect_value(t,
-        interpreter.saved_cursor, termgrid.Cursor{
-            row = 3,
-            column = 7,
-        })
-    testing.expect_value(t,
-        term.output_scrollback.committed_rows, committed_rows)
+    testing.expect_value(t, interpreter.saved_cursor, {
+        row = 3,
+        column = 7,
+    })
+    testing.expect_value(t, term.output_scrollback.committed_rows, committed_rows)
 }
 
 // Exercise display replacement, attachment reuse, and retained history growth.
@@ -1330,9 +1287,8 @@ terminal_test_animation_generation_replacement :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init_for_animation(&term, &memory, 7))
     testing.expect_value(t, term.animation_generation, u64(7))
-    testing.expect(t,
-        term.history.borrowed_allocator ==
-            animation_model.animation_memory_allocator(&memory))
+    testing.expect(t, term.history.borrowed_allocator ==
+        animation_model.animation_memory_allocator(&memory))
     initial := animation_model.animation_memory_diagnostics(&memory)
     testing.expect(t, initial.current_used > 0)
 
@@ -1361,18 +1317,15 @@ terminal_test_ambiguous_width_policy_is_terminal_lifetime_state :: proc(
     palette := &term.output_interpreter.title_state.palette
     testing.expect_value(t, palette.colors[196], u32(0xFF0000FF))
     testing.expect_value(t, palette.defaults, palette.colors)
-    testing.expect_value(t,
-        term.output_grid.editing.ambiguous_width,
+    testing.expect_value(t, term.output_grid.editing.ambiguous_width,
         termgrid.Ambiguous_Width_Mode.Wide)
     testing.expect_value(t, term.output_alternate_grid.editing.ambiguous_width,
         termgrid.Ambiguous_Width_Mode.Wide)
-    testing.expect(t, terminal_resize_display_grids(
-        &term, {
-            columns = 100,
-            rows = 20,
-        }, term.output_grid.allocator))
-    testing.expect_value(t,
-        term.output_grid.editing.ambiguous_width,
+    testing.expect(t, terminal_resize_display_grids(&term, {
+        columns = 100,
+        rows = 20,
+    }, term.output_grid.allocator))
+    testing.expect_value(t, term.output_grid.editing.ambiguous_width,
         termgrid.Ambiguous_Width_Mode.Wide)
     testing.expect_value(t, term.output_alternate_grid.editing.ambiguous_width,
         termgrid.Ambiguous_Width_Mode.Wide)
@@ -1452,11 +1405,9 @@ terminal_test_prompt_cells_preserve_unicode_clusters :: proc(t: ^testing.T) {
     testing.expect_value(t, cells[0].width, u8(1))
     testing.expect_value(t, string(cells[1].grapheme[:cells[1].grapheme_len]), "界")
     testing.expect_value(t, cells[1].width, u8(2))
-    testing.expect_value(
-        t, string(cells[2].grapheme[:cells[2].grapheme_len]), "e\u0301")
+    testing.expect_value(t, string(cells[2].grapheme[:cells[2].grapheme_len]), "e\u0301")
     testing.expect_value(t, cells[2].width, u8(1))
-    testing.expect_value(
-        t, string(cells[3].grapheme[:cells[3].grapheme_len]), "👩‍💻")
+    testing.expect_value(t, string(cells[3].grapheme[:cells[3].grapheme_len]), "👩‍💻")
     testing.expect_value(t, cells[3].width, u8(2))
 }
 
@@ -1468,8 +1419,7 @@ terminal_test_prompt_cells_join_regional_pair :: proc(t: ^testing.T) {
 
     testing.expect(t, built)
     testing.expect_value(t, count, 1)
-    testing.expect_value(
-        t, string(cells[0].grapheme[:cells[0].grapheme_len]), "🇺🇸")
+    testing.expect_value(t, string(cells[0].grapheme[:cells[0].grapheme_len]), "🇺🇸")
 }
 
 // Verify prompt cursor geometry counts terminal columns rather than UTF-8 bytes.
@@ -2108,21 +2058,35 @@ terminal_test_mouse_selects_editable_prompt :: proc(t: ^testing.T) {
     term.geometry.column_width = 10
     term.geometry.line_height = 20
     testing.expect(t, termhist.termhist_insert_text(term.history, "abc"))
-    bounds: geometry.Rectangle = {0, 0, 240, 800}
+    bounds: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 240,
+        height = 800,
+    }
     padded := terminal_padded_bounds(bounds)
     first_x := padded.x + f32(len(TERMINAL_PROMPT) + 1) * 10 + 5
     second_x := first_x + 10
     prompt_y := terminal_padded_bounds(bounds).y +
         f32(terminal_line_count(&term)) * term.geometry.line_height
     terminal_update_mouse_selection(&term, {
-        mouse_position = {first_x, prompt_y + 10},
+        mouse_position = {
+            x = first_x,
+            y = prompt_y + 10,
+        },
         mouse_pressed = {.Left},
     }, {}, bounds)
     terminal_update_mouse_selection(&term, {
-        mouse_position = {second_x, prompt_y + 10},
+        mouse_position = {
+            x = second_x,
+            y = prompt_y + 10,
+        },
     }, {}, bounds)
     terminal_update_mouse_selection(&term, {
-        mouse_position = {second_x, prompt_y + 10},
+        mouse_position = {
+            x = second_x,
+            y = prompt_y + 10,
+        },
         mouse_released = {.Left},
     }, {}, bounds)
     testing.expect_value(t, termhist.termhist_anchor(term.history), 1)
@@ -2538,8 +2502,16 @@ terminal_test_hyperlink_click_activation :: proc(t: ^testing.T) {
         &term, "\e]8;;https://example.com/path\a界\e]8;;\a")
     term.geometry.column_width = 10
     term.geometry.line_height = 20
-    bounds: geometry.Rectangle = {0, 0, 100, 60}
-    point: input.Input_Position = {25, 15}
+    bounds: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 60,
+    }
+    point: input.Input_Position = {
+        x = 25,
+        y = 15,
+    }
 
     terminal_update_hyperlink_click(&term, {
         mouse_position = point,
@@ -2611,8 +2583,12 @@ terminal_test_detected_link_boundaries_and_explicit_precedence :: proc(t: ^testi
         &term, "\e]8;;https://explicit.example\ahttps://plain.example\e]8;;\a")
     term.geometry.column_width = 10
     term.geometry.line_height = 20
-    hit := terminal_hit_test_link(
-        &term, geometry.Rectangle{0, 0, 400, 80}, geometry.Vector2{25, 35})
+    hit := terminal_hit_test_link(&term, {
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 80,
+    }, {25, 35})
     testing.expect_value(t, hit.kind, Terminal_Link_Kind.Osc8)
     testing.expect(t, hit.handle != 0)
 }
@@ -2626,8 +2602,16 @@ terminal_test_detected_link_click_activation :: proc(t: ^testing.T) {
     terminal_append_output_line(&term, "https://example.com/path")
     term.geometry.column_width = 10
     term.geometry.line_height = 20
-    bounds: geometry.Rectangle = {0, 0, 400, 60}
-    point: input.Input_Position = {25, 15}
+    bounds: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 60,
+    }
+    point: input.Input_Position = {
+        x = 25,
+        y = 15,
+    }
 
     terminal_update_hyperlink_click(&term, {
         mouse_position = point,
@@ -2663,8 +2647,7 @@ terminal_test_detected_link_changed_target_rejected :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    terminal_append_output_line(
-        &term, "https://one.example https://two.example")
+    terminal_append_output_line(&term, "https://one.example https://two.example")
     cells, _ := terminal_output_row(&term, 0)
     first := terminal_detect_link_at(cells, 0, 2)
     second := terminal_detect_link_at(cells, 0, 24)
@@ -2679,16 +2662,19 @@ terminal_test_publishes_osc_clipboard_writes :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    producer: termmodel.Terminal_Producer = {.Julia_Evaluation, 19, 0}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Julia_Evaluation,
+        id = 19,
+        generation = 0,
+    }
     terminal_append_ansi_output(
         &term, "\e]52;c;b25l\a\e]52;;zrI=\e\\", producer)
 
     writes: Terminal_Test_Clipboard_Writes
-    published := terminal_publish_clipboard_actions(
-        &term, term.output_producer, {
-            user_data = &writes,
-            write = terminal_test_write_clipboard,
-        })
+    published := terminal_publish_clipboard_actions(&term, term.output_producer, {
+        user_data = &writes,
+        write = terminal_test_write_clipboard,
+    })
 
     testing.expect_value(t, published, 2)
     testing.expect_value(t,
@@ -2707,8 +2693,16 @@ terminal_test_discards_stale_osc_clipboard_writes :: proc(t: ^testing.T) {
     term: viewterminalmodel.Terminal_State
     testing.expect(t, terminal_init(&term))
     defer terminal_destroy(&term, context.allocator)
-    first: termmodel.Terminal_Producer = {.Terminal_Session, 3, 1}
-    second: termmodel.Terminal_Producer = {.Terminal_Session, 3, 2}
+    first: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 3,
+        generation = 1,
+    }
+    second: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 3,
+        generation = 2,
+    }
     terminal_append_ansi_output(&term, "\e]52;c;b2xk\a", first)
     terminal_append_ansi_output(&term, "\e]52;c;bmV3\a", second)
 
@@ -2863,20 +2857,18 @@ terminal_test_completion_requires_current_identity_and_cursor :: proc(t: ^testin
 
     testing.expect(t, termhist.termhist_insert_text(term.history, "print"))
     request := terminal_request_completion(&term)
-    testing.expect(t, !terminal_set_completion_preview(&term,
-        Terminal_Completion_Preview{
-            request_id = request.request_id + 1,
-            found = true,
-            insertion = "println",
-        }))
+    testing.expect(t, !terminal_set_completion_preview(&term, {
+        request_id = request.request_id + 1,
+        found = true,
+        insertion = "println",
+    }))
 
     termhist.termhist_move_left(term.history)
-    testing.expect(t, !terminal_set_completion_preview(&term,
-        Terminal_Completion_Preview{
-            request_id = request.request_id,
-            found = true,
-            insertion = "println",
-        }))
+    testing.expect(t, !terminal_set_completion_preview(&term, {
+        request_id = request.request_id,
+        found = true,
+        insertion = "println",
+    }))
 }
 
 // Verify a current failure terminates its request and a stale failure does not.
@@ -2891,8 +2883,7 @@ terminal_test_completion_failure_respects_snapshot :: proc(t: ^testing.T) {
     testing.expect(t, !terminal_fail_completion(&term, request.request_id + 1))
     testing.expect_value(t, term.pending_completion_request_id, request.request_id)
     testing.expect(t, terminal_fail_completion(&term, request.request_id))
-    testing.expect_value(
-        t, term.pending_completion_request_id, protocol.Request_Id(0))
+    testing.expect_value(t, term.pending_completion_request_id, protocol.Request_Id(0))
 }
 
 // Verify font selection maps terminal styling to semantic variant identity.
@@ -2948,8 +2939,7 @@ terminal_test_ansi_output_styles :: proc(t: ^testing.T) {
     testing.expect_value(t, row[5].style.foreground,
         termmodel.Terminal_Color_Reference(0))
     testing.expect(t, row[12].style.underline)
-    testing.expect_value(
-        t, row[12].style.foreground,
+    testing.expect_value(t, row[12].style.foreground,
         termpalette.terminal_color_indexed(int(Terminal_Color.Bright_Cyan)))
 }
 

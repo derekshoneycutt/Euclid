@@ -65,6 +65,8 @@ prepare_ui_static_interaction :: proc(
                 state^.julia_interface),
             membership = uianimation.animation_favorite_eligible(
                 state.julia_interface) && uioverlay.membership_available(state),
+            inspection_view =
+                uianimation.animation_inspection_view_status(state).visible,
             exercise_header_visible = header_visible,
             exercise_header = header_layout,
             exercise_header_scroll_dragging =
@@ -362,7 +364,10 @@ ui_clip_accordion_child_frame :: proc(
         ui_release_geometry_capture(runtime)
     }
     filtered := input.input_frame_filter_pointer(frame, {.Screen_Position})
-    filtered.mouse_position = {-1, -1}
+    filtered.mouse_position = {
+        x = -1,
+        y = -1,
+    }
     return filtered
 }
 

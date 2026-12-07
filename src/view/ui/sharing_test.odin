@@ -20,19 +20,25 @@ sharing_sections_use_consistent_control_spacing :: proc(t: ^testing.T) {
     percents := [?]int{100, 150, 200}
     for text_percent in percents {
         for control_percent in percents {
-            layout := sharinglayout.sharing_layout(
-                {0, 0, 320, 600}, {
-                    text_percent = text_percent,
-                    control_percent = control_percent,
-                })
+            layout := sharinglayout.sharing_layout({
+                x = 0,
+                y = 0,
+                width = 320,
+                height = 600,
+            }, {
+                text_percent = text_percent,
+                control_percent = control_percent,
+            })
             inset := theme.ui_control_size_metric(
                 theme.SETTINGS_PANEL_INSET, control_percent)
             header := theme.ui_control_size_metric(
                 theme.SETTINGS_HEADER_TOP_OFFSET, control_percent)
             rows := uigif.gif_view_layout_rows({
-                layout.gif_panel.x + inset, layout.gif_panel.y + header,
-                layout.gif_panel.width - inset * 2, layout.gif_panel.height},
-                text_percent, control_percent)
+                x = layout.gif_panel.x + inset,
+                y = layout.gif_panel.y + header,
+                width = layout.gif_panel.width - inset * 2,
+                height = layout.gif_panel.height,
+            }, text_percent, control_percent)
             testing.expect_value(t, layout.button.height,
                 uigif.gif_save_button_height(text_percent, control_percent))
             testing.expect_value(t, layout.status_y - layout.button.y,
@@ -59,27 +65,30 @@ sharing_navigation_does_not_rename_gif_action :: proc(t: ^testing.T) {
 // Verify both sections remain ordered and short viewports have enough scroll range.
 @(test)
 sharing_layout_scales_and_scrolls_both_path_fields :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 320, 300}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 320,
+        height = 300,
+    }
     percents := [?]int{100, 150, 200}
     for text_percent in percents {
         for control_percent in percents {
-            layout := sharinglayout.sharing_layout(
-                panel, {
-                    text_percent = text_percent,
-                    control_percent = control_percent,
-                })
+            layout := sharinglayout.sharing_layout(panel, {
+                text_percent = text_percent,
+                control_percent = control_percent,
+            })
             height := uisharing.sharing_content_height(
                 panel, text_percent, control_percent)
             testing.expect(t, layout.png_heading_y < layout.button.y)
             testing.expect(t, layout.button.y < layout.path.y)
             testing.expect(t, layout.path.y + layout.path.height < layout.gif_heading_y)
             testing.expect(t, height > panel.height)
-            scrolled := sharinglayout.sharing_layout(panel,
-                {
-                    text_percent = text_percent,
-                    control_percent = control_percent,
-                    scroll_y = height - panel.height,
-                })
+            scrolled := sharinglayout.sharing_layout(panel, {
+                text_percent = text_percent,
+                control_percent = control_percent,
+                scroll_y = height - panel.height,
+            })
             field := uigif.gif_path_input_rect_for_panel(
                 scrolled.gif_panel, text_percent, control_percent)
             testing.expect(t, field.y + field.height <= panel.y + panel.height)
@@ -92,7 +101,12 @@ sharing_layout_scales_and_scrolls_both_path_fields :: proc(t: ^testing.T) {
 @(test)
 sharing_collection_layout_follows_gif_and_contributes_to_scroll_height :: proc(
     t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 320, 300}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 320,
+        height = 300,
+    }
     counts: uisharing.Share_Collection_Counts = {
         export_count = 2,
         importable_count = 1,
@@ -104,10 +118,10 @@ sharing_collection_layout_follows_gif_and_contributes_to_scroll_height :: proc(
     inset := theme.ui_control_size_metric(theme.SETTINGS_PANEL_INSET, 100)
     header := theme.ui_control_size_metric(theme.SETTINGS_HEADER_TOP_OFFSET, 100)
     gif_inset: geometry.Rectangle = {
-        layout.gif_panel.x + inset,
-        layout.gif_panel.y + header,
-        layout.gif_panel.width - inset * 2,
-        layout.gif_panel.height,
+        x = layout.gif_panel.x + inset,
+        y = layout.gif_panel.y + header,
+        width = layout.gif_panel.width - inset * 2,
+        height = layout.gif_panel.height,
     }
     rows := uigif.gif_view_layout_rows(gif_inset, 100, 100)
     gif_end_y := rows.status_y +
@@ -130,19 +144,33 @@ sharing_omission_indicator_clears_only_on_in_panel_activation :: proc(
     defer destroy_shell_test_state(state)
     state^.ui_runtime.semantic_focus = &state^.semantic_focus
     state^.ui_runtime.sharing.import_left_out_entries = true
-    panel: geometry.Rectangle = {10, 20, 200, 120}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 120,
+    }
     uisharing.share_clear_omission_indicator(state, panel, {
-        mouse_position = {20, 30},
+        mouse_position = {
+            x = 20,
+            y = 30,
+        },
         mouse_wheel_delta = 1,
     })
     testing.expect(t, state^.ui_runtime.sharing.import_left_out_entries)
     uisharing.share_clear_omission_indicator(state, panel, {
-        mouse_position = {250, 30},
+        mouse_position = {
+            x = 250,
+            y = 30,
+        },
         mouse_pressed = {.Left},
     })
     testing.expect(t, state^.ui_runtime.sharing.import_left_out_entries)
     uisharing.share_clear_omission_indicator(state, panel, {
-        mouse_position = {20, 30},
+        mouse_position = {
+            x = 20,
+            y = 30,
+        },
         mouse_pressed = {.Left},
     })
     testing.expect(t, !state^.ui_runtime.sharing.import_left_out_entries)
@@ -194,7 +222,12 @@ sharing_collection_buttons_publish_enabled_accessible_states :: proc(
     defer destroy_shell_test_state(state)
     state^.ui_runtime.semantic_focus = &state^.semantic_focus
     testing.expect(t, uisemantics.semantic_begin(&state^.semantic_focus))
-    panel: geometry.Rectangle = {10, 20, 320, 500}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 320,
+        height = 500,
+    }
     layout := sharinglayout.sharing_layout(panel, {
         text_percent = 100,
         control_percent = 100,
@@ -235,8 +268,18 @@ sharing_path_params_are_independent_read_only_controls :: proc(t: ^testing.T) {
     copy(state.png_capture_status.last_path[:], "/tmp/current.png")
     state.png_capture_status.path_len = len("/tmp/current.png")
     state.png_capture_status.path_revision = 3
-    png := uisharing.png_path_params(state, {0, 0, 100, 24}, {}, "/tmp/current.png")
-    gif := uigif.gif_path_input_params(state, {0, 30, 100, 24}, {}, "/tmp/animation.gif")
+    png := uisharing.png_path_params(state, {
+        x = 0,
+        y = 0,
+        width = 100,
+        height = 24,
+    }, {}, "/tmp/current.png")
+    gif := uigif.gif_path_input_params(state, {
+        x = 0,
+        y = 30,
+        width = 100,
+        height = 24,
+    }, {}, "/tmp/animation.gif")
     testing.expect(t, png.descriptor.mode == .Read_Only)
     testing.expect(t, png.state != gif.state)
     testing.expect(t, png.descriptor.id != gif.descriptor.id)
@@ -264,7 +307,10 @@ sharing_png_path_routes_focus_and_releases_capture :: proc(t: ^testing.T) {
     field := uisharing.png_path_input_rect(&runtime)
     routed := ui_reconcile_focus(&runtime, {
         window_focused = true,
-        mouse_position = {field.x + 1, field.y + 1},
+        mouse_position = {
+            x = field.x + 1,
+            y = field.y + 1,
+        },
         mouse_pressed = {.Left},
     }, false)
     testing.expect_value(t, routed.logical_focus.id, uisharing.PNG_PATH_INPUT_ID)
@@ -273,12 +319,11 @@ sharing_png_path_routes_focus_and_releases_capture :: proc(t: ^testing.T) {
         window_focused = true,
     }, false)
     testing.expect_value(t, hidden.logical_focus.kind, viewmodel.Ui_Focus_Kind.None)
-    owner := ui_valid_capture_owner(&runtime,
-        {
-            kind = .Input_Box,
-            id = uisharing.PNG_PATH_INPUT_ID,
-            active = true,
-        }, {})
+    owner := ui_valid_capture_owner(&runtime, {
+        kind = .Input_Box,
+        id = uisharing.PNG_PATH_INPUT_ID,
+        active = true,
+    }, {})
     testing.expect(t, !owner.active)
 }
 
@@ -289,7 +334,12 @@ sharing_png_path_publishes_selection_without_edit_authority :: proc(t: ^testing.
     defer destroy_shell_test_state(state)
     state.ui_runtime.semantic_focus = &state.semantic_focus
     testing.expect(t, uisemantics.semantic_begin(&state.semantic_focus))
-    params := uisharing.png_path_params(state, {0, 0, 200, 24}, {}, "/tmp/frame.png")
+    params := uisharing.png_path_params(state, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 24,
+    }, {}, "/tmp/frame.png")
     params.clip_rect = params.rect
     _ = uiwidgets.input_box_prepare(params, &state.ui_runtime.input.press_owner)
     snapshot := uisemantics.semantic_staging_snapshot(&state.semantic_focus)

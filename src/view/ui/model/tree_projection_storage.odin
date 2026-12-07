@@ -352,7 +352,11 @@ ui_tree_projection_index_insert :: proc(
     slot := int(ui_tree_projection_hash(key) & uint(mask))
     for _ in 0..<len(projection.index) {
         if !projection.index[slot].occupied {
-            projection.index[slot] = {key, item_index, true}
+            projection.index[slot] = {
+                key = key,
+                item_index = item_index,
+                occupied = true,
+            }
             return true
         }
         if projection.index[slot].key == key {

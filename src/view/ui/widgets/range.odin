@@ -24,7 +24,12 @@ range_integer_spec :: proc(
     minimum, maximum, step, page_step: int) -> Integer_Range_Spec {
     low := min(minimum, maximum)
     high := max(minimum, maximum)
-    return {low, high, max(1, abs(step)), max(1, abs(page_step))}
+    return {
+        minimum = low,
+        maximum = high,
+        step = max(1, abs(step)),
+        page_step = max(1, abs(page_step)),
+    }
 }
 
 // range_integer_clamp confines one value to a normalized integer range.
@@ -72,7 +77,12 @@ range_float_spec :: proc(
     }
     low := min(minimum, maximum)
     high := max(minimum, maximum)
-    return {low, high, max(f32(0), abs(step)), max(f32(0), abs(page_step))}, true
+    return {
+        minimum = low,
+        maximum = high,
+        step = max(f32(0), abs(step)),
+        page_step = max(f32(0), abs(page_step)),
+    }, true
 }
 
 // range_float_clamp confines one finite value to a validated float range.

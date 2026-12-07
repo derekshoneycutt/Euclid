@@ -521,8 +521,13 @@ draw_math_block_item :: proc(
     }
 
     baseline_y := item_y + item.visual_padding_top + item.ascent
-    draw_math_program_at(ctx,
-        program, Program_Draw_Position{item_x, baseline_y, 0, {}, 0})
+    draw_math_program_at(ctx, program, {
+        draw_x = item_x,
+        baseline_y = baseline_y,
+        font_size = 0,
+        math_style = {},
+        delimiter_target_height = 0,
+    })
 }
 
 //   Draw one fully resident horizontal glyph-accent construction.
@@ -595,10 +600,13 @@ draw_recursive_accent_item :: proc(
     }
 
     baseline_y := item_y + item.ascent
-    draw_math_program_at(ctx,
-        child_program^, Program_Draw_Position{
-            draw_x+item.accent_child_x,
-            baseline_y + item.accent_child_baseline, 0, {}, 0})
+    draw_math_program_at(ctx, child_program^, {
+        draw_x = draw_x+item.accent_child_x,
+        baseline_y = baseline_y + item.accent_child_baseline,
+        font_size = 0,
+        math_style = {},
+        delimiter_target_height = 0,
+    })
 
     accent_style := layout_draw_style(ctx, item.accent_style_id)
     if item.accent_mode > 2 {
@@ -616,7 +624,8 @@ draw_recursive_accent_item :: proc(
 }
 
 //   Derive the bar/hook geometry for one radical item.
-radical_bar_geometry :: proc(layout: Radical_Layout) -> Radical_Bar_Geometry {
+radical_bar_geometry :: proc(
+    layout: Radical_Layout) -> Radical_Bar_Geometry {
     g: Radical_Bar_Geometry = {}
     item := layout.item
     g.bar_thickness = max(1.0, item.accent_thickness * layout.ctx.font_size)
@@ -676,11 +685,14 @@ radical_index_layout :: proc(
         width = metrics.draw_width
     }
     right := layout.draw_x + layout.front_padding + layout.lead_width * 0.36
-    return {{
-        right - width,
-        layout.baseline_y - layout.child_program^.ascent * 0.62 -
-            ascent * 0.50 - ctx.font_size * 0.25,
-    }, font_size}
+    return {
+        position = {
+            right - width,
+            layout.baseline_y - layout.child_program^.ascent * 0.62 -
+                ascent * 0.50 - ctx.font_size * 0.25,
+        },
+        font_size = font_size,
+    }
 }
 
 //   Draw the optional radical index text left of the hook.
@@ -711,7 +723,10 @@ draw_radical_index_text :: proc(
         style = script_style,
         text = index_text,
         position = index.position,
-        font = {script_font, index.font_size},
+        font = {
+            font = script_font,
+            font_size = index.font_size,
+        },
     })
 }
 
@@ -734,14 +749,19 @@ radical_layout_for_child :: proc(
         content_x = draw_x + item.math_stretch_content_x
     }
     math_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level),
-        item.math_style_cramped,
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
     }
     radicand_style, radicand_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size,
         math_style, .Radical_Radicand)
-    draw_math_program_at(ctx, child_program^, Program_Draw_Position{
-        content_x, baseline_y, radicand_size, radicand_style, 0})
+    draw_math_program_at(ctx, child_program^, {
+        draw_x = content_x,
+        baseline_y = baseline_y,
+        font_size = radicand_size,
+        math_style = radicand_style,
+        delimiter_target_height = 0,
+    })
     return {
         ctx = ctx,
         item = item,
@@ -788,14 +808,19 @@ draw_radical_degree :: proc(layout: Radical_Layout, sealed: bool) -> bool {
         return false
     }
     math_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
+    }
     degree_style, degree_size := dynmath.math_child_font_size(
         &layout.ctx.runtime^.compile_cache, item.math_font_size,
         math_style, .Radical_Degree)
     position: Program_Draw_Position = {
-        layout.draw_x+item.radical_degree_x,
-        layout.baseline_y+item.radical_degree_baseline,
-        degree_size, degree_style, 0}
+        draw_x = layout.draw_x+item.radical_degree_x,
+        baseline_y = layout.baseline_y+item.radical_degree_baseline,
+        font_size = degree_size,
+        math_style = degree_style,
+        delimiter_target_height = 0,
+    }
     if !sealed {
         right := layout.draw_x + layout.front_padding + layout.lead_width * 0.36
         position.draw_x = right - degree^.draw_width
@@ -820,9 +845,9 @@ draw_sealed_radical :: proc(
         return false
     }
     if !draw_stretch_construction(layout.ctx, item, construction, {
-        layout.draw_x+item.math_stretch_left_x,
-        layout.baseline_y,
-        item.math_stretch_bottom,
+        origin_x = layout.draw_x+item.math_stretch_left_x,
+        baseline_y = layout.baseline_y,
+        vertical_origin = item.math_stretch_bottom,
     }, radical_style.color) {
         return false
     }
@@ -976,8 +1001,18 @@ draw_script_attach_scripts :: proc(
         item.script_sup_raise, item.script_sub_drop)
     script_x := position.draw_x + child_width +
         max(1.0, item.script_gap * ctx.font_size)
-    draw: Script_Limits_Draw = {ctx, item, script, offsets,
-        {script.font, script.font_size}, script_x, position.baseline_y}
+    draw: Script_Limits_Draw = {
+        ctx = ctx,
+        item = item,
+        script = script,
+        offsets = offsets,
+        font = {
+            font = script.font,
+            font_size = script.font_size,
+        },
+        script_x = script_x,
+        baseline_y = position.baseline_y,
+    }
     if item.secondary_math_program_id <= 0 {
         draw_script_limit(draw, .Superscript)
     }
@@ -1003,8 +1038,13 @@ draw_script_attach_child :: proc(
     }
     child_style, child_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size, math_style, child.role)
-    draw_math_program_at(ctx, program^, Program_Draw_Position{
-        child.x, child.baseline, child_size, child_style, 0})
+    draw_math_program_at(ctx, program^, {
+        draw_x = child.x,
+        baseline_y = child.baseline,
+        font_size = child_size,
+        math_style = child_style,
+        delimiter_target_height = 0,
+    })
 }
 
 //   Draw one recursive ScriptAttach wrapper by drawing a child program and script text.
@@ -1021,22 +1061,38 @@ draw_recursive_script_attach_item :: #force_inline proc(
 
     baseline_y := item_y + item.ascent
     math_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
-    draw_math_program_at(ctx,
-        child_program^, Program_Draw_Position{
-            draw_x, baseline_y, item.math_font_size, math_style, 0})
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
+    }
+    draw_math_program_at(ctx, child_program^, {
+        draw_x = draw_x,
+        baseline_y = baseline_y,
+        font_size = item.math_font_size,
+        math_style = math_style,
+        delimiter_target_height = 0,
+    })
 
     script := script_attach_style(ctx, item)
-    draw_script_attach_scripts(ctx, item, script,
-        child_program^.draw_width, Program_Draw_Position{
-            draw_x, baseline_y, item.math_font_size, math_style, 0})
+    draw_script_attach_scripts(ctx, item, script, child_program^.draw_width, {
+        draw_x = draw_x,
+        baseline_y = baseline_y,
+        font_size = item.math_font_size,
+        math_style = math_style,
+        delimiter_target_height = 0,
+    })
 
     draw_script_attach_child(ctx, item, math_style, {
-        item.secondary_math_program_id, draw_x + item.script_sup_x,
-        baseline_y + item.script_sup_baseline, .Superscript})
+        program_id = item.secondary_math_program_id,
+        x = draw_x + item.script_sup_x,
+        baseline = baseline_y + item.script_sup_baseline,
+        role = .Superscript,
+    })
     draw_script_attach_child(ctx, item, math_style, {
-        item.tertiary_math_program_id, draw_x + item.script_sub_x,
-        baseline_y + item.script_sub_baseline, .Subscript})
+        program_id = item.tertiary_math_program_id,
+        x = draw_x + item.script_sub_x,
+        baseline = baseline_y + item.script_sub_baseline,
+        role = .Subscript,
+    })
 }
 
 //   Resolve the numerator and denominator math programs for one fraction item.
@@ -1108,23 +1164,29 @@ draw_recursive_fraction_item :: #force_inline proc(
 
     baseline_y := item_y + item.ascent
     math_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
+    }
     numerator_style, numerator_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size,
         math_style, .Fraction_Numerator)
     denominator_style, denominator_size := dynmath.math_child_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size,
         math_style, .Fraction_Denominator)
-    draw_math_program_at(ctx,
-        numerator_program^,
-        Program_Draw_Position{draw_x + item.fraction_numerator_x,
-            baseline_y + item.fraction_numerator_baseline,
-            numerator_size, numerator_style, 0})
-    draw_math_program_at(ctx,
-        denominator_program^,
-        Program_Draw_Position{draw_x + item.fraction_denominator_x,
-            baseline_y + item.fraction_denominator_baseline,
-            denominator_size, denominator_style, 0})
+    draw_math_program_at(ctx, numerator_program^, {
+        draw_x = draw_x + item.fraction_numerator_x,
+        baseline_y = baseline_y + item.fraction_numerator_baseline,
+        font_size = numerator_size,
+        math_style = numerator_style,
+        delimiter_target_height = 0,
+    })
+    draw_math_program_at(ctx, denominator_program^, {
+        draw_x = draw_x + item.fraction_denominator_x,
+        baseline_y = baseline_y + item.fraction_denominator_baseline,
+        font_size = denominator_size,
+        math_style = denominator_style,
+        delimiter_target_height = 0,
+    })
     draw_fraction_divider(ctx, style, item, draw_x, baseline_y)
 }
 
@@ -1450,7 +1512,10 @@ draw_stretch_delimiter_text_fallback :: #force_inline proc(
         style = params.style,
         text = delimiter,
         position = {params.draw_x, params.baseline_y - delim_ascent},
-        font = {resolved_font, delimiter_font_size},
+        font = {
+            font = resolved_font,
+            font_size = delimiter_font_size,
+        },
     })
     _ = width
 }
@@ -1528,7 +1593,11 @@ stretch_construction_select_raster :: proc(
     }
     selection, ready := viewtext.ui_text_select_glyph_ids(
         resolver, .Math_Regular, glyph_ids[:construction.count], raster_request)
-    return {raster_request, selection, ready}
+    return {
+        request = raster_request,
+        selection = selection,
+        ready = ready,
+    }
 }
 
 // Demand a complete construction from one resident raster.
@@ -1600,12 +1669,16 @@ draw_sealed_stretch_delimiters :: proc(
     }
     left := item.math_stretch_constructions[0]
     right := item.math_stretch_constructions[1]
-    left_ok := !left.valid || draw_stretch_construction(
-        ctx, item, left, {draw_x+item.math_stretch_left_x, baseline_y,
-            item.math_stretch_vertical_origins[0]}, style.color)
-    right_ok := !right.valid || draw_stretch_construction(
-        ctx, item, right, {draw_x+item.math_stretch_right_x, baseline_y,
-            item.math_stretch_vertical_origins[1]}, style.color)
+    left_ok := !left.valid || draw_stretch_construction(ctx, item, left, {
+        origin_x = draw_x+item.math_stretch_left_x,
+        baseline_y = baseline_y,
+        vertical_origin = item.math_stretch_vertical_origins[0],
+    }, style.color)
+    right_ok := !right.valid || draw_stretch_construction(ctx, item, right, {
+        origin_x = draw_x+item.math_stretch_right_x,
+        baseline_y = baseline_y,
+        vertical_origin = item.math_stretch_vertical_origins[1],
+    }, style.color)
     return left_ok && right_ok
 }
 
@@ -1638,8 +1711,8 @@ stretch_delimiter_child_style :: #force_inline proc(
     item: dynviewmodel.Dynview_Layout_Item) -> dynmath.Math_Style {
 
     return {
-        dynmath.Math_Style_Level(item.math_style_level),
-        item.math_style_cramped,
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
     }
 }
 
@@ -1657,8 +1730,13 @@ draw_stretch_delimiter_content :: proc(
     if !ok {
         return 0
     }
-    draw_math_program_at(ctx, child_program^, Program_Draw_Position{
-        content_x, baseline_y, 0, stretch_delimiter_child_style(item), 0})
+    draw_math_program_at(ctx, child_program^, {
+        draw_x = content_x,
+        baseline_y = baseline_y,
+        font_size = 0,
+        math_style = stretch_delimiter_child_style(item),
+        delimiter_target_height = 0,
+    })
     return child_program^.draw_width
 }
 
@@ -1674,9 +1752,13 @@ draw_sealed_stretch_content :: proc(
     child_program, ok := dynmath.math_program_from_id(
         &ctx.runtime^.compile_cache, item.math_program_id)
     if ok {
-        draw_math_program_at(ctx, child_program^, Program_Draw_Position{
-            draw_x+item.math_stretch_content_x, baseline_y, 0,
-            stretch_delimiter_child_style(item), item.math_stretch_target_height})
+        draw_math_program_at(ctx, child_program^, {
+            draw_x = draw_x+item.math_stretch_content_x,
+            baseline_y = baseline_y,
+            font_size = 0,
+            math_style = stretch_delimiter_child_style(item),
+            delimiter_target_height = item.math_stretch_target_height,
+        })
     }
 }
 
@@ -1704,8 +1786,10 @@ draw_recursive_stretch_delimiter_item :: #force_inline proc(
 
     left_draw_x := draw_x
     left_width := draw_stretch_delimiter_glyph(
-        stretch_delimiter_glyph_params(ctx, style, item, baseline_y,
-            Stretch_Glyph_Side{item.accent_mode, left_draw_x}))
+        stretch_delimiter_glyph_params(ctx, style, item, baseline_y, Stretch_Glyph_Side{
+            delimiter_kind = item.accent_mode,
+            draw_x = left_draw_x,
+        }))
 
     content_x := left_draw_x + left_width + left_clearance
     content_width := draw_stretch_delimiter_content(
@@ -1713,8 +1797,10 @@ draw_recursive_stretch_delimiter_item :: #force_inline proc(
 
     right_draw_x := content_x + content_width + right_clearance
     _ = draw_stretch_delimiter_glyph(
-        stretch_delimiter_glyph_params(ctx, style, item, baseline_y,
-            Stretch_Glyph_Side{item.radical_mode, right_draw_x}))
+        stretch_delimiter_glyph_params(ctx, style, item, baseline_y, Stretch_Glyph_Side{
+            delimiter_kind = item.radical_mode,
+            draw_x = right_draw_x,
+        }))
 }
 
 //   Resolve the matrix cell program and measured cells for one matrix item.
@@ -1778,9 +1864,13 @@ matrix_cell_draw_context :: proc(
     descriptor: ^dynviewmodel.Dynview_Math_Table_Descriptor) ->
     (Layout_Draw_Context, dynmath.Math_Style) {
     parent_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
+    }
     cell_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(descriptor^.cell_style), false}
+        level = dynmath.Math_Style_Level(descriptor^.cell_style),
+        cramped = false,
+    }
     cell_ctx := ctx
     cell_ctx.font_size = dynmath.math_target_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size, parent_style, cell_style)
@@ -1808,7 +1898,14 @@ draw_recursive_matrix_item :: #force_inline proc(
 
     cells: Matrix_Draw_Cells = {}
     cell_program, cells_ok := matrix_resolve_cells({
-        cell_ctx, item, rows, cols, cell_style, descriptor, &cells})
+        ctx = cell_ctx,
+        item = item,
+        rows = rows,
+        cols = cols,
+        math_style = cell_style,
+        descriptor = descriptor,
+        cells = &cells,
+    })
     if !cells_ok {
         return
     }
@@ -1873,8 +1970,13 @@ draw_matrix_row :: proc(
             cell_x := dynmath.matrix_aligned_cell_x(
                 col_x, d.cells.col_widths[col], cell_item.draw_width,
                 d.geometry.alignments[col])
-            draw_matrix_cell(ctx, d.cell_program, cell_index, cell_item,
-                Program_Draw_Position{cell_x, row_baseline, 0, d.math_style, 0})
+            draw_matrix_cell(ctx, d.cell_program, cell_index, cell_item, {
+                draw_x = cell_x,
+                baseline_y = row_baseline,
+                font_size = 0,
+                math_style = d.math_style,
+                delimiter_target_height = 0,
+            })
         }
         col_x += d.cells.col_widths[col]
         col_x += d.geometry.column_boundaries[col + 1]
@@ -2076,27 +2178,34 @@ draw_recursive_stack_item :: proc(
     }
     baseline_y := item_y + item.ascent
     style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
+    }
     top_style, top_size := dynmath.math_child_font_size(
-        &ctx.runtime^.compile_cache, item.math_font_size,
-        style, .Fraction_Numerator)
+        &ctx.runtime^.compile_cache, item.math_font_size, style, .Fraction_Numerator)
     bottom_style, bottom_size := dynmath.math_child_font_size(
-        &ctx.runtime^.compile_cache, item.math_font_size,
-        style, .Fraction_Denominator)
+        &ctx.runtime^.compile_cache, item.math_font_size, style, .Fraction_Denominator)
     if item.operator_limits == 1 {
         bottom_style, bottom_size = style, item.math_font_size
     } else if item.operator_limits == 2 {
         top_style, top_size = style, item.math_font_size
         bottom_style, bottom_size = dynmath.math_child_font_size(
-            &ctx.runtime^.compile_cache, item.math_font_size,
-            style, .Superscript)
+            &ctx.runtime^.compile_cache, item.math_font_size, style, .Superscript)
     }
     draw_math_program_at(ctx, programs.numerator^, Program_Draw_Position{
-        draw_x + item.fraction_numerator_x,
-        baseline_y + item.fraction_numerator_baseline, top_size, top_style, 0})
+        draw_x = draw_x + item.fraction_numerator_x,
+        baseline_y = baseline_y + item.fraction_numerator_baseline,
+        font_size = top_size,
+        math_style = top_style,
+        delimiter_target_height = 0,
+    })
     draw_math_program_at(ctx, programs.denominator^, Program_Draw_Position{
-        draw_x + item.fraction_denominator_x,
-        baseline_y + item.fraction_denominator_baseline, bottom_size, bottom_style, 0})
+        draw_x = draw_x + item.fraction_denominator_x,
+        baseline_y = baseline_y + item.fraction_denominator_baseline,
+        font_size = bottom_size,
+        math_style = bottom_style,
+        delimiter_target_height = 0,
+    })
 }
 
 //   Draw one scoped child program under its explicit math style.
@@ -2111,13 +2220,22 @@ draw_recursive_style_override_item :: proc(
         return
     }
     parent: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.math_style_level), item.math_style_cramped}
+        level = dynmath.Math_Style_Level(item.math_style_level),
+        cramped = item.math_style_cramped,
+    }
     target: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(item.radical_mode), false}
+        level = dynmath.Math_Style_Level(item.radical_mode),
+        cramped = false,
+    }
     target_size := dynmath.math_target_font_size(
         &ctx.runtime^.compile_cache, item.math_font_size, parent, target)
     draw_math_program_at(ctx, child^, Program_Draw_Position{
-        draw_x, item_y + item.ascent, target_size, target, 0})
+        draw_x = draw_x,
+        baseline_y = item_y + item.ascent,
+        font_size = target_size,
+        math_style = target,
+        delimiter_target_height = 0,
+    })
 }
 
 //   Overlay exact cached glyph and limit dimensions used by measurement.
@@ -2261,8 +2379,9 @@ large_op_limit_position :: proc(
         width = m.sub_width
     }
     position: Large_Op_Limit_Position = {
-        d.draw_x + (d.item.draw_width-width)*0.5,
-        large_op_limit_top(m, d.item_y, site)}
+        x = d.draw_x + (d.item.draw_width-width)*0.5,
+        top = large_op_limit_top(m, d.item_y, site),
+    }
     if !d.item.script_geometry_valid {
         return position
     }
@@ -2294,12 +2413,18 @@ large_op_draw_program_limit :: proc(
         return true
     }
     math_style: dynmath.Math_Style = {
-        dynmath.Math_Style_Level(d.item.math_style_level),
-        d.item.math_style_cramped}
+        level = dynmath.Math_Style_Level(d.item.math_style_level),
+        cramped = d.item.math_style_cramped,
+    }
     child_style, child_size := dynmath.math_child_font_size(
         &d.ctx.runtime^.compile_cache, d.item.math_font_size, math_style, role)
     draw_math_program_at(d.ctx, program^, Program_Draw_Position{
-        position.x, position.top + program^.ascent, child_size, child_style, 0})
+        draw_x = position.x,
+        baseline_y = position.top + program^.ascent,
+        font_size = child_size,
+        math_style = child_style,
+        delimiter_target_height = 0,
+    })
     return true
 }
 
@@ -2337,7 +2462,10 @@ large_op_draw_limit :: #force_inline proc(
         style = m.script_style,
         text = text,
         position = {position.x, position.top},
-        font = {m.script_font, m.limit_font_size},
+        font = {
+            font = m.script_font,
+            font_size = m.limit_font_size,
+        },
     })
 }
 
@@ -2393,7 +2521,10 @@ draw_large_op_recursive_item :: #force_inline proc(d: Math_Item_Draw) {
             style = d.style,
             text = d.text,
             position = {glyph_x, glyph_top},
-            font = {d.resolved_font, m.glyph_font_size},
+            font = {
+                font = d.resolved_font,
+                font_size = m.glyph_font_size,
+            },
         })
     }
 
@@ -2586,7 +2717,10 @@ draw_text_run_underline :: proc(params: Text_Run_Draw_Params) {
 
 //   Draw one cached text-run item with optional underline.
 draw_text_run_item :: proc(params: Text_Run_Draw_Params) {
-    text_font: viewtext.Ui_Text_Font = {params.resolved_font, params.font_size}
+    text_font: viewtext.Ui_Text_Font = {
+        font = params.resolved_font,
+        font_size = params.font_size,
+    }
     draw_text_run_content(params, text_font)
     draw_text_run_underline(params)
 }
@@ -2749,12 +2883,20 @@ document_shape_draw_kind :: proc(
     outline_stroke: f32) -> Document_Shape_Draw_Kind_Result {
 
     if shape.kind == .None {
-        return {{}, outline_stroke, false}
+        return {
+            kind = {},
+            outline_stroke = outline_stroke,
+            ok = false,
+        }
     }
     kinds := DOCUMENT_SHAPE_DRAW_KINDS
     kind := kinds[shape.kind]
     if shape.kind == .Point {
-        return {kind, 0, true}
+        return {
+            kind = kind,
+            outline_stroke = 0,
+            ok = true,
+        }
     }
     if shape.filled {
         #partial switch shape.kind {
@@ -2764,14 +2906,18 @@ document_shape_draw_kind :: proc(
             kind = .Inline_Filled_Box
         }
     }
-    return {kind, outline_stroke, true}
+    return {
+        kind = kind,
+        outline_stroke = outline_stroke,
+        ok = true,
+    }
 }
 
 // Resolve one resident shaped run referenced by a prose layout item.
 document_prose_shaped_run :: proc(
     ctx: Layout_Draw_Context,
-    item: dynviewmodel.Dynview_Document_Layout_Item) ->
-    (dynviewmodel.Dynview_Document_Shaped_Run, bool) {
+    item: dynviewmodel.Dynview_Document_Layout_Item) -> (
+        dynviewmodel.Dynview_Document_Shaped_Run, bool) {
     cache := &ctx.runtime^.compile_cache
     if item.shaped_run_index < 0 ||
         item.shaped_run_index >= len(cache^.document_shaped_runs) {
@@ -2802,7 +2948,12 @@ document_prose_content :: proc(
     text := string(ctx.runtime^.content.document_text[
         run.text_offset:run.text_offset+run.text_count])
     column_advance := run.column_advance*ctx.font_size/run.base_pixel_size
-    return {run, text, column_advance, true}
+    return {
+        run = run,
+        text = text,
+        column_advance = column_advance,
+        ok = true,
+    }
 }
 
 // Draw one sealed semantic prose run through its exact resident font generation.
@@ -2856,9 +3007,16 @@ draw_document_math_item :: proc(
         math_ctx.authored_ink = semantic_inline.color.value
         math_ctx.has_authored_ink = true
     }
-    draw_math_program_at(math_ctx, program, {
-        position.x, baseline, 0,
-        {dynmath.Math_Style_Level(semantic_inline.root_style), false}, 0})
+    draw_math_program_at(math_ctx, program, Program_Draw_Position{
+        draw_x = position.x,
+        baseline_y = baseline,
+        font_size = 0,
+        math_style = {
+            level = dynmath.Math_Style_Level(semantic_inline.root_style),
+            cramped = false,
+        },
+        delimiter_target_height = 0,
+    })
 }
 
 // draw_document_shape_item maps authored fills and edges before encoding one shape.
@@ -2921,19 +3079,22 @@ draw_document_link_decoration :: proc(
         semantic^.logical_focus.local_id == u64(item.link_target_offset)+1
     active := hovered || focused
     rect: geometry.Rectangle = {
-        position.x,
-        position.y+item.ascent+item.descent-1,
-        item.width,
-        2 if active else 1,
+        x = position.x,
+        y = position.y+item.ascent+item.descent-1,
+        width = item.width,
+        height = 2 if active else 1,
     }
     clip := ctx.selection_clip if ctx.selected_text else ctx.panel
     left, top := max(rect.x, clip.x), max(rect.y, clip.y)
     right := min(rect.x+rect.width, clip.x+clip.width)
     bottom := min(rect.y+rect.height, clip.y+clip.height)
     if right > left && bottom > top {
-        _ = native.draw_encoder_rectangle(
-            ctx.encoder, {left, top, right-left, bottom-top},
-            theme.UI_LINK_HOVER_COLOR if active else theme.UI_LINK_COLOR)
+        _ = native.draw_encoder_rectangle(ctx.encoder, {
+            x = left,
+            y = top,
+            width = right-left,
+            height = bottom-top,
+        }, theme.UI_LINK_HOVER_COLOR if active else theme.UI_LINK_COLOR)
     }
 }
 
@@ -2958,7 +3119,10 @@ draw_document_display_number :: proc(
         text = fmt.tprintf("(%d)", line.display_number),
         position = position,
         color = style.color,
-        font = {ctx.font, ctx.font_size},
+        font = {
+            font = ctx.font,
+            font_size = ctx.font_size,
+        },
     })
 }
 

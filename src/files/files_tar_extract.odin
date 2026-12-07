@@ -200,16 +200,31 @@ handle_packaged_asset_tar_entry :: proc(
 read_tar_header :: proc(payload: []u8, idx: int) -> Tar_Header_Read_Result {
     if idx + 512 > len(payload) {
         fmt.eprintln("asset payload invalid: truncated tar header")
-        return Tar_Header_Read_Result{nil, idx, false, false}
+        return Tar_Header_Read_Result{
+            header = nil,
+            data_idx = idx,
+            done = false,
+            ok = false,
+        }
     }
 
     header := payload[idx:][:512]
     data_idx := idx + 512
     if bytes_are_zero(header) {
-        return Tar_Header_Read_Result{header, data_idx, true, true}
+        return Tar_Header_Read_Result{
+            header = header,
+            data_idx = data_idx,
+            done = true,
+            ok = true,
+        }
     }
 
-    return Tar_Header_Read_Result{header, data_idx, false, true}
+    return Tar_Header_Read_Result{
+        header = header,
+        data_idx = data_idx,
+        done = false,
+        ok = true,
+    }
 }
 
 //   Parse and validate tar entry path and size from one tar header block.
@@ -221,16 +236,28 @@ read_tar_header :: proc(payload: []u8, idx: int) -> Tar_Header_Read_Result {
 parse_tar_entry_metadata :: proc(header: []u8) -> Tar_Entry_Metadata {
     entry_path, path_ok := parse_tar_entry_path(header)
     if !path_ok {
-        return Tar_Entry_Metadata{"", 0, false}
+        return Tar_Entry_Metadata{
+            entry_path = "",
+            file_size = 0,
+            ok = false,
+        }
     }
 
     entry_size: i64 = 0
     if !parse_tar_octal_i64(header[124:136], &entry_size) || entry_size < 0 {
         fmt.eprintln("asset payload invalid: tar entry size")
-        return Tar_Entry_Metadata{"", 0, false}
+        return Tar_Entry_Metadata{
+            entry_path = "",
+            file_size = 0,
+            ok = false,
+        }
     }
 
-    return Tar_Entry_Metadata{entry_path, int(entry_size), true}
+    return Tar_Entry_Metadata{
+        entry_path = entry_path,
+        file_size = int(entry_size),
+        ok = true,
+    }
 }
 
 //   Slice entry file bytes and compute the next tar-header index.
@@ -243,7 +270,11 @@ slice_tar_entry_data :: proc(
     payload: []u8, data_idx, file_size: int) -> Tar_Entry_Data_Slice {
     if data_idx + file_size > len(payload) {
         fmt.eprintln("asset payload invalid: tar entry size bounds")
-        return Tar_Entry_Data_Slice{nil, data_idx, false}
+        return Tar_Entry_Data_Slice{
+            file_data = nil,
+            next_idx = data_idx,
+            ok = false,
+        }
     }
 
     file_data := payload[data_idx:][:file_size]
@@ -251,10 +282,18 @@ slice_tar_entry_data :: proc(
     next_idx := data_idx + file_size + padding
     if next_idx > len(payload) {
         fmt.eprintln("asset payload invalid: tar padding bounds")
-        return Tar_Entry_Data_Slice{nil, data_idx, false}
+        return Tar_Entry_Data_Slice{
+            file_data = nil,
+            next_idx = data_idx,
+            ok = false,
+        }
     }
 
-    return Tar_Entry_Data_Slice{file_data, next_idx, true}
+    return Tar_Entry_Data_Slice{
+        file_data = file_data,
+        next_idx = next_idx,
+        ok = true,
+    }
 }
 
 //   Extract a gzip-decoded tar payload blob into the unpack directory.

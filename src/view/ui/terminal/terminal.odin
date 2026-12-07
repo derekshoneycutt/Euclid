@@ -114,11 +114,12 @@ terminal_editable_text_geometry :: proc(
     column_width := layout.column_width
     origin_y := scroll.view_rect.y - scroll.scroll_y_out
     caret: geometry.Rectangle = {
-        layout.padded_bounds.x +
+        x = layout.padded_bounds.x +
             f32(cursor_position.prompt_prefix_columns + cursor_position.column) *
                 column_width,
-        origin_y + f32(layout.line_count + cursor_position.row) * layout.line_height,
-        max(f32(1), column_width), layout.line_height,
+        y = origin_y + f32(layout.line_count + cursor_position.row) * layout.line_height,
+        width = max(f32(1), column_width),
+        height = layout.line_height,
     }
     selection := terminal_editable_selection_geometry(
         layout, caret, cursor_position, anchor_position)
@@ -137,7 +138,12 @@ terminal_editable_selection_geometry :: proc(
     layout: terminalview.Terminal_Draw_Layout, caret: geometry.Rectangle,
     cursor, anchor: Terminal_Editable_Cursor_Position) ->
         geometry.Rectangle {
-    selection: geometry.Rectangle = {caret.x, caret.y, 0, caret.height}
+    selection: geometry.Rectangle = {
+        x = caret.x,
+        y = caret.y,
+        width = 0,
+        height = caret.height,
+    }
     if cursor.row != anchor.row {
         return selection
     }
@@ -192,12 +198,12 @@ register_terminal_semantics :: proc(
         clip_bounds = geometry.Rectangle(
             uiaccordion.ui_presentation_clip(&state^.ui_runtime.layout, bounds)),
         numeric_range = {
-            f64(scroll.minimum),
-            f64(scroll.maximum),
-            f64(scroll.scroll_y_out),
-            f64(scroll.step),
-            scroll.orientation,
-            true,
+            minimum = f64(scroll.minimum),
+            maximum = f64(scroll.maximum),
+            current = f64(scroll.scroll_y_out),
+            step = f64(scroll.step),
+            orientation = scroll.orientation,
+            present = true,
         },
         label = viewmessages.shell_message(state, .Terminal_Accessible_Label),
     })
@@ -272,8 +278,10 @@ terminal_filter_content_pointer :: proc(
     frame: input.Input_Frame, bounds: geometry.Rectangle,
     local_capture: bool, child_capture: bool) -> input.Input_Frame {
     fields := ui_terminal_captured_pointer_fields(local_capture, child_capture)
-    return input.input_frame_filter_pointer(
-        frame, fields, {bounds.x - 1, bounds.y - 1})
+    return input.input_frame_filter_pointer(frame, fields, {
+        x = bounds.x - 1,
+        y = bounds.y - 1,
+    })
 }
 
 // Resolve wheel input admitted to the local scroll container.
@@ -335,16 +343,13 @@ terminal_prepare_scroll :: proc(
         term, layout.padded_bounds, layout.content_height)
     max_scroll := max(0.0, layout.content_height - layout.padded_bounds.height)
     preview := uiwidgets.build_vertical_scrollbar({
-        geometry.Rectangle(layout.padded_bounds),
-        layout.content_height,
-        initial_scroll,
-        max_scroll,
-    },
-        theme.ui_control_size_metric(
-            theme.SCROLLBAR_WIDTH,
-            state^.ui_runtime.preferences.values.interface.control_size_percent),
-        theme.ui_control_size_metric(
-            theme.SCROLLBAR_THUMB_MIN_HEIGHT,
+        panel = layout.padded_bounds,
+        content_h = layout.content_height,
+        scroll_y = initial_scroll,
+        max_scroll = max_scroll,
+    }, theme.ui_control_size_metric(theme.SCROLLBAR_WIDTH,
+        state^.ui_runtime.preferences.values.interface.control_size_percent),
+        theme.ui_control_size_metric(theme.SCROLLBAR_THUMB_MIN_HEIGHT,
             state^.ui_runtime.preferences.values.interface.control_size_percent))
     mouse := uiwidgets.input_frame_mouse_position(resolved)
     over_track := preview.has_scrollbar && geometry.rectangle_contains(
@@ -362,8 +367,8 @@ terminal_prepare_scroll :: proc(
             state^.ui_runtime.preferences.values.interface.control_size_percent,
         press_owner = &state^.ui_runtime.input.press_owner,
         state_in = {
-            state^.ui_runtime.terminal.scroll_dragging,
-            state^.ui_runtime.terminal.scroll_drag_off,
+            is_dragging_thumb = state^.ui_runtime.terminal.scroll_dragging,
+            drag_offset_y = state^.ui_runtime.terminal.scroll_drag_off,
         },
         semantic_focus = state^.ui_runtime.semantic_focus,
         semantic_id = terminal_semantic_id(state),
@@ -377,8 +382,8 @@ terminal_prepare_scroll :: proc(
     }
     content_frame := terminal_commit_prepared_scroll(state, route, scroll)
     return {
-        scroll,
-        content_frame,
+        scroll = scroll,
+        content_frame = content_frame,
     }
 }
 

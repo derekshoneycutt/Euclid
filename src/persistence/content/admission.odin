@@ -44,18 +44,66 @@ Content_Metadata_Rule :: enum u8 {
 
 // Frozen schema-4 metadata vocabulary; each index is one coverage bit.
 CONTENT_METADATA_KEYS :: [CONTENT_METADATA_ROW_COUNT]Content_Metadata_Key{
-    {"schema_version", "4", .Fixed},
-    {"tool_compatibility", "euclid-content-builder-v1", .Fixed},
-    {"sqlite_version", "3.53.4", .Fixed},
-    {"tokenizer_version", "porter-unicode61-v1", .Fixed},
-    {"query_contract_version", "1", .Fixed},
-    {"default_locale", "en-US", .Fixed},
-    {"content_fingerprint", "", .Fingerprint},
-    {"generation_identity", "", .Fingerprint},
-    {"record_count", "", .Record_Count},
-    {"table_counts", "", .Table_Counts},
-    {"catalog_projection_schema_version", "2", .Fixed},
-    {"projection_count", "", .Projection_Count},
+    {
+        key = "schema_version",
+        fixed_value = "4",
+        rule = .Fixed,
+    },
+    {
+        key = "tool_compatibility",
+        fixed_value = "euclid-content-builder-v1",
+        rule = .Fixed,
+    },
+    {
+        key = "sqlite_version",
+        fixed_value = "3.53.4",
+        rule = .Fixed,
+    },
+    {
+        key = "tokenizer_version",
+        fixed_value = "porter-unicode61-v1",
+        rule = .Fixed,
+    },
+    {
+        key = "query_contract_version",
+        fixed_value = "1",
+        rule = .Fixed,
+    },
+    {
+        key = "default_locale",
+        fixed_value = "en-US",
+        rule = .Fixed,
+    },
+    {
+        key = "content_fingerprint",
+        fixed_value = "",
+        rule = .Fingerprint,
+    },
+    {
+        key = "generation_identity",
+        fixed_value = "",
+        rule = .Fingerprint,
+    },
+    {
+        key = "record_count",
+        fixed_value = "",
+        rule = .Record_Count,
+    },
+    {
+        key = "table_counts",
+        fixed_value = "",
+        rule = .Table_Counts,
+    },
+    {
+        key = "catalog_projection_schema_version",
+        fixed_value = "2",
+        rule = .Fixed,
+    },
+    {
+        key = "projection_count",
+        fixed_value = "",
+        rule = .Projection_Count,
+    },
 }
 
 // One stable native UI message identity required in every admitted database.

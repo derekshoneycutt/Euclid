@@ -141,10 +141,10 @@ operation_storage_cold_generations :: proc(
     storage: ^Active_Operation_Storage,
     slot: Active_Operation_Execution_Slot) -> Operation_Storage_Test_Generations {
     return {
-        storage.payload_slots[slot.payload_index].generation,
-        storage.target_slots[slot.target_index].generation,
-        storage.claim_slots[slot.claim_index].generation,
-        storage.control_slots[slot.control_index].generation,
+        payload = storage.payload_slots[slot.payload_index].generation,
+        target = storage.target_slots[slot.target_index].generation,
+        claim = storage.claim_slots[slot.claim_index].generation,
+        control = storage.control_slots[slot.control_index].generation,
     }
 }
 
@@ -249,7 +249,10 @@ operation_storage_modifier_claims_and_outcome_survive_execution_reuse :: proc(
         modifier_request = request,
     }
     missing_claim.claim_count = 1
-    missing_claim.claims[0] = {ACTIVE_OPERATION_CLAIM_ENTITY, 43}
+    missing_claim.claims[0] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 43,
+    }
     _, missing_claim_status := active_operation_reserve_modifier(
         &storage, missing_claim)
     testing.expect_value(
@@ -264,8 +267,7 @@ operation_storage_modifier_claims_and_outcome_survive_execution_reuse :: proc(
     }
     submission.claim_count = 1
     submission.claims[0] = claim
-    reservation, status := active_operation_reserve_modifier(
-        &storage, submission)
+    reservation, status := active_operation_reserve_modifier(&storage, submission)
     testing.expect_value(t, status, Active_Operation_Status.Ok)
     testing.expect(t, storage.payload_slots[0].payload.modifier_request == request)
     testing.expect(t, active_operation_claims_conflict(
@@ -305,9 +307,18 @@ operation_storage_circle_modifier_requires_compass_claims :: proc(t: ^testing.T)
         modifier_request = request,
     }
     submission.claim_count = 3
-    submission.claims[0] = {ACTIVE_OPERATION_CLAIM_ENTITY, 42}
-    submission.claims[1] = {ACTIVE_OPERATION_CLAIM_ENTITY, 101}
-    submission.claims[2] = {ACTIVE_OPERATION_CLAIM_ENTITY, 102}
+    submission.claims[0] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 42,
+    }
+    submission.claims[1] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 101,
+    }
+    submission.claims[2] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 102,
+    }
     testing.expect(t, active_operation_modifier_request_valid(
         &storage, submission))
     submission.claim_count = 1
@@ -336,7 +347,10 @@ operation_storage_expect_retained_outcome :: proc(
         animation_generation = 4,
     }
     duplicate.claim_count = 1
-    duplicate.claims[0] = {1, 42}
+    duplicate.claims[0] = {
+        kind = 1,
+        identity = 42,
+    }
     _, duplicate_status := active_operation_reserve_modifier(storage, duplicate)
     testing.expect_value(t, duplicate_status, Active_Operation_Status.Conflict)
     testing.expect_value(t, active_operation_mark_outcome_sent(storage, handle),
@@ -665,13 +679,34 @@ operation_storage_copies_bounded_polygon_trace :: proc(t: ^testing.T) {
         },
         claim_count = 4,
     }
-    submission.polygon_trace.vertices[0] = {51, {0, 0, 0}}
-    submission.polygon_trace.vertices[1] = {52, {1, 0, 0}}
-    submission.polygon_trace.vertices[2] = {53, {0, 1, 0}}
-    submission.claims[0] = {ACTIVE_OPERATION_CLAIM_ENTITY, 50}
-    submission.claims[1] = {ACTIVE_OPERATION_CLAIM_ENTITY, 51}
-    submission.claims[2] = {ACTIVE_OPERATION_CLAIM_ENTITY, 52}
-    submission.claims[3] = {ACTIVE_OPERATION_CLAIM_ENTITY, 53}
+    submission.polygon_trace.vertices[0] = {
+        entity = 51,
+        position = {0, 0, 0},
+    }
+    submission.polygon_trace.vertices[1] = {
+        entity = 52,
+        position = {1, 0, 0},
+    }
+    submission.polygon_trace.vertices[2] = {
+        entity = 53,
+        position = {0, 1, 0},
+    }
+    submission.claims[0] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 50,
+    }
+    submission.claims[1] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 51,
+    }
+    submission.claims[2] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 52,
+    }
+    submission.claims[3] = {
+        kind = ACTIVE_OPERATION_CLAIM_ENTITY,
+        identity = 53,
+    }
     reservation, status := active_operation_reserve_modifier(&storage, submission)
     testing.expect_value(t, status, Active_Operation_Status.Ok)
     submission.polygon_trace.vertices[1].position = {}

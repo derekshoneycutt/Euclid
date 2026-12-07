@@ -89,7 +89,11 @@ julia_egress_router_test_context_create :: proc() -> Router_Test_Context {
     state^.julia_runtime_service = service
     runtime := viewpresentation.create_presentation_runtime()
     runtime^.state = state
-    return {state, service, runtime}
+    return {
+        state = state,
+        service = service,
+        runtime = runtime,
+    }
 }
 
 // Destroy allocations owned by one isolated router test fixture.

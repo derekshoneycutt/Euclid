@@ -71,7 +71,10 @@ world_lerped_parabola :: proc(
         draw_parameter = math.lerp(
             current.previous_draw_parameter, current.draw_parameter, alpha),
     }
-    return {vertex, value}, shapemodel.shape_parabola_is_valid(value)
+    return {
+        vertex = vertex,
+        value = value,
+    }, shapemodel.shape_parabola_is_valid(value)
 }
 
 // Interpolate the common parameters of both hyperbola branches once.
@@ -97,7 +100,10 @@ world_lerped_hyperbola :: proc(
         draw_parameter = math.lerp(
             current.previous_draw_parameter, current.draw_parameter, alpha),
     }
-    return {center, value}, shapemodel.shape_hyperbola_is_valid(value)
+    return {
+        center = center,
+        value = value,
+    }, shapemodel.shape_hyperbola_is_valid(value)
 }
 
 // Cache one parabola as an open bounded curve with an exact frontier vertex.
@@ -220,7 +226,10 @@ world_lerped_parabola_tool :: proc(
         parameter = math.lerp(current.previous_parameter, current.parameter, alpha),
         active = current.active,
     }
-    return {vertex, value}, shapemodel.shape_parabola_tool_is_valid(value)
+    return {
+        vertex = vertex,
+        value = value,
+    }, shapemodel.shape_parabola_tool_is_valid(value)
 }
 
 // Cache the parabola's directrix rail, diamond, single guide, and tracing nib.
@@ -289,7 +298,10 @@ world_lerped_hyperbola_tool :: proc(
             current.previous_rail_half_length, current.rail_half_length, alpha),
         active_branches = current.active_branches,
     }
-    return {center, value}, shapemodel.shape_hyperbola_tool_is_valid(value)
+    return {
+        center = center,
+        value = value,
+    }, shapemodel.shape_hyperbola_tool_is_valid(value)
 }
 
 // Cache the asymptote X, pivot rail, minimum-radius ticks, and paired carriages.

@@ -150,26 +150,26 @@ end
 
 """Exercise connection-local journal DDL and every named journal statement."""
 function euclid_sqlite_recording_journal_case()
-    payload = SQLiteBlob(fill(UInt8(0), 88))
+    payload = SQLiteBlob(fill(UInt8(0), 512))
     steps = SQLiteValidationStep[
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_schema.sql"; role=:setup),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_begin.sql";
-            bindings=euclid_sqlite_bindings(SQLiteInteger(1), SQLiteInteger(1))),
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1), SQLiteInteger(2))),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_definition.sql";
             bindings=euclid_sqlite_bindings(SQLiteInteger(1))),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_append.sql";
             bindings=euclid_sqlite_bindings(
-                SQLiteInteger(1), SQLiteInteger(1), SQLiteInteger(1), payload)),
+                SQLiteInteger(1), SQLiteInteger(1), SQLiteInteger(2), payload)),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_read_actions.sql";
             bindings=euclid_sqlite_bindings(SQLiteInteger(1))),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_close.sql";
-            bindings=euclid_sqlite_bindings(SQLiteInteger(1), SQLiteInteger(1))),
+            bindings=euclid_sqlite_bindings(SQLiteInteger(1), SQLiteInteger(2))),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/recording_journal_discard.sql";
             bindings=euclid_sqlite_bindings(SQLiteInteger(1))),
@@ -180,19 +180,19 @@ end
 
 """Exercise durable recording DDL and every named-recording statement."""
 function euclid_sqlite_named_recording_steps()
-    payload = SQLiteBlob(fill(UInt8(0), 88))
+    payload = SQLiteBlob(fill(UInt8(0), 512))
     return SQLiteValidationStep[
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_schema.sql"; role=:setup),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_insert.sql";
             bindings=euclid_sqlite_bindings(
-                SQLiteText("Journal validation"), SQLiteInteger(1), SQLiteInteger(1))),
+                SQLiteText("Journal validation"), SQLiteInteger(2), SQLiteInteger(1))),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_action_insert.sql";
             bindings=euclid_sqlite_bindings(
                 SQLiteText("Journal validation"), SQLiteInteger(1),
-                SQLiteInteger(1), payload)),
+                SQLiteInteger(2), payload)),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_by_name.sql";
             bindings=euclid_sqlite_bindings(SQLiteText("Journal validation"))),

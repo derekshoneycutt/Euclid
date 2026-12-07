@@ -32,50 +32,182 @@ Action_Kind_Entry :: struct {
 
 // Event names accepted by `wait_event`; spellings are part of the scenario format.
 EVENT_KINDS :: [?]Event_Kind_Entry {
-    {"runtime_ready", .Runtime_Ready},
-    {"runtime_reload_committed", .Runtime_Reload_Committed},
-    {"runtime_reload_rolled_back", .Runtime_Reload_Rolled_Back},
-    {"animation_selected", .Animation_Selected},
-    {"animation_reset_committed", .Animation_Reset_Committed},
-    {"animation_tick_committed", .Animation_Tick_Committed},
-    {"animation_cycle_boundary", .Animation_Cycle_Boundary},
-    {"animation_loaded", .Animation_Loaded},
-    {"animation_completed", .Animation_Completed_Committed},
-    {"animation_completion_failed", .Animation_Completed_Rejected},
-    {"terminal_session_ready", .Terminal_Session_Ready},
-    {"terminal_raster_published", .Terminal_Raster_Published},
-    {"terminal_live_highlight_published", .Terminal_Live_Highlight_Published},
-    {"terminal_history_highlight_published", .Terminal_History_Highlight_Published},
-    {"terminal_highlight_discarded", .Terminal_Highlight_Discarded},
-    {"terminal_highlight_failed", .Terminal_Highlight_Failed},
-    {"animation_frame_presented", .Animation_Frame_Presented},
-    {"animation_playback_completed", .Animation_Playback_Completed},
-    {"dust_emission_committed", .Dust_Emission_Committed},
-    {"scene_batch_committed", .Scene_Batch_Committed},
-    {"recording_playback_action_completed", .Recording_Playback_Action_Completed},
-    {"recording_playback_completed", .Recording_Playback_Completed},
-    {"constraint_solve_completed", .Constraint_Solve_Completed},
-    {"arc_geometry_committed", .Arc_Geometry_Committed},
-    {"trochoid_frontier_committed", .Trochoid_Frontier_Committed},
-    {"trochoid_tool_parameter_committed", .Trochoid_Tool_Parameter_Committed},
-    {"cycloid_frontier_committed", .Cycloid_Frontier_Committed},
-    {"parabola_frontier_committed", .Parabola_Frontier_Committed},
-    {"hyperbola_frontier_committed", .Hyperbola_Frontier_Committed},
-    {"shape_orientation_committed", .Shape_Orientation_Committed},
-    {"cycloid_tool_parameter_committed", .Cycloid_Tool_Parameter_Committed},
-    {"presentation_cleared", .Presentation_Cleared},
-    {"presentation_superseded", .Presentation_Superseded},
-    {"presentation_semantic_published", .Presentation_Semantic_Published},
-    {"dynview_published", .Dynview_Published},
-    {"frame_presented", .Frame_Presented},
-    {"capture_completed", .Capture_Completed},
-    {"gif_completed", .Gif_Completed},
-    {"library_search_committed", .Library_Search_Committed},
-    {"checkpoint_stored", .Checkpoint_Stored},
-    {"runtime_shutdown_complete", .Runtime_Shutdown_Complete},
-    {"settings_save_submitted", .Settings_Save_Submitted},
-    {"settings_save_committed", .Settings_Save_Committed},
-    {"settings_save_failed", .Settings_Save_Failed},
+    {
+        name = "runtime_ready",
+        kind = .Runtime_Ready,
+    },
+    {
+        name = "runtime_reload_committed",
+        kind = .Runtime_Reload_Committed,
+    },
+    {
+        name = "runtime_reload_rolled_back",
+        kind = .Runtime_Reload_Rolled_Back,
+    },
+    {
+        name = "animation_selected",
+        kind = .Animation_Selected,
+    },
+    {
+        name = "animation_reset_committed",
+        kind = .Animation_Reset_Committed,
+    },
+    {
+        name = "animation_tick_committed",
+        kind = .Animation_Tick_Committed,
+    },
+    {
+        name = "animation_cycle_boundary",
+        kind = .Animation_Cycle_Boundary,
+    },
+    {
+        name = "animation_loaded",
+        kind = .Animation_Loaded,
+    },
+    {
+        name = "animation_completed",
+        kind = .Animation_Completed_Committed,
+    },
+    {
+        name = "animation_completion_failed",
+        kind = .Animation_Completed_Rejected,
+    },
+    {
+        name = "terminal_session_ready",
+        kind = .Terminal_Session_Ready,
+    },
+    {
+        name = "terminal_raster_published",
+        kind = .Terminal_Raster_Published,
+    },
+    {
+        name = "terminal_live_highlight_published",
+        kind = .Terminal_Live_Highlight_Published,
+    },
+    {
+        name = "terminal_history_highlight_published",
+        kind = .Terminal_History_Highlight_Published,
+    },
+    {
+        name = "terminal_highlight_discarded",
+        kind = .Terminal_Highlight_Discarded,
+    },
+    {
+        name = "terminal_highlight_failed",
+        kind = .Terminal_Highlight_Failed,
+    },
+    {
+        name = "animation_frame_presented",
+        kind = .Animation_Frame_Presented,
+    },
+    {
+        name = "animation_playback_completed",
+        kind = .Animation_Playback_Completed,
+    },
+    {
+        name = "dust_emission_committed",
+        kind = .Dust_Emission_Committed,
+    },
+    {
+        name = "scene_batch_committed",
+        kind = .Scene_Batch_Committed,
+    },
+    {
+        name = "recording_playback_action_completed",
+        kind = .Recording_Playback_Action_Completed,
+    },
+    {
+        name = "recording_playback_completed",
+        kind = .Recording_Playback_Completed,
+    },
+    {
+        name = "constraint_solve_completed",
+        kind = .Constraint_Solve_Completed,
+    },
+    {
+        name = "arc_geometry_committed",
+        kind = .Arc_Geometry_Committed,
+    },
+    {
+        name = "trochoid_frontier_committed",
+        kind = .Trochoid_Frontier_Committed,
+    },
+    {
+        name = "trochoid_tool_parameter_committed",
+        kind = .Trochoid_Tool_Parameter_Committed,
+    },
+    {
+        name = "cycloid_frontier_committed",
+        kind = .Cycloid_Frontier_Committed,
+    },
+    {
+        name = "parabola_frontier_committed",
+        kind = .Parabola_Frontier_Committed,
+    },
+    {
+        name = "hyperbola_frontier_committed",
+        kind = .Hyperbola_Frontier_Committed,
+    },
+    {
+        name = "shape_orientation_committed",
+        kind = .Shape_Orientation_Committed,
+    },
+    {
+        name = "cycloid_tool_parameter_committed",
+        kind = .Cycloid_Tool_Parameter_Committed,
+    },
+    {
+        name = "presentation_cleared",
+        kind = .Presentation_Cleared,
+    },
+    {
+        name = "presentation_superseded",
+        kind = .Presentation_Superseded,
+    },
+    {
+        name = "presentation_semantic_published",
+        kind = .Presentation_Semantic_Published,
+    },
+    {
+        name = "dynview_published",
+        kind = .Dynview_Published,
+    },
+    {
+        name = "frame_presented",
+        kind = .Frame_Presented,
+    },
+    {
+        name = "capture_completed",
+        kind = .Capture_Completed,
+    },
+    {
+        name = "gif_completed",
+        kind = .Gif_Completed,
+    },
+    {
+        name = "library_search_committed",
+        kind = .Library_Search_Committed,
+    },
+    {
+        name = "checkpoint_stored",
+        kind = .Checkpoint_Stored,
+    },
+    {
+        name = "runtime_shutdown_complete",
+        kind = .Runtime_Shutdown_Complete,
+    },
+    {
+        name = "settings_save_submitted",
+        kind = .Settings_Save_Submitted,
+    },
+    {
+        name = "settings_save_committed",
+        kind = .Settings_Save_Committed,
+    },
+    {
+        name = "settings_save_failed",
+        kind = .Settings_Save_Failed,
+    },
 }
 
 // Stable semantic operation represented by one validated scenario command.
@@ -99,6 +231,7 @@ Command_Kind :: enum u8 {
     Set_View_Content,
     Set_View_Scroll,
     Set_Splitters,
+    Set_Inspection_View,
     Set_Library_Search,
     Apply_Library_Search_Suggestion,
     Clear_Library_Search,
@@ -321,25 +454,70 @@ Builder_Control_Request :: struct {
 
 // Payload-free action names accepted by the `do` scenario field.
 ACTION_KINDS :: [?]Action_Kind_Entry {
-    {"reset_animation", .Reset_Animation},
-    {"reload_runtime", .Reload_Runtime},
-    {"pause_simulation", .Pause_Simulation},
-    {"resume_simulation", .Resume_Simulation},
-    {"pause_animation", .Pause_Animation},
-    {"resume_animation", .Resume_Animation},
-    {"pause_construction", .Pause_Construction},
-    {"resume_construction", .Resume_Construction},
-    {"show_completed", .Show_Completed},
-    {"kick_dust", .Kick_Dust},
-    {"stop_gif", .Stop_Gif},
-    {"hide_exercise_header", .Hide_Exercise_Header},
-    {"expand_exercise_header", .Expand_Exercise_Header},
+    {
+        name = "reset_animation",
+        kind = .Reset_Animation,
+    },
+    {
+        name = "reload_runtime",
+        kind = .Reload_Runtime,
+    },
+    {
+        name = "pause_simulation",
+        kind = .Pause_Simulation,
+    },
+    {
+        name = "resume_simulation",
+        kind = .Resume_Simulation,
+    },
+    {
+        name = "pause_animation",
+        kind = .Pause_Animation,
+    },
+    {
+        name = "resume_animation",
+        kind = .Resume_Animation,
+    },
+    {
+        name = "pause_construction",
+        kind = .Pause_Construction,
+    },
+    {
+        name = "resume_construction",
+        kind = .Resume_Construction,
+    },
+    {
+        name = "show_completed",
+        kind = .Show_Completed,
+    },
+    {
+        name = "kick_dust",
+        kind = .Kick_Dust,
+    },
+    {
+        name = "stop_gif",
+        kind = .Stop_Gif,
+    },
+    {
+        name = "hide_exercise_header",
+        kind = .Hide_Exercise_Header,
+    },
+    {
+        name = "expand_exercise_header",
+        kind = .Expand_Exercise_Header,
+    },
 }
 
 // Canonical presentation MIME accepted by scenario-authored view content.
 View_Content_Mime :: enum u8 {
     Text_Plain,
     Text_Latex,
+}
+
+// Supported endpoints of the debug inspection-view control.
+Inspection_View_Target :: enum u8 {
+    Isometric,
+    Top,
 }
 
 // Deterministic spatial layout used by one scenario dust emission.
@@ -398,6 +576,7 @@ Command :: struct {
     kind: Command_Kind,
     text: Text,
     view_content_mime: View_Content_Mime,
+    inspection_view_target: Inspection_View_Target,
 
     // Optional produced alias and alias required by a later event wait.
     alias: Name,
@@ -435,10 +614,22 @@ Arrival_Style_Entry :: struct {
 
 // Debug-only arrival overrides; this is not a preference or persisted setting.
 ARRIVAL_STYLES :: [?]Arrival_Style_Entry {
-    {"immediate", .Immediate},
-    {"fade", .Fade},
-    {"falling_ink", .Falling_Ink},
-    {"draw_in", .Draw_In},
+    {
+        name = "immediate",
+        style = .Immediate,
+    },
+    {
+        name = "fade",
+        style = .Fade,
+    },
+    {
+        name = "falling_ink",
+        style = .Falling_Ink,
+    },
+    {
+        name = "draw_in",
+        style = .Draw_In,
+    },
 }
 
 // Temporary decoded payload for one exact view-content action object.
@@ -635,6 +826,7 @@ Raw_Command :: struct {
     screenshot: string,
     start_gif: string,
     set_arrival_style: string,
+    set_inspection_view: string,
     set_exercise_header: string,
     activate_terminal_link: string,
     set_library_search: string,
@@ -975,7 +1167,10 @@ scenario_builder_control_action_select :: proc(
         return 0, false
     }
     command^.kind = .Builder_Control
-    command^.builder_control = {control, action}
+    command^.builder_control = {
+        control = control,
+        action = action,
+    }
     return 1, true
 }
 
@@ -1283,7 +1478,11 @@ scenario_builder_circle_observation :: proc(
         return {}, false
     }
     geometry, geometry_valid := scenario_builder_circle_geometry({
-        raw.id, raw.center_x, raw.center_y, raw.center_z, raw.radius,
+        id = raw.id,
+        center_x = raw.center_x,
+        center_y = raw.center_y,
+        center_z = raw.center_z,
+        radius = raw.radius,
     })
     state, state_valid := scenario_builder_point_state(raw.state)
     brush_size := f32(raw.brush_size)
@@ -1913,7 +2112,7 @@ runner_update_command :: proc(
          .Allocation_Checkpoint, .Shutdown, .Set_Setting,
          .Favorite_Control, .Library_Placement, .Type_Library_Name,
          .Type_Collection_Note,
-         .Set_Arrival_Style, .Set_Exercise_Header,
+         .Set_Arrival_Style, .Set_Inspection_View, .Set_Exercise_Header,
          .Hide_Exercise_Header, .Expand_Exercise_Header,
          .Set_Exercise_Header_Scroll, .Activate_Terminal_Link,
          .Builder_Pointer, .Builder_Control:
@@ -1978,7 +2177,8 @@ command_kind_ends_frame :: proc(kind: Command_Kind) -> bool {
          .Key, .Set_View_Content, .Set_Library_Search,
          .Apply_Library_Search_Suggestion, .Clear_Library_Search, .Emit_Dust,
         .Contact_Dust, .Kick_Dust, .Set_View_Scroll, .Set_Splitters,
-        .Favorite_Control, .Library_Placement, .Set_Arrival_Style, .Set_Setting,
+        .Favorite_Control, .Library_Placement, .Set_Arrival_Style,
+        .Set_Inspection_View, .Set_Setting,
         .Pause_Construction, .Resume_Construction, .Show_Completed,
         .Set_Exercise_Header, .Hide_Exercise_Header,
         .Expand_Exercise_Header, .Builder_Pointer, .Builder_Control:
@@ -2082,6 +2282,8 @@ raw_command_select :: proc(raw: Raw_Command, command: ^Command) -> int {
         raw.screenshot, .Request_Screenshot, command)
     selected += raw_text_command_select(raw.start_gif, .Start_Gif, command)
     selected += raw_arrival_style_command_select(raw.set_arrival_style, command)
+    selected += raw_inspection_view_command_select(
+        raw.set_inspection_view, command)
     selected += raw_text_command_select(
         raw.set_exercise_header, .Set_Exercise_Header, command)
     selected += raw_text_command_select(
@@ -2103,6 +2305,25 @@ raw_command_select :: proc(raw: Raw_Command, command: ^Command) -> int {
         selected += 1
     }
     return selected
+}
+
+// Select one supported inspection-view endpoint and reject unknown spellings.
+raw_inspection_view_command_select :: proc(
+    source: string, command: ^Command) -> int {
+    if len(source) == 0 {
+        return 0
+    }
+    command.kind = .Set_Inspection_View
+    command.text, _ = text_copy(source)
+    switch source {
+    case "isometric":
+        command.inspection_view_target = .Isometric
+    case "top":
+        command.inspection_view_target = .Top
+    case:
+        return 2
+    }
+    return 1
 }
 
 // Select event, predicate, and asynchronous history confirmation waits.
@@ -2377,7 +2598,7 @@ command_kind_allows_empty_text :: proc(kind: Command_Kind) -> bool {
          .Assert_Terminal_Contains, .Assert_Library_Search,
          .Checkpoint, .Allocation_Checkpoint,
          .Assert_Allocation_Baseline, .Favorite_Control, .Library_Placement,
-         .Assert_Favorites, .Set_Arrival_Style:
+         .Assert_Favorites, .Set_Arrival_Style, .Set_Inspection_View:
         return false
     }
     return false
@@ -2540,10 +2761,18 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
     switch name {
     case "dynview_enabled":
         return display.dynview_enabled
+    case "inspection_view_isometric":
+        return inspection_view_at_isometric_endpoint(display)
+    case "inspection_view_top":
+        return inspection_view_at_top_endpoint(display)
+    case "inspection_view_moving":
+        return display.inspection_view_moving
     case "gif_active":
         return display.gif_capture_active
     case "gif_idle":
         return !display.gif_capture_active
+    case "gif_armed":
+        return gif_capture_armed(display)
     case "png_saved":
         return png_capture_saved(display)
     case "png_saved_twice":
@@ -2669,6 +2898,23 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
     case:
         return presentation_effects_state_matches(name, display.presentation_effects)
     }
+}
+
+// Report whether the observed inspection pose has reached the isometric endpoint.
+inspection_view_at_isometric_endpoint :: #force_inline proc(
+    display: observe.Display) -> bool {
+    return display.inspection_view_progress <= 0
+}
+
+// Report whether the observed inspection pose has reached the top endpoint.
+inspection_view_at_top_endpoint :: #force_inline proc(
+    display: observe.Display) -> bool {
+    return display.inspection_view_progress >= 1
+}
+
+// Report whether the current scenario sees a GIF armed but not yet recording.
+gif_capture_armed :: #force_inline proc(display: observe.Display) -> bool {
+    return display.gif_capture_phase == .Armed
 }
 
 // A clean active note is ready, out of edit mode, and fully durable.

@@ -190,8 +190,11 @@ terminal_draw_layout :: proc(
         line_count = content.line_count,
         prompt_visible = content.prompt_visible,
         content_height = content.content_height,
-        selection = {selection_start, selection_end,
-            padded_bounds.x + padded_bounds.width},
+        selection = {
+            start = selection_start,
+            end = selection_end,
+            right_edge_x = padded_bounds.x + padded_bounds.width,
+        },
         regular = regular,
         theme = theme,
     }
@@ -215,7 +218,11 @@ terminal_draw_content_state :: proc(
     content_height := f32(content_line_count) * line_height
     content_height = max(content_height, terminal_raster_content_height(
         term, column_width, line_height))
-    return {line_count, prompt_visible, content_height}
+    return {
+        line_count = line_count,
+        prompt_visible = prompt_visible,
+        content_height = content_height,
+    }
 }
 
 // Draw the grapheme inverted inside one filled output cursor.
@@ -278,15 +285,19 @@ terminal_draw_output_cursor :: proc(
     }
     if presentation.style == .Outline {
         _ = native.draw_encoder_rectangle_outline(layout.encoder, {
-            position.x, position.y,
-            f32(presentation.width) * column_width, layout.font_size,
+            x = position.x,
+            y = position.y,
+            width = f32(presentation.width) * column_width,
+            height = layout.font_size,
         }, 1, cursor_color)
         return
     }
     _ = native.draw_encoder_rectangle(layout.encoder, {
-        position.x, position.y,
-        f32(presentation.width) * column_width, layout.font_size},
-        cursor_color)
+        x = position.x,
+        y = position.y,
+        width = f32(presentation.width) * column_width,
+        height = layout.font_size,
+    }, cursor_color)
     terminal_draw_output_cursor_glyph(
         term, font_resolver, presentation, position, layout)
 }
@@ -360,8 +371,10 @@ terminal_draw_command_statuses :: proc(
             continue
         }
         _ = native.draw_encoder_rectangle(layout.encoder, {
-            origin.x, origin.y + f32(position.line) * layout.line_height + 3,
-            2, layout.font_size - 6,
+            x = origin.x,
+            y = origin.y + f32(position.line) * layout.line_height + 3,
+            width = 2,
+            height = layout.font_size - 6,
         }, terminal_command_status_color(block.status))
     }
 }
@@ -382,11 +395,20 @@ terminal_draw_command_search :: proc(
     position: geometry.Vector2 = {bounds.x + 4, bounds.y + bounds.height - height + 3}
     background := theme.cursor_foreground
     _ = native.draw_encoder_rectangle(encoder, {
-        bounds.x, bounds.y + bounds.height - height, bounds.width, height,
+        x = bounds.x,
+        y = bounds.y + bounds.height - height,
+        width = bounds.width,
+        height = height,
     }, background)
     text := fmt.tprintf("find: %s", query)
-    _ = terminal_draw_shaped_prompt_span({encoder, resolver, .Regular,
-        text, position, theme.default_foreground})
+    _ = terminal_draw_shaped_prompt_span({
+        encoder = encoder,
+        resolver = resolver,
+        key = .Regular,
+        text = text,
+        position = position,
+        color = theme.default_foreground,
+    })
 }
 
 //   Find the combined presented line for one stable logical-row identity.
@@ -610,7 +632,11 @@ terminal_draw_rasters :: proc(
     count := terminal_collect_raster_placements(term, placements[:])
     column_width := layout.column_width
     draw: Terminal_Raster_Draw_Context = {
-        layout, geometry.Vector2(origin), layer, column_width}
+        layout = layout,
+        origin = geometry.Vector2(origin),
+        layer = layer,
+        column_width = column_width,
+    }
     for placement in placements[:count] {
         terminal_draw_raster(term, renderer, placement, draw)
     }
@@ -738,9 +764,11 @@ terminal_draw_overlays :: proc(
 //   - The padded rectangle content is laid out and hit-tested within.
 terminal_padded_bounds :: proc(
     bounds: geometry.Rectangle) -> geometry.Rectangle {
-    return geometry.Rectangle{
-        bounds.x + TERMINAL_PADDING, bounds.y + TERMINAL_PADDING,
-        bounds.width - TERMINAL_PADDING * 2, bounds.height - TERMINAL_PADDING * 2,
+    return {
+        x = bounds.x + TERMINAL_PADDING,
+        y = bounds.y + TERMINAL_PADDING,
+        width = bounds.width - TERMINAL_PADDING * 2,
+        height = bounds.height - TERMINAL_PADDING * 2,
     }
 }
 
@@ -828,9 +856,13 @@ terminal_draw_line_selection :: proc(
     span := terminal_selection_span_for_line(
         layout.selection.start, layout.selection.end, line, len(line_text))
     if span.has_selection {
-        terminal_draw_inverted_span(Terminal_Text_Overlay_Draw{
-            layout.encoder, resolver, layout.regular,
-            line_text, line_position, layout.theme,
+        terminal_draw_inverted_span({
+            encoder = layout.encoder,
+            resolver = resolver,
+            font = layout.regular,
+            text = line_text,
+            position = line_position,
+            theme = layout.theme,
         }, span, layout.selection.right_edge_x)
     }
 }
@@ -870,9 +902,13 @@ terminal_draw_virtual_selection_rows :: proc(
 
         row_position: geometry.Vector2 = {
             origin.x, origin.y + f32(line) * layout.line_height}
-        terminal_draw_inverted_span(Terminal_Text_Overlay_Draw{
-            layout.encoder, resolver, layout.regular,
-            "", row_position, layout.theme,
+        terminal_draw_inverted_span({
+            encoder = layout.encoder,
+            resolver = resolver,
+            font = layout.regular,
+            text = "",
+            position = row_position,
+            theme = layout.theme,
         }, span, layout.selection.right_edge_x)
     }
 }
@@ -1035,8 +1071,10 @@ terminal_draw_prompt_preedit :: proc(
     preedit_width := terminal_text_column_width(
         layout.regular, preedit, layout.text_size_percent)
     _ = native.draw_encoder_rectangle(layout.encoder, {
-        preedit_position.x, preedit_position.y + layout.font_size - 1,
-        preedit_width, 1,
+        x = preedit_position.x,
+        y = preedit_position.y + layout.font_size - 1,
+        width = preedit_width,
+        height = 1,
     }, layout.theme.default_foreground)
 }
 
@@ -1086,7 +1124,11 @@ terminal_draw_prompt_preedit_selection :: proc(
     selection_width := terminal_text_column_width(
         layout.regular, selected_text, layout.text_size_percent)
     selection_bounds: geometry.Rectangle = {
-        selection_x, position.y, selection_width, layout.line_height}
+        x = selection_x,
+        y = position.y,
+        width = selection_width,
+        height = layout.line_height,
+    }
     _ = native.draw_encoder_rectangle(
         layout.encoder, selection_bounds, layout.theme.selection_background)
     _ = native.draw_encoder_push_scissor(layout.encoder, selection_bounds)
@@ -1295,10 +1337,10 @@ terminal_draw_completion_preview :: proc(
 
     if end > start {
         _ = native.draw_encoder_rectangle(draw.encoder, {
-            preview_position.x,
-            preview_position.y,
-            end_x - start_x,
-            terminal_font_size(draw.encoder^.ui_text_size_percent),
+            x = preview_position.x,
+            y = preview_position.y,
+            width = end_x - start_x,
+            height = terminal_font_size(draw.encoder^.ui_text_size_percent),
         }, draw.theme.cursor_foreground)
     }
     preview_color := draw.theme.completion_preview
@@ -1306,12 +1348,12 @@ terminal_draw_completion_preview :: proc(
         preview_color = TERMINAL_COMPLETION_PREVIEW_COLOR
     }
     _ = terminal_draw_shaped_prompt_span({
-        draw.encoder,
-        draw.resolver,
-        .Regular,
-        preview.insertion,
-        preview_position,
-        preview_color,
+        encoder = draw.encoder,
+        resolver = draw.resolver,
+        key = .Regular,
+        text = preview.insertion,
+        position = preview_position,
+        color = preview_color,
     })
     terminal_syntax_underline(draw.encoder, {
         underline = .Dotted,
@@ -1353,8 +1395,14 @@ terminal_draw_prompt_base :: proc(request: Terminal_Prompt_Draw) {
     bold := terminal_font_resolve(request.resolver, .Bold)
     regular := terminal_font_resolve(request.resolver, .Regular)
     if terminal_text_has_visible_bytes(request.prompt_prefix) {
-        _ = terminal_draw_shaped_prompt_span({request.encoder, request.resolver,
-            .Bold, request.prompt_prefix, request.position, request.prompt_color})
+        _ = terminal_draw_shaped_prompt_span({
+            encoder = request.encoder,
+            resolver = request.resolver,
+            key = .Bold,
+            text = request.prompt_prefix,
+            position = request.position,
+            color = request.prompt_color,
+        })
     }
 
     text_percent := request.encoder^.ui_text_size_percent
@@ -1426,8 +1474,14 @@ terminal_draw_prompt_segment :: proc(
             request.encoder^.ui_text_size_percent),
         request.position.y,
     }
-    shaped := terminal_draw_shaped_prompt_span({request.encoder,
-        request.resolver, .Regular, segment, segment_position, request.color})
+    shaped := terminal_draw_shaped_prompt_span({
+        encoder = request.encoder,
+        resolver = request.resolver,
+        key = .Regular,
+        text = segment,
+        position = segment_position,
+        color = request.color,
+    })
     if !shaped && terminal_text_is_ascii(segment) {
         _ = viewtext.ui_text_unshaped_paged({
             encoder = request.encoder,
@@ -1436,8 +1490,10 @@ terminal_draw_prompt_segment :: proc(
             text = segment,
             position = segment_position,
             color = request.color,
-            font = {request.regular,
-                terminal_font_size(request.encoder^.ui_text_size_percent)},
+            font = {
+                font = request.regular,
+                font_size = terminal_font_size(request.encoder^.ui_text_size_percent),
+            },
         })
     }
 }
@@ -1662,10 +1718,12 @@ terminal_draw_output_backgrounds :: proc(
             position.y,
         }
         _ = native.draw_encoder_rectangle(encoder, {
-            cell_position.x, cell_position.y, width,
-            terminal_font_size(encoder^.ui_text_size_percent) +
-            terminal_line_spacing(encoder^.ui_text_size_percent)},
-            terminal_packed_color(background))
+            x = cell_position.x,
+            y = cell_position.y,
+            width = width,
+            height = terminal_font_size(encoder^.ui_text_size_percent) +
+                terminal_line_spacing(encoder^.ui_text_size_percent),
+        }, terminal_packed_color(background))
     }
 }
 
@@ -1886,10 +1944,10 @@ terminal_shaped_glyph_uv :: proc(
     texture_width := f32(resolved.texture.width)
     texture_height := f32(resolved.texture.height)
     return {
-        resolved.source.x/texture_width,
-        resolved.source.y/texture_height,
-        resolved.source.width/texture_width,
-        resolved.source.height/texture_height,
+        x = resolved.source.x/texture_width,
+        y = resolved.source.y/texture_height,
+        width = resolved.source.width/texture_width,
+        height = resolved.source.height/texture_height,
     }
 }
 
@@ -2197,7 +2255,10 @@ terminal_draw_cell :: proc(
         text = text,
         position = position,
         color = color,
-        font = {font, terminal_font_size(draw.encoder^.ui_text_size_percent)},
+        font = {
+            font = font,
+            font_size = terminal_font_size(draw.encoder^.ui_text_size_percent),
+        },
     })
 }
 
@@ -2359,11 +2420,20 @@ terminal_draw_inverted_span :: proc(
     }
 
     _ = native.draw_encoder_rectangle(draw.encoder, {
-        span_position.x, span_position.y, rect_width, rect_height},
-        draw.theme.selection_background)
+        x = span_position.x,
+        y = span_position.y,
+        width = rect_width,
+        height = rect_height,
+    }, draw.theme.selection_background)
     if text_start < text_end {
-        _ = terminal_draw_shaped_prompt_span({draw.encoder, draw.resolver,
-            .Regular, span_text, span_position, draw.theme.selection_foreground})
+        _ = terminal_draw_shaped_prompt_span({
+            encoder = draw.encoder,
+            resolver = draw.resolver,
+            key = .Regular,
+            text = span_text,
+            position = span_position,
+            color = draw.theme.selection_foreground,
+        })
     }
 }
 
@@ -2403,22 +2473,38 @@ terminal_draw_cursor :: proc(
 
     if !terminal_focused {
         _ = native.draw_encoder_rectangle_outline(draw.encoder, {
-            cursor_screen_position.x, cursor_screen_position.y,
-            glyph_width, terminal_font_size(draw.encoder^.ui_text_size_percent),
+            x = cursor_screen_position.x,
+            y = cursor_screen_position.y,
+            width = glyph_width,
+            height = terminal_font_size(draw.encoder^.ui_text_size_percent),
         }, 1, rect_color)
         if !on_selection {
-            _ = terminal_draw_shaped_prompt_span({draw.encoder, draw.resolver,
-                .Regular, glyph_text, cursor_screen_position,
-                draw.theme.default_foreground})
+            _ = terminal_draw_shaped_prompt_span({
+                encoder = draw.encoder,
+                resolver = draw.resolver,
+                key = .Regular,
+                text = glyph_text,
+                position = cursor_screen_position,
+                color = draw.theme.default_foreground,
+            })
         }
         return
     }
 
     _ = native.draw_encoder_rectangle(draw.encoder, {
-        cursor_screen_position.x, cursor_screen_position.y,
-        glyph_width, terminal_font_size(draw.encoder^.ui_text_size_percent)}, rect_color)
-    _ = terminal_draw_shaped_prompt_span({draw.encoder, draw.resolver, .Regular,
-        glyph_text, cursor_screen_position, glyph_color})
+        x = cursor_screen_position.x,
+        y = cursor_screen_position.y,
+        width = glyph_width,
+        height = terminal_font_size(draw.encoder^.ui_text_size_percent),
+    }, rect_color)
+    _ = terminal_draw_shaped_prompt_span({
+        encoder = draw.encoder,
+        resolver = draw.resolver,
+        key = .Regular,
+        text = glyph_text,
+        position = cursor_screen_position,
+        color = glyph_color,
+    })
 }
 
 //   Return the byte offset just past the UTF-8 codepoint at offset, if any.

@@ -1223,12 +1223,66 @@ view_test_math_alphabet_coverage :: proc(t: ^testing.T) {
     defer harfbuzz_shaper_destroy(&shaping)
 
     ranges := [?]Font_Codepoint_Range{
-        {0x1d400, 0x1d454}, {0x1d456, 0x1d467},
-        {0x1d49c, 0x1d49c}, {0x1d49e, 0x1d49f}, {0x1d4a2, 0x1d4a2},
-        {0x1d4a5, 0x1d4a6}, {0x1d4a9, 0x1d4ac}, {0x1d4ae, 0x1d4b5},
-        {0x1d538, 0x1d539}, {0x1d53b, 0x1d53e}, {0x1d540, 0x1d544},
-        {0x1d546, 0x1d546}, {0x1d54a, 0x1d550}, {0x1d552, 0x1d56b},
-        {0x1d7ce, 0x1d7e1},
+        {
+            first = 0x1d400,
+            last = 0x1d454,
+        },
+        {
+            first = 0x1d456,
+            last = 0x1d467,
+        },
+        {
+            first = 0x1d49c,
+            last = 0x1d49c,
+        },
+        {
+            first = 0x1d49e,
+            last = 0x1d49f,
+        },
+        {
+            first = 0x1d4a2,
+            last = 0x1d4a2,
+        },
+        {
+            first = 0x1d4a5,
+            last = 0x1d4a6,
+        },
+        {
+            first = 0x1d4a9,
+            last = 0x1d4ac,
+        },
+        {
+            first = 0x1d4ae,
+            last = 0x1d4b5,
+        },
+        {
+            first = 0x1d538,
+            last = 0x1d539,
+        },
+        {
+            first = 0x1d53b,
+            last = 0x1d53e,
+        },
+        {
+            first = 0x1d540,
+            last = 0x1d544,
+        },
+        {
+            first = 0x1d546,
+            last = 0x1d546,
+        },
+        {
+            first = 0x1d54a,
+            last = 0x1d550,
+        },
+        {
+            first = 0x1d552,
+            last = 0x1d56b,
+        },
+        {
+            first = 0x1d7ce,
+            last = 0x1d7e1,
+        },
     }
     exceptions := [?]rune{
         0x2102, 0x210b, 0x210d, 0x210e, 0x2110, 0x2112, 0x2115,
@@ -1607,13 +1661,34 @@ view_test_font_flags_map_to_cache_keys :: proc(t: ^testing.T) {
         flags: fontmodel.Font_Variant_Flags,
         key: Font_Key,
     }{
-        {.Regular, .Regular},
-        {.Light, .Light},
-        {.Medium, .Medium},
-        {.Semibold, .Semi_Bold},
-        {.Bold, .Bold},
-        {.Extrabold, .Extra_Bold},
-        {.Black, .Black},
+        {
+            flags = .Regular,
+            key = .Regular,
+        },
+        {
+            flags = .Light,
+            key = .Light,
+        },
+        {
+            flags = .Medium,
+            key = .Medium,
+        },
+        {
+            flags = .Semibold,
+            key = .Semi_Bold,
+        },
+        {
+            flags = .Bold,
+            key = .Bold,
+        },
+        {
+            flags = .Extrabold,
+            key = .Extra_Bold,
+        },
+        {
+            flags = .Black,
+            key = .Black,
+        },
     }
     for test_case in cases {
         testing.expect_value(t, font_key_from_flags(test_case.flags), test_case.key)
@@ -2271,7 +2346,11 @@ font_test_configure_codepoint_fallback :: proc(
         advance_x = 8,
         state = .Resident,
     }
-    return {glyph_id, fallback_index, true}
+    return {
+        glyph_id = glyph_id,
+        raster_slot_index = fallback_index,
+        configured = true,
+    }
 }
 
 // Verify general-text fallback rasters stay pinned through frame submission.

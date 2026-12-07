@@ -161,8 +161,11 @@ presentation_note_edit_layout :: proc(
     original_height := presentation_note_original_split_height(
         available, ratio, text_percent)
     splitter: geometry.Rectangle = {
-        panel.x, panel.y + original_height, panel.width,
-        min(splitter_height, max(0, panel.height-original_height))}
+        x = panel.x,
+        y = panel.y + original_height,
+        width = panel.width,
+        height = min(splitter_height, max(0, panel.height-original_height)),
+    }
     editor_y := splitter.y + splitter.height
     editor_height := max(0, panel.y+panel.height-editor_y)
     footer_rows := f32(2) if panel.width <
@@ -173,26 +176,42 @@ presentation_note_edit_layout :: proc(
     done_width := min(theme.ui_scaled_metric(156, text_percent),
         max(0, panel.width-padding*2))
     editor: geometry.Rectangle = {
-        panel.x+padding,
-        editor_y+padding,
-        max(0, panel.width-padding*2),
-        max(0, editor_height-padding-footer_height),
+        x = panel.x+padding,
+        y = editor_y+padding,
+        width = max(0, panel.width-padding*2),
+        height = max(0, editor_height-padding-footer_height),
     }
     done: geometry.Rectangle = {
-        panel.x+max(padding, panel.width-padding-done_width),
-        editor_y+editor_height-done_height,
-        done_width, done_height,
+        x = panel.x+max(padding, panel.width-padding-done_width),
+        y = editor_y+editor_height-done_height,
+        width = done_width,
+        height = done_height,
     }
     return {
         active = true,
         editing = true,
-        original_panel = {panel.x, panel.y, panel.width, original_height},
+        original_panel = {
+            x = panel.x,
+            y = panel.y,
+            width = panel.width,
+            height = original_height,
+        },
         splitter = splitter,
         editor_panel = editor,
-        editor_clip = {panel.x, editor_y, panel.width, editor_height},
+        editor_clip = {
+            x = panel.x,
+            y = editor_y,
+            width = panel.width,
+            height = editor_height,
+        },
         original_content_height = original_height,
         done_rect = done,
-        order_rect = {panel.x+padding, footer_y, done_height, done_height},
+        order_rect = {
+            x = panel.x+padding,
+            y = footer_y,
+            width = done_height,
+            height = done_height,
+        },
     }
 }
 
@@ -398,7 +417,12 @@ presentation_link_indicator :: proc(
         x = min(rect.x+rect.width-width, right-width)
         y = rect.y+rect.height-height
     }
-    return presentation_intersection({x, y, width, height}, clip)
+    return presentation_intersection({
+        x = x,
+        y = y,
+        width = width,
+        height = height,
+    }, clip)
 }
 
 // Draw a non-document adornment; copy and semantic text remain unchanged.
@@ -471,7 +495,12 @@ presentation_rect_union :: #force_inline proc(
     y := min(left.y, right.y)
     x2 := max(left.x+left.width, right.x+right.width)
     y2 := max(left.y+left.height, right.y+right.height)
-    return {x, y, x2-x, y2-y}
+    return {
+        x = x,
+        y = y,
+        width = x2-x,
+        height = y2-y,
+    }
 }
 
 // Keep both split regions usable when the viewport can fit their minimum heights.
@@ -561,8 +590,12 @@ presentation_prepare_visual_selection :: proc(
     layout := preparation^.note_layout
     panel := preparation^.text_panel
     preparation^.selection_view = {
-        panel = {layout.original_panel.x, panel.y,
-            layout.original_panel.width, preparation^.scroll.view_rect.height},
+        panel = {
+            x = layout.original_panel.x,
+            y = panel.y,
+            width = layout.original_panel.width,
+            height = preparation^.scroll.view_rect.height,
+        },
         scroll_y = preparation^.scroll.scroll_y_out-
             (layout.original_panel.y-panel.y),
         text_padding = text_padding,
@@ -601,12 +634,12 @@ register_presentation_semantics :: proc(
         clip_bounds = geometry.Rectangle(
             uiaccordion.ui_presentation_clip(&state^.ui_runtime.layout, panel)),
         numeric_range = {
-            f64(scroll.minimum),
-            f64(scroll.maximum),
-            f64(scroll.scroll_y_out),
-            f64(scroll.step),
-            scroll.orientation,
-            true,
+            minimum = f64(scroll.minimum),
+            maximum = f64(scroll.maximum),
+            current = f64(scroll.scroll_y_out),
+            step = f64(scroll.step),
+            orientation = scroll.orientation,
+            present = true,
         },
         label = viewmessages.shell_message(state, .Presentation_Accessible_Label),
     })
@@ -701,7 +734,9 @@ draw_encoded_presentation_text :: proc(
     _ = native.draw_encoder_push_scissor(
         encoder, geometry.Rectangle(presentation.text_panel))
     fallback: ui_dynview.Fallback_Text_Content = {
-        presentation.view_text, theme.draw_color(encoder, .Text)}
+        text = presentation.view_text,
+        color = theme.draw_color(encoder, .Text),
+    }
     text_percent := state^.ui_runtime.preferences.values.interface.text_size_percent
     params: ui_dynview.Presentation_Draw_Params = {
         encoder = encoder,
@@ -720,7 +755,11 @@ draw_encoded_presentation_text :: proc(
     ui_dynview.draw_presentation_styled_or_fallback(
         state, &state^.ui_runtime, fallback, params)
     selected: ui_dynview.Presentation_Selection_Draw = {
-        state, &state^.ui_runtime, fallback, params}
+        state = state,
+        ui_runtime = &state^.ui_runtime,
+        fallback = fallback,
+        params = params,
+    }
     ui_dynview.draw_presentation_selection(&selected, {
         encoder = encoder,
         runtime = &state^.dynview,
@@ -847,8 +886,10 @@ prepare_presentation_scroll :: proc(
         control_size_percent =
             ui_runtime^.preferences.values.interface.control_size_percent,
         press_owner = &ui_runtime^.input.press_owner,
-        state_in = {ui_runtime^.presentation.scroll_dragging,
-            ui_runtime^.presentation.scroll_drag_off},
+        state_in = {
+            is_dragging_thumb = ui_runtime^.presentation.scroll_dragging,
+            drag_offset_y = ui_runtime^.presentation.scroll_drag_off,
+        },
         semantic_focus = ui_runtime^.semantic_focus,
         semantic_id = presentation_semantic_id(state),
     })
@@ -1116,7 +1157,10 @@ presentation_note_input_params :: proc(
         font_size = theme.ui_font_size(text_percent),
         font = font.cache_borrow(&state^.font_cache, .Regular),
         resolver = font.cache_terminal_resolver(&state^.font_cache),
-        edit_target = {buffer, &note^.text_length},
+        edit_target = {
+            bytes = buffer,
+            length = &note^.text_length,
+        },
         multiline = true,
     }
 }
@@ -1128,7 +1172,12 @@ presentation_intersection :: proc(
     y := max(content.y, viewport.y)
     right := min(content.x+content.width, viewport.x+viewport.width)
     bottom := min(content.y+content.height, viewport.y+viewport.height)
-    return {x, y, max(0, right-x), max(0, bottom-y)}
+    return {
+        x = x,
+        y = y,
+        width = max(0, right-x),
+        height = max(0, bottom-y),
+    }
 }
 
 //   Resolve copy and selection interaction against prepared presentation layout.
@@ -1269,7 +1318,11 @@ presentation_indicator_hit_target :: proc(
         rect.y -= 3
         rect.height += 6
         if geometry.rectangle_contains(rect, point) {
-            return {target.link_target_offset, target.link_target_count, true}
+            return {
+                offset = target.link_target_offset,
+                count = target.link_target_count,
+                hit = true,
+            }
         }
     }
     return {}
@@ -1352,10 +1405,10 @@ presentation_interaction_views :: proc(
     return {
         selection = {
             panel = {
-                note_layout.original_panel.x,
-                text_panel.y,
-                note_layout.original_panel.width,
-                scroll.view_rect.height,
+                x = note_layout.original_panel.x,
+                y = text_panel.y,
+                width = note_layout.original_panel.width,
+                height = scroll.view_rect.height,
             },
             scroll_y = scroll.scroll_y_out-
                 (note_layout.original_panel.y-text_panel.y),

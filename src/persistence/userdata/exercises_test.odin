@@ -36,7 +36,7 @@ userdata_user_exercise_crud_preserves_identity_and_retires_references :: proc(
         &store, userdata_test_exercise_draft(
             "triangle-basic", "Triangle", "Construct a triangle."))
     testing.expect_value(t, create_error.kind, Store_Error_Kind.None)
-    testing.expect(t, created.id != (uuid.Identifier{}))
+    testing.expect(t, created.id != {})
     testing.expect_value(t, created.animation_id, userdata_test_id(91))
 
     duplicate, duplicate_error := store_user_exercise_create(

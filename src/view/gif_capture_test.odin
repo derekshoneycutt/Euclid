@@ -1,8 +1,6 @@
 #+test
 package view
 
-import viewmodel "ui/model"
-
 import capturemodel "capture/model"
 import viewcapture "capture"
 import strings "core:strings"
@@ -13,6 +11,26 @@ import evidence_session "../evidence/session"
 import evidence_trace "../evidence/trace"
 import app_files "../files"
 import contentdata "../core/content"
+
+// Pending PNG and all active GIF phases hold the inspection pose stable.
+@(test)
+inspection_view_capture_lock_tracks_pending_and_active_capture :: proc(t: ^testing.T) {
+    png: capturemodel.Png_Capture_Status
+    gif: capturemodel.Gif_Capture_Status
+    testing.expect(t, !capturemodel.inspection_view_change_locked(&png, &gif))
+    png.phase = .Pending
+    testing.expect(t, capturemodel.inspection_view_change_locked(&png, &gif))
+    png.phase = .Idle
+    gif.save_gif_requested = true
+    testing.expect(t, capturemodel.inspection_view_change_locked(&png, &gif))
+    gif.save_gif_requested = false
+    for phase in ([]capturemodel.Gif_Capture_Phase{.Armed, .Recording, .Finalizing}) {
+        gif.gif_capture_phase = phase
+        testing.expect(t, capturemodel.inspection_view_change_locked(&png, &gif))
+    }
+    gif.gif_capture_phase = .Saved
+    testing.expect(t, !capturemodel.inspection_view_change_locked(&png, &gif))
+}
 
 // Verify routing receives copied facts rather than borrowing capture policy storage.
 @(test)
@@ -235,6 +253,26 @@ gif_capture_abort_session_is_safe_when_inactive :: proc(t: ^testing.T) {
     testing.expect_value(t, session.output_height, 0)
 }
 
+// Keep a pending GIF arm intact until the completed figure is isometric.
+@(test)
+gif_capture_arm_waits_for_inspection_return :: proc(t: ^testing.T) {
+    state := new(app_core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.iso_scale.view_progress = 1
+    state^.iso_scale.view_target_progress = 1
+    state^.gif_capture_status.save_gif_requested = true
+
+    viewcapture.gif_capture_update_fixed_step(state, {})
+    testing.expect(t, state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Idle)
+
+    state^.iso_scale.view_progress = 0
+    state^.iso_scale.view_target_progress = 0
+    viewcapture.gif_capture_update_fixed_step(state, {})
+    testing.expect(t, !state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Armed)
+}
+
 //   Verify GIF lifecycle transitions retain required typed display evidence.
 @(test)
 gif_capture_transitions_record_required_evidence :: proc(t: ^testing.T) {
@@ -275,7 +313,10 @@ gif_capture_resize_cancels_protected_phases :: proc(t: ^testing.T) {
     for phase in phases {
         state := new(app_core.Euclid_General_State, context.allocator)
         state.content_service = &service
-        state^.ui_runtime.layout.window = {1280, 720}
+        state^.ui_runtime.layout.window = {
+            width = 1280,
+            height = 720,
+        }
         state^.gif_capture_status.gif_capture_phase = phase
         state^.gif_capture.source_width = 900
         state^.gif_capture.source_height = 500
@@ -286,9 +327,14 @@ gif_capture_resize_cancels_protected_phases :: proc(t: ^testing.T) {
         }))
         evidence_trace.ring_init(&state^.evidence_ring, .Display)
 
-        testing.expect(t, apply_window_metrics(state, {640, 900}))
-        testing.expect_value(t, state^.ui_runtime.layout.window,
-            viewmodel.Ui_Window_Metrics{640, 900})
+        testing.expect(t, apply_window_metrics(state, {
+            width = 640,
+            height = 900,
+        }))
+        testing.expect_value(t, state^.ui_runtime.layout.window, {
+            width = 640,
+            height = 900,
+        })
         testing.expect_value(t, state^.gif_capture_status.gif_capture_phase,
             capturemodel.Gif_Capture_Phase.Error)
         testing.expect_value(t, state^.gif_capture.source_width, 0)
@@ -310,14 +356,23 @@ gif_capture_resize_cancels_protected_phases :: proc(t: ^testing.T) {
 gif_capture_resize_ignores_stable_or_unprotected_state :: proc(t: ^testing.T) {
     state := new(app_core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
-    state^.ui_runtime.layout.window = {1280, 720}
+    state^.ui_runtime.layout.window = {
+        width = 1280,
+        height = 720,
+    }
     state^.gif_capture_status.gif_capture_phase = .Recording
-    testing.expect(t, !apply_window_metrics(state, {1280, 720}))
+    testing.expect(t, !apply_window_metrics(state, {
+        width = 1280,
+        height = 720,
+    }))
     testing.expect_value(t, state^.gif_capture_status.gif_capture_phase,
         capturemodel.Gif_Capture_Phase.Recording)
 
     state^.gif_capture_status.gif_capture_phase = .Saved
-    testing.expect(t, apply_window_metrics(state, {640, 900}))
+    testing.expect(t, apply_window_metrics(state, {
+        width = 640,
+        height = 900,
+    }))
     testing.expect_value(t, state^.gif_capture_status.gif_capture_phase,
         capturemodel.Gif_Capture_Phase.Saved)
 }

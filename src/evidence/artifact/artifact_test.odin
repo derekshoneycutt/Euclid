@@ -59,7 +59,9 @@ artifact_reclamation_preserves_json_contract :: proc(t: ^testing.T) {
     text := artifact_state_json({
         presentation_effects = effects,
     }, {}, {})
-    decoded: struct {presentation_effects: observe.Presentation_Effects}
+    decoded: struct {
+        presentation_effects: observe.Presentation_Effects,
+    }
     testing.expect(t,
         json.unmarshal_string(text, &decoded, allocator = context.allocator) == nil)
     testing.expect_value(t, decoded.presentation_effects, effects)
@@ -243,7 +245,13 @@ artifact_test_expect_viewport_state :: proc(t: ^testing.T, directory: string) {
 artifact_test_failure_bundle_data :: proc(
     events: []trace.Event, arenas: allocation.Arena_Baselines) -> Bundle {
     return {
-        manifest = {.Failed, .Wait_Timeout, 14, true, 2},
+        manifest = {
+            result = .Failed,
+            reason = .Wait_Timeout,
+            failed_step = 14,
+            trace_complete = true,
+            last_trace_sequence = 2,
+        },
         events = events,
         state = {
             fixed_step = 9,

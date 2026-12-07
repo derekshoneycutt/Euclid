@@ -116,9 +116,9 @@ plane_render_orientation_interpolation_and_endpoint_basis :: proc(t: ^testing.T)
     testing.expect(t, found)
     pose.orientation = linalg.quaternion_angle_axis(f32(3.14), Vector3{1, 0, 0})
     q := world_lerped_orientation(world, arc.shape, 0.5)
-    testing.expect(t, linalg.length(
-        linalg.mul(q, Vector3{0, 0, 1}) -
-        Vector3{0, -math.sin(f32(1.57)), math.cos(f32(1.57))}) < 0.00001)
+    testing.expect(t,
+        linalg.length(linalg.mul(q, Vector3{0, 0, 1}) -
+            {0, -math.sin(f32(1.57)), math.cos(f32(1.57))}) < 0.00001)
     shape_world_update_previous_values(world)
     pose.orientation = -pose.previous_orientation
     testing.expect(t, math.abs(linalg.dot(

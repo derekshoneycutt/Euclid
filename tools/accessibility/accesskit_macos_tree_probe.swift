@@ -4,20 +4,37 @@ import ApplicationServices
 import AppKit
 import Foundation
 
+/// The repository root from which the probe resolves binaries and artifacts.
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+/// The macOS application bundle used for the accessibility probe.
 let bundle = root.appendingPathComponent(".build/debug/Euclid.app")
+/// The executable contained in the debug application bundle.
 let binary = bundle.appendingPathComponent("Contents/MacOS/euclid")
+/// The directory that receives probe logs and reports.
 let artifactDirectory = root.appendingPathComponent(".build/accessibility-macos")
+/// The aggregate JSON report path.
 let reportURL = artifactDirectory.appendingPathComponent("ax.json")
+/// The accessibility name of the animation-library search field.
 let searchLabel = "Search animations"
+/// The standard query used to filter the animation library.
 let searchQuery = "Elements"
+/// The query used to retire the previously selected tree item.
 let retirementQuery = "algebra"
+/// The accessibility name of the animation-library outline.
 let treeLabel = "Animation library"
 
+/// Describes a failed accessibility probe precondition or observation.
 struct ProbeError: Error, CustomStringConvertible {
+    /// The human-readable reason for the probe failure.
     let description: String
 }
 
+/// Copies an accessibility attribute from an AX element.
+///
+/// - Parameters:
+///   - element: The accessibility element to inspect.
+///   - name: The accessibility attribute name.
+/// - Returns: The copied attribute value, or `nil` when the copy fails.
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
@@ -26,33 +43,71 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
+/// Copies a string accessibility attribute from an AX element.
+///
+/// - Parameters:
+///   - element: The accessibility element to inspect.
+///   - name: The accessibility attribute name.
+/// - Returns: The string value, or `nil` when the attribute has another type.
 func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
     return attribute(element, name) as? String
 }
 
+/// Copies a numeric accessibility attribute from an AX element.
+///
+/// - Parameters:
+///   - element: The accessibility element to inspect.
+///   - name: The accessibility attribute name.
+/// - Returns: The numeric value, or `nil` when the attribute is not numeric.
 func numberAttribute(_ element: AXUIElement, _ name: String) -> NSNumber? {
     return attribute(element, name) as? NSNumber
 }
 
+/// Reads an accessibility attribute as a finite-convertible double value.
+///
+/// - Parameters:
+///   - element: The accessibility element to inspect.
+///   - name: The accessibility attribute name.
+/// - Returns: A numeric value converted from a number or string attribute.
 func doubleAttribute(_ element: AXUIElement, _ name: String) -> Double? {
     if let number = numberAttribute(element, name) { return number.doubleValue }
     if let text = stringAttribute(element, name) { return Double(text) }
     return nil
 }
 
+/// Copies an accessibility attribute containing AX elements.
+///
+/// - Parameters:
+///   - element: The accessibility element to inspect.
+///   - name: The accessibility attribute name.
+/// - Returns: The represented elements, or an empty array when unavailable.
 func elementsAttribute(_ element: AXUIElement, _ name: String) -> [AXUIElement] {
     return attribute(element, name) as? [AXUIElement] ?? []
 }
 
+/// Returns an AX element's immediate accessibility children.
+///
+/// - Parameter element: The parent accessibility element.
+/// - Returns: The immediate child elements.
 func children(_ element: AXUIElement) -> [AXUIElement] {
     return elementsAttribute(element, kAXChildrenAttribute)
 }
 
+/// Resolves the visible rows of an outline, falling back to its children.
+///
+/// - Parameter element: The outline accessibility element.
+/// - Returns: The advertised rows or immediate children.
 func outlineRows(_ element: AXUIElement) -> [AXUIElement] {
     let rows = elementsAttribute(element, "AXRows")
     return rows.isEmpty ? children(element) : rows
 }
 
+/// Collects a bounded breadth of an accessibility subtree.
+///
+/// - Parameters:
+///   - root: The accessibility element at which traversal starts.
+///   - depth: The maximum remaining traversal depth.
+/// - Returns: At most 1,024 elements, including the root.
 func descendants(_ root: AXUIElement, depth: Int = 8) -> [AXUIElement] {
     var result: [AXUIElement] = [root]
     guard depth > 0 else { return result }
@@ -63,6 +118,12 @@ func descendants(_ root: AXUIElement, depth: Int = 8) -> [AXUIElement] {
     return Array(result.prefix(1024))
 }
 
+/// Finds the first descendant with a matching title or description.
+///
+/// - Parameters:
+///   - root: The accessibility root to search.
+///   - name: The exact accessible name.
+/// - Returns: The first matching element, or `nil` when none exists.
 func named(_ root: AXUIElement, _ name: String) -> AXUIElement? {
     return descendants(root).first {
         stringAttribute($0, kAXTitleAttribute) == name ||
@@ -70,6 +131,13 @@ func named(_ root: AXUIElement, _ name: String) -> AXUIElement? {
     }
 }
 
+/// Finds the first descendant with a matching name and AX role.
+///
+/// - Parameters:
+///   - root: The accessibility root to search.
+///   - name: The exact accessible name.
+///   - role: The required AX role.
+/// - Returns: The first matching element, or `nil` when none exists.
 func namedRole(_ root: AXUIElement, _ name: String, _ role: String) -> AXUIElement? {
     return descendants(root).first {
         (stringAttribute($0, kAXTitleAttribute) == name ||
@@ -78,6 +146,15 @@ func namedRole(_ root: AXUIElement, _ name: String, _ role: String) -> AXUIEleme
     }
 }
 
+/// Waits for a named accessibility element to appear.
+///
+/// - Parameters:
+///   - root: The accessibility root to search repeatedly.
+///   - name: The exact accessible name.
+///   - process: The process whose lifetime bounds the wait.
+///   - seconds: The maximum number of seconds to wait.
+/// - Returns: The discovered accessibility element.
+/// - Throws: `ProbeError` if the process exits or the timeout expires.
 func waitForNamed(
     _ root: AXUIElement, _ name: String, process: Process,
     seconds: TimeInterval = 20
@@ -98,6 +175,16 @@ func waitForNamed(
     throw ProbeError(description: "AX node \(name.debugDescription) was not discovered; tree=\(visible)")
 }
 
+/// Waits for a named accessibility element with a required AX role.
+///
+/// - Parameters:
+///   - root: The accessibility root to search repeatedly.
+///   - name: The exact accessible name.
+///   - role: The required AX role.
+///   - process: The process whose lifetime bounds the wait.
+///   - seconds: The maximum number of seconds to wait.
+/// - Returns: The discovered accessibility element.
+/// - Throws: `ProbeError` if the process exits or the timeout expires.
 func waitForNamedRole(
     _ root: AXUIElement, _ name: String, _ role: String, process: Process,
     seconds: TimeInterval = 20
@@ -113,6 +200,10 @@ func waitForNamedRole(
     throw ProbeError(description: "AX \(role) \(name.debugDescription) was not discovered")
 }
 
+/// Captures an accessibility element's screen-space position and size.
+///
+/// - Parameter element: The accessibility element to inspect.
+/// - Returns: A frame dictionary, or `nil` when AX values are unavailable.
 func frame(_ element: AXUIElement) -> [String: Double]? {
     guard let positionValue = attribute(element, kAXPositionAttribute),
         let sizeValue = attribute(element, kAXSizeAttribute),
@@ -126,6 +217,10 @@ func frame(_ element: AXUIElement) -> [String: Double]? {
         "width": size.width, "height": size.height]
 }
 
+/// Captures a text element's value and selection facts.
+///
+/// - Parameter element: The text accessibility element.
+/// - Returns: A dictionary containing value, selected text, and selected range.
 func textRecord(_ element: AXUIElement) -> [String: Any] {
     var selection = CFRange(location: 0, length: 0)
     var selectedRange: [String: Int]?
@@ -141,6 +236,13 @@ func textRecord(_ element: AXUIElement) -> [String: Any] {
     ]
 }
 
+/// Sets an accessibility attribute and validates the operation.
+///
+/// - Parameters:
+///   - element: The accessibility element to update.
+///   - name: The accessibility attribute name.
+///   - value: The value to assign.
+/// - Throws: `ProbeError` when AX rejects the assignment.
 func setAttribute(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) throws {
     let result = AXUIElementSetAttributeValue(element, name as CFString, value)
     guard result == .success else {
@@ -149,6 +251,15 @@ func setAttribute(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) th
     }
 }
 
+/// Waits for the animation search field to expose an expected value.
+///
+/// - Parameters:
+///   - root: The accessibility root to search repeatedly.
+///   - expected: The expected search value.
+///   - process: The process whose lifetime bounds the wait.
+///   - seconds: The maximum number of seconds to wait.
+/// - Returns: The discovered search element and its text facts.
+/// - Throws: `ProbeError` if the process exits or the timeout expires.
 func waitForText(
     _ root: AXUIElement, _ expected: String, process: Process,
     seconds: TimeInterval = 5
@@ -169,6 +280,15 @@ func waitForText(
         "AX text did not reach \(expected.debugDescription); last=\(last)")
 }
 
+/// Sets a text selection and waits for the AX element to publish it.
+///
+/// - Parameters:
+///   - root: The accessibility root containing the search field.
+///   - location: The zero-based selection starting offset.
+///   - length: The selection length.
+///   - process: The process whose lifetime bounds the wait.
+/// - Returns: The text facts observed with the requested selection.
+/// - Throws: `ProbeError` if the range cannot be created or published.
 func setTextSelection(
     _ root: AXUIElement, location: Int, length: Int, process: Process
 ) throws -> [String: Any] {
@@ -195,6 +315,15 @@ func setTextSelection(
     throw ProbeError(description: "AX text selection did not update; last=\(last)")
 }
 
+/// Verifies that an invalid text selection preserves the search state.
+///
+/// - Parameters:
+///   - root: The accessibility root containing the search field.
+///   - location: The invalid selection starting offset.
+///   - length: The invalid selection length.
+///   - process: The process whose state is verified after rejection.
+/// - Returns: The raw AX result and post-rejection text facts.
+/// - Throws: `ProbeError` if the element disappears or its state mutates.
 func rejectInvalidTextSelection(
     _ root: AXUIElement, location: Int, length: Int, process: Process
 ) throws -> [String: Any] {
@@ -224,6 +353,11 @@ func rejectInvalidTextSelection(
     return ["result": result.rawValue, "after": after]
 }
 
+/// Resolves the accessibility element at another element's screen-space center.
+///
+/// - Parameter element: The element whose frame supplies the hit-test point.
+/// - Returns: The system-wide AX element at the frame center.
+/// - Throws: `ProbeError` if the frame is unavailable or the hit test fails.
 func systemWideElement(atFrameOf element: AXUIElement) throws -> AXUIElement {
     guard let bounds = frame(element),
         let x = bounds["x"], let y = bounds["y"],
@@ -241,18 +375,30 @@ func systemWideElement(atFrameOf element: AXUIElement) throws -> AXUIElement {
     return hit
 }
 
+/// Returns the sorted action names supported by an accessibility element.
+///
+/// - Parameter element: The accessibility element to inspect.
+/// - Returns: The sorted supported action names.
 func actionNames(_ element: AXUIElement) -> [String] {
     var names: CFArray?
     guard AXUIElementCopyActionNames(element, &names) == .success else { return [] }
     return (names as? [String] ?? []).sorted()
 }
 
+/// Returns the sorted attribute names supported by an accessibility element.
+///
+/// - Parameter element: The accessibility element to inspect.
+/// - Returns: The sorted supported attribute names.
 func attributeNames(_ element: AXUIElement) -> [String] {
     var names: CFArray?
     guard AXUIElementCopyAttributeNames(element, &names) == .success else { return [] }
     return (names as? [String] ?? []).sorted()
 }
 
+/// Captures common state, capabilities, relationships, and bounds for an AX element.
+///
+/// - Parameter element: The accessibility element to record.
+/// - Returns: A JSON-serializable dictionary of accessibility facts.
 func elementRecord(_ element: AXUIElement) -> [String: Any] {
     let linked = elementsAttribute(element, "AXLinkedUIElements").map {
         stringAttribute($0, kAXTitleAttribute) ??
@@ -281,6 +427,10 @@ func elementRecord(_ element: AXUIElement) -> [String: Any] {
     ]
 }
 
+/// Captures the current, minimum, and maximum values of an AX range.
+///
+/// - Parameter element: The range-capable accessibility element.
+/// - Returns: The range values, or `nil` when an expected value is unavailable.
 func rangeRecord(_ element: AXUIElement) -> [String: Double]? {
     guard let current = doubleAttribute(element, kAXValueAttribute),
           let minimum = doubleAttribute(element, kAXMinValueAttribute),
@@ -290,6 +440,16 @@ func rangeRecord(_ element: AXUIElement) -> [String: Double]? {
     return ["current": current, "minimum": minimum, "maximum": maximum]
 }
 
+/// Waits for a named accessibility element to satisfy a state predicate.
+///
+/// - Parameters:
+///   - root: The accessibility root to search repeatedly.
+///   - name: The exact accessible name.
+///   - process: The process whose lifetime bounds the wait.
+///   - seconds: The maximum number of seconds to wait.
+///   - predicate: The condition required of the discovered element.
+/// - Returns: The element in the required state.
+/// - Throws: `ProbeError` if the process exits or the timeout expires.
 func waitForNamedState(
     _ root: AXUIElement, _ name: String, process: Process,
     seconds: TimeInterval = 5, predicate: (AXUIElement) -> Bool
@@ -318,6 +478,15 @@ func waitForNamedState(
         "AX node \(name.debugDescription) did not reach the required state; last=\(detail)")
 }
 
+/// Waits for the animation tree to match required and absent row names.
+///
+/// - Parameters:
+///   - root: The accessibility root containing the tree.
+///   - required: The row name that must be present.
+///   - absent: The row names that must be absent.
+///   - process: The process whose lifetime bounds the wait.
+/// - Returns: The filtered tree element.
+/// - Throws: `ProbeError` if the required topology is not published.
 func waitForFilteredTree(
     _ root: AXUIElement, required: String, absent: [String], process: Process
 ) throws -> AXUIElement {
@@ -330,6 +499,15 @@ func waitForFilteredTree(
     }
 }
 
+/// Waits for a named animation-tree row to satisfy a state predicate.
+///
+/// - Parameters:
+///   - root: The accessibility root containing the tree.
+///   - name: The exact row name.
+///   - process: The process whose lifetime bounds the wait.
+///   - predicate: The condition required of the row.
+/// - Returns: The row in the required state.
+/// - Throws: `ProbeError` if the row state is not published in time.
 func waitForTreeRowState(
     _ root: AXUIElement, _ name: String, process: Process,
     predicate: (AXUIElement) -> Bool
@@ -348,6 +526,13 @@ func waitForTreeRowState(
         "AX Tree row \(name.debugDescription) did not reach the required state")
 }
 
+/// Waits until a retired accessibility item is absent from all current trees.
+///
+/// - Parameters:
+///   - root: The accessibility root to inspect.
+///   - target: The previously discovered row expected to be retired.
+///   - process: The process whose lifetime bounds the wait.
+/// - Throws: `ProbeError` if the retained item remains discoverable.
 func waitForElementRemoval(
     _ root: AXUIElement, target: AXUIElement, process: Process
 ) throws {
@@ -368,6 +553,13 @@ func waitForElementRemoval(
         "retired AX Tree item remained discoverable")
 }
 
+/// Performs the first accepted action supported by an accessibility element.
+///
+/// - Parameters:
+///   - element: The element on which to perform an action.
+///   - accepted: The preferred actions, in priority order.
+/// - Returns: The action that was performed.
+/// - Throws: `ProbeError` when no action is available or AX rejects it.
 func performFirst(_ element: AXUIElement, _ accepted: [String]) throws -> String {
     let available = actionNames(element)
     guard let action = accepted.first(where: { available.contains($0) }) else {
@@ -378,6 +570,13 @@ func performFirst(_ element: AXUIElement, _ accepted: [String]) throws -> String
     return action
 }
 
+/// Records the initial operable branch exposed by the animation tree.
+///
+/// - Parameters:
+///   - root: The accessibility root containing the tree.
+///   - process: Reserved for symmetry with process-bounded exercises.
+/// - Returns: The branch node, name, row count, and native-operation status.
+/// - Throws: `ProbeError` if the tree disappears or has no operable branch.
 func exerciseTreeBranch(
     _ root: AXUIElement, process _: Process
 ) throws -> [String: Any] {
@@ -404,6 +603,13 @@ func exerciseTreeBranch(
         "native_operation": "unavailable"]
 }
 
+/// Moves the animation tree's range value to an endpoint.
+///
+/// - Parameters:
+///   - root: The accessibility root containing the tree.
+///   - process: The process whose lifetime bounds the wait.
+/// - Returns: The range state before and after the update.
+/// - Throws: `ProbeError` if the range is invalid or the update fails.
 func exerciseTreeScroll(
     _ root: AXUIElement, process: Process
 ) throws -> [String: Any] {
@@ -426,6 +632,12 @@ func exerciseTreeScroll(
         "requested": target]
 }
 
+/// Performs an AX action and validates its result.
+///
+/// - Parameters:
+///   - element: The accessibility element on which to act.
+///   - action: The AX action name.
+/// - Throws: `ProbeError` when the action fails.
 func perform(_ element: AXUIElement, _ action: String) throws {
     let result = AXUIElementPerformAction(element, action as CFString)
     guard result == .success else {
@@ -433,6 +645,10 @@ func perform(_ element: AXUIElement, _ action: String) throws {
     }
 }
 
+/// Closes the application's AX window through its standard close button.
+///
+/// - Parameter application: The application accessibility element.
+/// - Throws: `ProbeError` if the window or close action is unavailable.
 func closeApplicationWindow(_ application: AXUIElement) throws {
     guard let window = descendants(application).first(where: {
         stringAttribute($0, kAXRoleAttribute) == kAXWindowRole
@@ -443,6 +659,12 @@ func closeApplicationWindow(_ application: AXUIElement) throws {
     try perform(closeButton, kAXPressAction)
 }
 
+/// Waits for Euclid's diagnostics to report display runtime readiness.
+///
+/// - Parameters:
+///   - process: The Euclid process.
+///   - diagnosticsURL: The process diagnostics log path.
+/// - Throws: `ProbeError` if the process exits or readiness times out.
 func waitForRuntime(_ process: Process, diagnosticsURL: URL) throws {
     let deadline = Date().addingTimeInterval(30)
     while Date() < deadline {
@@ -457,6 +679,11 @@ func waitForRuntime(_ process: Process, diagnosticsURL: URL) throws {
     throw ProbeError(description: "timed out waiting for Euclid display runtime readiness")
 }
 
+/// Runs one complete macOS accessibility probe session.
+///
+/// - Parameter sessionIndex: The one-based session number.
+/// - Returns: The JSON-serializable observations from the session.
+/// - Throws: `ProbeError` for unmet accessibility, process, or interaction contracts.
 func runProbe(sessionIndex: Int) throws -> [String: Any] {
     guard AXIsProcessTrusted() else {
         throw ProbeError(description: "Accessibility permission is required for the terminal running this command (System Settings > Privacy & Security > Accessibility)")

@@ -275,7 +275,10 @@ math_program_recursive_style_override_item :: proc(
     if !ok {
         return {}, false
     }
-    target: Math_Style = {Math_Style_Level(target_level), false}
+    target: Math_Style = {
+        level = Math_Style_Level(target_level),
+        cramped = false,
+    }
     target_size := math_target_font_size(
         ctx.cache, ctx.font_size, ctx.math_style, target)
     if !measure_math_program(ctx.cache, ctx.buffer, child, target_size, target) {
@@ -334,10 +337,18 @@ matrix_cell_measure_context :: proc(
     ctx: Math_Program_Item_Context,
     descriptor: ^dynviewmodel.Dynview_Math_Table_Descriptor) -> Math_Measure_Context {
 
-    cell_style: Math_Style = {Math_Style_Level(descriptor^.cell_style), false}
+    cell_style: Math_Style = {
+        level = Math_Style_Level(descriptor^.cell_style),
+        cramped = false,
+    }
     cell_font_size := math_target_font_size(
         ctx.cache, ctx.font_size, ctx.math_style, cell_style)
-    return {ctx.cache, ctx.buffer, cell_font_size, cell_style}
+    return {
+        cache = ctx.cache,
+        buffer = ctx.buffer,
+        font_size = cell_font_size,
+        math_style = cell_style,
+    }
 }
 
 //   Measure script text and its scaled typography for a recursive math item.
@@ -809,12 +820,26 @@ script_attach_children :: proc(
 
     cmd := ctx.command
     result: Script_Attach_Children = {}
-    result.superscript = script_metrics({ctx.cache, cmd, .Superscript,
-        dyncore.text_span_from_buffer(ctx.buffer, cmd.script_sup_text_offset,
-            cmd.script_sup_text_len), cmd.script_style_id, scale, ctx.font_size})
-    result.subscript = script_metrics({ctx.cache, cmd, .Subscript,
-        dyncore.text_span_from_buffer(ctx.buffer, cmd.script_sub_text_offset,
-            cmd.script_sub_text_len), cmd.script_style_id, scale, ctx.font_size})
+    result.superscript = script_metrics({
+        cache = ctx.cache,
+        command = cmd,
+        site = .Superscript,
+        text = dyncore.text_span_from_buffer(ctx.buffer, cmd.script_sup_text_offset,
+            cmd.script_sup_text_len),
+        style_id = cmd.script_style_id,
+        scale = scale,
+        font_size = ctx.font_size,
+    })
+    result.subscript = script_metrics({
+        cache = ctx.cache,
+        command = cmd,
+        site = .Subscript,
+        text = dyncore.text_span_from_buffer(ctx.buffer, cmd.script_sub_text_offset,
+            cmd.script_sub_text_len),
+        style_id = cmd.script_style_id,
+        scale = scale,
+        font_size = ctx.font_size,
+    })
     if cmd.secondary_math_program_id > 0 {
         result.superscript_program, _ = math_program_from_id(
             ctx.cache, cmd.secondary_math_program_id)
@@ -928,8 +953,15 @@ math_program_recursive_script_item :: #force_inline proc(
         }
     }
 
-    return script_attach_item(cmd, script_attach_metrics({cache, buffer,
-        child_program, cmd, font_size, sup_size / font_size, math_style})), true
+    return script_attach_item(cmd, script_attach_metrics({
+        cache = cache,
+        buffer = buffer,
+        child = child_program,
+        command = cmd,
+        font_size = font_size,
+        script_scale = sup_size / font_size,
+        math_style = math_style,
+    })), true
 }
 
 //   Build one layout-like item for a display-style large operator with stacked limits.
@@ -987,9 +1019,9 @@ large_op_glyph_metrics :: proc(
         }
     }
     return {
-        width,
-        ascent,
-        descent,
+        width = width,
+        ascent = ascent,
+        descent = descent,
     }
 }
 
@@ -1024,14 +1056,26 @@ large_op_metrics :: proc(
     limit_scale: f32) -> Large_Op_Metrics {
 
     resolved_scale := max(0.2, limit_scale)
-    sup := script_metrics({ctx.cache, ctx.cmd, .Superscript,
-        dyncore.text_span_from_buffer(ctx.buffer, ctx.cmd.script_sup_text_offset,
+    sup := script_metrics({
+        cache = ctx.cache,
+        command = ctx.cmd,
+        site = .Superscript,
+        text = dyncore.text_span_from_buffer(ctx.buffer, ctx.cmd.script_sup_text_offset,
             ctx.cmd.script_sup_text_len),
-        ctx.cmd.script_style_id, resolved_scale, ctx.font_size})
-    sub := script_metrics({ctx.cache, ctx.cmd, .Subscript,
-        dyncore.text_span_from_buffer(ctx.buffer, ctx.cmd.script_sub_text_offset,
+        style_id = ctx.cmd.script_style_id,
+        scale = resolved_scale,
+        font_size = ctx.font_size,
+    })
+    sub := script_metrics({
+        cache = ctx.cache,
+        command = ctx.cmd,
+        site = .Subscript,
+        text = dyncore.text_span_from_buffer(ctx.buffer, ctx.cmd.script_sub_text_offset,
             ctx.cmd.script_sub_text_len),
-        ctx.cmd.script_style_id, resolved_scale, ctx.font_size})
+        style_id = ctx.cmd.script_style_id,
+        scale = resolved_scale,
+        font_size = ctx.font_size,
+    })
     large_op_resolve_program_metrics(
         ctx.cache, ctx.cmd.secondary_math_program_id, &sup, true)
     large_op_resolve_program_metrics(
@@ -1072,12 +1116,26 @@ large_op_script_boxes :: proc(
 
     _, sup_size := math_child_font_size(cache, font_size, math_style, .Superscript)
     _, sub_size := math_child_font_size(cache, font_size, math_style, .Subscript)
-    sup := script_metrics({cache, cmd, .Superscript, dyncore.text_span_from_buffer(
-        buffer, cmd.script_sup_text_offset, cmd.script_sup_text_len),
-        cmd.script_style_id, sup_size/font_size, font_size})
-    sub := script_metrics({cache, cmd, .Subscript, dyncore.text_span_from_buffer(
-        buffer, cmd.script_sub_text_offset, cmd.script_sub_text_len),
-        cmd.script_style_id, sub_size/font_size, font_size})
+    sup := script_metrics({
+        cache = cache,
+        command = cmd,
+        site = .Superscript,
+        text = dyncore.text_span_from_buffer(buffer, cmd.script_sup_text_offset,
+            cmd.script_sup_text_len),
+        style_id = cmd.script_style_id,
+        scale = sup_size/font_size,
+        font_size = font_size,
+    })
+    sub := script_metrics({
+        cache = cache,
+        command = cmd,
+        site = .Subscript,
+        text = dyncore.text_span_from_buffer(buffer, cmd.script_sub_text_offset,
+            cmd.script_sub_text_len),
+        style_id = cmd.script_style_id,
+        scale = sub_size/font_size,
+        font_size = font_size,
+    })
     if cmd.secondary_math_program_id > 0 {
         program, found := math_program_from_id(cache, cmd.secondary_math_program_id)
         if found {
@@ -1100,8 +1158,17 @@ large_op_script_boxes :: proc(
             }
         }
     }
-    return {sup.draw_width, sup.draw_width, sup.ascent, sup.descent},
-        {sub.draw_width, sub.draw_width, sub.ascent, sub.descent}
+    return {
+        width = sup.draw_width,
+        advance = sup.draw_width,
+        ascent = sup.ascent,
+        descent = sup.descent,
+    }, {
+        width = sub.draw_width,
+        advance = sub.draw_width,
+        ascent = sub.ascent,
+        descent = sub.descent,
+    }
 }
 
 //   Store one validated operator geometry and its selected generation identity.
@@ -1160,7 +1227,11 @@ math_program_apply_operator_variant :: proc(
     run, run_ok := shaped_run_for_command(ctx.cache, ctx.cmd, .Primary)
     if geometry.valid && run_ok && run^.base_pixel_size > 0 {
         large_op_store_variant_geometry(item, {
-            geometry, selected, run, generation, ctx.font_size,
+            geometry = geometry,
+            selected = selected,
+            run = run,
+            generation = generation,
+            font_size = ctx.font_size,
         })
     }
 }
@@ -1231,10 +1302,16 @@ fraction_resolve_geometry :: proc(
         generation = ctx.cache^.shaped_font_generation,
         font_size = ctx.font_size,
         style = ctx.math_style,
-        numerator = {ctx.numerator^.draw_width,
-            ctx.numerator^.ascent, ctx.numerator^.descent},
-        denominator = {ctx.denominator^.draw_width,
-            ctx.denominator^.ascent, ctx.denominator^.descent},
+        numerator = {
+            width = ctx.numerator^.draw_width,
+            ascent = ctx.numerator^.ascent,
+            descent = ctx.numerator^.descent,
+        },
+        denominator = {
+            width = ctx.denominator^.draw_width,
+            ascent = ctx.denominator^.ascent,
+            descent = ctx.denominator^.descent,
+        },
         side_padding = side_padding,
         minimum_width = base_advance,
     })
@@ -1268,8 +1345,15 @@ math_program_recursive_fraction_item :: #force_inline proc(
         return dynviewmodel.Dynview_Layout_Item{}, false
     }
 
-    geometry := fraction_resolve_geometry({ctx.cache, numerator_program,
-        denominator_program, ctx.cmd, ctx.style, ctx.font_size, ctx.math_style})
+    geometry := fraction_resolve_geometry({
+        cache = ctx.cache,
+        numerator = numerator_program,
+        denominator = denominator_program,
+        command = ctx.cmd,
+        style = ctx.style,
+        font_size = ctx.font_size,
+        math_style = ctx.math_style,
+    })
     visual_pad := max(0.6, geometry.rule_thickness * 0.5)
 
     return fraction_item(ctx.cmd, {
@@ -1330,8 +1414,16 @@ math_program_recursive_stack_item :: proc(
         generation = ctx.cache^.shaped_font_generation,
         font_size = ctx.font_size,
         style = ctx.math_style,
-        top = {top^.draw_width, top^.ascent, top^.descent},
-        bottom = {bottom^.draw_width, bottom^.ascent, bottom^.descent},
+        top = {
+            width = top^.draw_width,
+            ascent = top^.ascent,
+            descent = top^.descent,
+        },
+        bottom = {
+            width = bottom^.draw_width,
+            ascent = bottom^.ascent,
+            descent = bottom^.descent,
+        },
     })
     if !geometry.valid {
         return {}, false
@@ -1369,8 +1461,16 @@ math_program_recursive_over_under_item :: proc(
         constants = ctx.cache^.math_constants,
         generation = ctx.cache^.shaped_font_generation,
         font_size = ctx.font_size,
-        annotation = {annotation^.draw_width, annotation^.ascent, annotation^.descent},
-        base = {base^.draw_width, base^.ascent, base^.descent},
+        annotation = {
+            width = annotation^.draw_width,
+            ascent = annotation^.ascent,
+            descent = annotation^.descent,
+        },
+        base = {
+            width = base^.draw_width,
+            ascent = base^.ascent,
+            descent = base^.descent,
+        },
         over = over,
     })
     if !geometry.valid {
@@ -1444,8 +1544,11 @@ math_program_recursive_stretch_delimiter_item :: #force_inline proc(
     }
 
     content_height := content.ascent + content.descent
-    draw_width := stretch_delimiter_widths(
-        ctx.cache, ctx.cmd, ctx.style, {ctx.font_size, content_height, content.width})
+    draw_width := stretch_delimiter_widths(ctx.cache, ctx.cmd, ctx.style, {
+        font_size = ctx.font_size,
+        content_height = content_height,
+        content_width = content.width,
+    })
     return dynviewmodel.Dynview_Layout_Item{
         kind = .Stretch_Delimiter,
         style_id = ctx.cmd.style_id,
@@ -2206,11 +2309,16 @@ radical_index_metrics :: proc(
     ctx: Radical_Geometry_Context,
     scale: f32) -> Script_Metrics {
 
-    index := script_metrics({
-        ctx.cache, ctx.cmd, .Radical_Index, dyncore.text_span_from_buffer(
-            ctx.buffer, ctx.cmd.radical_index_text_offset,
-            ctx.cmd.radical_index_text_len),
-        ctx.cmd.script_style_id, scale, ctx.font_size})
+    index := script_metrics(Script_Metrics_Context{
+        cache = ctx.cache,
+        command = ctx.cmd,
+        site = .Radical_Index,
+        text = dyncore.text_span_from_buffer(ctx.buffer,
+            ctx.cmd.radical_index_text_offset, ctx.cmd.radical_index_text_len),
+        style_id = ctx.cmd.script_style_id,
+        scale = scale,
+        font_size = ctx.font_size,
+    })
     if ctx.cmd.secondary_math_program_id <= 0 {
         return index
     }
@@ -2283,10 +2391,14 @@ math_program_recursive_radical_item :: #force_inline proc(
     }
 
     script_scale := max(0.2, ctx.cmd.script_scale)
-    return radical_item(
-        ctx.cmd, radical_geometry({ctx.cache, ctx.buffer, child_program,
-            ctx.cmd, ctx.style, ctx.font_size}),
-        script_scale), true
+    return radical_item(ctx.cmd, radical_geometry({
+        cache = ctx.cache,
+        buffer = ctx.buffer,
+        child = child_program,
+        cmd = ctx.cmd,
+        style = ctx.style,
+        font_size = ctx.font_size,
+    }), script_scale), true
 }
 
 //   Adapt the text-run item builder (no style-independent result) to the table.
@@ -2430,7 +2542,10 @@ measure_math_program :: proc(
     buffer: ^dynviewmodel.Dynview_Command_Buffer,
     program: ^dynviewmodel.Dynview_Math_Program,
     font_size: f32,
-    math_style: Math_Style = {.Display, false}) -> bool {
+    math_style: Math_Style = {
+        level = .Display,
+        cramped = false,
+    }) -> bool {
 
     if !math_program_is_measurable(cache, buffer, program) {
         return false

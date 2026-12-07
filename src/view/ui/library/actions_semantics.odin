@@ -268,8 +268,12 @@ tree_actions_content_bounds :: proc(
     row: viewmodel.Ui_Tree_Prepared_Row, action: u64) -> geometry.Rectangle {
     switch action {
     case TREE_ENTRY_NAME_INPUT:
-        return {row.actions.label_clip.x + row.offset_x, row.content_y,
-            row.actions.label_clip.width, tree_prepared_row_height(row)}
+        return {
+            x = row.actions.label_clip.x + row.offset_x,
+            y = row.content_y,
+            width = row.actions.label_clip.width,
+            height = tree_prepared_row_height(row),
+        }
     case TREE_ACTION_UP:
         return row.actions.move_up_rect
     case TREE_ACTION_DOWN:
@@ -489,7 +493,10 @@ tree_actions_publish_row :: proc(
     clip := tree_row_screen_geometry(row, panel, scroll_y).clip_bounds
     states := tree_actions_control_states(toggle, clip, true)
     if row.item^.kind == .Collections {
-        tree_actions_publish_create(params, row.item, {toggle, clip})
+        tree_actions_publish_create(params, row.item, {
+            bounds = toggle,
+            clip_bounds = clip,
+        })
         return
     }
     if params.ui_runtime^.library.actions.drawer.open {
@@ -557,15 +564,18 @@ tree_actions_publish_moves :: proc(
     }
     clip := tree_actions_screen_clip(row, panel, scroll_y)
     tree_actions_publish_button(params,
-        tree_actions_semantic_id(params, row.item^.key, TREE_ACTION_UP),
-        {tree_actions_screen_rect(row.actions.move_up_rect, panel, scroll_y), clip},
-        row.actions.move_up_enabled,
-        viewmessages.shell_message(params.general_state, .Library_Move_Up))
+        tree_actions_semantic_id(params, row.item^.key, TREE_ACTION_UP), {
+            bounds = tree_actions_screen_rect(row.actions.move_up_rect, panel, scroll_y),
+            clip_bounds = clip,
+        }, row.actions.move_up_enabled,
+            viewmessages.shell_message(params.general_state, .Library_Move_Up))
     tree_actions_publish_button(params,
-        tree_actions_semantic_id(params, row.item^.key, TREE_ACTION_DOWN),
-        {tree_actions_screen_rect(row.actions.move_down_rect, panel, scroll_y), clip},
-        row.actions.move_down_enabled,
-        viewmessages.shell_message(params.general_state, .Library_Move_Down))
+        tree_actions_semantic_id(params, row.item^.key, TREE_ACTION_DOWN), {
+            bounds = tree_actions_screen_rect(
+                row.actions.move_down_rect, panel, scroll_y),
+            clip_bounds = clip,
+        }, row.actions.move_down_enabled,
+            viewmessages.shell_message(params.general_state, .Library_Move_Down))
     if row.actions.notes_eligible {
         tree_actions_publish_note_controls(params, row, panel, scroll_y, clip)
     }

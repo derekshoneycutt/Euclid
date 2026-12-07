@@ -666,10 +666,10 @@ userdata_round_trips_motor_accessibility_preference_matrix :: proc(t: ^testing.T
             for input_lock in booleans {
                 for control_size in control_sizes {
                     userdata_round_trip_motor_accessibility_case(t, &store, {
-                        hover_focus,
-                        show_magnifier,
-                        input_lock,
-                        control_size,
+                        hover_focus = hover_focus,
+                        show_magnifier = show_magnifier,
+                        input_lock = input_lock,
+                        control_size_percent = control_size,
                     })
                 }
             }

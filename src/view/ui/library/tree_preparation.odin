@@ -40,9 +40,12 @@ tree_layout_find_item :: proc(
 
 // tree_row_is_revealed excludes rows beyond the inherited descendant reveal.
 tree_row_is_revealed :: proc(row: viewmodel.Ui_Tree_Prepared_Row) -> bool {
-    return row.logical && geometry.rectangles_intersect(
-        {0, row.content_y, row.reveal.width, tree_prepared_row_height(row)},
-        row.reveal)
+    return row.logical && geometry.rectangles_intersect({
+        x = 0,
+        y = row.content_y,
+        width = row.reveal.width,
+        height = tree_prepared_row_height(row),
+    }, row.reveal)
 }
 
 // Resolve a retained row height while preserving legacy base-sized test fixtures.
@@ -210,8 +213,8 @@ tree_update_scroll :: proc(
             params.ui_runtime^.preferences.values.interface.control_size_percent,
         press_owner = &params.ui_runtime^.input.press_owner,
         state_in = {
-            params.ui_runtime^.library.tree.scroll_dragging,
-            params.ui_runtime^.library.tree.scroll_drag_off,
+            is_dragging_thumb = params.ui_runtime^.library.tree.scroll_dragging,
+            drag_offset_y = params.ui_runtime^.library.tree.scroll_drag_off,
         },
         semantic_focus = params.ui_runtime^.semantic_focus,
         semantic_id = tree_semantic_id(),
@@ -391,8 +394,12 @@ tree_entry_name_input_geometry :: proc(
     params: Tree_List_Params, ctx: Tree_Walk_Context,
     row: viewmodel.Ui_Tree_Prepared_Row) -> Tree_Entry_Name_Input_Geometry {
     row_geometry := tree_row_screen_geometry(row, ctx.panel, ctx.scroll_y)
-    rect: geometry.Rectangle = {row_geometry.bounds.x + row.actions.label_clip.x,
-        row_geometry.bounds.y, row.actions.label_clip.width, row_geometry.bounds.height}
+    rect: geometry.Rectangle = {
+        x = row_geometry.bounds.x + row.actions.label_clip.x,
+        y = row_geometry.bounds.y,
+        width = row.actions.label_clip.width,
+        height = row_geometry.bounds.height,
+    }
     clip := tree_actions_label_clip(
         row.actions, row_geometry.bounds, row_geometry.clip_bounds)
     return {

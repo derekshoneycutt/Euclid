@@ -66,10 +66,17 @@ apply_set_shape_arc :: proc(
 apply_set_shape_trochoid :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.trochoid
-    _ = shape_set_trochoid(state, command^.entity, {i32(value.mode),
-        value.fixed_radius, value.rolling_radius, value.tracer_distance,
-        value.tracer_phase, value.rotation, value.parameter_start,
-        value.parameter_finish, value.draw_parameter})
+    _ = shape_set_trochoid(state, command^.entity, {
+        mode = i32(value.mode),
+        fixed_radius = value.fixed_radius,
+        rolling_radius = value.rolling_radius,
+        tracer_distance = value.tracer_distance,
+        tracer_phase = value.tracer_phase,
+        rotation = value.rotation,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        draw_parameter = value.draw_parameter,
+    })
 }
 
 // Apply one validated trochoid reveal-frontier mutation.
@@ -82,9 +89,14 @@ apply_set_shape_trochoid_frontier :: proc(
 apply_set_trochoid_tool :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.trochoid_tool
-    _ = set_trochoid_tool_geometry(state, {i32(value.mode), value.fixed_radius,
-        value.rolling_radius, value.parameter, value.rotation,
-        value.orientation_phase})
+    _ = set_trochoid_tool_geometry(state, {
+        mode = i32(value.mode),
+        fixed_radius = value.fixed_radius,
+        rolling_radius = value.rolling_radius,
+        parameter = value.parameter,
+        rotation = value.rotation,
+        orientation_phase = value.orientation_phase,
+    })
 }
 
 // Apply one validated singleton-guide rolling parameter.
@@ -121,9 +133,13 @@ apply_set_cycloid_tool_line :: proc(
 apply_set_cycloid_tool :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.cycloid_tool
-    _ = set_cycloid_tool_geometry(state, {value.rolling_radius,
-        value.parameter_start, value.parameter_finish, value.parameter,
-        value.orientation_phase})
+    _ = set_cycloid_tool_geometry(state, {
+        rolling_radius = value.rolling_radius,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        parameter = value.parameter,
+        orientation_phase = value.orientation_phase,
+    })
 }
 
 // Apply one validated permanent Cycloid-guide rolling parameter update.
@@ -136,8 +152,13 @@ apply_set_cycloid_tool_parameter :: proc(
 apply_set_shape_parabola :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.parabola
-    _ = shape_set_parabola(state, command^.entity, {value.focal_distance, value.rotation,
-        value.parameter_start, value.parameter_finish, value.draw_parameter})
+    _ = shape_set_parabola(state, command^.entity, {
+        focal_distance = value.focal_distance,
+        rotation = value.rotation,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        draw_parameter = value.draw_parameter,
+    })
 }
 
 // Apply one validated parabola frontier mutation.
@@ -150,9 +171,14 @@ apply_set_shape_parabola_frontier :: proc(
 apply_set_shape_hyperbola :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.hyperbola
-    _ = shape_set_hyperbola(state, command^.entity, {value.semimajor,
-        value.semiminor, value.rotation, value.parameter_start,
-        value.parameter_finish, value.draw_parameter})
+    _ = shape_set_hyperbola(state, command^.entity, {
+        semimajor = value.semimajor,
+        semiminor = value.semiminor,
+        rotation = value.rotation,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        draw_parameter = value.draw_parameter,
+    })
 }
 
 // Apply one validated common hyperbola frontier mutation.
@@ -165,8 +191,14 @@ apply_set_shape_hyperbola_frontier :: proc(
 apply_set_parabola_tool :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.parabola_tool
-    _ = set_parabola_tool_geometry(state, {value.focal_distance, value.link_length,
-        value.rotation, value.parameter_start, value.parameter_finish, value.parameter})
+    _ = set_parabola_tool_geometry(state, {
+        focal_distance = value.focal_distance,
+        link_length = value.link_length,
+        rotation = value.rotation,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        parameter = value.parameter,
+    })
 }
 
 // Apply a validated parabola tool parameter update.
@@ -185,9 +217,15 @@ apply_set_parabola_tool_active :: proc(
 apply_set_hyperbola_tool :: proc(
     state: ^core.Euclid_General_State, command: ^Scene_Command) {
     value := command^.hyperbola_tool
-    _ = set_hyperbola_tool_geometry(state, {value.semimajor, value.semiminor,
-        value.rotation, value.parameter_start, value.parameter_finish,
-        value.parameter, value.rail_half_length})
+    _ = set_hyperbola_tool_geometry(state, {
+        semimajor = value.semimajor,
+        semiminor = value.semiminor,
+        rotation = value.rotation,
+        parameter_start = value.parameter_start,
+        parameter_finish = value.parameter_finish,
+        parameter = value.parameter,
+        rail_half_length = value.rail_half_length,
+    })
 }
 
 // Apply a validated hyperbola tool parameter update.

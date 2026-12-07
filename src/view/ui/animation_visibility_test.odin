@@ -51,7 +51,12 @@ animation_visibility_retires_overlay_and_preserves_playback :: proc(t: ^testing.
 // Hidden transport slots pass through while the anchored eye remains interactive.
 @(test)
 animation_visibility_hit_test_restores_world_input :: proc(t: ^testing.T) {
-    world: geometry.Rectangle = {80, 40, 640, 480}
+    world: geometry.Rectangle = {
+        x = 80,
+        y = 40,
+        width = 640,
+        height = 480,
+    }
     slots := uianimation.animation_control_layout_slots(world, true, true)
     test_rects: [5]geometry.Rectangle = {
         slots.refresh, slots.pause, slots.favorite, slots.membership, slots.speed,
@@ -75,6 +80,19 @@ animation_visibility_hit_test_restores_world_input :: proc(t: ^testing.T) {
     })
     testing.expect(t, hit)
     testing.expect_value(t, id, uianimation.ANIMATION_VISIBILITY_BUTTON_ID)
+    view_point: geometry.Vector2 = {
+        slots.inspection_view.x + 1,
+        slots.inspection_view.y + 1,
+    }
+    view_id, view_hit := uianimation.animation_control_hit_test(
+        world, .Idle, view_point, {
+            favorite = true,
+            membership = true,
+            inspection_view = true,
+            hidden = true,
+        })
+    testing.expect(t, view_hit)
+    testing.expect_value(t, view_id, uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID)
     _, recording_hit := uianimation.animation_control_hit_test(world, .Recording, point, {
         favorite = true,
         membership = true,

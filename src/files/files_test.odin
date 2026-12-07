@@ -186,7 +186,7 @@ gif_output_transaction_abort_removes_partial_file :: proc(t: ^testing.T) {
     destroy_gif_output_transaction(&transaction, context.allocator)
     testing.expect(t, !os.exists(temporary_path))
     testing.expect(t, !os.exists(final_path))
-    testing.expect_value(t, transaction, Gif_Output_Transaction{})
+    testing.expect_value(t, transaction, {})
 }
 
 //   Write one required file entry (with parent dirs) under a test root.

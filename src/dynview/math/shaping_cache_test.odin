@@ -23,7 +23,10 @@ math_shaping_test_shape :: proc(
             glyph_id = 94,
             x_advance = 640,
         }
-        return {1, true}
+        return {
+            glyph_count = 1,
+            ok = true,
+        }
     }
     _ = request.projection_workspace
     if len(request.text) == 0 || request.text[0] == '?' {
@@ -40,7 +43,10 @@ math_shaping_test_shape :: proc(
         }
         glyph_count += 1
     }
-    return {glyph_count, true}
+    return {
+        glyph_count = glyph_count,
+        ok = true,
+    }
 }
 
 //   Return deterministic 26.6 extents and MATH attachment values.
@@ -75,16 +81,30 @@ math_shaping_test_variants :: proc(
     request.output[0] = {
         glyph_id = request.glyph_id,
         advance = 1024,
-        extents = {0, 896, 768, -1024},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 896,
+            width = 768,
+            height = -1024,
+        },
         italic_correction = 64,
     }
     request.output[1] = {
         glyph_id = request.glyph_id + 1,
         advance = 1536,
-        extents = {0, 1280, 1024, -1536},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 1280,
+            width = 1024,
+            height = -1536,
+        },
         italic_correction = 96,
     }
-    return {2, true, true}
+    return {
+        count = 2,
+        extended_shape = true,
+        ok = true,
+    }
 }
 
 //   Return one deterministic bounded three-part vertical assembly.
@@ -100,7 +120,12 @@ math_shaping_test_assembly :: proc(
         glyph_id = request.glyph_id,
         end_connector_length = 128,
         full_advance = 640,
-        extents = {0, 640, 512, -640},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 640,
+            width = 512,
+            height = -640,
+        },
     }
     request.output[1] = {
         glyph_id = request.glyph_id + 1,
@@ -108,15 +133,30 @@ math_shaping_test_assembly :: proc(
         end_connector_length = 128,
         full_advance = 512,
         extender = true,
-        extents = {0, 512, 512, -512},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 512,
+            width = 512,
+            height = -512,
+        },
     }
     request.output[2] = {
         glyph_id = request.glyph_id + 2,
         start_connector_length = 128,
         full_advance = 640,
-        extents = {0, 640, 512, -640},
+        extents = {
+            x_bearing = 0,
+            y_bearing = 640,
+            width = 512,
+            height = -640,
+        },
     }
-    return {3, 64, 0, true}
+    return {
+        count = 3,
+        min_connector_overlap = 64,
+        italic_correction = 0,
+        ok = true,
+    }
 }
 
 //   Return one deterministic constant kern range for every glyph corner.
@@ -133,7 +173,10 @@ math_shaping_test_kern_table :: proc(
         max_correction_height = 0,
         kern_value = 16,
     }
-    return {1, true}
+    return {
+        count = 1,
+        ok = true,
+    }
 }
 
 //   Build deterministic OpenType MATH constants for shaping tests.
@@ -338,8 +381,10 @@ dynview_math_shaping_measures_cached_intrinsic_metrics :: proc(t: ^testing.T) {
     math_shaping_expect_operator_variants(t, cache)
 
     math_shaping_expect_cached_run(t, runtime)
-    script_style, script_size := math_child_font_size(
-        cache, 32, {.Display, false}, .Superscript)
+    script_style, script_size := math_child_font_size(cache, 32, {
+        level = .Display,
+        cramped = false,
+    }, .Superscript)
     testing.expect(t, measure_math_program(cache, &runtime^.command_buffer,
         &cache^.math_programs[0], script_size, script_style))
     testing.expect_value(t, cache^.math_programs[0].draw_width, f32(8))
@@ -362,7 +407,10 @@ math_shaping_expect_recursive_accents :: proc(
         cmd = cache^.math_commands[5],
         font_size = 32,
         command_index = 5,
-        math_style = {.Text, false},
+        math_style = {
+            level = .Text,
+            cramped = false,
+        },
     })
     testing.expect(t, bar_ok && bar_item.accent_geometry_valid)
     testing.expect_value(t, bar_item.accent_rule_center, f32(-13.5))
@@ -374,7 +422,10 @@ math_shaping_expect_recursive_accents :: proc(
         cmd = cache^.math_commands[6],
         font_size = 32,
         command_index = 6,
-        math_style = {.Text, false},
+        math_style = {
+            level = .Text,
+            cramped = false,
+        },
     })
     testing.expect(t, glyph_accent_ok && glyph_accent.accent_geometry_valid)
     testing.expect(t, glyph_accent.accent_glyph_construction.valid)

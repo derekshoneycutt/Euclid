@@ -58,26 +58,35 @@ layout_clamp_split :: #force_inline proc(
 
 //   Build the non-negative Terminal content rectangle inside the text panel.
 layout_terminal_rect :: proc(text_rect: geometry.Rectangle) -> geometry.Rectangle {
-    return geometry.Rectangle(uilayout.clamp_non_negative_rect({
-        text_rect.x + 6,
-        text_rect.y + 6,
-        text_rect.width - 12,
-        text_rect.height - 12,
-    }))
+    return uilayout.clamp_non_negative_rect({
+        x = text_rect.x + 6,
+        y = text_rect.y + 6,
+        width = text_rect.width - 12,
+        height = text_rect.height - 12,
+    })
 }
 
 //   Fill landscape-specific world, accordion, and presentation rectangles.
 layout_landscape_regions :: proc(
     regions: ^viewmodel.Ui_Regions, width, height, split_x, split_y: f32) {
-    regions^.world_rect = {0, 0, split_x, split_y}
-    regions^.accordion_rect = geometry.Rectangle(uilayout.clamp_non_negative_rect({
-        split_x + theme.TREE_PANEL_PADDING, theme.TREE_PANEL_PADDING,
-        width - split_x - theme.TREE_PANEL_PADDING * 2,
-        height - theme.TREE_PANEL_PADDING * 2}))
-    regions^.text_rect = geometry.Rectangle(uilayout.clamp_non_negative_rect({
-        theme.TREE_PANEL_PADDING, split_y + theme.TREE_PANEL_PADDING,
-        split_x - theme.TREE_PANEL_PADDING * 2,
-        height - split_y - theme.TREE_PANEL_PADDING * 2}))
+    regions^.world_rect = {
+        x = 0,
+        y = 0,
+        width = split_x,
+        height = split_y,
+    }
+    regions^.accordion_rect = uilayout.clamp_non_negative_rect({
+        x = split_x + theme.TREE_PANEL_PADDING,
+        y = theme.TREE_PANEL_PADDING,
+        width = width - split_x - theme.TREE_PANEL_PADDING * 2,
+        height = height - theme.TREE_PANEL_PADDING * 2,
+    })
+    regions^.text_rect = uilayout.clamp_non_negative_rect({
+        x = theme.TREE_PANEL_PADDING,
+        y = split_y + theme.TREE_PANEL_PADDING,
+        width = split_x - theme.TREE_PANEL_PADDING * 2,
+        height = height - split_y - theme.TREE_PANEL_PADDING * 2,
+    })
     regions^.terminal_rect = layout_terminal_rect(regions^.text_rect)
 }
 
@@ -98,13 +107,18 @@ compute_ui_regions :: proc(
             theme.WORLD_MIN_WIDTH, theme.RIGHT_PANEL_MIN_WIDTH)
         layout_landscape_regions(&regions, width, height, split_x, split_y)
     case .Portrait:
-        regions.world_rect = geometry.Rectangle{0, 0, width, split_y}
-        regions.accordion_rect = geometry.Rectangle(uilayout.clamp_non_negative_rect({
-            theme.TREE_PANEL_PADDING,
-            split_y + theme.TREE_PANEL_PADDING,
-            width - theme.TREE_PANEL_PADDING * 2,
-            height - split_y - theme.TREE_PANEL_PADDING * 2,
-        }))
+        regions.world_rect = {
+            x = 0,
+            y = 0,
+            width = width,
+            height = split_y,
+        }
+        regions.accordion_rect = uilayout.clamp_non_negative_rect({
+            x = theme.TREE_PANEL_PADDING,
+            y = split_y + theme.TREE_PANEL_PADDING,
+            width = width - theme.TREE_PANEL_PADDING * 2,
+            height = height - split_y - theme.TREE_PANEL_PADDING * 2,
+        })
         sections := uiaccordion.accordion_portrait_sections("")
         view_layout := uiaccordion.accordion_layout(
             geometry.Rectangle(regions.accordion_rect), sections, .View)

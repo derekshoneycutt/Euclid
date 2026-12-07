@@ -57,7 +57,11 @@ prepare_window_scenario :: proc(
         return {}
     }
     runtime^.framebuffer_operations = framebuffer_operations
-    return {runtime, scenario_capture_sink(runtime), true}
+    return {
+        runtime = runtime,
+        capture_sink = scenario_capture_sink(runtime),
+        loaded = true,
+    }
 }
 
 //   Bind display-lifetime services for one frame loop.

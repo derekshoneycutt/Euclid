@@ -57,11 +57,11 @@ kitty_animation_allocate :: proc(
     pixel_byte_count := frame_count * canvas_byte_count
     descriptor_byte_count := frame_count * int(size_of(Animation_Frame))
     if pixel_byte_count > max(int) - descriptor_byte_count {
-        return {} 
+        return {}
     }
     byte_count := pixel_byte_count + descriptor_byte_count
     if byte_count > store.limits.cpu_byte_limit {
-        return {} 
+        return {}
     }
     if store.cpu_byte_count - entry.cpu_byte_count + byte_count >
         store.limits.cpu_byte_limit {
@@ -69,7 +69,7 @@ kitty_animation_allocate :: proc(
     }
     pixels, pixels_error := make([]u8, pixel_byte_count, store.payload_allocator)
     if pixels_error != nil {
-        return {} 
+        return {}
     }
     frames, frames_error := make(
         []Animation_Frame, frame_count, store.payload_allocator)
@@ -89,7 +89,7 @@ kitty_animation_allocate :: proc(
 kitty_animation_copy_root :: proc(destination: []u8, entry: ^Attachment_Entry) -> bool {
     canvas_byte_count, valid := kitty_animation_canvas_byte_count(entry)
     if !valid || len(destination) != canvas_byte_count {
-        return false 
+        return false
     }
     width := entry.metadata.metrics.width
     height := entry.metadata.metrics.height
@@ -212,10 +212,10 @@ kitty_animation_apply_patch :: proc(
 // Convert a Kitty frame gap to a retained duration, preserving gapless negatives.
 kitty_animation_duration :: proc(mutation: Kitty_Frame_Mutation) -> (u64, bool) {
     if !mutation.gap_specified {
-        return KITTY_DEFAULT_FRAME_DURATION_NS, true 
+        return KITTY_DEFAULT_FRAME_DURATION_NS, true
     }
     if mutation.gap_ms < 0 {
-        return 0, true 
+        return 0, true
     }
     converted := u64(mutation.gap_ms) * 1_000_000
     return converted, converted > 0
@@ -310,7 +310,7 @@ kitty_animation_build_replacement :: proc(
     allocation := kitty_animation_allocate(
         store, entry, plan.frame_count, plan.canvas_byte_count)
     if !allocation.valid {
-        return {}, .Capacity_Exceeded 
+        return {}, .Capacity_Exceeded
     }
     if !kitty_animation_copy_existing(
         &allocation, entry, plan.old_frame_count, plan.canvas_byte_count) {
@@ -352,7 +352,7 @@ kitty_animation_commit :: proc(
     entry.last_used = store_next_sequence(store)
     store.cpu_byte_count += allocation.byte_count
     if !was_animated {
-        store.animated_attachment_count += 1 
+        store.animated_attachment_count += 1
     }
 }
 
@@ -366,12 +366,12 @@ kitty_animation_mutate_frame :: proc(
     }
     plan := kitty_animation_frame_plan(store, entry, mutation)
     if !plan.valid {
-        return .Invalid 
+        return .Invalid
     }
     allocation, preparation_outcome := kitty_animation_build_replacement(
         store, entry, mutation, plan)
     if preparation_outcome != .Found {
-        return preparation_outcome 
+        return preparation_outcome
     }
     cycle_duration_ns, cycle_valid := kitty_animation_cycle_duration(
         store, allocation.frames)
@@ -455,7 +455,7 @@ kitty_animation_compose :: proc(
     width := entry.metadata.metrics.width
     height := entry.metadata.metrics.height
     if !valid || !source_valid || !destination_valid {
-        return .Not_Found 
+        return .Not_Found
     }
     if !kitty_animation_composition_valid(composition, width, height) {
         return .Invalid
@@ -463,7 +463,7 @@ kitty_animation_compose :: proc(
     allocation := kitty_animation_allocate(
         store, entry, frame_count, canvas_byte_count)
     if !allocation.valid {
-        return .Capacity_Exceeded 
+        return .Capacity_Exceeded
     }
     if !kitty_animation_copy_composition_base(
         store, entry, &allocation, frame_count, canvas_byte_count) {
@@ -512,28 +512,32 @@ kitty_animation_delete_frames :: proc(
     }
     old_frame_count := len(entry.animation_frames)
     if old_frame_count <= 1 {
-        return .Not_Found 
+        return .Not_Found
     }
     remove_index := -1
     if !all {
         remove_index, _ = kitty_animation_frame_index(frame_number, old_frame_count)
         if remove_index <= 0 {
-            return .Not_Found 
+            return .Not_Found
         }
     }
     frame_count := 1 if all else old_frame_count - 1
     canvas_byte_count, valid := kitty_animation_canvas_byte_count(entry)
     if !valid {
-        return .Invalid 
+        return .Invalid
     }
     allocation := kitty_animation_allocate(
         store, entry, frame_count, canvas_byte_count)
     if !allocation.valid {
-        return .Capacity_Exceeded 
+        return .Capacity_Exceeded
     }
     cycle_duration_ns := kitty_animation_copy_retained_frames(
         entry, &allocation, Kitty_Frame_Compaction{
-            old_frame_count, canvas_byte_count, remove_index, all})
+            old_frame_count = old_frame_count,
+            canvas_byte_count = canvas_byte_count,
+            remove_index = remove_index,
+            all = all,
+        })
     kitty_animation_commit(store, entry, allocation, cycle_duration_ns)
     return .Found
 }

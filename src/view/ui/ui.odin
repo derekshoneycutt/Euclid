@@ -34,21 +34,26 @@ draw_encoded_panel_geometry :: proc(
     regions := state^.ui_runtime.layout.ui_regions
     window := state^.ui_runtime.layout.window
     if state^.ui_runtime.layout.current_layout_mode == .Portrait {
-        _ = native.draw_encoder_rectangle(encoder, {0, regions.world_rect.height,
-            f32(window.width), f32(window.height) - regions.world_rect.height},
-            theme.UI_BACK_COLOR)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = 0,
+            y = regions.world_rect.height,
+            width = f32(window.width),
+            height = f32(window.height) - regions.world_rect.height,
+        }, theme.UI_BACK_COLOR)
         draw_encoded_accordion_geometry(state, encoder, controls)
         return
     }
     _ = native.draw_encoder_rectangle(encoder, {
-        regions.world_rect.x,
-        regions.world_rect.y + regions.world_rect.height,
-        regions.world_rect.width,
-        f32(window.height) - regions.world_rect.height,
+        x = regions.world_rect.x,
+        y = regions.world_rect.y + regions.world_rect.height,
+        width = regions.world_rect.width,
+        height = f32(window.height) - regions.world_rect.height,
     }, theme.UI_BACK_COLOR)
     _ = native.draw_encoder_rectangle(encoder, {
-        regions.world_rect.x + regions.world_rect.width, 0,
-        f32(window.width) - regions.world_rect.width, f32(window.height),
+        x = regions.world_rect.x + regions.world_rect.width,
+        y = 0,
+        width = f32(window.width) - regions.world_rect.width,
+        height = f32(window.height),
     }, theme.UI_BACK_COLOR)
     if state^.julia_interface != nil {
         _ = uiwidgets.surface_shadow_draw(
@@ -112,13 +117,16 @@ draw_encoded_accordion_headers :: proc(
         if expanded {
             fill = theme.UI_COMPONENT_BACKGROUND_COLOR
         }
-        _ = native.draw_encoder_rectangle(
-            encoder, geometry.Rectangle(header), fill)
+        _ = native.draw_encoder_rectangle(encoder, geometry.Rectangle(header), fill)
         _ = native.draw_encoder_rectangle_outline(
             encoder, geometry.Rectangle(header), scale, theme.UI_BORDER_COLOR)
         icon_size := min(theme.ACCORDION_DISCLOSURE_SIZE * scale, header.height)
-        icon: geometry.Rectangle = {header.x + theme.ACCORDION_HEADER_PADDING * scale,
-            header.y + (header.height - icon_size) * 0.5, icon_size, icon_size}
+        icon: geometry.Rectangle = {
+            x = header.x + theme.ACCORDION_HEADER_PADDING * scale,
+            y = header.y + (header.height - icon_size) * 0.5,
+            width = icon_size,
+            height = icon_size,
+        }
         uiwidgets.draw_encoded_disclosure(encoder, geometry.Rectangle(icon), expanded)
     }
 }
@@ -214,8 +222,10 @@ draw_encoded_overlay_text :: proc(
     }
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     fps := viewmessages.shell_format(state, .Fps_Overlay,
-        []contentdata.Content_Format_Argument{{"fps", state^.telemetry.fps_avg_live}},
-        storage[:])
+        []contentdata.Content_Format_Argument{{
+            name = "fps",
+            value = state^.telemetry.fps_avg_live,
+        }}, storage[:])
     viewtext.draw_encoded_label(&state^.font_cache, encoder, fps, 8, 8)
 }
 

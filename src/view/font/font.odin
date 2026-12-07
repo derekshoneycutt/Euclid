@@ -136,32 +136,98 @@ Font_Seed_Codepoint_Set :: struct {
 
 // Startup and unshaped fallback coverage retained by every resident face.
 FONT_SEED_CODEPOINT_RANGES :: [?]Font_Codepoint_Range {
-    {0x0020, 0x007e},
-    {0xfffd, 0xfffd},
+    {
+        first = 0x0020,
+        last = 0x007e,
+    },
+    {
+        first = 0xfffd,
+        last = 0xfffd,
+    },
 }
 
 // Required NewCM coverage for ordinary operators and projected math variables.
 MATH_SEED_CODEPOINT_RANGES :: [?]Font_Codepoint_Range {
-    {0x0020, 0x007e},
-    {0x0391, 0x03a1},
-    {0x03a3, 0x03a9},
-    {0x210e, 0x210e},
-    {0x2202, 0x2202},
-    {0x220f, 0x2211},
-    {0x2212, 0x2212},
-    {0x221a, 0x221a},
-    {0x221e, 0x221e},
-    {0x222b, 0x222b},
-    {0x2248, 0x2248},
-    {0x2260, 0x2260},
-    {0x2264, 0x2265},
-    {0x2102, 0x2134},
-    {0x1d400, 0x1d433},
-    {0x1d434, 0x1d467},
-    {0x1d49c, 0x1d4b5},
-    {0x1d538, 0x1d56b},
-    {0x1d6fc, 0x1d71b},
-    {0x1d7ce, 0x1d7e1},
+    {
+        first = 0x0020,
+        last = 0x007e,
+    },
+    {
+        first = 0x0391,
+        last = 0x03a1,
+    },
+    {
+        first = 0x03a3,
+        last = 0x03a9,
+    },
+    {
+        first = 0x210e,
+        last = 0x210e,
+    },
+    {
+        first = 0x2202,
+        last = 0x2202,
+    },
+    {
+        first = 0x220f,
+        last = 0x2211,
+    },
+    {
+        first = 0x2212,
+        last = 0x2212,
+    },
+    {
+        first = 0x221a,
+        last = 0x221a,
+    },
+    {
+        first = 0x221e,
+        last = 0x221e,
+    },
+    {
+        first = 0x222b,
+        last = 0x222b,
+    },
+    {
+        first = 0x2248,
+        last = 0x2248,
+    },
+    {
+        first = 0x2260,
+        last = 0x2260,
+    },
+    {
+        first = 0x2264,
+        last = 0x2265,
+    },
+    {
+        first = 0x2102,
+        last = 0x2134,
+    },
+    {
+        first = 0x1d400,
+        last = 0x1d433,
+    },
+    {
+        first = 0x1d434,
+        last = 0x1d467,
+    },
+    {
+        first = 0x1d49c,
+        last = 0x1d4b5,
+    },
+    {
+        first = 0x1d538,
+        last = 0x1d56b,
+    },
+    {
+        first = 0x1d6fc,
+        last = 0x1d71b,
+    },
+    {
+        first = 0x1d7ce,
+        last = 0x1d7e1,
+    },
 }
 
 // Resolve one cache-owned font handle for the requested semantic variant.
@@ -1807,7 +1873,11 @@ cache_raster_fallback :: proc(
         best_distance = font_raster_height_distance(height, request.pixel_height)
         best_height = height
     }
-    fallback: Font_Raster_Fallback_Candidate = {best, best_distance, best_height}
+    fallback: Font_Raster_Fallback_Candidate = {
+        glyph = best,
+        distance = best_distance,
+        height = best_height,
+    }
     return cache_raster_fallback_optional(
         cache, entry, request, glyph_id, &fallback).glyph
 }
@@ -1833,7 +1903,11 @@ cache_raster_fallback_optional :: proc(
         distance := font_raster_height_distance(height, request.pixel_height)
         if distance < candidate.distance ||
             distance == candidate.distance && height > candidate.height {
-            candidate^ = {glyph, distance, height}
+            candidate^ = {
+                glyph = glyph,
+                distance = distance,
+                height = height,
+            }
         }
     }
     return candidate^
@@ -2507,9 +2581,9 @@ cache_shaping_identity :: proc(
         effective_key = .Regular
     }
     return {
-        effective_key,
-        entry^.generation,
-        f32(JULIA_MONO_FONT_SIZE),
+        key = effective_key,
+        generation = entry^.generation,
+        canonical_pixel_size = f32(JULIA_MONO_FONT_SIZE),
     }, true
 }
 

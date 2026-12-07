@@ -100,9 +100,13 @@ text_test_resolved_glyph_uses_linear_sampling :: proc(t: ^testing.T) {
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
     texture := rawptr(uintptr(1))
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
     ui_text_draw_resolved_glyph({
         encoder = &encoder,
@@ -141,11 +145,19 @@ text_test_glyph_coverage_samples_follow_rendered_placement :: proc(
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
     capture: Text_Ink_Capture_Test_State = {}
-    samples: [1]view_font.Font_Glyph_Coverage_Sample = {{2, 3, 128}}
+    samples: [1]view_font.Font_Glyph_Coverage_Sample = {{
+        x = 2,
+        y = 3,
+        coverage = 128,
+    }}
     tint: color.Color_RGBA8 = {20, 40, 60, 200}
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {200, 200}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {200, 200}))
     native.draw_encoder_set_ink_sink(&encoder, {
         user_data = &capture,
         record = text_test_record_ink_sample,
@@ -176,7 +188,7 @@ text_test_glyph_coverage_samples_follow_rendered_placement :: proc(
     })
 
     testing.expect_value(t, capture.count, 1)
-    testing.expect_value(t, capture.position, geometry.Vector2{12.75, 23.75})
+    testing.expect_value(t, capture.position, {12.75, 23.75})
     testing.expect_value(t, capture.color, tint)
     testing.expect_value(t, capture.coverage, u8(128))
     testing.expect_value(t, vertices[0].color.a, u8(100))
@@ -191,9 +203,13 @@ text_test_collect_shaped_ink_samples_matches_draw_placement :: proc(
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
     workspace: [4]view_font.Shaped_Glyph
     state: Label_Ink_Resolver_Test_State = {
         coverage = {{
@@ -239,9 +255,13 @@ text_test_resolved_glyph_separates_raster_and_shaping_scales :: proc(t: ^testing
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
     texture := rawptr(uintptr(1))
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {100, 100}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {100, 100}))
 
     ui_text_draw_resolved_glyph({
         encoder = &encoder,
@@ -284,9 +304,13 @@ text_test_glyph_origin_snaps_to_physical_grid :: proc(t: ^testing.T) {
     batches: [1]native.Draw_Batch
     commands: [1]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {100, 100}, {150, 125}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {100, 100}, {150, 125}))
 
     snapped := ui_text_snap_glyph_origin(&encoder, {10.4, 20.4})
     testing.expect_value(t, snapped.x, f32(16)/f32(1.5))
@@ -296,8 +320,8 @@ text_test_glyph_origin_snaps_to_physical_grid :: proc(t: ^testing.T) {
 // Reject one requested glyph so cached drawing can prove atomic preflight fallback.
 text_test_resolve_cached_glyph :: proc(
     user_data: rawptr, key: view_font.Font_Key,
-    glyph_id: u32, _: view_font.Font_Raster_Request) ->
-    (view_font.Resolved_Glyph, bool) {
+    glyph_id: u32,
+    _: view_font.Font_Raster_Request) -> (view_font.Resolved_Glyph, bool) {
 
     _ = key
     state := cast(^Cached_Glyph_Resolver_Test_State)user_data
@@ -308,8 +332,9 @@ text_test_resolve_cached_glyph :: proc(
 // Return pending for the requested rune and a resident sentinel for U+FFFD.
 text_test_resolve_codepoint :: proc(
     user_data: rawptr, key: view_font.Font_Key,
-    codepoint: rune, _: view_font.Font_Raster_Request) -> (
-    view_font.Resolved_Glyph, view_font.Font_Glyph_Resolve_Status) {
+    codepoint: rune,
+    _: view_font.Font_Raster_Request) -> (
+        view_font.Resolved_Glyph, view_font.Font_Glyph_Resolve_Status) {
 
     state := cast(^Codepoint_Resolver_Test_State)user_data
     state.requested_codepoint = codepoint

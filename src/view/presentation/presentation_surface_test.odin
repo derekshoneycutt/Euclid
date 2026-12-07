@@ -23,16 +23,31 @@ presentation_test_surface_frame :: proc(
         available = true,
         explorer_active = surface == .History,
         scroll = {
-            view_rect = {5, 5, 190, 190},
+            view_rect = {
+                x = 5,
+                y = 5,
+                width = 190,
+                height = 190,
+            },
         },
         explorer = {
-            bounds = {2, 2, 196, 196},
+            bounds = {
+                x = 2,
+                y = 2,
+                width = 196,
+                height = 196,
+            },
         },
     }
     frame: uipresentation.Presentation_Preparation = {
         active = true,
         scroll = {
-            view_rect = {0, 0, 200, 200},
+            view_rect = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 200,
+            },
         },
     }
     presentation_effects_update(state, runtime, dt, {

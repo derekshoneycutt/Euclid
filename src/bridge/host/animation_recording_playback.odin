@@ -6,8 +6,11 @@ import modifier "../../animation"
 import operations "../../animation/operations"
 import shapes "../../shapes"
 import shapemodel "../../shapes/model"
+import bridgemodel "../model"
+import bridge_scene "../scene"
 import geometry "../../core/geometry"
 import color "../../core/color"
+import linalg "core:math/linalg"
 import evidence_session "../../evidence/session"
 import evidence_trace "../../evidence/trace"
 import math "core:math"
@@ -18,6 +21,8 @@ RECORDING_PLAYBACK_OPERATION_PREFIX :: u64(1) << 62
 RECORDING_PLAYBACK_SEQUENCE_BITS :: 13
 RECORDING_PLAYBACK_REQUEST_ID_LIMIT :: u64(1) << 49
 RECORDING_PLAYBACK_POINT_RADIUS :: f32(0.35)
+RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z :: f32(1.4)
+RECORDING_PLAYBACK_TRANSFORM_EPS :: f32(1e-6)
 
 Playback_Start_Result :: enum u8 {
     Started,
@@ -28,9 +33,15 @@ Playback_Start_Result :: enum u8 {
 Playback_Recipe_Plan :: struct {
     submission: operations.Active_Operation_Submission_Request,
     reservation: operations.Active_Operation_Reservation,
-    identities: [3]u64,
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64,
     identity_count: int,
     host: u64,
+}
+
+Playback_Transform_Snapshot :: struct {
+    group: operations.Active_Operation_Group_Transform,
+    request: modifier.Modifier_Request,
+    valid: bool,
 }
 
 // Advance one native playback segment at an owner-controlled fixed-step boundary.
@@ -146,6 +157,7 @@ animation_recording_playback_claim_action :: proc(
     playback^.current_action = playback^.actions[playback^.cursor]
     playback^.cursor += 1
     playback^.action_active = true
+    playback^.current_action_started = false
     playback^.wait_elapsed = 0
     return true
 }
@@ -163,19 +175,50 @@ animation_recording_playback_execute_action :: proc(
         animation_recording_playback_start_line(state, playback, action)
     case .Circle:
         animation_recording_playback_start_circle(state, playback, action)
+    case .Cycloid:
+        animation_recording_playback_start_cycloid(state, playback, action)
+    case .Trochoid:
+        animation_recording_playback_start_trochoid(state, playback, action)
+    case .Polygon:
+        animation_recording_playback_start_polygon(state, playback, action)
+    case .Circle_Region:
+        animation_recording_playback_start_circle_region(state, playback, action, dt)
+    case .Label:
+        animation_recording_playback_start_label(state, playback, action, dt)
+    case .Parabola:
+        animation_recording_playback_start_parabola(state, playback, action)
+    case .Hyperbola:
+        animation_recording_playback_start_hyperbola(state, playback, action)
+    case .Pen_Highlight, .Compass_Highlight:
+        animation_recording_playback_start_highlight(state, playback, action)
+    case .Transform:
+        animation_recording_playback_start_transform(state, playback, action)
     case .Hide:
         animation_recording_playback_set_local_visibility(
-            state, playback, action.identity, false)
+            state, playback, action.identities[0], false)
     case .Show:
         animation_recording_playback_set_local_visibility(
-            state, playback, action.identity, true)
+            state, playback, action.identities[0], true)
     case .Clear:
         animation_recording_playback_clear_created(state, playback)
     case .Wait:
-        playback^.wait_elapsed += f64(dt)
-        if playback^.wait_elapsed >= f64(action.duration) {
-            playback^.action_active = false
-        }
+        animation_recording_playback_advance_wait(playback, action, dt)
+    }
+}
+
+// Advance one explicit wait action or fail an invalid copied payload.
+animation_recording_playback_advance_wait :: proc(
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    dt: f32) {
+    playback^.wait_elapsed += f64(dt)
+    values := recording.recording_action_values(action)
+    if !values.valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    if playback^.wait_elapsed >= f64(values.duration) {
+        playback^.action_active = false
     }
 }
 
@@ -277,6 +320,11 @@ animation_recording_playback_start_point :: proc(
     state: ^appcore.Euclid_General_State,
     playback: ^recording.Playback,
     action: recording.Recording_Action) {
+    payload, payload_valid := action.payload.(recording.Recording_Point_Payload)
+    if !payload_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
     predicted, available := shapemodel.shape_registry_next_entity(
         &state^.shape_world.registry)
     if !available {
@@ -284,18 +332,42 @@ animation_recording_playback_start_point :: proc(
         return
     }
     entity := shapemodel.shape_entity_pack(predicted)
-    request := animation_recording_playback_modifier_request(
+    request, request_valid := animation_recording_playback_modifier_request(
         action, .Construct_Point, entity, 0, 0)
-    request.start_position = action.position
+    if !request_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    request.start_position = payload.position
     request.radius = RECORDING_PLAYBACK_POINT_RADIUS
     plan, outcome := animation_recording_playback_prepare_recipe(
         state, playback, action, request)
     if outcome != .Started {
         return
     }
-    style := animation_recording_playback_style(action)
+    animation_recording_playback_create_point_and_admit(
+        state, playback, action, predicted, plan)
+}
+
+// Commit a point only after its native recipe reservation is available.
+animation_recording_playback_create_point_and_admit :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Entity,
+    plan: Playback_Recipe_Plan) {
+    payload, payload_valid := action.payload.(recording.Recording_Point_Payload)
+    if !payload_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    style, style_valid := animation_recording_playback_style(action)
+    if !style_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
     point, create_status := shapes.world_create_point(
-        &state^.shape_world, action.position, style)
+        &state^.shape_world, payload.position, style)
     if create_status != .Ok || point.entity != predicted {
         if create_status == .Ok {
             _ = shapemodel.shape_world_remove_last_point(
@@ -313,6 +385,11 @@ animation_recording_playback_start_line :: proc(
     state: ^appcore.Euclid_General_State,
     playback: ^recording.Playback,
     action: recording.Recording_Action) {
+    payload, payload_valid := action.payload.(recording.Recording_Line_Payload)
+    if !payload_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
     predicted, available := builder_next_line_handle(&state^.shape_world)
     if !available {
         animation_recording_playback_fail(playback, .Operation_Failed)
@@ -321,19 +398,44 @@ animation_recording_playback_start_line :: proc(
     host := shapemodel.shape_entity_pack(predicted.shape)
     first := shapemodel.shape_entity_pack(predicted.first)
     second := shapemodel.shape_entity_pack(predicted.second)
-    request := animation_recording_playback_modifier_request(
+    request, request_valid := animation_recording_playback_modifier_request(
         action, .Construct_Line, host, first, second)
-    request.start_position = action.position
-    request.second_position = action.second_position
+    if !request_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    request.start_position = payload.first_position
+    request.second_position = payload.second_position
     request.radius = RECORDING_PLAYBACK_POINT_RADIUS
     plan, outcome := animation_recording_playback_prepare_recipe(
         state, playback, action, request)
     if outcome != .Started {
         return
     }
+    animation_recording_playback_create_line_and_admit(
+        state, playback, action, predicted, plan)
+}
+
+// Commit a line only after its native recipe reservation is available.
+animation_recording_playback_create_line_and_admit :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Line_Handle,
+    plan: Playback_Recipe_Plan) {
+    payload, payload_valid := action.payload.(recording.Recording_Line_Payload)
+    if !payload_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    style, style_valid := animation_recording_playback_style(action)
+    if !style_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
     line, create_status := shapes.world_create_line(
-        &state^.shape_world, action.position, action.second_position,
-        animation_recording_playback_style(action))
+        &state^.shape_world, payload.first_position, payload.second_position,
+        style)
     if create_status != .Ok || line != predicted {
         if create_status == .Ok {
             _ = shapemodel.shape_world_remove_last_line(
@@ -358,13 +460,12 @@ animation_recording_playback_start_circle :: proc(
         return
     }
     entity := shapemodel.shape_entity_pack(predicted)
-    request := animation_recording_playback_circle_request(
+    request, request_valid := animation_recording_playback_circle_request(
         state, action, entity)
-    request.start_position = action.position
-    request.second_position = animation_recording_playback_circle_start(action)
-    request.radius = action.radius
-    request.angle = action.sweep_theta
-    request.flag = action.filled
+    if !request_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
     plan, outcome := animation_recording_playback_prepare_recipe(
         state, playback, action, request)
     if outcome != .Started {
@@ -401,19 +502,1301 @@ animation_recording_playback_create_arc_and_admit :: proc(
         state, playback, action, plan)
 }
 
+// Submit a literal-rail cycloid through the existing rolling sequence owner.
+animation_recording_playback_start_cycloid :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    _, valid := action.payload.(recording.Recording_Cycloid_Payload)
+    if !valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    predicted, available := builder_next_line_handle(&state^.shape_world)
+    if !available {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    request := animation_recording_playback_cycloid_request(action, predicted)
+    plan, outcome := animation_recording_playback_prepare_recipe(
+        state, playback, action, request)
+    if outcome == .Started {
+        animation_recording_playback_create_cycloid_and_admit(
+            state, playback, action, predicted, plan)
+    }
+}
+
+// Build the shared native rolling sequence from the complete saved cycloid.
+animation_recording_playback_cycloid_request :: proc(
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Line_Handle) -> modifier.Modifier_Request {
+    payload, _ := action.payload.(recording.Recording_Cycloid_Payload)
+    values := recording.recording_action_values(action)
+    return {
+        kind = .Cycloid_Sequence,
+        entity = shapemodel.shape_entity_pack(predicted.shape),
+        second_entity = shapemodel.shape_entity_pack(predicted.first),
+        third_entity = shapemodel.shape_entity_pack(predicted.second),
+        duration = values.duration,
+        start_position = payload.first_position,
+        second_position = payload.second_position,
+        third_position = {
+            payload.parameter_start,
+            payload.parameter_finish,
+            payload.draw_parameter,
+        },
+        displacement = {payload.tracer_distance, payload.tracer_phase, 0},
+        radius = payload.rolling_radius,
+        brush = values.brush,
+        color_packed = values.color_packed,
+        scalar = RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z,
+    }
+}
+
+// Publish cycloid entities only after its complete sequence reservation succeeds.
+animation_recording_playback_create_cycloid_and_admit :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Line_Handle,
+    plan: Playback_Recipe_Plan) {
+    payload, valid := action.payload.(recording.Recording_Cycloid_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        animation_recording_playback_reject(state, plan.reservation)
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    curve, status := shapes.world_create_cycloid(&state^.shape_world, {
+        first = payload.first_position,
+        second = payload.second_position,
+        rolling_radius = payload.rolling_radius,
+        tracer_distance = payload.tracer_distance,
+        tracer_phase = payload.tracer_phase,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.parameter_start,
+        style = style,
+    })
+    if status != .Ok || curve.shape != predicted.shape ||
+       curve.first != predicted.first || curve.second != predicted.second {
+        if status == .Ok {
+            _ = shapemodel.shape_world_remove_last_cycloid(
+                &state^.shape_world, curve)
+        }
+        animation_recording_playback_reject(state, plan.reservation)
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    _ = animation_recording_playback_admit_recipe(
+        state, playback, action, plan)
+}
+
+// Submit an analytic trochoid through the existing rolling sequence owner.
+animation_recording_playback_start_trochoid :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    _, valid := action.payload.(recording.Recording_Trochoid_Payload)
+    if !valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    predicted, available := shapemodel.shape_registry_next_entity(
+        &state^.shape_world.registry)
+    if !available {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    request := animation_recording_playback_trochoid_request(action, predicted)
+    plan, outcome := animation_recording_playback_prepare_recipe(
+        state, playback, action, request)
+    if outcome == .Started {
+        animation_recording_playback_create_trochoid_and_admit(
+            state, playback, action, predicted, plan)
+    }
+}
+
+// Build the shared native rolling sequence from the complete saved trochoid.
+animation_recording_playback_trochoid_request :: proc(
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Entity) -> modifier.Modifier_Request {
+    payload, _ := action.payload.(recording.Recording_Trochoid_Payload)
+    values := recording.recording_action_values(action)
+    return {
+        kind = .Trochoid_Sequence,
+        entity = shapemodel.shape_entity_pack(predicted),
+        duration = values.duration,
+        start_position = payload.center,
+        third_position = {
+            payload.parameter_start,
+            payload.parameter_finish,
+            payload.draw_parameter,
+        },
+        displacement = {
+            payload.fixed_radius,
+            payload.tracer_distance,
+            payload.tracer_phase,
+        },
+        radius = payload.rolling_radius,
+        angle = payload.rotation,
+        brush = values.brush,
+        color_packed = values.color_packed,
+        scalar = RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z,
+        integer = int(payload.mode),
+    }
+}
+
+// Publish a trochoid host only after its sequence reservation succeeds.
+animation_recording_playback_create_trochoid_and_admit :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Entity,
+    plan: Playback_Recipe_Plan) {
+    payload, valid := action.payload.(recording.Recording_Trochoid_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        animation_recording_playback_reject(state, plan.reservation)
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    curve, status := shapes.world_create_trochoid(&state^.shape_world, {
+        center = payload.center,
+        mode = shapemodel.Shape_Trochoid_Mode(payload.mode),
+        fixed_radius = payload.fixed_radius,
+        rolling_radius = payload.rolling_radius,
+        tracer_distance = payload.tracer_distance,
+        tracer_phase = payload.tracer_phase,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.parameter_start,
+        style = style,
+    })
+    if status != .Ok || curve.shape != predicted {
+        if status == .Ok {
+            _ = shapemodel.shape_world_remove_last_trochoid(
+                &state^.shape_world, curve.shape)
+        }
+        animation_recording_playback_reject(state, plan.reservation)
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    _ = animation_recording_playback_admit_recipe(
+        state, playback, action, plan)
+}
+
+// Start an analytic parabola with its saved rail geometry and native tool sequence.
+animation_recording_playback_start_parabola :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    _, valid := action.payload.(recording.Recording_Parabola_Payload)
+    if !valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    predicted, available := shapemodel.shape_registry_next_entity(
+        &state^.shape_world.registry)
+    if !available {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    request := animation_recording_playback_parabola_request(action, predicted)
+    plan, outcome := animation_recording_playback_prepare_recipe(
+        state, playback, action, request)
+    if outcome == .Started {
+        animation_recording_playback_create_parabola_and_admit(
+            state, playback, action, predicted, plan)
+    }
+}
+
+// Build the same full-duration conic sequence used by the live Terminal path.
+animation_recording_playback_parabola_request :: proc(
+    action: recording.Recording_Action,
+    entity: shapemodel.Shape_Entity) -> modifier.Modifier_Request {
+    payload, _ := action.payload.(recording.Recording_Parabola_Payload)
+    values := recording.recording_action_values(action)
+    return {
+        kind = .Parabola_Sequence,
+        entity = shapemodel.shape_entity_pack(entity),
+        duration = values.duration,
+        start_position = payload.vertex,
+        third_position = {
+            payload.parameter_start,
+            payload.parameter_finish,
+            payload.draw_parameter,
+        },
+        angle = payload.rotation,
+        radius = payload.focal_distance,
+        brush = values.brush,
+        color_packed = values.color_packed,
+        scalar = RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z,
+    }
+}
+
+// Configure and publish the parabola only after its complete sequence is reserved.
+animation_recording_playback_create_parabola_and_admit :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Entity,
+    plan: Playback_Recipe_Plan) {
+    payload, _ := action.payload.(recording.Recording_Parabola_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    old_tool, tool_found := shapemodel.shape_component_get(
+        &state^.shape_world.parabola_tools, &state^.shape_world.registry,
+        state^.world_parabola_tool)
+    previous_tool: shapemodel.Shape_Parabola_Tool
+    if tool_found {
+        previous_tool = old_tool^
+    }
+    if !style_valid || !tool_found ||
+       !animation_recording_playback_set_parabola_tool(state, payload) {
+        animation_recording_playback_reject(state, plan.reservation)
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    if !animation_recording_playback_publish_parabola(
+        state, payload, predicted, style) {
+        animation_recording_playback_abort_parabola_creation(
+            state, playback, plan.reservation, previous_tool)
+        return
+    }
+    result := animation_recording_playback_admit_recipe(
+        state, playback, action, plan)
+    if result != .Started {
+        if animation_recording_playback_restore_parabola_tool(
+            state, previous_tool) != bridgemodel.BRIDGE_STATUS_OK {
+            log.error("recording_playback_parabola_tool_restore_failed")
+            animation_recording_playback_fail(playback, .Operation_Failed)
+        }
+    }
+}
+
+// Publish the saved parabola and remove it if the predicted identity changed.
+animation_recording_playback_publish_parabola :: proc(
+    state: ^appcore.Euclid_General_State,
+    payload: recording.Recording_Parabola_Payload,
+    predicted: shapemodel.Shape_Entity,
+    style: shapes.Shape_Style) -> bool {
+    curve, status := shapes.world_create_parabola(&state^.shape_world, {
+        vertex = payload.vertex,
+        focal_distance = payload.focal_distance,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.parameter_start,
+        style = style,
+    })
+    if status == .Ok && curve == predicted {
+        return true
+    }
+    if status == .Ok {
+        _ = shapemodel.shape_world_remove_last_parabola(&state^.shape_world, curve)
+    }
+    return false
+}
+
+// Restore the shared tool and reject a failed parabola publication.
+animation_recording_playback_abort_parabola_creation :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    reservation: operations.Active_Operation_Reservation,
+    previous_tool: shapemodel.Shape_Parabola_Tool) {
+    if animation_recording_playback_restore_parabola_tool(
+        state, previous_tool) != bridgemodel.BRIDGE_STATUS_OK {
+        log.error("recording_playback_parabola_tool_restore_failed")
+    }
+    animation_recording_playback_reject(state, reservation)
+    animation_recording_playback_fail(playback, .Operation_Failed)
+}
+
+// Apply a saved parabola's instrument geometry before its initial native sample.
+animation_recording_playback_set_parabola_tool :: proc(
+    state: ^appcore.Euclid_General_State,
+    payload: recording.Recording_Parabola_Payload) -> bool {
+    return bridge_scene.set_parabola_tool_geometry(state, {
+        focal_distance = payload.focal_distance,
+        link_length = payload.link_length,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        parameter = payload.parameter_start,
+    }) == bridgemodel.BRIDGE_STATUS_OK
+}
+
+// Restore the shared parabola tool after a failed playback admission.
+animation_recording_playback_restore_parabola_tool :: proc(
+    state: ^appcore.Euclid_General_State,
+    previous: shapemodel.Shape_Parabola_Tool) -> i32 {
+    return bridge_scene.set_parabola_tool_geometry(state, {
+        focal_distance = previous.focal_distance,
+        link_length = previous.link_length,
+        rotation = previous.rotation,
+        parameter_start = previous.parameter_start,
+        parameter_finish = previous.parameter_finish,
+        parameter = previous.parameter,
+    })
+}
+
+// Start an analytic hyperbola with its branch selection and native tool sequence.
+animation_recording_playback_start_hyperbola :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    _, valid := action.payload.(recording.Recording_Hyperbola_Payload)
+    if !valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    predicted, available := shapemodel.shape_registry_next_entity(
+        &state^.shape_world.registry)
+    if !available {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    request := animation_recording_playback_hyperbola_request(action, predicted)
+    plan, outcome := animation_recording_playback_prepare_recipe(
+        state, playback, action, request)
+    if outcome == .Started {
+        animation_recording_playback_create_hyperbola_and_admit(
+            state, playback, action, predicted, plan)
+    }
+}
+
+// Build the same full-duration hyperbola sequence used by live Terminal playback.
+animation_recording_playback_hyperbola_request :: proc(
+    action: recording.Recording_Action,
+    entity: shapemodel.Shape_Entity) -> modifier.Modifier_Request {
+    payload, _ := action.payload.(recording.Recording_Hyperbola_Payload)
+    values := recording.recording_action_values(action)
+    return {
+        kind = .Hyperbola_Sequence,
+        entity = shapemodel.shape_entity_pack(entity),
+        duration = values.duration,
+        start_position = payload.center,
+        third_position = {
+            payload.parameter_start,
+            payload.parameter_finish,
+            payload.draw_parameter,
+        },
+        displacement = {payload.semiminor, 0, 0},
+        angle = payload.rotation,
+        radius = payload.semimajor,
+        brush = values.brush,
+        color_packed = values.color_packed,
+        scalar = RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z,
+        integer = int(payload.branches),
+    }
+}
+
+// Configure and publish the hyperbola after its branch-aware sequence is reserved.
+animation_recording_playback_create_hyperbola_and_admit :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    predicted: shapemodel.Shape_Entity,
+    plan: Playback_Recipe_Plan) {
+    payload, _ := action.payload.(recording.Recording_Hyperbola_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    old_tool, tool_found := shapemodel.shape_component_get(
+        &state^.shape_world.hyperbola_tools, &state^.shape_world.registry,
+        state^.world_hyperbola_tool)
+    previous_tool: shapemodel.Shape_Hyperbola_Tool
+    if tool_found {
+        previous_tool = old_tool^
+    }
+    if !style_valid || !tool_found ||
+       !animation_recording_playback_set_hyperbola_tool(state, payload) {
+        animation_recording_playback_reject(state, plan.reservation)
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    if !animation_recording_playback_publish_hyperbola(
+        state, payload, predicted, style) {
+        animation_recording_playback_abort_hyperbola_creation(
+            state, playback, plan.reservation, previous_tool)
+        return
+    }
+    result := animation_recording_playback_admit_recipe(
+        state, playback, action, plan)
+    if result != .Started {
+        if animation_recording_playback_restore_hyperbola_tool(
+            state, previous_tool) != bridgemodel.BRIDGE_STATUS_OK {
+            log.error("recording_playback_hyperbola_tool_restore_failed")
+            animation_recording_playback_fail(playback, .Operation_Failed)
+        }
+    }
+}
+
+// Publish the saved hyperbola and remove it if the predicted identity changed.
+animation_recording_playback_publish_hyperbola :: proc(
+    state: ^appcore.Euclid_General_State,
+    payload: recording.Recording_Hyperbola_Payload,
+    predicted: shapemodel.Shape_Entity,
+    style: shapes.Shape_Style) -> bool {
+    curve, status := shapes.world_create_hyperbola(&state^.shape_world, {
+        branches = shapemodel.Hyperbola_Branches(payload.branches),
+        center = payload.center,
+        semimajor = payload.semimajor,
+        semiminor = payload.semiminor,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.parameter_start,
+        style = style,
+    })
+    if status == .Ok && curve == predicted {
+        return true
+    }
+    if status == .Ok {
+        _ = shapemodel.shape_world_remove_last_hyperbola(&state^.shape_world, curve)
+    }
+    return false
+}
+
+// Restore the shared tool and reject a failed hyperbola publication.
+animation_recording_playback_abort_hyperbola_creation :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    reservation: operations.Active_Operation_Reservation,
+    previous_tool: shapemodel.Shape_Hyperbola_Tool) {
+    if animation_recording_playback_restore_hyperbola_tool(
+        state, previous_tool) != bridgemodel.BRIDGE_STATUS_OK {
+        log.error("recording_playback_hyperbola_tool_restore_failed")
+    }
+    animation_recording_playback_reject(state, reservation)
+    animation_recording_playback_fail(playback, .Operation_Failed)
+}
+
+// Apply a saved hyperbola's rail geometry before its initial native sample.
+animation_recording_playback_set_hyperbola_tool :: proc(
+    state: ^appcore.Euclid_General_State,
+    payload: recording.Recording_Hyperbola_Payload) -> bool {
+    return bridge_scene.set_hyperbola_tool_geometry(state, {
+        semimajor = payload.semimajor,
+        semiminor = payload.semiminor,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        parameter = payload.parameter_start,
+        rail_half_length = payload.rail_half_length,
+    }) == bridgemodel.BRIDGE_STATUS_OK
+}
+
+// Restore the shared hyperbola tool after a failed playback admission.
+animation_recording_playback_restore_hyperbola_tool :: proc(
+    state: ^appcore.Euclid_General_State,
+    previous: shapemodel.Shape_Hyperbola_Tool) -> i32 {
+    return bridge_scene.set_hyperbola_tool_geometry(state, {
+        semimajor = previous.semimajor,
+        semiminor = previous.semiminor,
+        rotation = previous.rotation,
+        parameter_start = previous.parameter_start,
+        parameter_finish = previous.parameter_finish,
+        parameter = previous.parameter,
+        rail_half_length = previous.rail_half_length,
+    })
+}
+
+// Replay one temporary highlight through the native tool sequence operation.
+animation_recording_playback_start_highlight :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    request, valid := animation_recording_playback_highlight_request(action)
+    if !valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    plan, outcome := animation_recording_playback_prepare_recipe(
+        state, playback, action, request)
+    if outcome == .Started {
+        _ = animation_recording_playback_admit_recipe(
+            state, playback, action, plan)
+    }
+}
+
+// Resolve persistent tool sentinels and copied style into the native request.
+animation_recording_playback_highlight_request :: proc(
+    action: recording.Recording_Action) -> (modifier.Modifier_Request, bool) {
+    values := recording.recording_action_values(action)
+    if !values.valid {
+        return {}, false
+    }
+    #partial switch payload in action.payload {
+    case recording.Recording_Pen_Highlight_Payload:
+        return {
+            kind = .Pen_Highlight,
+            entity = 0,
+            second_entity = 1,
+            duration = payload.duration,
+            start_position = payload.start_position,
+            second_position = payload.end_position,
+            radius = payload.tool_length,
+            angle = payload.tool_angle,
+            brush = payload.tool_length,
+            color_packed = payload.color_packed,
+        }, action.kind == .Pen_Highlight
+    case recording.Recording_Compass_Highlight_Payload:
+        return {
+            kind = .Compass_Highlight_Sequence,
+            entity = 2,
+            second_entity = 3,
+            duration = payload.duration,
+            start_position = payload.center,
+            second_position = payload.start_position,
+            angle = payload.angle,
+            radius = payload.radius,
+            color_packed = payload.color_packed,
+            flag = payload.filled,
+        }, action.kind == .Compass_Highlight
+    }
+    return {}, false
+}
+
+// Start an ordered polygon trace after reserving every fresh identity and claim.
+animation_recording_playback_start_polygon :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    payload, valid := action.payload.(recording.Recording_Polygon_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    count := int(action.identity_count) - 1
+    predicted, available := animation_recording_playback_predict_entities(
+        state, count + 1)
+    if !valid || !style_valid || count < 3 || count > 5 || !available {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    submission, claims_valid :=
+        animation_recording_playback_polygon_submission(
+            playback, action, payload, predicted, count)
+    if !claims_valid {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    reservation, outcome := animation_recording_playback_reserve(
+        state, playback, submission)
+    if outcome != .Started {
+        return
+    }
+    positions := payload.vertices
+    if !animation_recording_playback_create_polygon(
+        state, positions[:count], style, predicted) {
+        animation_recording_playback_reject(state, reservation)
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    plan := animation_recording_playback_polygon_plan(
+        submission, reservation, predicted, count + 1)
+    _ = animation_recording_playback_admit_recipe(state, playback, action, plan)
+}
+
+// Assemble the committed polygon identities for the active recipe.
+animation_recording_playback_polygon_plan :: proc(
+    submission: operations.Active_Operation_Submission_Request,
+    reservation: operations.Active_Operation_Reservation,
+    predicted: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity,
+    count: int) -> Playback_Recipe_Plan {
+    plan: Playback_Recipe_Plan = {
+        submission = submission,
+        reservation = reservation,
+        identity_count = count,
+        host = submission.modifier_request.entity,
+    }
+    for index in 0..<count {
+        plan.identities[index] = shapemodel.shape_entity_pack(predicted[index])
+    }
+    return plan
+}
+
+// Construct and verify the polygon identity suffix after native reservation.
+animation_recording_playback_create_polygon :: proc(
+    state: ^appcore.Euclid_General_State,
+    positions: []geometry.Vector3,
+    style: shapes.Shape_Style,
+    predicted: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity) ->
+        bool {
+    count := len(positions)
+    vertices: [modifier.POLYGON_TRACE_VERTEX_CAPACITY]shapemodel.Shape_Entity
+    polygon, status := shapes.world_create_polygon_into(
+        &state^.shape_world, positions, style, vertices[:count])
+    if status == .Ok && polygon.shape == predicted[0] &&
+       animation_recording_playback_polygon_entities_match(
+           vertices[:count], predicted, count) {
+        return true
+    }
+    if status == .Ok {
+        _ = shapemodel.shape_world_remove_last_polygon(
+            &state^.shape_world, polygon.shape, vertices[0], vertices[1])
+    }
+    return false
+}
+
+// Build the polygon trace request and claim its predicted identity suffix.
+animation_recording_playback_polygon_submission :: proc(
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    payload: recording.Recording_Polygon_Payload,
+    predicted: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity,
+    count: int) -> (operations.Active_Operation_Submission_Request, bool) {
+    trace: modifier.Polygon_Trace = {
+        count = count,
+    }
+    for index in 0..<count {
+        trace.vertices[index] = {
+            entity = shapemodel.shape_entity_pack(predicted[index + 1]),
+            position = payload.vertices[index],
+        }
+    }
+    request: modifier.Modifier_Request = {
+        kind = .Identity,
+        entity = shapemodel.shape_entity_pack(predicted[0]),
+        duration = payload.duration,
+        radius = RECORDING_PLAYBACK_POINT_RADIUS,
+        color_packed = payload.color_packed,
+    }
+    submission: operations.Active_Operation_Submission_Request = {
+        kind = operations.ACTIVE_OPERATION_KIND_POLYGON_TRACE,
+        request_id = animation_recording_playback_operation_id(
+            playback^.request.request_id, action.sequence),
+        session_generation = playback^.request.session_generation,
+        runtime_generation = playback^.request.runtime_generation,
+        animation_generation = playback^.request.animation_generation,
+        consumer = .Native,
+        modifier_request = request,
+        polygon_trace = trace,
+    }
+    claims_valid := animation_recording_playback_polygon_claims(
+        &submission, predicted, count + 1)
+    return submission, claims_valid
+}
+
+// Predict a contiguous entity suffix without changing shape registry state.
+animation_recording_playback_predict_entities :: proc(
+    state: ^appcore.Euclid_General_State, count: int) -> (
+    [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity, bool) {
+    entities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity
+    registry := &state^.shape_world.registry
+    if count <= 0 || count > len(entities) ||
+       int(registry.entity_count) + count > shapemodel.MAX_SHAPE_ENTITIES {
+        return entities, false
+    }
+    for offset in 0..<count {
+        index := int(registry.entity_count) + offset
+        generation := registry.generations[index]
+        if generation == shapemodel.SHAPE_ENTITY_INVALID_GENERATION {
+            generation = 1
+        }
+        entities[offset] = {
+            slot = u32(index + 1),
+            generation = generation,
+        }
+    }
+    return entities, true
+}
+
+// Add one native claim for each predicted polygon identity.
+animation_recording_playback_polygon_claims :: proc(
+    submission: ^operations.Active_Operation_Submission_Request,
+    entities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity,
+    count: int) -> bool {
+    for index in 0..<count {
+        if !animation_recording_playback_add_claim(
+            submission, shapemodel.shape_entity_pack(entities[index])) {
+            return false
+        }
+    }
+    return true
+}
+
+// Verify the constructor published each predicted polygon vertex in order.
+animation_recording_playback_polygon_entities_match :: proc(
+    vertices: []shapemodel.Shape_Entity,
+    predicted: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity,
+    count: int) -> bool {
+    for index in 0..<count {
+        if vertices[index] != predicted[index + 1] {
+            return false
+        }
+    }
+    return true
+}
+
+// Construct and reveal a circle region once, then advance its native wait.
+animation_recording_playback_start_circle_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    dt: f32) {
+    payload, valid := action.payload.(recording.Recording_Circle_Region_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    if !playback^.current_action_started &&
+       !animation_recording_playback_create_region(
+           state, playback, action, payload, style) {
+        return
+    }
+    playback^.wait_elapsed += f64(dt)
+    if playback^.wait_elapsed < f64(payload.duration) {
+        return
+    }
+    runtime_host, found := animation_recording_playback_resolve(
+        playback, action.identities[0])
+    if !found || !animation_recording_playback_set_visibility(
+        state, runtime_host, true) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    playback^.action_active = false
+    playback^.current_action_started = false
+}
+
+// Publish fresh region identities only after its reveal command commits.
+animation_recording_playback_create_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    payload: recording.Recording_Circle_Region_Payload,
+    style: shapes.Shape_Style) -> bool {
+    predicted, available := animation_recording_playback_predict_entities(state, 3)
+    if !available {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return false
+    }
+    if payload.kind != .Lens && payload.kind != .Lune {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return false
+    }
+    input := animation_recording_playback_region_input(payload, style)
+    region, status := animation_recording_playback_construct_region(
+        state, payload.kind, input)
+    if status != .Ok ||
+       !animation_recording_playback_region_entities_match(region, predicted) {
+        if status == .Ok {
+            animation_recording_playback_discard_region(state, region)
+        }
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return false
+    }
+    if !animation_recording_playback_reveal_and_register_region(
+        state, playback, action, payload, region) {
+        return false
+    }
+    playback^.current_action_started = true
+    return true
+}
+
+// Assemble constructor inputs from the immutable recorded region geometry.
+animation_recording_playback_region_input :: proc(
+    payload: recording.Recording_Circle_Region_Payload,
+    style: shapes.Shape_Style) -> shapes.Circle_Region_Input {
+    return {
+        first_center = payload.first_center,
+        second_center = payload.second_center,
+        first_radius = payload.first_radius,
+        second_radius = payload.second_radius,
+        style = style,
+    }
+}
+
+// Commit reveal work before registering the new region identities.
+animation_recording_playback_reveal_and_register_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    payload: recording.Recording_Circle_Region_Payload,
+    region: shapemodel.Shape_Circle_Region_Handle) -> bool {
+    host := shapemodel.shape_entity_pack(region.shape)
+    if !animation_recording_playback_reveal_region(
+        state, playback, action.sequence, host, payload.duration) {
+        animation_recording_playback_discard_region(state, region)
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return false
+    }
+    animation_recording_playback_register_region(playback, action, region, host)
+    return true
+}
+
+// Register a committed region host and its ordered defining centers.
+animation_recording_playback_register_region :: proc(
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    region: shapemodel.Shape_Circle_Region_Handle,
+    host: u64) {
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = host
+    identities[1] = shapemodel.shape_entity_pack(region.first_center)
+    identities[2] = shapemodel.shape_entity_pack(region.second_center)
+    animation_recording_playback_register_identities(
+        playback, action, identities, 3, host)
+}
+
+// Construct a lens or lune through the matching shape-world constructor.
+animation_recording_playback_construct_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    kind: recording.Circle_Region_Kind,
+    input: shapes.Circle_Region_Input) -> (
+        shapemodel.Shape_Circle_Region_Handle, shapemodel.Shape_World_Status) {
+    switch kind {
+    case .Lens:
+        return shapes.world_create_lens(&state^.shape_world, input)
+    case .Lune:
+        return shapes.world_create_lune(&state^.shape_world, input)
+    }
+    return {}, .Invalid_Argument
+}
+
+// Verify the constructor appended exactly the predicted region identity suffix.
+animation_recording_playback_region_entities_match :: proc(
+    region: shapemodel.Shape_Circle_Region_Handle,
+    predicted: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]shapemodel.Shape_Entity) ->
+        bool {
+    return region.shape == predicted[0] &&
+        region.first_center == predicted[1] &&
+        region.second_center == predicted[2]
+}
+
+// Roll back the exact region suffix when native reveal admission fails.
+animation_recording_playback_discard_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    region: shapemodel.Shape_Circle_Region_Handle) {
+    _ = shapemodel.shape_world_remove_last_circle_region(
+        &state^.shape_world, region.shape,
+        region.first_center, region.second_center)
+}
+
+// Commit a native owner-controlled reveal request for one playback region.
+animation_recording_playback_reveal_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    sequence: u64,
+    host: u64,
+    duration: f32) -> bool {
+    producer_id := animation_recording_playback_operation_id(
+        playback^.request.request_id, sequence)
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
+    bridge_scene.begin_native_scene_command_batch(state, batch, producer_id)
+    defer bridge_scene.end_scene_command_batch(state)
+    command, captured := bridge_scene.append_scene_command(state, .Reveal_Region)
+    if !captured || command == nil {
+        return false
+    }
+    command^.entity = host
+    command^.reveal = {
+        kind = .Region,
+        owner_entity = host,
+        duration = duration,
+    }
+    bridge_scene.end_scene_command_batch(state)
+    return bridge_scene.commit_scene_command_batch(state, batch)
+}
+
+// Create, reveal, and wait for a saved label at its FIFO action boundary.
+animation_recording_playback_start_label :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    dt: f32) {
+    payload, valid := action.payload.(recording.Recording_Label_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    if !playback^.current_action_started &&
+       !animation_recording_playback_create_label(
+           state, playback, action, payload, style) {
+        return
+    }
+    playback^.wait_elapsed += f64(dt)
+    if playback^.wait_elapsed < f64(payload.duration) {
+        return
+    }
+    runtime_host, found := animation_recording_playback_resolve(
+        playback, action.identities[0])
+    if !found || !animation_recording_playback_set_visibility(
+        state, runtime_host, true) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    playback^.action_active = false
+    playback^.current_action_started = false
+}
+
+// Create a label and publish its identity only after reveal admission.
+animation_recording_playback_create_label :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    payload: recording.Recording_Label_Payload,
+    style: shapes.Shape_Style) -> bool {
+    host, revealed := animation_recording_playback_create_revealed_label(
+        state, playback, action.sequence, payload, style)
+    if !revealed {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = host
+    animation_recording_playback_register_identities(
+        playback, action, identities, 1, host)
+    playback^.current_action_started = true
+    return true
+}
+
+// Create and reveal a label, removing it if native publication fails.
+animation_recording_playback_create_revealed_label :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    sequence: u64,
+    payload: recording.Recording_Label_Payload,
+    style: shapes.Shape_Style) -> (u64, bool) {
+    predicted, available := shapemodel.shape_registry_next_entity(
+        &state^.shape_world.registry)
+    if !available {
+        return 0, false
+    }
+    source_bytes := payload.source
+    source := string(source_bytes[:int(payload.source_length)])
+    label, status := shapes.world_create_label(&state^.shape_world, {
+        source = source,
+        mime = .Text_Plain,
+        position = payload.position,
+        style = style,
+    })
+    if status != .Ok || label.entity != predicted {
+        if status == .Ok {
+            _ = shapemodel.shape_world_remove_last_label(
+                &state^.shape_world, label.entity)
+        }
+        return 0, false
+    }
+    host := shapemodel.shape_entity_pack(label.entity)
+    if !animation_recording_playback_reveal_label(
+        state, playback, sequence, host, payload.duration) {
+        _ = shapemodel.shape_world_remove_last_label(
+            &state^.shape_world, label.entity)
+        return 0, false
+    }
+    return host, true
+}
+
+// Commit a native owner-controlled reveal request for one playback label.
+animation_recording_playback_reveal_label :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    sequence: u64,
+    host: u64,
+    duration: f32) -> bool {
+    producer_id := animation_recording_playback_operation_id(
+        playback^.request.request_id, sequence)
+    batch: ^bridge_scene.Scene_Command_Batch =
+        new(bridge_scene.Scene_Command_Batch, context.temp_allocator)
+    bridge_scene.begin_native_scene_command_batch(state, batch, producer_id)
+    defer bridge_scene.end_scene_command_batch(state)
+    command, captured := bridge_scene.append_scene_command(state, .Reveal_Label)
+    if !captured || command == nil {
+        return false
+    }
+    command^.entity = host
+    command^.reveal = {
+        kind = .Label,
+        owner_entity = host,
+        duration = duration,
+    }
+    bridge_scene.end_scene_command_batch(state)
+    return bridge_scene.commit_scene_command_batch(state, batch)
+}
+
+// Start an activation-sampled ordered transform through native group storage.
+animation_recording_playback_start_transform :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) {
+    payload, valid := action.payload.(recording.Recording_Transform_Payload)
+    if !valid {
+        animation_recording_playback_fail(playback, .Invalid_Actions)
+        return
+    }
+    snapshot := animation_recording_playback_transform_snapshot(
+        state, playback, payload)
+    if !snapshot.valid || (payload.kind == .Reflect &&
+        !animation_recording_playback_reflection_valid(
+            snapshot.group, payload.axis_a, payload.axis_b)) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    animation_recording_playback_submit_transform(
+        state, playback, action, snapshot.group, snapshot.request)
+}
+
+// Reserve and start one immutable native group-transform operation.
+animation_recording_playback_submit_transform :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    group: operations.Active_Operation_Group_Transform,
+    request: modifier.Modifier_Request) {
+    submission: operations.Active_Operation_Submission_Request = {
+        kind = operations.ACTIVE_OPERATION_KIND_GROUP_TRANSFORM,
+        request_id = animation_recording_playback_operation_id(
+            playback^.request.request_id, action.sequence),
+        session_generation = playback^.request.session_generation,
+        runtime_generation = playback^.request.runtime_generation,
+        animation_generation = playback^.request.animation_generation,
+        consumer = .Native,
+        modifier_request = request,
+        group_transform = group,
+    }
+    if !active_operation_add_group_transform_claims(&submission) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    reservation, outcome := animation_recording_playback_reserve(
+        state, playback, submission)
+    if outcome != .Started {
+        return
+    }
+    animation_recording_playback_start_reserved_transform(
+        state, playback, reservation, submission)
+}
+
+// Start a reserved group transform and retain its native execution handles.
+animation_recording_playback_start_reserved_transform :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    reservation: operations.Active_Operation_Reservation,
+    submission: operations.Active_Operation_Submission_Request) {
+    _, status := active_operation_start_reserved_modifier(
+        state, reservation, submission)
+    if status != .Ok {
+        _, consume_status := active_operation_consume_native_outcome(
+            state, reservation.outcome)
+        if consume_status != .Ok {
+            animation_recording_playback_fail(playback, .Operation_Failed)
+            return
+        }
+        if status == .Conflict {
+            return
+        }
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    playback^.active_execution_index = reservation.execution.index
+    playback^.active_execution_generation = reservation.execution.generation
+    playback^.active_outcome_index = reservation.outcome.index
+    playback^.active_outcome_generation = reservation.outcome.generation
+}
+
+// Resolve fresh targets and sample their positions and optional orientation.
+animation_recording_playback_transform_snapshot :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    payload: recording.Recording_Transform_Payload) -> Playback_Transform_Snapshot {
+    group: operations.Active_Operation_Group_Transform = {
+        count = int(playback^.current_action.identity_count),
+    }
+    for index in 0..<group.count {
+        runtime_identity, found := animation_recording_playback_resolve(
+            playback, playback^.current_action.identities[index])
+        if !found {
+            return {}
+        }
+        entity := shapemodel.shape_entity_unpack(runtime_identity)
+        transform, has_transform := shapemodel.shape_component_get(
+            &state^.shape_world.transforms, &state^.shape_world.registry, entity)
+        if !has_transform {
+            return {}
+        }
+        group.targets[index] = {
+            entity = runtime_identity,
+            start_position = transform.position,
+        }
+    }
+    if payload.host_identity != 0 {
+        _, found := animation_recording_playback_resolve(
+            playback, payload.host_identity)
+        if !found {
+            return {}
+        }
+    }
+    if !animation_recording_playback_transform_orientation(
+        state, playback, payload, &group) {
+        return {}
+    }
+    request := animation_recording_playback_transform_request(payload, group)
+    return {
+        group = group,
+        request = request,
+        valid = modifier.modifier_request_valid(request),
+    }
+}
+
+// Sample an oriented host only for the rotation operation that will update it.
+animation_recording_playback_transform_orientation :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    payload: recording.Recording_Transform_Payload,
+    group: ^operations.Active_Operation_Group_Transform) -> bool {
+    if !payload.oriented || payload.kind == .Translate {
+        return true
+    }
+    runtime_host, found := animation_recording_playback_resolve(
+        playback, payload.host_identity)
+    if !found {
+        return false
+    }
+    entity := shapemodel.shape_entity_unpack(runtime_host)
+    orientation, has_orientation := shapemodel.shape_component_get(
+        &state^.shape_world.orientations, &state^.shape_world.registry, entity)
+    if !has_orientation {
+        return false
+    }
+    q := orientation.orientation
+    group^.orientation = {q.x, q.y, q.z, q.w}
+    group^.orientation_entity = runtime_host
+    group^.oriented = true
+    return true
+}
+
+// Build one native rigid request from the saved intent and sampled first target.
+animation_recording_playback_transform_request :: proc(
+    payload: recording.Recording_Transform_Payload,
+    group: operations.Active_Operation_Group_Transform) -> modifier.Modifier_Request {
+    kind := modifier.Modifier_Kind.Translate_Point
+    if payload.kind != .Translate {
+        kind = .Rotate_Point
+    }
+    angle := payload.angle
+    if payload.kind == .Reflect {
+        angle = f32(math.PI)
+    }
+    return {
+        kind = kind,
+        entity = group.targets[0].entity,
+        elapsed = 0,
+        duration = payload.duration,
+        start_position = group.targets[0].start_position,
+        displacement = payload.displacement,
+        axis_a = payload.axis_a,
+        axis_b = payload.axis_b,
+        angle = angle,
+    }
+}
+
+// Reject a directed reflection whose line is not in the sampled target plane.
+animation_recording_playback_reflection_valid :: proc(
+    group: operations.Active_Operation_Group_Transform,
+    axis_a, axis_b: geometry.Vector3) -> bool {
+    normal := animation_recording_playback_reflection_normal(
+        group, axis_a, axis_b - axis_a)
+    normal_length := linalg.length(normal)
+    if normal_length <= RECORDING_PLAYBACK_TRANSFORM_EPS {
+        return true
+    }
+    axis := axis_b - axis_a
+    axis_length := linalg.length(axis)
+    if math.abs(linalg.dot(normal, axis)) >
+       1e-5 * normal_length * axis_length {
+        return false
+    }
+    return animation_recording_playback_reflection_targets_in_plane(
+        group, axis_a, normal, normal_length)
+}
+
+// Derive the target plane normal from the sampled host or point group.
+animation_recording_playback_reflection_normal :: proc(
+    group: operations.Active_Operation_Group_Transform,
+    origin, axis: geometry.Vector3) -> geometry.Vector3 {
+    if group.oriented {
+        x, y, z, w := group.orientation[0], group.orientation[1],
+            group.orientation[2], group.orientation[3]
+        normal: geometry.Vector3 = {
+            2 * (x * z + w * y),
+            2 * (y * z - w * x),
+            1 - 2 * (x * x + y * y),
+        }
+        return normal
+    }
+    return animation_recording_playback_point_group_normal(group, origin, axis)
+}
+
+// Require every activation-sampled target to lie in the reflection plane.
+animation_recording_playback_reflection_targets_in_plane :: proc(
+    group: operations.Active_Operation_Group_Transform,
+    origin, normal: geometry.Vector3, normal_length: f32) -> bool {
+    for index in 0..<group.count {
+        target := group.targets[index]
+        delta := target.start_position - origin
+        delta_length := linalg.length(delta)
+        if delta_length < 1 {
+            delta_length = 1
+        }
+        if math.abs(linalg.dot(normal, delta)) >
+            1e-5 * normal_length * delta_length {
+            return false
+        }
+    }
+    return true
+}
+
+// Find a plane normal from the directed axis and activation-time point group.
+animation_recording_playback_point_group_normal :: proc(
+    group: operations.Active_Operation_Group_Transform,
+    origin, axis: geometry.Vector3) -> geometry.Vector3 {
+    for index in 0..<group.count {
+        target := group.targets[index]
+        delta := target.start_position - origin
+        normal: geometry.Vector3 = {
+            axis.y * delta.z - axis.z * delta.y,
+            axis.z * delta.x - axis.x * delta.z,
+            axis.x * delta.y - axis.y * delta.x,
+        }
+        if linalg.length(normal) > RECORDING_PLAYBACK_TRANSFORM_EPS {
+            return normal
+        }
+    }
+    return {}
+}
+
 // Build circle input with the live compass joints required by its native recipe.
 animation_recording_playback_circle_request :: proc(
     state: ^appcore.Euclid_General_State,
     action: recording.Recording_Action,
-    entity: u64) -> modifier.Modifier_Request {
+    entity: u64) -> (modifier.Modifier_Request, bool) {
     kind := modifier.Modifier_Kind.Construct_Circle
-    if action.filled {
+    payload, valid := action.payload.(recording.Recording_Circle_Payload)
+    if !valid {
+        return {}, false
+    }
+    if payload.filled {
         kind = .Construct_Filled_Circle
     }
     compass_joint1 := shapemodel.shape_entity_pack(state^.world_compass.joint1)
     compass_joint2 := shapemodel.shape_entity_pack(state^.world_compass.joint2)
-    return animation_recording_playback_modifier_request(
+    request, request_valid := animation_recording_playback_modifier_request(
         action, kind, entity, compass_joint1, compass_joint2)
+    if !request_valid {
+        return {}, false
+    }
+    start_position, start_valid := animation_recording_playback_circle_start(action)
+    if !start_valid {
+        return {}, false
+    }
+    request.start_position = payload.center
+    request.second_position = start_position
+    request.radius = payload.radius
+    request.angle = payload.sweep_theta
+    request.flag = payload.filled
+    return request, true
 }
 
 // Build one immutable native modifier submission and append its entity/tool claims.
@@ -435,13 +1818,13 @@ animation_recording_playback_submission :: proc(
     }
     _ = animation_recording_playback_add_claim(
         &submission, request.entity)
-    if action.kind == .Line {
+    if action.kind == .Line || action.kind == .Cycloid {
         _ = animation_recording_playback_add_claim(
             &submission, request.second_entity)
         _ = animation_recording_playback_add_claim(
             &submission, request.third_entity)
     }
-    _ = active_operation_add_construction_tool_claims(
+    _ = active_operation_add_modifier_tool_claims(
         &submission, state, request.kind)
     return submission
 }
@@ -462,16 +1845,14 @@ animation_recording_playback_prepare_recipe :: proc(
     plan: Playback_Recipe_Plan = {
         submission = submission,
         reservation = reservation,
-        identities = {request.entity, 0, 0},
         identity_count = 1,
         host = request.entity,
     }
-    if action.kind == .Line {
-        plan.identities = {
-            request.entity,
-            request.second_entity,
-            request.third_entity,
-        }
+    plan.identities[0] = request.entity
+    if action.kind == .Line || action.kind == .Cycloid {
+        plan.identities[0] = request.entity
+        plan.identities[1] = request.second_entity
+        plan.identities[2] = request.third_entity
         plan.identity_count = 3
     }
     return plan, .Started
@@ -542,8 +1923,10 @@ animation_recording_playback_admit_recipe :: proc(
         animation_recording_playback_fail(playback, .Operation_Failed)
         return .Failed
     }
-    animation_recording_playback_register_identities(
-        playback, action, plan.identities, plan.identity_count, plan.host)
+    if action.kind != .Pen_Highlight && action.kind != .Compass_Highlight {
+        animation_recording_playback_register_identities(
+            playback, action, plan.identities, plan.identity_count, plan.host)
+    }
     playback^.active_execution_index = plan.reservation.execution.index
     playback^.active_execution_generation = plan.reservation.execution.generation
     playback^.active_outcome_index = plan.reservation.outcome.index
@@ -555,7 +1938,7 @@ animation_recording_playback_admit_recipe :: proc(
 animation_recording_playback_remove_entities :: proc(
     state: ^appcore.Euclid_General_State,
     action: recording.Recording_Action,
-    identities: [3]u64) -> bool {
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64) -> bool {
     switch action.kind {
     case .Point:
         return shapemodel.shape_world_remove_last_point(
@@ -571,7 +1954,44 @@ animation_recording_playback_remove_entities :: proc(
         return shapemodel.shape_world_remove_last_arc(
             &state^.shape_world,
             shapemodel.shape_entity_unpack(identities[0])) == .Ok
-    case .Hide, .Show, .Clear, .Wait:
+    case .Cycloid:
+        return shapemodel.shape_world_remove_last_cycloid(
+            &state^.shape_world, {
+                shape = shapemodel.shape_entity_unpack(identities[0]),
+                first = shapemodel.shape_entity_unpack(identities[1]),
+                second = shapemodel.shape_entity_unpack(identities[2]),
+            }) == .Ok
+    case .Trochoid:
+        return shapemodel.shape_world_remove_last_trochoid(
+            &state^.shape_world,
+            shapemodel.shape_entity_unpack(identities[0])) == .Ok
+    case .Polygon:
+        return shapemodel.shape_world_remove_last_polygon(
+            &state^.shape_world,
+            shapemodel.shape_entity_unpack(identities[0]),
+            shapemodel.shape_entity_unpack(identities[1]),
+            shapemodel.shape_entity_unpack(identities[2])) == .Ok
+    case .Circle_Region:
+        return shapemodel.shape_world_remove_last_circle_region(
+            &state^.shape_world,
+            shapemodel.shape_entity_unpack(identities[0]),
+            shapemodel.shape_entity_unpack(identities[1]),
+            shapemodel.shape_entity_unpack(identities[2])) == .Ok
+    case .Label:
+        return shapemodel.shape_world_remove_last_label(
+            &state^.shape_world,
+            shapemodel.shape_entity_unpack(identities[0])) == .Ok
+    case .Parabola:
+        return shapemodel.shape_world_remove_last_parabola(
+            &state^.shape_world,
+            shapemodel.shape_entity_unpack(identities[0])) == .Ok
+    case .Hyperbola:
+        return shapemodel.shape_world_remove_last_hyperbola(
+            &state^.shape_world,
+            shapemodel.shape_entity_unpack(identities[0])) == .Ok
+    case .Pen_Highlight, .Compass_Highlight:
+        return true
+    case .Transform, .Hide, .Show, .Clear, .Wait:
         return false
     }
     return false
@@ -581,17 +2001,12 @@ animation_recording_playback_remove_entities :: proc(
 animation_recording_playback_register_identities :: proc(
     playback: ^recording.Playback,
     action: recording.Recording_Action,
-    identities: [3]u64,
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64,
     identity_count: int,
     host: u64) {
-    locals: [3]u64 = {
-        action.identity,
-        action.first_identity,
-        action.second_identity,
-    }
     for index in 0..<identity_count {
         slot := playback^.local_identity_count
-        playback^.local_identities[slot] = locals[index]
+        playback^.local_identities[slot] = action.identities[index]
         playback^.runtime_identities[slot] = identities[index]
         playback^.local_identity_count += 1
     }
@@ -604,16 +2019,20 @@ animation_recording_playback_register_identities :: proc(
 animation_recording_playback_modifier_request :: proc(
     action: recording.Recording_Action,
     kind: modifier.Modifier_Kind,
-    host, first, second: u64) -> modifier.Modifier_Request {
+    host, first, second: u64) -> (modifier.Modifier_Request, bool) {
+    values := recording.recording_action_values(action)
+    if !values.valid {
+        return {}, false
+    }
     return {
         kind = kind,
         entity = host,
         second_entity = first,
         third_entity = second,
-        duration = action.duration,
-        brush = action.brush,
-        color_packed = action.color_packed,
-    }
+        duration = values.duration,
+        brush = values.brush,
+        color_packed = values.color_packed,
+    }, true
 }
 
 // Return the fresh native host for one earlier recording-local identity.
@@ -653,26 +2072,34 @@ animation_recording_playback_set_visibility :: proc(
 
 // Return the exact RGBA8 and brush values captured by the saved action.
 animation_recording_playback_style :: proc(
-    action: recording.Recording_Action) -> shapes.Shape_Style {
+    action: recording.Recording_Action) -> (shapes.Shape_Style, bool) {
+    values := recording.recording_action_values(action)
+    if !values.valid {
+        return {}, false
+    }
     return {
         color = color.Color_RGBA8{
-            u8(action.color_packed & 0xff),
-            u8((action.color_packed >> 8) & 0xff),
-            u8((action.color_packed >> 16) & 0xff),
-            u8((action.color_packed >> 24) & 0xff),
+            u8(values.color_packed & 0xff),
+            u8((values.color_packed >> 8) & 0xff),
+            u8((values.color_packed >> 16) & 0xff),
+            u8((values.color_packed >> 24) & 0xff),
         },
-        brush_size = action.brush,
-    }
+        brush_size = values.brush,
+    }, true
 }
 
 // Recreate the start point from the signed circle angle without changing its sweep.
 animation_recording_playback_circle_start :: proc(
-    action: recording.Recording_Action) -> geometry.Vector3 {
-    return {
-        action.position.x + action.radius * math.cos(action.start_theta),
-        action.position.y + action.radius * math.sin(action.start_theta),
-        action.position.z,
+    action: recording.Recording_Action) -> (geometry.Vector3, bool) {
+    payload, valid := action.payload.(recording.Recording_Circle_Payload)
+    if !valid {
+        return {}, false
     }
+    return {
+        payload.center.x + payload.radius * math.cos(payload.start_theta),
+        payload.center.y + payload.radius * math.sin(payload.start_theta),
+        payload.center.z,
+    }, true
 }
 
 // Create the hidden zero-sweep host used by the native circle recipe.
@@ -680,14 +2107,22 @@ animation_recording_playback_create_arc :: proc(
     world: ^shapemodel.Shape_World,
     action: recording.Recording_Action) -> (
         shapemodel.Shape_Arc_Handle, shapemodel.Shape_World_Status) {
-    input: shapes.Arc_Input = {
-        center = action.position,
-        radius = action.radius,
-        start_theta = action.start_theta,
-        sweep_theta = 0,
-        style = animation_recording_playback_style(action),
+    payload, valid := action.payload.(recording.Recording_Circle_Payload)
+    if !valid {
+        return {}, .Illegal_State
     }
-    if action.filled {
+    style, style_valid := animation_recording_playback_style(action)
+    if !style_valid {
+        return {}, .Illegal_State
+    }
+    input: shapes.Arc_Input = {
+        center = payload.center,
+        radius = payload.radius,
+        start_theta = payload.start_theta,
+        sweep_theta = 0,
+        style = style,
+    }
+    if payload.filled {
         return shapes.world_create_filled_arc(world, input)
     }
     return shapes.world_create_arc(world, input)
@@ -705,6 +2140,15 @@ animation_recording_playback_reject :: proc(
 animation_recording_playback_cancel_on_display :: proc(
     state: ^appcore.Euclid_General_State,
     playback: ^recording.Playback) {
+    action := playback^.current_action
+    if action.kind == .Circle_Region && playback^.current_action_started {
+        host, found := animation_recording_playback_resolve(
+            playback, action.identities[0])
+        if !found || !animation_recording_playback_reveal_region(
+            state, playback, action.sequence, host, 0) {
+            log.error("recording_playback_region_reveal_cancel_failed")
+        }
+    }
     if playback^.active_execution_generation != 0 {
         handle: operations.Active_Operation_Handle = {
             index = playback^.active_execution_index,
@@ -722,6 +2166,7 @@ animation_recording_playback_cancel_on_display :: proc(
         _ = animation_recording_playback_set_visibility(state, identity, false)
     }
     playback^.action_active = false
+    playback^.current_action_started = false
     playback^.status = .Cancelled
 }
 

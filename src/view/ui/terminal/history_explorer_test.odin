@@ -22,7 +22,12 @@ terminal_explorer_layout_scales_without_overlap :: proc(t: ^testing.T) {
     for percent in percentages {
         scale := terminalview.terminal_text_scale_factor(percent)
         draw: terminalview.Terminal_Draw_Layout = {
-            padded_bounds = {10, 20, 800*scale, 600*scale},
+            padded_bounds = {
+                x = 10,
+                y = 20,
+                width = 800*scale,
+                height = 600*scale,
+            },
             column_width = 10*scale,
             line_height = 20*scale,
         }
@@ -46,7 +51,12 @@ terminal_explorer_layout_scales_without_overlap :: proc(t: ^testing.T) {
             draw.padded_bounds.y + draw.padded_bounds.height)
         draw.padded_bounds.height = 8*draw.line_height
         testing.expect(t, terminal_explorer_layout(draw, "").compact)
-        draw.padded_bounds = {0, 0, 35*draw.column_width, 30*draw.line_height}
+        draw.padded_bounds = {
+            x = 0,
+            y = 0,
+            width = 35*draw.column_width,
+            height = 30*draw.line_height,
+        }
         testing.expect(t, terminal_explorer_layout(draw, "").compact)
     }
 }
@@ -54,14 +64,24 @@ terminal_explorer_layout_scales_without_overlap :: proc(t: ^testing.T) {
 // Whole-cell terminal rounding must not leave unused space beneath the explorer.
 @(test)
 terminal_explorer_uses_full_panel_instead_of_cell_clamp :: proc(t: ^testing.T) {
-    panel: geometry.Rectangle = {10, 20, 800, 617}
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 800,
+        height = 617,
+    }
     draw := terminal_explorer_draw_layout({
-        padded_bounds = {20, 30, 770, 560},
+        padded_bounds = {
+            x = 20,
+            y = 30,
+            width = 770,
+            height = 560,
+        },
         column_width = 10,
         line_height = 20,
     }, panel)
-    testing.expect_value(t, draw.padded_bounds,
-        terminalview.terminal_padded_bounds(panel))
+    testing.expect_value(t,
+        draw.padded_bounds, terminalview.terminal_padded_bounds(panel))
     layout := terminal_explorer_layout(draw, "")
     testing.expect_value(t, layout.hints.y + layout.hints.height,
         draw.padded_bounds.y + draw.padded_bounds.height)
@@ -71,7 +91,12 @@ terminal_explorer_uses_full_panel_instead_of_cell_clamp :: proc(t: ^testing.T) {
 @(test)
 terminal_explorer_row_hits_share_drawing_geometry :: proc(t: ^testing.T) {
     layout := terminal_explorer_layout({
-        padded_bounds = {10, 20, 800, 600},
+        padded_bounds = {
+            x = 10,
+            y = 20,
+            width = 800,
+            height = 600,
+        },
         column_width = 10,
         line_height = 20,
     }, "History search: ")
@@ -253,7 +278,12 @@ terminal_explorer_pointer_preserves_prompt_and_scroll :: proc(t: ^testing.T) {
             line_height = 20,
         },
         explorer = terminal_explorer_layout({
-            padded_bounds = {0, 0, 800, 600},
+            padded_bounds = {
+                x = 0,
+                y = 0,
+                width = 800,
+                height = 600,
+            },
             column_width = 10,
             line_height = 20,
         }, "History search: "),
@@ -266,7 +296,10 @@ terminal_explorer_test_pointer :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State,
     prepared: ^Terminal_Prepared_Frame) {
     rect := terminal_explorer_row_rect(prepared^.explorer, 1, 20)
-    prepared^.content_frame.mouse_position = {rect.x + 1, rect.y + 1}
+    prepared^.content_frame.mouse_position = {
+        x = rect.x + 1,
+        y = rect.y + 1,
+    }
     prepared^.content_frame.mouse_pressed = {.Left}
     terminal_explorer_update_pointer(state, prepared)
     testing.expect_value(t, state^.terminal.history_explorer.selected_index, 1)
@@ -274,7 +307,10 @@ terminal_explorer_test_pointer :: proc(
     testing.expect(t, !state^.terminal.history_explorer.accept_requested)
     prepared^.content_frame.mouse_pressed = {}
     rect = prepared^.explorer.preview
-    prepared^.content_frame.mouse_position = {rect.x + 1, rect.y + 1}
+    prepared^.content_frame.mouse_position = {
+        x = rect.x + 1,
+        y = rect.y + 1,
+    }
     prepared^.content_frame.mouse_wheel_delta = -1
     terminal_explorer_update_pointer(state, prepared)
     testing.expect(t, state^.terminal.history_explorer.preview_scroll_lines > 0)
@@ -310,7 +346,12 @@ terminal_explorer_test_destroy :: proc(state: ^core.Euclid_General_State) {
 terminal_explorer_test_prepared :: proc() -> Terminal_Prepared_Frame {
     return {
         available = true,
-        bounds = {0, 0, 800, 600},
+        bounds = {
+            x = 0,
+            y = 0,
+            width = 800,
+            height = 600,
+        },
         layout = {
             column_width = 10,
             line_height = 20,
@@ -318,7 +359,12 @@ terminal_explorer_test_prepared :: proc() -> Terminal_Prepared_Frame {
         },
         explorer_active = true,
         explorer = terminal_explorer_layout({
-            padded_bounds = {0, 0, 800, 600},
+            padded_bounds = {
+                x = 0,
+                y = 0,
+                width = 800,
+                height = 600,
+            },
             column_width = 10,
             line_height = 20,
         }, "History search: "),

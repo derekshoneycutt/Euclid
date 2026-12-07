@@ -19,12 +19,10 @@ semantic_test_publish_scaled :: proc(
         node.level = 70000
         node.position_in_set = 70000
         node.set_size = 80000
-        testing.expect_value(t, uisemantics.semantic_register_node(state,
-            {
-                node = node,
-                label = "Reusable semantic node",
-            }),
-            viewmodel.Ui_Semantic_Status.Ok)
+        testing.expect_value(t, uisemantics.semantic_register_node(state, {
+            node = node,
+            label = "Reusable semantic node",
+        }), viewmodel.Ui_Semantic_Status.Ok)
     }
     testing.expect_value(t, uisemantics.semantic_publish(state),
         viewmodel.Ui_Semantic_Status.Ok)
@@ -62,17 +60,14 @@ semantic_parent_cycles_reject_without_replacing_snapshot :: proc(t: ^testing.T) 
     testing.expect(t, uisemantics.semantic_begin(&state))
     first := semantic_test_id(.Animation_Tree, 1)
     second := semantic_test_id(.Animation_Tree, 2)
-    testing.expect_value(t, uisemantics.semantic_register_node(&state,
-        {
-            node = semantic_test_node(first, second),
-            label = "first",
-        }),
-        viewmodel.Ui_Semantic_Status.Ok)
-    testing.expect_value(t, uisemantics.semantic_register_node(&state,
-        {
-            node = semantic_test_node(second, first, .Accordion_Content, 1),
-            label = "second",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(&state, {
+        node = semantic_test_node(first, second),
+        label = "first",
+    }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(&state, {
+        node = semantic_test_node(second, first, .Accordion_Content, 1),
+        label = "second",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t, uisemantics.semantic_publish(&state),
         viewmodel.Ui_Semantic_Status.Missing_Parent)
     testing.expect_value(t, uisemantics.semantic_snapshot(&state), accepted)
@@ -156,14 +151,21 @@ semantic_hover_focus_is_opt_in_and_preserves_input_caret :: proc(t: ^testing.T) 
     defer free(state, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(state)
     input_id := semantic_test_id(.Library_Control, 10)
-    input_node := semantic_hover_test_node(
-        input_id, {10, 10, 50, 20}, .Input, .Accordion_Content, 1)
+    input_node := semantic_hover_test_node(input_id, {
+        x = 10,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Input, .Accordion_Content, 1)
     input_node.text_cursor_byte = 7
     input_node.text_anchor_byte = 3
     input_node.text_present = true
-    button_node := semantic_hover_test_node(
-        semantic_test_id(.Settings_Control, 11),
-        {70, 10, 50, 20}, .Button, .Accordion_Content, 2)
+    button_node := semantic_hover_test_node(semantic_test_id(.Settings_Control, 11), {
+        x = 70,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Button, .Accordion_Content, 2)
     nodes: [2]viewmodel.Ui_Semantic_Node = {
         input_node,
         button_node,
@@ -208,10 +210,18 @@ semantic_hover_focus_waits_for_pointer_motion_after_keyboard_focus :: proc(
     defer viewmodel.ui_semantic_focus_destroy(state)
     input_id := semantic_test_id(.Library_Control, 10)
     button_id := semantic_test_id(.Settings_Control, 11)
-    input_node := semantic_hover_test_node(
-        input_id, {10, 10, 50, 20}, .Input, .Accordion_Content, 1)
-    button_node := semantic_hover_test_node(
-        button_id, {70, 10, 50, 20}, .Button, .Accordion_Content, 2)
+    input_node := semantic_hover_test_node(input_id, {
+        x = 10,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Input, .Accordion_Content, 1)
+    button_node := semantic_hover_test_node(button_id, {
+        x = 70,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Button, .Accordion_Content, 2)
     nodes: [2]viewmodel.Ui_Semantic_Node = {
         input_node,
         button_node,
@@ -245,10 +255,18 @@ semantic_hover_focus_rejects_disabled_hidden_and_clipped_targets :: proc(
     target := viewmodel.ui_interaction_target(.Panel_Content, .Accordion)
     enabled_id := semantic_test_id(.Library_Control, 20)
     disabled_id := semantic_test_id(.Library_Control, 21)
-    enabled := semantic_hover_test_node(
-        enabled_id, {10, 10, 50, 20}, .Button, .Accordion_Content, 1)
-    disabled := semantic_hover_test_node(
-        disabled_id, {10, 10, 50, 20}, .Button, .Accordion_Content, 2)
+    enabled := semantic_hover_test_node(enabled_id, {
+        x = 10,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Button, .Accordion_Content, 1)
+    disabled := semantic_hover_test_node(disabled_id, {
+        x = 10,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Button, .Accordion_Content, 2)
     disabled.states -= {.Enabled}
     hover := semantic_test_hover_input(target, {20, 15})
     nodes: [2]viewmodel.Ui_Semantic_Node = {
@@ -262,17 +280,28 @@ semantic_hover_focus_rejects_disabled_hidden_and_clipped_targets :: proc(
     semantic_publish_hover_test_nodes(t, state, nodes[:], labels[:], hover)
     testing.expect_value(t, state^.logical_focus, viewmodel.Ui_Node_Id{})
 
-    clipped := semantic_hover_test_node(
-        semantic_test_id(.Library_Control, 22), {10, 10, 50, 20},
-        .Button, .Accordion_Content, 3)
-    clipped.clip_bounds = {0, 0, 5, 5}
+    clipped := semantic_hover_test_node(semantic_test_id(.Library_Control, 22), {
+        x = 10,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Button, .Accordion_Content, 3)
+    clipped.clip_bounds = {
+        x = 0,
+        y = 0,
+        width = 5,
+        height = 5,
+    }
     semantic_publish_hover_test_nodes(t, state, []viewmodel.Ui_Semantic_Node{clipped},
         []string{"Clipped control"}, hover)
     testing.expect_value(t, state^.logical_focus, viewmodel.Ui_Node_Id{})
 
-    hidden := semantic_hover_test_node(
-        semantic_test_id(.Library_Control, 23), {10, 10, 50, 20},
-        .Button, .Accordion_Content, 4)
+    hidden := semantic_hover_test_node(semantic_test_id(.Library_Control, 23), {
+        x = 10,
+        y = 10,
+        width = 50,
+        height = 20,
+    }, .Button, .Accordion_Content, 4)
     hidden.states -= {.Visible}
     semantic_publish_hover_test_nodes(t, state, []viewmodel.Ui_Semantic_Node{hidden},
         []string{"Hidden control"}, hover)
@@ -286,8 +315,12 @@ semantic_hover_focus_respects_owner_guards_and_splitter_target :: proc(t: ^testi
     defer free(state, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(state)
     id := semantic_test_id(.Application, 6201)
-    splitter := semantic_hover_test_node(
-        id, {10, 10, 8, 100}, .Slider, .Pane_Layout, 0)
+    splitter := semantic_hover_test_node(id, {
+        x = 10,
+        y = 10,
+        width = 8,
+        height = 100,
+    }, .Slider, .Pane_Layout, 0)
     target := viewmodel.ui_interaction_target(.Splitter, .None, 6201)
 
     for guard in 0..<4 {
@@ -342,11 +375,19 @@ semantic_hover_focus_targets_tree_items_and_actions :: proc(t: ^testing.T) {
     defer viewmodel.ui_semantic_focus_destroy(state)
     item_id := semantic_test_id(.Animation_Tree, 30)
     action_id := semantic_test_id(.Library_Action, 31)
-    item := semantic_hover_test_node(
-        item_id, {10, 10, 100, 24}, .Tree_Item, .Accordion_Content, 1)
+    item := semantic_hover_test_node(item_id, {
+        x = 10,
+        y = 10,
+        width = 100,
+        height = 24,
+    }, .Tree_Item, .Accordion_Content, 1)
     item.actions = {.Focus, .Select, .Expand}
-    action := semantic_hover_test_node(
-        action_id, {82, 10, 24, 24}, .Button, .Accordion_Content, 2)
+    action := semantic_hover_test_node(action_id, {
+        x = 82,
+        y = 10,
+        width = 24,
+        height = 24,
+    }, .Button, .Accordion_Content, 2)
     target := viewmodel.ui_interaction_target(.Panel_Content, .Accordion)
 
     testing.expect(t, uisemantics.semantic_begin(state))
@@ -520,8 +561,7 @@ semantic_registration_rejects_text_atomically :: proc(t: ^testing.T) {
         label = "Too long",
     }), viewmodel.Ui_Semantic_Status.Text_Capacity)
     testing.expect_value(t, staging^.node_count, 0)
-    testing.expect_value(t, staging^.text_count,
-        int(max(u32)) - 1)
+    testing.expect_value(t, staging^.text_count, int(max(u32)) - 1)
 
     testing.expect(t, uisemantics.semantic_begin(state))
     staging = uisemantics.semantic_staging_snapshot(state)
@@ -549,10 +589,8 @@ semantic_registration_enforces_node_capacity :: proc(t: ^testing.T) {
     }
     testing.expect_value(t,
         uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
-    testing.expect_value(t, uisemantics.semantic_snapshot(state)^.node_count,
-        count)
-    testing.expect_value(t, state^.diagnostics.node_high_water,
-        count)
+    testing.expect_value(t, uisemantics.semantic_snapshot(state)^.node_count, count)
+    testing.expect_value(t, state^.diagnostics.node_high_water, count)
 
     testing.expect(t, uisemantics.semantic_begin(state))
     staging := uisemantics.semantic_staging_snapshot(state)
@@ -561,8 +599,7 @@ semantic_registration_enforces_node_capacity :: proc(t: ^testing.T) {
         node = semantic_test_node(semantic_test_id(.Application, 9999)),
         label = "Overflow",
     }), viewmodel.Ui_Semantic_Status.Node_Capacity)
-    testing.expect_value(t, staging^.node_count,
-        max(int))
+    testing.expect_value(t, staging^.node_count, max(int))
     testing.expect_value(t, staging^.text_count, 0)
 }
 
@@ -591,10 +628,8 @@ semantic_registration_accepts_maximum_text_capacity :: proc(t: ^testing.T) {
     }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
         uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
-    testing.expect_value(t, uisemantics.semantic_snapshot(state)^.text_count,
-        half * 2)
-    testing.expect_value(t, state^.diagnostics.text_high_water,
-        half * 2)
+    testing.expect_value(t, uisemantics.semantic_snapshot(state)^.text_count, half * 2)
+    testing.expect_value(t, state^.diagnostics.text_high_water, half * 2)
 }
 
 // Publish an ordered set of enabled controls for focus-repair tests.
@@ -759,11 +794,10 @@ semantic_keyboard_traversal_uses_composite_anchor :: proc(t: ^testing.T) {
     }), viewmodel.Ui_Semantic_Status.Ok)
     item_node := semantic_test_node(item, tree, .Accordion_Content, 1)
     item_node.states -= {.Tab_Stop}
-    testing.expect_value(t, uisemantics.semantic_register_node(state,
-        {
-            node = item_node,
-            label = "Item",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = item_node,
+        label = "Item",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t, uisemantics.semantic_register_node(state, {
         node = semantic_test_node(after, {}, .Accordion_Content, 2),
         label = "After",
@@ -795,11 +829,10 @@ semantic_terminal_escape_preserves_plain_tab :: proc(t: ^testing.T) {
     testing.expect(t, uisemantics.semantic_begin(state))
     terminal_node := semantic_test_node(terminal, {}, .Presentation, 1)
     terminal_node.role = .Terminal
-    testing.expect_value(t, uisemantics.semantic_register_node(state,
-        {
-            node = terminal_node,
-            label = "Terminal",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = terminal_node,
+        label = "Terminal",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t, uisemantics.semantic_register_node(state, {
         node = semantic_test_node(after, {}, .Animation_Overlay, 1),
         label = "After",
@@ -838,11 +871,10 @@ semantic_keyboard_routes_role_commands :: proc(t: ^testing.T) {
     node := semantic_test_node(slider)
     node.role = .Slider
     node.actions = {.Focus, .Increment, .Decrement, .Set_To_Bound}
-    testing.expect_value(t, uisemantics.semantic_register_node(state,
-        {
-            node = node,
-            label = "Maximum particles",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = node,
+        label = "Maximum particles",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
         uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
     state^.logical_focus = slider
@@ -1012,7 +1044,14 @@ semantic_external_slider_value_retains_payload :: proc(t: ^testing.T) {
         role = .Slider,
         states = {.Visible, .Enabled, .Focusable, .Tab_Stop},
         actions = {.Focus, .Increment, .Decrement, .Set_Value},
-        numeric_range = {0, 100, 25, 1, .Horizontal, true},
+        numeric_range = {
+            minimum = 0,
+            maximum = 100,
+            current = 25,
+            step = 1,
+            orientation = .Horizontal,
+            present = true,
+        },
         label = "Maximum Dust particles",
     }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
@@ -1060,11 +1099,10 @@ semantic_keyboard_rejects_unadvertised_action :: proc(t: ^testing.T) {
     testing.expect(t, uisemantics.semantic_begin(state))
     node := semantic_test_node(button)
     node.actions = {.Focus}
-    testing.expect_value(t, uisemantics.semantic_register_node(state,
-        {
-            node = node,
-            label = "Save",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = node,
+        label = "Save",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
         uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
     state^.logical_focus = button
@@ -1097,11 +1135,10 @@ semantic_terminal_reverse_escape_wraps_backward :: proc(t: ^testing.T) {
     }), viewmodel.Ui_Semantic_Status.Ok)
     terminal_node := semantic_test_node(terminal, {}, .Presentation, 1)
     terminal_node.role = .Terminal
-    testing.expect_value(t, uisemantics.semantic_register_node(state,
-        {
-            node = terminal_node,
-            label = "Terminal",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = terminal_node,
+        label = "Terminal",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
         uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
     state^.logical_focus = terminal
@@ -1134,11 +1171,10 @@ semantic_traversal_test_state :: proc(
     }), viewmodel.Ui_Semantic_Status.Ok)
     terminal_node := semantic_test_node(terminal, {}, .Presentation, 1)
     terminal_node.role = .Terminal
-    testing.expect_value(t, uisemantics.semantic_register_node(state,
-        {
-            node = terminal_node,
-            label = "Terminal",
-        }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = terminal_node,
+        label = "Terminal",
+    }), viewmodel.Ui_Semantic_Status.Ok)
     testing.expect_value(t,
         uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
     state^.logical_focus = terminal

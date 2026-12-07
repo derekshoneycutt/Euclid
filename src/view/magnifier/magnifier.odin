@@ -34,8 +34,8 @@ Magnifier_Anchor :: struct {
 
 // Prepare the selected pointer- or caret-anchored lens in logical display coordinates.
 magnifier_prepare :: proc(
-    state: ^viewmodel.Ui_Magnifier_State, frame: Magnifier_Frame_Input) ->
-        viewmodel.Ui_Magnifier_Presentation {
+    state: ^viewmodel.Ui_Magnifier_State,
+    frame: Magnifier_Frame_Input) -> viewmodel.Ui_Magnifier_Presentation {
     if !frame.enabled || !frame.window_focused ||
         frame.width <= 0 || frame.height <= 0 {
         state^ = {}
@@ -58,7 +58,11 @@ magnifier_prepare :: proc(
         state^.lens_rect.x += (desired.x - state^.lens_rect.x) * progress
         state^.lens_rect.y += (desired.y - state^.lens_rect.y) * progress
     }
-    return {true, anchor.source, state^.lens_rect}
+    return {
+        visible = true,
+        source = anchor.source,
+        lens_rect = state^.lens_rect,
+    }
 }
 
 // Resolve either the pointer or a visible caret without cross-mode fallback.
@@ -96,8 +100,12 @@ magnifier_resolve_anchor :: proc(frame: Magnifier_Frame_Input) -> Magnifier_Anch
 magnifier_visible_caret :: proc(frame: Magnifier_Frame_Input) ->
     (geometry.Rectangle, bool) {
     caret := magnifier_intersection(frame.caret_anchor, frame.caret_clip)
-    visible := magnifier_intersection(
-        caret, {0, 0, frame.width, frame.height})
+    visible := magnifier_intersection(caret, {
+        x = 0,
+        y = 0,
+        width = frame.width,
+        height = frame.height,
+    })
     return visible, visible.width > 0 && visible.height > 0
 }
 
@@ -108,7 +116,12 @@ magnifier_intersection :: #force_inline proc(
     top := max(first.y, second.y)
     right := min(first.x + first.width, second.x + second.width)
     bottom := min(first.y + first.height, second.y + second.height)
-    return {left, top, max(f32(0), right - left), max(f32(0), bottom - top)}
+    return {
+        x = left,
+        y = top,
+        width = max(f32(0), right - left),
+        height = max(f32(0), bottom - top),
+    }
 }
 
 // Place above the pointer, flip below when necessary, then clamp inside the window.
@@ -130,7 +143,12 @@ magnifier_desired_rect :: proc(
               max_x >= MAGNIFIER_EDGE_PADDING {
         x = max_x - MAGNIFIER_EDGE_PADDING
     }
-    return {x, y, lens_width, lens_height}
+    return {
+        x = x,
+        y = y,
+        width = lens_width,
+        height = lens_height,
+    }
 }
 
 // Place the caret lens on the side with room, then clamp it to the window.
@@ -147,5 +165,10 @@ magnifier_input_desired_rect :: proc(
     if above_space < lens_height && below_space > above_space {
         y = source.y + MAGNIFIER_LENS_GAP
     }
-    return {x, clamp(y, f32(0), max_y), lens_width, lens_height}
+    return {
+        x = x,
+        y = clamp(y, f32(0), max_y),
+        width = lens_width,
+        height = lens_height,
+    }
 }

@@ -125,8 +125,10 @@ ui_apply_sharing_omission_indicator :: proc(
     }
     count := u32(max(0, sharing.last_import_omitted_entry_count))
     value := viewmessages.shell_format(state, .Share_Imported_With_Omissions,
-        []contentdata.Content_Format_Argument{{"count", count}},
-        sharing.accessible_value[:])
+        []contentdata.Content_Format_Argument{{
+            name = "count",
+            value = count,
+        }}, sharing.accessible_value[:])
     for index in 0..<sections^.count {
         if sections^.items[index].section != .Save_Gif {
             continue

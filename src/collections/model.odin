@@ -382,7 +382,11 @@ placement_identity_for_entry :: proc(
     if find_collection(set, entry.collection_id) < 0 {
         return {}, .Missing_Collection
     }
-    return Placement_Identity{entry.collection_id, entry.parent_entry_id, entry.id}, .None
+    return Placement_Identity{
+        collection_id = entry.collection_id,
+        parent_entry_id = entry.parent_entry_id,
+        entry_id = entry.id,
+    }, .None
 }
 
 // Resolve one placement only while its collection and parent identity still match.
@@ -1200,7 +1204,11 @@ index_insert :: proc(table: []Index_Slot, id: uuid.Identifier, value_index: int)
     for _ in 0..<len(table) {
         slot := &table[slot_index]
         if !slot^.occupied {
-            slot^ = {id, value_index, true}
+            slot^ = {
+                id = id,
+                value_index = value_index,
+                occupied = true,
+            }
             return true
         }
         if slot^.id == id {

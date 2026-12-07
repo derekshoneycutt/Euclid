@@ -117,8 +117,7 @@ draw_encoded_tool_ring :: proc(
     uniforms := encoded_stroke_fragment_uniforms(
         state, encoder, {}, {}, draw.thickness)
     uniforms.stroke_mode = 1
-    uniforms.strip_side_extent = coverage_radius /
-        max(draw.thickness * 0.5, 0.0001)
+    uniforms.strip_side_extent = coverage_radius / max(draw.thickness * 0.5, 0.0001)
     encoded_strip_color(&uniforms, draw.color)
     if !native.draw_encoder_append_stroke(encoder, vertices[:],
         encoded_stroke_vertex_uniforms(encoder), uniforms) {
@@ -130,40 +129,63 @@ draw_encoded_tool_ring :: proc(
 draw_encoded_trochoid_tool :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     tool: ^shapemodel.Shapes_Trochoid_Tool_Draw) {
-    brush_size := projection.effective_ink_size(
-        tool^.brush_size, state^.iso_scale,
+    brush_size := projection.effective_ink_size(tool^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    draw_encoded_tool_ring(state, encoder, {tool^.fixed_center,
-        tool^.fixed_radius, brush_size, tool^.color})
-    draw_encoded_tool_ring(state, encoder, {tool^.rolling_center,
-        tool^.rolling_radius, brush_size, tool^.color})
+    draw_encoded_tool_ring(state, encoder, {
+        center = tool^.fixed_center,
+        radius = tool^.fixed_radius,
+        thickness = brush_size,
+        color = tool^.color,
+    })
+    draw_encoded_tool_ring(state, encoder, {
+        center = tool^.rolling_center,
+        radius = tool^.rolling_radius,
+        thickness = brush_size,
+        color = tool^.color,
+    })
     first := projection.iso_to_cartesian(tool^.handle_start, state^.iso_scale)
     second := projection.iso_to_cartesian(tool^.handle_finish, state^.iso_scale)
-    draw_encoded_tool_segment(state, encoder, {first, second,
-        brush_size, tool^.color, nil})
+    draw_encoded_tool_segment(state, encoder, {
+        first = first,
+        second = second,
+        thickness = brush_size,
+        color = tool^.color,
+        occluders = nil,
+    })
 }
 
 // draw_encoded_cycloid_tool emits its rail, rolling ring, and orientation handle.
 draw_encoded_cycloid_tool :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     tool: ^shapemodel.Shapes_Cycloid_Tool_Draw) {
-    brush_size := projection.effective_ink_size(
-        tool^.brush_size, state^.iso_scale,
+    brush_size := projection.effective_ink_size(tool^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
     baseline_start := projection.iso_to_cartesian(
         tool^.baseline_start, state^.iso_scale)
     baseline_finish := projection.iso_to_cartesian(
         tool^.baseline_finish, state^.iso_scale)
-    draw_encoded_tool_segment(state, encoder, {baseline_start,
-        baseline_finish, brush_size, tool^.color, nil})
-    draw_encoded_tool_ring(state, encoder, {tool^.rolling_center,
-        tool^.rolling_radius, brush_size, tool^.color})
-    handle_start := projection.iso_to_cartesian(
-        tool^.handle_start, state^.iso_scale)
-    handle_finish := projection.iso_to_cartesian(
-        tool^.handle_finish, state^.iso_scale)
-    draw_encoded_tool_segment(state, encoder, {handle_start,
-        handle_finish, brush_size, tool^.color, nil})
+    draw_encoded_tool_segment(state, encoder, {
+        first = baseline_start,
+        second = baseline_finish,
+        thickness = brush_size,
+        color = tool^.color,
+        occluders = nil,
+    })
+    draw_encoded_tool_ring(state, encoder, {
+        center = tool^.rolling_center,
+        radius = tool^.rolling_radius,
+        thickness = brush_size,
+        color = tool^.color,
+    })
+    handle_start := projection.iso_to_cartesian(tool^.handle_start, state^.iso_scale)
+    handle_finish := projection.iso_to_cartesian(tool^.handle_finish, state^.iso_scale)
+    draw_encoded_tool_segment(state, encoder, {
+        first = handle_start,
+        second = handle_finish,
+        thickness = brush_size,
+        color = tool^.color,
+        occluders = nil,
+    })
 }
 
 // Project a physical instrument rail through the shared lit segment renderer.
@@ -173,7 +195,12 @@ draw_encoded_tool_world_segment :: proc(
     first := projection.iso_to_cartesian(endpoints[0], state^.iso_scale)
     finish := projection.iso_to_cartesian(endpoints[1], state^.iso_scale)
     draw_encoded_tool_segment(state, encoder, {
-        geometry.Vector2(first), geometry.Vector2(finish), brush, material, nil})
+        first = first,
+        second = finish,
+        thickness = brush,
+        color = material,
+        occluders = nil,
+    })
 }
 
 // Draw fixed and moving parabola guides separately from the articulated linkage.
@@ -321,10 +348,12 @@ draw_encoded_compass_arc :: proc(
     if !ok {
         return
     }
-    brush_size := projection.effective_ink_size(
-        compass^.brush_size, state^.iso_scale,
+    brush_size := projection.effective_ink_size(compass^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    draw: Compass_Arc_Draw = {state, brush_size}
+    draw: Compass_Arc_Draw = {
+        state = state,
+        brush_size = brush_size,
+    }
     scale_x := f32(encoder^.physical_extent.x) / encoder^.logical_extent.x
     scale_y := f32(encoder^.physical_extent.y) / encoder^.logical_extent.y
     radius := brush_size * 0.5
@@ -332,8 +361,7 @@ draw_encoded_compass_arc :: proc(
     samples: Compass_Arc_Samples
     if !encoder^.strokes_enabled || !build_compass_arc_samples(
         compass^.pivot, basis, draw, coverage_radius, &samples) {
-        encoded_compass_arc_fallback(
-            encoder, compass^.pivot, basis, draw, compass^.color)
+        encoded_compass_arc_fallback(encoder, compass^.pivot, basis, draw, compass^.color)
         return
     }
     encoded_compass_arc_submit(state, encoder, {
@@ -350,10 +378,12 @@ encoded_compass_arc_submit :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     submission: Compass_Arc_Submission) {
     compass := submission.compass
-    brush_size := projection.effective_ink_size(
-        compass^.brush_size, state^.iso_scale,
+    brush_size := projection.effective_ink_size(compass^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    draw: Compass_Arc_Draw = {state, brush_size}
+    draw: Compass_Arc_Draw = {
+        state = state,
+        brush_size = brush_size,
+    }
     vertices: [COMPASS_TOPCIRCLE_SEGMENTS * 6]native.Stroke_Vertex
     encoded_compass_arc_vertices(submission.samples, vertices[:])
     uniforms := encoded_stroke_fragment_uniforms(
@@ -363,14 +393,12 @@ encoded_compass_arc_submit :: proc(
         max(brush_size * 0.5, 0.0001)
     uniforms.arc_intersections_enabled = 1
     uniforms.intersection_depth_width = brush_size /
-        max(state^.iso_scale.half_scale, 0.0001)
-    uniforms.attachment_extent = compass_arc_attachment_extent(
-        brush_size, submission.basis.radius,
-        submission.basis.theta_out,
-        state^.iso_scale.half_scale)
+        max(state^.iso_scale.effective_projection_size, 0.0001)
+    uniforms.attachment_extent = compass_arc_attachment_extent(brush_size,
+        submission.basis.radius, submission.basis.theta_out,
+        state^.iso_scale.effective_projection_size)
     encoded_strip_color(&uniforms, compass^.color)
-    encoded_stroke_pack_occluders(
-        &uniforms, encoder, submission.occluders)
+    encoded_stroke_pack_occluders(&uniforms, encoder, submission.occluders)
     if !native.draw_encoder_append_stroke(encoder, vertices[:],
         encoded_stroke_vertex_uniforms(encoder), uniforms) {
         encoded_compass_arc_fallback(
@@ -394,8 +422,7 @@ encoded_compass_active_dot :: proc(
         point = compass^.joint2
     }
     center := projection.iso_to_cartesian(point, state^.iso_scale)
-    _ = native.draw_encoder_circle(
-        encoder, geometry.Vector2(center),
+    _ = native.draw_encoder_circle(encoder, geometry.Vector2(center),
         projection.effective_ink_size(compass^.brush_size, state^.iso_scale,
             state^.ui_runtime.preferences.values.animation.scale_percent),
         resolve_animation_authored_ink(state, color.Color_RGBA8(active)))
@@ -416,14 +443,17 @@ encoded_compass_leg :: proc(
         append_tool_brush_occluder(&occluders, receiver, sibling)
     }
     if ctx^.has_pen_occluder {
-        append_tool_brush_occluder(
-            &occluders, receiver, ctx^.pen_occluder)
+        append_tool_brush_occluder(&occluders, receiver, ctx^.pen_occluder)
     }
-    draw_encoded_tool_segment(ctx^.state, encoder, {start, finish,
-        projection.effective_ink_size(
-            ctx^.comp^.brush_size, ctx^.state^.iso_scale,
+    draw_encoded_tool_segment(ctx^.state, encoder, {
+        first = start,
+        second = finish,
+        thickness = projection.effective_ink_size(ctx^.comp^.brush_size,
+            ctx^.state^.iso_scale,
             ctx^.state^.ui_runtime.preferences.values.animation.scale_percent),
-        ctx^.comp^.color, &occluders})
+        color = ctx^.comp^.color,
+        occluders = &occluders,
+    })
 }
 
 // encoded_compass_context builds projected legs and the optional pen caster.
@@ -464,7 +494,7 @@ draw_encoded_compass :: proc(
     encoded_compass_active_dot(state, encoder, compass)
     ctx := encoded_compass_context(state, compass, pen_caster)
     joint1_last := compass_draw_joint1_leg_last(
-        compass, ctx.c0, ctx.c1, ctx.c2)
+        compass, ctx.c0, ctx.c1, ctx.c2, state^.iso_scale.view_forward)
     if joint1_last {
         encoded_compass_leg(encoder, &ctx, false, true)
         encoded_compass_leg(encoder, &ctx, true, false)
@@ -512,29 +542,26 @@ draw_encoded_pen_fragment :: proc(
     draw: Pen_Fragment_Draw) {
     occluders: Tool_Brush_Occluder_Context
     if draw.compass != nil {
-        receiver := make_tool_brush_occluder(
-            state, draw.pen^.joint1, draw.pen^.joint2,
-            projection.effective_ink_size(
-                draw.pen^.brush_size, state^.iso_scale,
+        receiver := make_tool_brush_occluder(state, draw.pen^.joint1, draw.pen^.joint2,
+            projection.effective_ink_size(draw.pen^.brush_size, state^.iso_scale,
                 state^.ui_runtime.preferences.values.animation.scale_percent))
-        leg1 := make_tool_brush_occluder(
-            state, draw.compass^.joint1, draw.compass^.pivot,
-            projection.effective_ink_size(
-                draw.compass^.brush_size, state^.iso_scale,
+        leg1 := make_tool_brush_occluder(state, draw.compass^.joint1, draw.compass^.pivot,
+            projection.effective_ink_size(draw.compass^.brush_size, state^.iso_scale,
                 state^.ui_runtime.preferences.values.animation.scale_percent))
-        leg2 := make_tool_brush_occluder(
-            state, draw.compass^.pivot, draw.compass^.joint2,
-            projection.effective_ink_size(
-                draw.compass^.brush_size, state^.iso_scale,
+        leg2 := make_tool_brush_occluder(state, draw.compass^.pivot, draw.compass^.joint2,
+            projection.effective_ink_size(draw.compass^.brush_size, state^.iso_scale,
                 state^.ui_runtime.preferences.values.animation.scale_percent))
         append_tool_brush_occluder(&occluders, receiver, leg1)
         append_tool_brush_occluder(&occluders, receiver, leg2)
     }
-    draw_encoded_tool_segment(state, encoder, {draw.first, draw.second,
-        projection.effective_ink_size(
-            draw.pen^.brush_size, state^.iso_scale,
+    draw_encoded_tool_segment(state, encoder, {
+        first = draw.first,
+        second = draw.second,
+        thickness = projection.effective_ink_size(draw.pen^.brush_size, state^.iso_scale,
             state^.ui_runtime.preferences.values.animation.scale_percent),
-        draw.pen^.color, &occluders})
+        color = draw.pen^.color,
+        occluders = &occluders,
+    })
 }
 
 // draw_encoded_high_regular emits one non-tool item in the elevated layer.
@@ -631,8 +658,7 @@ draw_encoded_shapes_high_merged_cached :: proc(
     ctx.guide_index = guide_index
     ctx.compass_index = compass_index
     for index in 0..<cache^.item_count {
-        draw_encoded_high_merged_item(
-            state, encoder, cache, index, &ctx)
+        draw_encoded_high_merged_item(state, encoder, cache, index, &ctx)
     }
 }
 
@@ -647,8 +673,7 @@ draw_encoded_tool_shadow_line :: proc(
     draw: Tool_Shadow_Line_Draw) {
     screen_first := shadow_to_screen(draw.first, state)
     screen_second := shadow_to_screen(draw.second, state)
-    points: [2]geometry.Vector2 = {
-        geometry.Vector2(screen_first), geometry.Vector2(screen_second)}
+    points: [2]geometry.Vector2 = {screen_first, screen_second}
     style: native.Draw_Polyline_Style = {
         width = draw.thickness,
         miter_limit = COLORED_STROKE_MITER_LIMIT,
@@ -687,11 +712,14 @@ draw_encoded_pen_shadow :: proc(
     pen: ^shapemodel.Shapes_Pen_Draw) {
     height := (pen^.joint1.z + pen^.joint2.z) * 0.5
     thickness := projection.effective_ink_size(
-        max(pen^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
-        state^.iso_scale,
+        max(pen^.brush_size * 0.8, SHADOW_MIN_THICKNESS), state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    draw_encoded_tool_shadow_line(state, encoder,
-        {pen^.joint1, pen^.joint2, thickness, height})
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = pen^.joint1,
+        second = pen^.joint2,
+        thickness = thickness,
+        average_height = height,
+    })
 }
 
 // draw_encoded_compass_shadow_arc emits the sampled outside-arc shadow.
@@ -731,22 +759,37 @@ draw_encoded_compass_shadow :: proc(
     second := shadow_to_screen(compass^.joint2, state)
     height := (compass^.joint1.z + compass^.pivot.z + compass^.joint2.z) / 3
     thickness := projection.effective_ink_size(
-        max(compass^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
-        state^.iso_scale,
+        max(compass^.brush_size * 0.8, SHADOW_MIN_THICKNESS), state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    if compass_draw_joint1_leg_last(compass, first, pivot, second) {
-        draw_encoded_tool_shadow_line(state, encoder,
-            {compass^.pivot, compass^.joint2, thickness, height})
-        draw_encoded_tool_shadow_line(state, encoder,
-            {compass^.joint1, compass^.pivot, thickness, height})
+    if compass_draw_joint1_leg_last(
+        compass, first, pivot, second, state^.iso_scale.view_forward) {
+        draw_encoded_tool_shadow_line(state, encoder, {
+            first = compass^.pivot,
+            second = compass^.joint2,
+            thickness = thickness,
+            average_height = height,
+        })
+        draw_encoded_tool_shadow_line(state, encoder, {
+            first = compass^.joint1,
+            second = compass^.pivot,
+            thickness = thickness,
+            average_height = height,
+        })
     } else {
-        draw_encoded_tool_shadow_line(state, encoder,
-            {compass^.joint1, compass^.pivot, thickness, height})
-        draw_encoded_tool_shadow_line(state, encoder,
-            {compass^.pivot, compass^.joint2, thickness, height})
+        draw_encoded_tool_shadow_line(state, encoder, {
+            first = compass^.joint1,
+            second = compass^.pivot,
+            thickness = thickness,
+            average_height = height,
+        })
+        draw_encoded_tool_shadow_line(state, encoder, {
+            first = compass^.pivot,
+            second = compass^.joint2,
+            thickness = thickness,
+            average_height = height,
+        })
     }
-    draw_encoded_compass_shadow_arc(
-        state, encoder, compass, thickness, height)
+    draw_encoded_compass_shadow_arc(state, encoder, compass, thickness, height)
 }
 
 // draw_encoded_trochoid_shadow emits both rings and handle shadows.
@@ -754,16 +797,19 @@ draw_encoded_trochoid_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     tool: ^shapemodel.Shapes_Trochoid_Tool_Draw) {
     thickness := projection.effective_ink_size(
-        max(tool^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
-        state^.iso_scale,
+        max(tool^.brush_size * 0.8, SHADOW_MIN_THICKNESS), state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
     draw_encoded_ring_shadow(
         state, encoder, tool^.fixed_center, tool^.fixed_radius, thickness)
     draw_encoded_ring_shadow(
         state, encoder, tool^.rolling_center, tool^.rolling_radius, thickness)
     height := (tool^.handle_start.z + tool^.handle_finish.z) * 0.5
-    draw_encoded_tool_shadow_line(state, encoder,
-        {tool^.handle_start, tool^.handle_finish, thickness, height})
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.handle_start,
+        second = tool^.handle_finish,
+        thickness = thickness,
+        average_height = height,
+    })
 }
 
 // draw_encoded_cycloid_shadow emits rail, ring, and handle shadows.
@@ -775,36 +821,66 @@ draw_encoded_cycloid_shadow :: proc(
         state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
     rail_height := (tool^.baseline_start.z + tool^.baseline_finish.z) * 0.5
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.baseline_start,
-        tool^.baseline_finish, thickness, rail_height})
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.baseline_start,
+        second = tool^.baseline_finish,
+        thickness = thickness,
+        average_height = rail_height,
+    })
     draw_encoded_ring_shadow(
         state, encoder, tool^.rolling_center, tool^.rolling_radius, thickness)
     handle_height := (tool^.handle_start.z + tool^.handle_finish.z) * 0.5
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.handle_start,
-        tool^.handle_finish, thickness, handle_height})
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.handle_start,
+        second = tool^.handle_finish,
+        thickness = thickness,
+        average_height = handle_height,
+    })
 }
 
 // Cast shadows for every physical member of the parabola instrument.
 draw_encoded_parabola_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     tool: ^shapemodel.Shapes_Parabola_Tool_Draw) {
-    thickness := projection.effective_ink_size(max(tool^.brush_size * 0.8,
-        SHADOW_MIN_THICKNESS), state^.iso_scale,
+    thickness := projection.effective_ink_size(
+        max(tool^.brush_size * 0.8, SHADOW_MIN_THICKNESS), state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.directrix_rail_start,
-        tool^.directrix_rail_finish, thickness, tool^.directrix_contact.z})
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.guide_start,
-        tool^.guide_finish, thickness, tool^.vertex.z})
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.directrix_contact,
-        tool^.nib, thickness * 0.6, tool^.vertex.z})
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.directrix_rail_start,
+        second = tool^.directrix_rail_finish,
+        thickness = thickness,
+        average_height = tool^.directrix_contact.z,
+    })
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.guide_start,
+        second = tool^.guide_finish,
+        thickness = thickness,
+        average_height = tool^.vertex.z,
+    })
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.directrix_contact,
+        second = tool^.nib,
+        thickness = thickness * 0.6,
+        average_height = tool^.vertex.z,
+    })
     top := tool^.nib + geometry.Vector3{0, 0, CONIC_MARKER_HEIGHT}
-    draw_encoded_tool_shadow_line(state, encoder,
-        {tool^.nib, top, thickness, (tool^.nib.z + top.z) * 0.5})
-    joints: [5]geometry.Vector3 = {tool^.directrix_contact, tool^.diamond_first,
-        tool^.focus, tool^.diamond_second, tool^.directrix_contact}
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.nib,
+        second = top,
+        thickness = thickness,
+        average_height = (tool^.nib.z + top.z) * 0.5,
+    })
+    joints: [5]geometry.Vector3 = {
+        tool^.directrix_contact, tool^.diamond_first,
+        tool^.focus, tool^.diamond_second, tool^.directrix_contact,
+    }
     for index in 0..<(len(joints) - 1) {
-        draw_encoded_tool_shadow_line(state, encoder, {joints[index],
-            joints[index + 1], thickness, (joints[index].z + joints[index + 1].z) * 0.5})
+        draw_encoded_tool_shadow_line(state, encoder, {
+            first = joints[index],
+            second = joints[index + 1],
+            thickness = thickness,
+            average_height = (joints[index].z + joints[index + 1].z) * 0.5,
+        })
     }
 }
 
@@ -812,25 +888,50 @@ draw_encoded_parabola_shadow :: proc(
 draw_encoded_hyperbola_shadow :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     tool: ^shapemodel.Shapes_Hyperbola_Tool_Draw) {
-    thickness := projection.effective_ink_size(max(tool^.brush_size * 0.8,
-        SHADOW_MIN_THICKNESS), state^.iso_scale,
+    thickness := projection.effective_ink_size(
+        max(tool^.brush_size * 0.8, SHADOW_MIN_THICKNESS), state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.asymptote_first_start,
-        tool^.asymptote_first_finish, thickness, tool^.center.z})
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.asymptote_second_start,
-        tool^.asymptote_second_finish, thickness, tool^.center.z})
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.moving_rail_start,
-        tool^.moving_rail_finish, thickness, tool^.center.z})
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.tick_first_start,
-        tool^.tick_first_finish, thickness, tool^.center.z})
-    draw_encoded_tool_shadow_line(state, encoder, {tool^.tick_second_start,
-        tool^.tick_second_finish, thickness, tool^.center.z})
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.asymptote_first_start,
+        second = tool^.asymptote_first_finish,
+        thickness = thickness,
+        average_height = tool^.center.z,
+    })
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.asymptote_second_start,
+        second = tool^.asymptote_second_finish,
+        thickness = thickness,
+        average_height = tool^.center.z,
+    })
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.moving_rail_start,
+        second = tool^.moving_rail_finish,
+        thickness = thickness,
+        average_height = tool^.center.z,
+    })
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.tick_first_start,
+        second = tool^.tick_first_finish,
+        thickness = thickness,
+        average_height = tool^.center.z,
+    })
+    draw_encoded_tool_shadow_line(state, encoder, {
+        first = tool^.tick_second_start,
+        second = tool^.tick_second_finish,
+        thickness = thickness,
+        average_height = tool^.center.z,
+    })
     bases: [3]geometry.Vector3 = {
-        tool^.center, tool^.carriage_positive, tool^.carriage_negative}
+        tool^.center, tool^.carriage_positive, tool^.carriage_negative,
+    }
     for base in bases {
         top := base + geometry.Vector3{0, 0, CONIC_MARKER_HEIGHT}
-        draw_encoded_tool_shadow_line(state, encoder,
-            {base, top, thickness, (base.z + top.z) * 0.5})
+        draw_encoded_tool_shadow_line(state, encoder, {
+            first = base,
+            second = top,
+            thickness = thickness,
+            average_height = (base.z + top.z) * 0.5,
+        })
     }
 }
 

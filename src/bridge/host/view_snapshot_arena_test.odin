@@ -169,7 +169,11 @@ view_snapshot_record_transfer_accepts_exact_limits :: proc(t: ^testing.T) {
             math_nodes = nodes,
         }))
     view_snapshot_expect_record_limits(t, slot, {
-        commands, programs, math_commands, nodes})
+        commands = commands,
+        programs = programs,
+        math_commands = math_commands,
+        nodes = nodes,
+    })
 }
 
 //   Require an overflowing record transaction to publish no slice or seal.

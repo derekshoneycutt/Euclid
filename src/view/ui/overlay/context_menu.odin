@@ -96,9 +96,12 @@ context_menu_item_rect :: proc(
     index: int) -> geometry.Rectangle {
     padding := context_menu_padding(menu)
     row_height := context_menu_row_height(menu)
-    return {menu^.bounds.x + padding,
-        menu^.bounds.y + padding + f32(index)*row_height,
-        menu^.bounds.width - 2*padding, row_height}
+    return {
+        x = menu^.bounds.x + padding,
+        y = menu^.bounds.y + padding + f32(index)*row_height,
+        width = menu^.bounds.width - 2*padding,
+        height = row_height,
+    }
 }
 
 // context_menu_hit resolves a row without admitting its disabled action.
@@ -283,9 +286,10 @@ context_menu_place :: proc(
     width := min(size.x, f32(window.width))
     height := min(size.y, f32(window.height))
     return {
-        max(0, min(anchor.x, f32(window.width)-width)),
-        max(0, min(anchor.y, f32(window.height)-height)),
-        width, height,
+        x = max(0, min(anchor.x, f32(window.width)-width)),
+        y = max(0, min(anchor.y, f32(window.height)-height)),
+        width = width,
+        height = height,
     }
 }
 
@@ -741,7 +745,12 @@ context_menu_draw_exercise_label :: proc(
     face := view_font.cache_borrow(&state^.font_cache, .Regular)
     font_size := theme.ui_font_size(menu^.text_size_percent)
     inset := context_menu_padding(menu)
-    panel: geometry.Rectangle = {row.x, row.y+inset, row.width, row.height-2*inset}
+    panel: geometry.Rectangle = {
+        x = row.x,
+        y = row.y+inset,
+        width = row.width,
+        height = row.height-2*inset,
+    }
     viewtext.draw_wrapped_text_content(label, {
         encoder = encoder,
         panel = panel,

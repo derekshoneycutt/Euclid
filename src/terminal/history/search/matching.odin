@@ -233,22 +233,38 @@ history_search_retry_after_empty :: proc(
     if retry.status == .Matched {
         if !history_search_append_range(
             output.ranges, &output.count, int(retry.start), int(retry.end)) {
-            return {-1, .Capacity, 0}
+            return {
+                next_offset = -1,
+                error = .Capacity,
+                engine_error = 0,
+            }
         }
-        return {int(retry.end), .None, 0}
+        return {
+            next_offset = int(retry.end),
+            error = .None,
+            engine_error = 0,
+        }
     }
     if retry.status != .No_Match {
         return {
-            -1,
-            history_search_match_error(retry.status),
-            int(retry.error_code),
+            next_offset = -1,
+            error = history_search_match_error(retry.status),
+            engine_error = int(retry.error_code),
         }
     }
     if offset >= len(source) {
-        return {-1, .None, 0}
+        return {
+            next_offset = -1,
+            error = .None,
+            engine_error = 0,
+        }
     }
     _, width := utf8.decode_rune_in_string(source[offset:])
-    return {offset + width, .None, 0}
+    return {
+        next_offset = offset + width,
+        error = .None,
+        engine_error = 0,
+    }
 }
 
 // Append one range only within both public and caller-provided capacity.
@@ -257,7 +273,10 @@ history_search_append_range :: proc(
     if count^ >= len(ranges) || count^ >= HISTORY_SEARCH_RANGE_MAX {
         return false
     }
-    ranges[count^] = {start, end}
+    ranges[count^] = {
+        start_byte = start,
+        end_byte = end,
+    }
     count^ += 1
     return true
 }
@@ -283,7 +302,10 @@ history_search_sort_and_merge :: proc(
         if next^.start_byte == current^.end_byte + 1 &&
            current^.end_byte < len(source) && source[current^.end_byte] == ' ' {
             current^.end_byte = next^.end_byte
-            next^ = {next^.end_byte, next^.end_byte}
+            next^ = {
+                start_byte = next^.end_byte,
+                end_byte = next^.end_byte,
+            }
         }
     }
     output := 0

@@ -35,6 +35,63 @@ terminal_explorer_draw_layout :: proc(
     return result
 }
 
+// Prepare the query and candidate-list bands for one noncompact explorer.
+terminal_explorer_prepare_query_and_list :: proc(
+    result: ^Terminal_Explorer_Layout, pitch, cell: f32, rows: int,
+    query_label: string) {
+    bounds := result^.bounds
+    result^.query = {
+        x = bounds.x,
+        y = bounds.y,
+        width = bounds.width,
+        height = pitch,
+    }
+    label_width := min(f32(coretext.text_grapheme_column(
+        query_label, len(query_label))) * cell, bounds.width / 2)
+    result^.query_text = {
+        x = bounds.x + label_width,
+        y = bounds.y,
+        width = bounds.width - label_width,
+        height = pitch,
+    }
+    result^.list = {
+        x = bounds.x,
+        y = bounds.y + 2*pitch,
+        width = bounds.width,
+        height = f32(rows)*pitch,
+    }
+}
+
+// Prepare the status, preview, and hint bands below the candidate list.
+terminal_explorer_prepare_lower_regions :: proc(
+    result: ^Terminal_Explorer_Layout, pitch, cell: f32, preview_lines: int) {
+    bounds := result^.bounds
+    result^.status = {
+        x = bounds.x,
+        y = result^.list.y + result^.list.height,
+        width = bounds.width,
+        height = pitch,
+    }
+    result^.preview = {
+        x = bounds.x,
+        y = result^.status.y + pitch,
+        width = bounds.width,
+        height = bounds.y + bounds.height - pitch / 2 - (result^.status.y + pitch),
+    }
+    result^.preview_text = {
+        x = bounds.x + cell,
+        y = result^.preview.y + pitch / 2,
+        width = bounds.width - 2*cell,
+        height = f32(preview_lines - 1)*pitch,
+    }
+    result^.hints = {
+        x = bounds.x + cell,
+        y = bounds.y + bounds.height - pitch,
+        width = bounds.width - 2*cell,
+        height = pitch,
+    }
+}
+
 // Reserve stable whole-line regions without changing the Terminal's native geometry.
 terminal_explorer_layout :: proc(
     draw: terminalview.Terminal_Draw_Layout,
@@ -52,20 +109,10 @@ terminal_explorer_layout :: proc(
     }
     preview_lines := max(3, lines / 3)
     rows := lines - preview_lines - 4
-    result.query = {bounds.x, bounds.y, bounds.width, pitch}
-    label_width := min(f32(coretext.text_grapheme_column(
-        query_label, len(query_label))) * cell, bounds.width / 2)
-    result.query_text = {bounds.x + label_width, bounds.y,
-        bounds.width - label_width, pitch}
-    result.list = {bounds.x, bounds.y + 2*pitch, bounds.width, f32(rows)*pitch}
-    result.status = {bounds.x, result.list.y + result.list.height, bounds.width, pitch}
-    result.preview = {bounds.x, result.status.y + pitch,
-        bounds.width, bounds.y + bounds.height - pitch / 2 -
-            (result.status.y + pitch)}
-    result.preview_text = {bounds.x + cell, result.preview.y + pitch / 2,
-        bounds.width - 2*cell, f32(preview_lines - 1)*pitch}
-    result.hints = {bounds.x + cell, bounds.y + bounds.height - pitch,
-        bounds.width - 2*cell, pitch}
+    terminal_explorer_prepare_query_and_list(
+        &result, pitch, cell, rows, query_label)
+    terminal_explorer_prepare_lower_regions(
+        &result, pitch, cell, preview_lines)
     result.row_capacity = rows
     result.preview_rows = preview_lines - 1
     result.preview_columns = max(1, int(result.preview_text.width / cell) - 7)
@@ -100,8 +147,12 @@ terminal_explorer_reveal_selection :: proc(
 terminal_explorer_row_rect :: proc(
     layout: Terminal_Explorer_Layout, visible_index: int,
     line_height: f32) -> geometry.Rectangle {
-    return {layout.list.x, layout.list.y + f32(visible_index)*line_height,
-        layout.list.width, line_height}
+    return {
+        x = layout.list.x,
+        y = layout.list.y + f32(visible_index)*line_height,
+        width = layout.list.width,
+        height = line_height,
+    }
 }
 
 // Map a list hit through its independent working-page scroll offset.

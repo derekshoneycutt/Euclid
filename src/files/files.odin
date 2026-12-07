@@ -1103,8 +1103,13 @@ resolve_unpack_targets :: proc(exe_dir: string) -> Unpack_Targets {
         fmt.eprintln("asset unpack failed: could not resolve writable unpack directory")
         return {}
     }
-    return Unpack_Targets{archive_path, unpack_dir,
-        sidecar.package_identity, sidecar.archive_sha256, true}
+    return Unpack_Targets{
+        archive_path = archive_path,
+        unpack_dir = unpack_dir,
+        package_identity = sidecar.package_identity,
+        archive_sha256 = sidecar.archive_sha256,
+        ok = true,
+    }
 }
 
 //   Decide whether unpack work is needed based on archive presence and force flag.

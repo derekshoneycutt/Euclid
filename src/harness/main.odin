@@ -35,11 +35,26 @@ Harness_Option :: struct {
 
 //   All recognized harness options, matched by prefix.
 HARNESS_OPTIONS :: []Harness_Option{
-    {"--asset-root=", set_asset_root_option},
-    {"--animation-id=", set_animation_id_option},
-    {"--trace-output=", set_trace_output_option},
-    {"--scenario=", set_scenario_option},
-    {"--steps=", set_steps_option},
+    {
+        prefix = "--asset-root=",
+        set = set_asset_root_option,
+    },
+    {
+        prefix = "--animation-id=",
+        set = set_animation_id_option,
+    },
+    {
+        prefix = "--trace-output=",
+        set = set_trace_output_option,
+    },
+    {
+        prefix = "--scenario=",
+        set = set_scenario_option,
+    },
+    {
+        prefix = "--steps=",
+        set = set_steps_option,
+    },
 }
 
 //   Print the supported headless harness options.

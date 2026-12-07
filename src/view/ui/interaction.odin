@@ -21,6 +21,7 @@ import builderui "builder"
 Ui_Animation_Control_Eligibility :: struct {
     favorite: bool,
     membership: bool,
+    inspection_view: bool,
     exercise_header_visible: bool,
     exercise_header: uianimation.Exercise_Header_Layout,
     exercise_header_scroll_dragging: bool,
@@ -166,6 +167,7 @@ ui_world_hover_target :: proc(
         phase, mouse, {
             favorite = controls.favorite,
             membership = controls.membership,
+            inspection_view = controls.inspection_view,
             hidden = runtime.playback.controls_hidden,
             exercise_header_visible = controls.exercise_header_visible,
             exercise_header = controls.exercise_header,

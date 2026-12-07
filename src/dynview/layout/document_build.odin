@@ -104,8 +104,10 @@ document_measure_math_programs :: proc(runtime: ^dynviewmodel.Dynview_System) ->
             continue
         }
         if !dynmath.measure_math_program(cache, &runtime^.command_buffer,
-            &cache^.math_programs[program_id], cache^.last_font_size,
-            {dynmath.Math_Style_Level(item.root_style), false}) {
+            &cache^.math_programs[program_id], cache^.last_font_size, {
+                level = dynmath.Math_Style_Level(item.root_style),
+                cramped = false,
+            }) {
             return false
         }
         measured[program_id] = true

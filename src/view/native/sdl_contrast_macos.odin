@@ -7,7 +7,9 @@ import foundation "core:sys/darwin/Foundation"
 import objc "core:sys/darwin/ObjectiveC"
 
 @(objc_class="NSWorkspace")
-Sdl_Contrast_Workspace :: struct {using _: foundation.Object}
+Sdl_Contrast_Workspace :: struct {
+    using _: foundation.Object,
+}
 
 // sdl_query_system_contrast reads NSWorkspace accessibility display policy.
 sdl_query_system_contrast :: proc(

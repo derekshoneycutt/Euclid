@@ -76,8 +76,10 @@ ui_route_terminal_content_frame :: proc(
     if !surface.pointer {
         fields := ui_terminal_captured_pointer_fields(
             route.local_capture, route.child_capture)
-        return input.input_frame_filter_pointer(
-            frame, fields, {bounds.x - 1, bounds.y - 1})
+        return input.input_frame_filter_pointer(frame, fields, {
+            x = bounds.x - 1,
+            y = bounds.y - 1,
+        })
     }
     result := frame
     if route.wheel_consumed || !surface.wheel {

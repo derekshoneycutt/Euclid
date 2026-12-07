@@ -5,7 +5,7 @@ import math "core:math"
 import geometry "../../../core/geometry"
 import worldmodel "../model"
 
-// The isometric projection code is here. We perform precomputations and the projection here.
+// The display projection and its cached affine rows are resolved here.
 
 
 SCREENSHAKE_TRAUMA_MAX :: 1.0
@@ -19,6 +19,12 @@ SCREENSHAKE_TRAUMA_EPSILON :: 0.01
 SCREENSHAKE_MAX_TIME :: 0.24
 
 USE_SIMD_BATCH_PROJECTION :: true
+
+ISO_AZIMUTH :: f32(-0.7853981634)
+ISO_ELEVATION :: f32(0.6154797087)
+TOP_ELEVATION :: f32(1.5707963268)
+INV_SQRT_TWO :: f32(0.7071067812)
+ISO_UP_GAIN_FACTOR :: f32(0.6123724357)
 
 Iso_Batch_Projection :: struct {
     xs, ys, zs: []f32,
@@ -144,34 +150,157 @@ screenshake_restore_origin :: proc(
     scale^.y_offset = base.y
 }
 
-//   Recompute cached scalar coefficients used by isometric projection.
-//
-// Parameters:
-//   - scale: Projection scale struct to update in place.
-//
-// Returns:
-//   - none.
+// Resolve the exact legacy rows and scalar sizes for the isometric endpoint.
+projection_resolve_isometric_rows :: proc(scale: ^worldmodel.Iso_Scale) {
+    scale^.screen_x_row = {scale^.half_scale, -scale^.half_scale, 0}
+    scale^.screen_y_row = {
+        -scale^.quarter_scale, -scale^.quarter_scale, -scale^.half_scale}
+    scale^.view_right = {INV_SQRT_TWO, -INV_SQRT_TWO, 0}
+    scale^.view_up = {0.40824829, 0.40824829, 0.81649658}
+    scale^.view_forward = {-0.57735027, -0.57735027, 0.57735027}
+    scale^.effective_uniform_size = scale^.scale
+    scale^.effective_projection_size = scale^.half_scale
+}
+
+// Resolve an intermediate or exact top-down affine basis and its gains.
+projection_resolve_oriented_rows :: proc(
+    scale: ^worldmodel.Iso_Scale, progress, projection_gain: f32) {
+    if progress >= 1 {
+        scale^.view_right = {1, 0, 0}
+        scale^.view_up = {0, 1, 0}
+        scale^.view_forward = {0, 0, 1}
+        gain := scale^.scale * INV_SQRT_TWO * projection_gain
+        scale^.screen_x_row = {gain, 0, 0}
+        scale^.screen_y_row = {0, -gain, 0}
+    } else {
+        azimuth := (1-progress) * ISO_AZIMUTH
+        elevation := (1-progress)*ISO_ELEVATION + progress*TOP_ELEVATION
+        cos_azimuth := f32(math.cos(f64(azimuth)))
+        sin_azimuth := f32(math.sin(f64(azimuth)))
+        cos_elevation := f32(math.cos(f64(elevation)))
+        sin_elevation := f32(math.sin(f64(elevation)))
+        scale^.view_right = {cos_azimuth, sin_azimuth, 0}
+        scale^.view_up = {
+            -sin_azimuth*sin_elevation,
+            cos_azimuth*sin_elevation,
+            cos_elevation,
+        }
+        scale^.view_forward = {
+            sin_azimuth*cos_elevation,
+            -cos_azimuth*cos_elevation,
+            sin_elevation,
+        }
+        right_gain := scale^.scale * INV_SQRT_TWO * projection_gain
+        up_gain := scale^.scale *
+            (ISO_UP_GAIN_FACTOR + progress*(INV_SQRT_TWO-ISO_UP_GAIN_FACTOR)) *
+            projection_gain
+        scale^.screen_x_row = scale^.view_right * right_gain
+        scale^.screen_y_row = scale^.view_up * -up_gain
+    }
+}
+
+// Anchor a resolved affine pose at the projected center of the board.
+projection_apply_board_anchor :: proc(scale: ^worldmodel.Iso_Scale) {
+    if !scale^.projection_anchor_valid {
+        return
+    }
+    center := f32(0.5)
+    scale^.x_offset = scale^.projection_anchor.x -
+        scale^.screen_x_row.x*center - scale^.screen_x_row.y*center
+    scale^.y_offset = scale^.projection_anchor.y -
+        scale^.screen_y_row.x*center - scale^.screen_y_row.y*center
+}
+
+// Rebuild cached projection rows and view basis for the current fitted pose.
 recompute_iso_scale_precompute :: proc(scale: ^worldmodel.Iso_Scale) {
     scale^.half_scale = scale^.scale * 0.5
     scale^.quarter_scale = scale^.scale * 0.25
+    progress := math.clamp(scale^.view_progress, f32(0), f32(1))
+    scale^.view_progress = progress
+    scale^.affine_rows_valid = true
+    if progress <= 0 {
+        projection_resolve_isometric_rows(scale)
+        return
+    }
+    projection_gain := scale^.projection_fit
+    if projection_gain <= 0 {
+        projection_gain = 1
+        scale^.projection_fit = projection_gain
+    }
+    projection_resolve_oriented_rows(scale, progress, projection_gain)
+    scale^.effective_uniform_size = scale^.scale * projection_gain
+    scale^.effective_projection_size = max(
+        max(max(math.abs(scale^.screen_x_row.x), math.abs(scale^.screen_x_row.y)),
+            math.abs(scale^.screen_x_row.z)),
+        max(max(math.abs(scale^.screen_y_row.x), math.abs(scale^.screen_y_row.y)),
+            math.abs(scale^.screen_y_row.z)))
+    projection_apply_board_anchor(scale)
 }
 
-//   Uniformly fit the baseline isometric projection into one viewport extent.
+// Set a normalized transition pose while preserving the current board anchor.
+set_projection_progress :: proc(scale: ^worldmodel.Iso_Scale, progress: f32) {
+    was_moving_view := scale^.view_progress > 0
+    if !scale^.projection_anchor_valid {
+        scale^.projection_anchor = {
+            scale^.x_offset,
+            scale^.y_offset - scale^.quarter_scale,
+        }
+        scale^.projection_anchor_valid = true
+        scale^.projection_fit = 1
+    }
+    scale^.view_progress = math.clamp(progress, f32(0), f32(1))
+    if was_moving_view && scale^.view_progress <= 0 {
+        scale^.x_offset = scale^.projection_anchor.x
+        scale^.y_offset = scale^.projection_anchor.y + scale^.scale*0.25
+    }
+    recompute_iso_scale_precompute(scale)
+}
+
+// Fit the current pose around the board center without changing its progress.
 fit_iso_scale_to_viewport :: proc(
-    scale: ^worldmodel.Iso_Scale, viewport_width, viewport_height: f32) {
+    scale: ^worldmodel.Iso_Scale, viewport_width, viewport_height: f32,
+    board_margin: f32 = 0) {
 
     width_ratio := max(viewport_width, f32(1)) / f32(worldmodel.VIEW_WIDTH)
     height_ratio := max(viewport_height, f32(1)) / f32(worldmodel.VIEW_HEIGHT)
     scale^.scale = f32(worldmodel.ISO_SCALE_VALUE) * min(width_ratio, height_ratio)
-    scale^.x_offset = viewport_width *
-        f32(worldmodel.ISO_X_OFFSET) / f32(worldmodel.VIEW_WIDTH)
-    scale^.y_offset = viewport_height *
-        f32(worldmodel.ISO_Y_OFFSET) / f32(worldmodel.VIEW_HEIGHT)
+    if scale^.view_progress <= 0 {
+        scale^.projection_fit = 1
+        scale^.x_offset = viewport_width *
+            f32(worldmodel.ISO_X_OFFSET) / f32(worldmodel.VIEW_WIDTH)
+        scale^.y_offset = viewport_height *
+            f32(worldmodel.ISO_Y_OFFSET) / f32(worldmodel.VIEW_HEIGHT)
+        scale^.projection_anchor = {
+            scale^.x_offset, scale^.y_offset - scale^.scale*0.25}
+        scale^.projection_anchor_valid = true
+        recompute_iso_scale_precompute(scale)
+        return
+    }
+    scale^.projection_anchor = {viewport_width*0.5, viewport_height*0.5}
+    scale^.projection_anchor_valid = true
+    scale^.projection_fit = 1
+    recompute_iso_scale_precompute(scale)
+    margin := max(board_margin, f32(0))
+    half_extent := 0.5 + margin
+    x_extent := (math.abs(scale^.screen_x_row.x) +
+        math.abs(scale^.screen_x_row.y)) * half_extent
+    y_extent := (math.abs(scale^.screen_y_row.x) +
+        math.abs(scale^.screen_y_row.y)) * half_extent
+    available_x := min(scale^.projection_anchor.x,
+        max(viewport_width - scale^.projection_anchor.x, f32(0)))
+    available_y := min(scale^.projection_anchor.y,
+        max(viewport_height - scale^.projection_anchor.y, f32(0)))
+    fit_x := available_x / max(x_extent, f32(0.0001))
+    fit_y := available_y / max(y_extent, f32(0.0001))
+    scale^.projection_fit = min(f32(1), min(fit_x, fit_y))
     recompute_iso_scale_precompute(scale)
 }
 
 // viewport_scale_factor reports the uniform fit relative to the reference view.
 viewport_scale_factor :: #force_inline proc(scale: worldmodel.Iso_Scale) -> f32 {
+    if scale.affine_rows_valid {
+        return scale.effective_uniform_size / f32(worldmodel.ISO_SCALE_VALUE)
+    }
     return scale.scale / f32(worldmodel.ISO_SCALE_VALUE)
 }
 
@@ -194,9 +323,17 @@ effective_ink_size :: #force_inline proc(
 iso_to_cartesian_components_inline :: #force_inline proc(
     x, y, z: f32,
     scale: worldmodel.Iso_Scale) -> geometry.Vector2 {
+    if !scale.affine_rows_valid || scale.view_progress <= 0 {
+        return {
+            (x-y)*scale.half_scale + scale.x_offset,
+            -(x+y)*scale.quarter_scale + scale.y_offset - z*scale.half_scale,
+        }
+    }
     return {
-        (x - y) * scale.half_scale + scale.x_offset,
-        -(x + y) * scale.quarter_scale + scale.y_offset - (z * scale.half_scale),
+        scale.screen_x_row.x*x + scale.screen_x_row.y*y +
+            scale.screen_x_row.z*z + scale.x_offset,
+        scale.screen_y_row.x*x + scale.screen_y_row.y*y +
+            scale.screen_y_row.z*z + scale.y_offset,
     }
 }
 
@@ -232,7 +369,47 @@ iso_to_cartesian_components_batch :: proc(
     return count
 }
 
-//   Batch-project decomposed arrays using core:simd f32x4 operations.
+// Project one group of four coordinates using the resolved projection rows.
+project_simd_components :: #force_inline proc(
+    xs, ys, zs: simd.f32x4,
+    scale: worldmodel.Iso_Scale) -> (simd.f32x4, simd.f32x4) {
+    x_offset: simd.f32x4 = {
+        scale.x_offset, scale.x_offset, scale.x_offset, scale.x_offset}
+    y_offset: simd.f32x4 = {
+        scale.y_offset, scale.y_offset, scale.y_offset, scale.y_offset}
+    if !scale.affine_rows_valid || scale.view_progress <= 0 {
+        half_scale: simd.f32x4 = {
+            scale.half_scale, scale.half_scale,
+            scale.half_scale, scale.half_scale}
+        quarter_scale: simd.f32x4 = {
+            scale.quarter_scale, scale.quarter_scale,
+            scale.quarter_scale, scale.quarter_scale}
+        return (xs-ys)*half_scale+x_offset,
+            -((xs+ys)*quarter_scale)+y_offset-zs*half_scale
+    }
+    x_row_x: simd.f32x4 = {
+        scale.screen_x_row.x, scale.screen_x_row.x,
+        scale.screen_x_row.x, scale.screen_x_row.x}
+    x_row_y: simd.f32x4 = {
+        scale.screen_x_row.y, scale.screen_x_row.y,
+        scale.screen_x_row.y, scale.screen_x_row.y}
+    x_row_z: simd.f32x4 = {
+        scale.screen_x_row.z, scale.screen_x_row.z,
+        scale.screen_x_row.z, scale.screen_x_row.z}
+    y_row_x: simd.f32x4 = {
+        scale.screen_y_row.x, scale.screen_y_row.x,
+        scale.screen_y_row.x, scale.screen_y_row.x}
+    y_row_y: simd.f32x4 = {
+        scale.screen_y_row.y, scale.screen_y_row.y,
+        scale.screen_y_row.y, scale.screen_y_row.y}
+    y_row_z: simd.f32x4 = {
+        scale.screen_y_row.z, scale.screen_y_row.z,
+        scale.screen_y_row.z, scale.screen_y_row.z}
+    return xs*x_row_x+ys*x_row_y+zs*x_row_z+x_offset,
+        xs*y_row_x+ys*y_row_y+zs*y_row_z+y_offset
+}
+
+// Store one SIMD projection result in caller-owned output.
 store_simd_projection :: #force_inline proc(
     out: []geometry.Vector2,
     index: int,
@@ -267,24 +444,13 @@ iso_to_cartesian_components_batch_simd :: proc(
         count = len(out)
     }
 
-    half_scale: simd.f32x4 = {
-        scale.half_scale, scale.half_scale, scale.half_scale, scale.half_scale}
-    quarter_scale: simd.f32x4 = {
-        scale.quarter_scale, scale.quarter_scale,
-        scale.quarter_scale, scale.quarter_scale}
-    x_offset: simd.f32x4 = {
-        scale.x_offset, scale.x_offset, scale.x_offset, scale.x_offset}
-    y_offset: simd.f32x4 = {
-        scale.y_offset, scale.y_offset, scale.y_offset, scale.y_offset}
-
     i := 0
     for i + 3 < count {
         xv: simd.f32x4 = {xs[i], xs[i + 1], xs[i + 2], xs[i + 3]}
         yv: simd.f32x4 = {ys[i], ys[i + 1], ys[i + 2], ys[i + 3]}
         zv: simd.f32x4 = {zs[i], zs[i + 1], zs[i + 2], zs[i + 3]}
 
-        screen_x := (xv - yv) * half_scale + x_offset
-        screen_y := -((xv + yv) * quarter_scale) + y_offset - (zv * half_scale)
+        screen_x, screen_y := project_simd_components(xv, yv, zv, scale)
 
         store_simd_projection(out, i, screen_x, screen_y)
 
@@ -324,13 +490,45 @@ iso_to_cartesian_inline :: #force_inline proc(
     return iso_to_cartesian_components_inline(coord.x, coord.y, coord.z, scale)
 }
 
-// Invert the board-plane projection for one screen-space sample.
+// Invert the affine XY projection for a screen-space displacement.
+cartesian_delta_to_iso_board :: proc(
+    delta: geometry.Vector2, scale: worldmodel.Iso_Scale) -> (geometry.Vector3, bool) {
+    if math.is_nan(delta.x) || math.is_inf(delta.x) ||
+       math.is_nan(delta.y) || math.is_inf(delta.y) {
+        return {}, false
+    }
+    if !scale.affine_rows_valid {
+        if scale.half_scale <= 0 || scale.quarter_scale <= 0 {
+            return {}, false
+        }
+        difference := delta.x / scale.half_scale
+        sum := -delta.y / scale.quarter_scale
+        return {(sum+difference)*0.5, (sum-difference)*0.5, 0}, true
+    }
+    row_x, row_y := scale.screen_x_row, scale.screen_y_row
+    determinant := row_x.x*row_y.y - row_x.y*row_y.x
+    if scale.effective_uniform_size <= 0 ||
+       math.is_nan(determinant) || math.is_inf(determinant) ||
+       math.abs(determinant) <= 0.00000001 ||
+       math.is_nan(row_x.x) || math.is_inf(row_x.x) ||
+       math.is_nan(row_x.y) || math.is_inf(row_x.y) ||
+       math.is_nan(row_y.x) || math.is_inf(row_y.x) ||
+       math.is_nan(row_y.y) || math.is_inf(row_y.y) {
+        return {}, false
+    }
+    return {
+        (row_y.y*delta.x - row_x.y*delta.y) / determinant,
+        (row_x.x*delta.y - row_y.x*delta.x) / determinant,
+        0,
+    }, true
+}
+
+// Invert the displayed board projection, optionally removing screen shake.
 cartesian_to_iso_board :: proc(
     screen: geometry.Vector2,
     scale: worldmodel.Iso_Scale,
     shake_enabled := false) -> (geometry.Vector3, bool) {
-    if scale.half_scale <= 0 || scale.quarter_scale <= 0 ||
-       math.is_nan(screen.x) || math.is_inf(screen.x) ||
+    if math.is_nan(screen.x) || math.is_inf(screen.x) ||
        math.is_nan(screen.y) || math.is_inf(screen.y) ||
        math.is_nan(scale.x_offset) || math.is_inf(scale.x_offset) ||
        math.is_nan(scale.y_offset) || math.is_inf(scale.y_offset) ||
@@ -347,13 +545,11 @@ cartesian_to_iso_board :: proc(
         unshaken_screen.x -= scale.screenshake_offset_x * fit
         unshaken_screen.y -= scale.screenshake_offset_y * fit
     }
-    difference := (unshaken_screen.x - scale.x_offset) / scale.half_scale
-    sum := (scale.y_offset - unshaken_screen.y) / scale.quarter_scale
-    return {
-        (sum + difference) * 0.5,
-        (sum - difference) * 0.5,
-        0,
-    }, true
+    delta: geometry.Vector2 = {
+        unshaken_screen.x - scale.x_offset,
+        unshaken_screen.y - scale.y_offset,
+    }
+    return cartesian_delta_to_iso_board(delta, scale)
 }
 
 //   Project an isometric 3D coordinate into 2D screen space.

@@ -354,10 +354,10 @@ native_compass_descent_and_rise_show_both_legs :: proc(t: ^testing.T) {
             if kind == .Compass_Descend {
                 z = 1.4 * (1 - elapsed)
             }
-            testing.expect_value(t, bridge_scene.get_compass_joint1_position(state),
-                geometry.Vector3{0.4, 0.6, z})
-            testing.expect_value(t, bridge_scene.get_compass_joint2_position(state),
-                geometry.Vector3{0.6, 0.4, z})
+            testing.expect_value(t,
+                bridge_scene.get_compass_joint1_position(state), {0.4, 0.6, z})
+            testing.expect_value(t,
+                bridge_scene.get_compass_joint2_position(state), {0.6, 0.4, z})
             expect_native_tool_style(t, state, state^.world_compass.shape, 0)
         }
     }
@@ -384,7 +384,7 @@ native_first_and_second_circles_show_active_compass :: proc(t: ^testing.T) {
             elapsed = 0.5,
             duration = 1,
             start_position = center,
-            second_position = center + geometry.Vector3{0.12, 0, 0},
+            second_position = center + {0.12, 0, 0},
             radius = 0.12,
             angle = f32(math.PI),
             color_packed = 0xffffffff,
@@ -431,8 +431,8 @@ native_tool_batch_rejects_contact_overflow_before_descent :: proc(t: ^testing.T)
     state^.particle_system.dust_tool_contact_count = 0
     testing.expect(t, bridge_scene.commit_scene_command_batch(state, &batch))
     expect_native_tool_style(t, state, state^.world_pen.shape, 0)
-    testing.expect_value(t, bridge_scene.get_pen_joint2_position(state),
-        geometry.Vector3{0.4, 0.6, 0.14})
+    testing.expect_value(t,
+        bridge_scene.get_pen_joint2_position(state), {0.4, 0.6, 0.14})
 }
 
 // Reject absent native tool sentinels rather than silently dropping their outputs.

@@ -67,10 +67,10 @@ sharing_layout_for_content :: proc(
     header := theme.ui_control_size_metric(
         theme.SETTINGS_HEADER_TOP_OFFSET, control_percent)
     gif_inset: geometry.Rectangle = {
-        layout.gif_panel.x + inset,
-        layout.gif_panel.y + header,
-        max(f32(0), layout.gif_panel.width - inset * 2),
-        layout.gif_panel.height,
+        x = layout.gif_panel.x + inset,
+        y = layout.gif_panel.y + header,
+        width = max(f32(0), layout.gif_panel.width - inset * 2),
+        height = layout.gif_panel.height,
     }
     rows := uigif.gif_view_layout_rows(gif_inset, text_percent, control_percent)
     gif_end_y := rows.status_y +
@@ -137,7 +137,10 @@ prepare_sharing_scroll :: proc(
         interaction_space_rect = panel,
         wheel_step = step,
         press_owner = &ui.input.press_owner,
-        state_in = {ui.sharing.scroll_dragging, ui.sharing.scroll_drag_off},
+        state_in = {
+            is_dragging_thumb = ui.sharing.scroll_dragging,
+            drag_offset_y = ui.sharing.scroll_drag_off,
+        },
         semantic_focus = ui.semantic_focus,
         semantic_id = uisemantics.semantic_control_id(.Gif_Control, SHARING_SCROLL_ID),
         control_size_percent = preferences.control_size_percent,
@@ -183,10 +186,13 @@ png_button_params :: proc(
 png_path_params :: proc(
     state: ^core.Euclid_General_State, rect: geometry.Rectangle,
     frame: input.Input_Frame, text: string) -> uiwidgets.Input_Box_Params {
-    return uigif.saved_path_input_params(state, rect, frame, text, {
-        &state.ui_runtime.png_path_input, PNG_PATH_INPUT_ID,
-        state.png_capture_status.path_revision,
-        viewmessages.shell_message(state, .Png_Saved_Path_Accessible), 1})
+    return uigif.saved_path_input_params(state, rect, frame, text,{
+        state = &state.ui_runtime.png_path_input,
+        id = PNG_PATH_INPUT_ID,
+        revision = state.png_capture_status.path_revision,
+        label = viewmessages.shell_message(state, .Png_Saved_Path_Accessible),
+        order = 1,
+    })
 }
 
 // Prepare both independent save sections; GIF intent wins any same-frame admission conflict.
@@ -252,9 +258,13 @@ register_sharing_feedback :: proc(
         role = .Status,
         states = {.Visible},
         region = .Accordion_Content,
-        bounds = {panel.x, prepared.layout.status_y, panel.width,
-            theme.ui_font_size(
-                state.ui_runtime.preferences.values.interface.text_size_percent)},
+        bounds = {
+            x = panel.x,
+            y = prepared.layout.status_y,
+            width = panel.width,
+            height = theme.ui_font_size(
+                state.ui_runtime.preferences.values.interface.text_size_percent),
+        },
         clip_bounds = panel,
         label = viewmessages.shell_message(state, prepared.status),
     })
@@ -268,9 +278,14 @@ register_sharing_feedback :: proc(
             traversal_order = 20,
             bounds = panel,
             clip_bounds = panel,
-            numeric_range = {0, f64(prepared.scroll.maximum),
-                f64(prepared.scroll.scroll_y_out), f64(prepared.scroll.step),
-                .Vertical, true},
+            numeric_range = {
+                minimum = 0,
+                maximum = f64(prepared.scroll.maximum),
+                current = f64(prepared.scroll.scroll_y_out),
+                step = f64(prepared.scroll.step),
+                orientation = .Vertical,
+                present = true,
+            },
             label = viewmessages.shell_message(state, .Navigation_Sharing),
         })
     }

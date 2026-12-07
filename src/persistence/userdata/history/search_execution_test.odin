@@ -26,12 +26,50 @@ history_search_sql_native_conditions :: proc(t: ^testing.T) {
             History_Write_Outcome.Stored)
     }
     cases := [?]struct {query: string, ids: []u64}{
-        {"foo bar", []u64{3, 2, 1}}, {"foo BAR", nil},
-        {"foo; BAR", []u64{2}}, {"=foo;!λ", []u64{3}},
-        {"/(?<=\\p{Greek})(a)\\1", []u64{1}},
-        {"`fb", []u64{3, 2, 1}}, {"~fb", []u64{3, 1}},
-        {"shell>;help>", []u64{1}}, {"unknown>", nil},
-        {"/[", []u64{4, 3, 2, 1}}, {"foo;/[", []u64{3, 2, 1}},
+        {
+            query = "foo bar",
+            ids = []u64{3, 2, 1},
+        },
+        {
+            query = "foo BAR",
+            ids = nil,
+        },
+        {
+            query = "foo; BAR",
+            ids = []u64{2},
+        },
+        {
+            query = "=foo;!λ",
+            ids = []u64{3},
+        },
+        {
+            query = "/(?<=\\p{Greek})(a)\\1",
+            ids = []u64{1},
+        },
+        {
+            query = "`fb",
+            ids = []u64{3, 2, 1},
+        },
+        {
+            query = "~fb",
+            ids = []u64{3, 1},
+        },
+        {
+            query = "shell>;help>",
+            ids = []u64{1},
+        },
+        {
+            query = "unknown>",
+            ids = nil,
+        },
+        {
+            query = "/[",
+            ids = []u64{4, 3, 2, 1},
+        },
+        {
+            query = "foo;/[",
+            ids = []u64{3, 2, 1},
+        },
     }
     for item in cases {
         history_search_test_query(t, &store, item.query, item.ids, false)

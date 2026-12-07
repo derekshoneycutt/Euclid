@@ -312,10 +312,10 @@ ui_text_resolved_glyph_quad :: proc(
     return {
         destination = destination,
         uv = {
-            resolved.source.x/texture_width,
-            resolved.source.y/texture_height,
-            resolved.source.width/texture_width,
-            resolved.source.height/texture_height,
+            x = resolved.source.x/texture_width,
+            y = resolved.source.y/texture_height,
+            width = resolved.source.width/texture_width,
+            height = resolved.source.height/texture_height,
         },
         valid = true,
     }
@@ -511,7 +511,11 @@ ui_text_cached_monospace_preflight :: proc(
     }
     selection, selected := ui_text_shape_glyphs_are_resident(
         shaped.resolver, shaped.key, shaped.glyphs, raster_request)
-    return {raster_request, selection, selected}
+    return {
+        raster_request = raster_request,
+        selection = selection,
+        ready = selected,
+    }
 }
 
 //   Resolve one codepoint or the resident replacement glyph while recording demand.
@@ -590,7 +594,12 @@ ui_text_unshaped_preflight :: proc(
     if !selected {
         return {}
     }
-    return {count, all_resident, selection, true}
+    return {
+        glyph_count = count,
+        all_resident = all_resident,
+        selection = selection,
+        ready = true,
+    }
 }
 
 // Resolve and emit every glyph from the preselected raster instance.
@@ -698,7 +707,8 @@ ui_text_shape_glyphs_are_resident :: proc(
 // Select one raster containing the complete glyph-ID sequence.
 ui_text_select_glyph_ids :: proc(
     resolver: view_font.Font_Resolver, key: view_font.Font_Key,
-    glyph_ids: []u32, raster_request: view_font.Font_Raster_Request) -> (
+    glyph_ids: []u32,
+    raster_request: view_font.Font_Raster_Request) -> (
         view_font.Font_Raster_Selection, bool) {
 
     if len(glyph_ids) == 0 || resolver.resolve_glyph == nil {
@@ -964,14 +974,21 @@ ui_text_glyph_ink_placement :: proc(
     if !positioned || !scaled {
         return {}
     }
-    return {destination, scale, true}
+    return {
+        destination = destination,
+        scale = scale,
+        valid = true,
+    }
 }
 
 //   Draw one visible wrapped row through the configured font path.
 draw_wrapped_text_row :: proc(
     text: string, row_y: f32, params: Wrapped_Text_Content_Params) {
 
-    text_font: Ui_Text_Font = {params.font, params.font_size}
+    text_font: Ui_Text_Font = {
+        font = params.font,
+        font_size = params.font_size,
+    }
     position: geometry.Vector2 = {params.panel.x + params.text_padding, row_y}
     if params.font_cache == nil {
         return

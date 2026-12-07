@@ -45,6 +45,7 @@ import uianimation "../ui/animation"
 import viewsharing "../sharing"
 import exerciseheader "../../core/exercise_header"
 import math "core:math"
+import inspectionview "../inspection"
 
 // Allow only subpixel-scale float error from board-coordinate projection.
 SCENARIO_BUILDER_POSITION_TOLERANCE :: f32(0.00001)
@@ -107,13 +108,90 @@ Scenario_Key_Name :: struct {name: string, key: input.Input_Key}
 
 // Supported deterministic portable keys.
 SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
-    {"a", .A}, {"c", .C}, {"r", .R}, {"s", .S}, {"z", .Z},
-    {"escape", .Escape}, {"enter", .Enter}, {"space", .Space}, {"tab", .Tab},
-    {"backspace", .Backspace}, {"delete", .Delete},
-    {"left", .Left}, {"right", .Right}, {"up", .Up}, {"down", .Down},
-    {"home", .Home}, {"end", .End}, {"page_up", .Page_Up},
-    {"page_down", .Page_Down},
-    {"f10", .F10}, {"menu", .Menu},
+    {
+        name = "a",
+        key = .A,
+    },
+    {
+        name = "c",
+        key = .C,
+    },
+    {
+        name = "r",
+        key = .R,
+    },
+    {
+        name = "s",
+        key = .S,
+    },
+    {
+        name = "z",
+        key = .Z,
+    },
+    {
+        name = "escape",
+        key = .Escape,
+    },
+    {
+        name = "enter",
+        key = .Enter,
+    },
+    {
+        name = "space",
+        key = .Space,
+    },
+    {
+        name = "tab",
+        key = .Tab,
+    },
+    {
+        name = "backspace",
+        key = .Backspace,
+    },
+    {
+        name = "delete",
+        key = .Delete,
+    },
+    {
+        name = "left",
+        key = .Left,
+    },
+    {
+        name = "right",
+        key = .Right,
+    },
+    {
+        name = "up",
+        key = .Up,
+    },
+    {
+        name = "down",
+        key = .Down,
+    },
+    {
+        name = "home",
+        key = .Home,
+    },
+    {
+        name = "end",
+        key = .End,
+    },
+    {
+        name = "page_up",
+        key = .Page_Up,
+    },
+    {
+        name = "page_down",
+        key = .Page_Down,
+    },
+    {
+        name = "f10",
+        key = .F10,
+    },
+    {
+        name = "menu",
+        key = .Menu,
+    },
 }
 
 //   Load and validate one bounded JSONL scenario before runtime execution.
@@ -475,8 +553,11 @@ scenario_issue_julia_action :: proc(
     state := runtime.state
     #partial switch command.kind {
     case .Reset_Animation:
-        state.julia_interface.pending_animation_reset = true
-        return true, true
+        state.ui_runtime.playback.completion_failed = false
+        uianimation.apply_animation_control_hit(state, {
+            refresh_requested = true,
+        })
+        return true, !state.ui_runtime.playback.completion_failed
     case .Select_Animation:
         return true, scenario_select_animation(state, command, identity)
     case .Reload_Runtime:
@@ -525,7 +606,11 @@ scenario_issue_viewport_action :: proc(
         if !uipresentation.presentation_scroll_is_available(runtime.state) {
             return true, false
         }
-        runtime.pending_ui_mutation = {.View_Scroll, command.value, 0}
+        runtime.pending_ui_mutation = {
+            kind = .View_Scroll,
+            value = command.value,
+            secondary_value = 0,
+        }
         return true, true
     }
     if !uisplitter.splitter_positions_are_mutable(
@@ -533,7 +618,10 @@ scenario_issue_viewport_action :: proc(
         return true, false
     }
     runtime.pending_ui_mutation = {
-        .Splitters, command.value, command.secondary_value}
+        kind = .Splitters,
+        value = command.value,
+        secondary_value = command.secondary_value,
+    }
     return true, true
 }
 
@@ -563,11 +651,13 @@ scenario_issue_transport_action :: proc(
     #partial switch command.kind {
     case .Pause_Construction, .Resume_Construction:
         paused := command.kind == .Pause_Construction
+        playback^.completion_failed = false
         if playback^.construction_paused != paused {
             uianimation.apply_animation_control_hit(state, {
                 toggle_pause_requested = true,
             })
         }
+        return true, !playback^.completion_failed
     case .Show_Completed:
         if !playback^.construction_paused || playback^.completed ||
             playback^.completion_requested {
@@ -576,9 +666,11 @@ scenario_issue_transport_action :: proc(
         uianimation.apply_animation_control_hit(state, {
             cycle_speed_requested = true,
         })
-        identity^ = {.Animation_Tick,
-            state^.julia_runtime_service^.animation_tick_sequence + 1,
-            state^.julia_runtime_service^.animation_generation}
+        identity^ = {
+            kind = .Animation_Tick,
+            id = state^.julia_runtime_service^.animation_tick_sequence + 1,
+            generation = state^.julia_runtime_service^.animation_generation,
+        }
         return true, playback^.completion_requested
     case:
         return false, false
@@ -687,6 +779,9 @@ scenario_issue_owner_action :: proc(
     #partial switch command.kind {
     case .Set_Arrival_Style:
         return true, scenario_issue_arrival_style_action(runtime, command)
+    case .Set_Inspection_View:
+        return true, inspectionview.inspection_view_request(
+            runtime.state, command.inspection_view_target == .Top)
     case .Checkpoint:
         return true, scenario_issue_checkpoint_action(runtime.state, identity)
     case .Shutdown:

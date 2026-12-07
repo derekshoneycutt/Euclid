@@ -1,6 +1,5 @@
 package storage
 
-import "base:runtime"
 import "core:mem"
 import vmem "core:mem/virtual"
 import "core:testing"
@@ -58,7 +57,7 @@ storage_test_arena_owner_destroy_preserves_diagnostics :: proc(t: ^testing.T) {
     testing.expect_value(t, after.current_committed, uint(0))
     testing.expect_value(t, after.peak_used, before.peak_used)
     testing.expect_value(t, after.destroy_count, u64(1))
-    testing.expect_value(t, arena_owner_allocator(&owner), runtime.Allocator{})
+    testing.expect_value(t, arena_owner_allocator(&owner), {})
 }
 
 //   Supply a deterministic failed initialization for owner cleanup tests.

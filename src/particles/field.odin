@@ -133,7 +133,13 @@ dust_field_include_stencil :: proc(
     x := i32(base % DUST_FIELD_DIM)
     y := i32(base / DUST_FIELD_DIM)
     if !field^.support_bounds.valid {
-        field^.support_bounds = {x, y, x + 1, y + 1, true}
+        field^.support_bounds = {
+            min_x = x,
+            min_y = y,
+            max_x = x + 1,
+            max_y = y + 1,
+            valid = true,
+        }
         return
     }
     bounds := &field^.support_bounds
@@ -150,11 +156,11 @@ dust_field_solve_bounds :: proc(
         return {}
     }
     return {
-        max(support.min_x - 1, i32(0)),
-        max(support.min_y - 1, i32(0)),
-        min(support.max_x + 1, i32(DUST_FIELD_DIM - 1)),
-        min(support.max_y + 1, i32(DUST_FIELD_DIM - 1)),
-        true,
+        min_x = max(support.min_x - 1, i32(0)),
+        min_y = max(support.min_y - 1, i32(0)),
+        max_x = min(support.max_x + 1, i32(DUST_FIELD_DIM - 1)),
+        max_y = min(support.max_y + 1, i32(DUST_FIELD_DIM - 1)),
+        valid = true,
     }
 }
 
@@ -224,7 +230,9 @@ dust_field_apply_tool_impulse :: proc(
     field: ^Dust_Field_State, position, direction: Vector2,
     directional: bool,
     profile: Dust_Field_Impulse_Profile = {
-        DUST_CONTACT_PUSH_RADIUS, DUST_CONTACT_PUSH_SPEED}) -> u64 {
+        radius = DUST_CONTACT_PUSH_RADIUS,
+        push_speed = DUST_CONTACT_PUSH_SPEED,
+    }) -> u64 {
     if !field^.support_bounds.valid {
        return 0
     }
@@ -245,9 +253,16 @@ dust_field_apply_tool_impulse :: proc(
             delta_x := f32(x) * DUST_FIELD_SPACING - position.x
             delta_y := f32(y) * DUST_FIELD_SPACING - position.y
             distance_sq := delta_x * delta_x + delta_y * delta_y
-            dust_field_apply_tool_impulse_node(
-                field, {node, delta_x, delta_y, distance_sq, profile,
-                    direction_length, direction, directional})
+            dust_field_apply_tool_impulse_node(field, {
+                node = node,
+                delta_x = delta_x,
+                delta_y = delta_y,
+                distance_sq = distance_sq,
+                profile = profile,
+                direction_length = direction_length,
+                direction = direction,
+                directional = directional,
+            })
         }
     }
     return visits
@@ -258,8 +273,10 @@ dust_field_apply_tool_point :: proc(
     field: ^Dust_Field_State, position: Vector2,
     radius: f32 = DUST_CONTACT_PUSH_RADIUS,
     push_speed: f32 = DUST_CONTACT_PUSH_SPEED) -> u64 {
-    return dust_field_apply_tool_impulse(
-        field, position, {}, false, {radius, push_speed})
+    return dust_field_apply_tool_impulse(field, position, {}, false, {
+        radius = radius,
+        push_speed = push_speed,
+    })
 }
 
 // Add one motion-directed filled-sweep impulse to nearby occupied nodes.
@@ -455,8 +472,11 @@ dust_field_evolve_row :: proc(
     for x in int(bounds.min_x)..=int(bounds.max_x) {
         node := row + x
         neighbors: Dust_Field_Neighbors = {
-            node - int(x > 0), node + int(x + 1 < DUST_FIELD_DIM),
-            down_row + x, up_row + x}
+            left = node - int(x > 0),
+            right = node + int(x + 1 < DUST_FIELD_DIM),
+            down = down_row + x,
+            up = up_row + x,
+        }
         next := dust_field_evolve_node(
             field, node, neighbors, dt)
         field^.solved_velocity_x[node] = next.x

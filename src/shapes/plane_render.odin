@@ -53,7 +53,11 @@ world_endpoint_plane_basis :: proc(
         transverse = linalg.mul(q, Vector3{1, 0, 0})
         transverse -= tangent * linalg.dot(transverse, tangent)
     }
-    return {tangent, linalg.normalize(transverse), true}
+    return {
+        tangent = tangent,
+        transverse = linalg.normalize(transverse),
+        valid = true,
+    }
 }
 
 // Map local endpoint-defined geometry into its interpolated plane.

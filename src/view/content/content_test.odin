@@ -241,14 +241,14 @@ content_test_complete_transaction :: proc(
     testing.expect(t, content_service_discard(service))
     testing.expect_value(t, content_service_generation(service), active)
     testing.expect_value(t, active^.data, baseline)
-    testing.expect_value(t, staged^.data, contentdata.Content_Records{})
+    testing.expect_value(t, staged^.data, {})
     testing.expect_value(t, staged^.text_builder.count, 0)
     testing.expect(t, content_service_stage(
         service, candidate.path, contentfixture.SEARCH_TEST_CANDIDATE_FINGERPRINT))
     testing.expect(t, content_service_commit(service) &&
         content_service_finalize(service))
     retired := service.staged_generation
-    testing.expect_value(t, retired^.data, contentdata.Content_Records{})
+    testing.expect_value(t, retired^.data, {})
     testing.expect_value(t, retired^.generation, u64(0))
     diagnostics := storage.arena_owner_diagnostics(&retired^.arena_owner)
     testing.expect(t, diagnostics.initialized && diagnostics.reset_count > 0)

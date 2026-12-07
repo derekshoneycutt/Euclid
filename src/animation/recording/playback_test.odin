@@ -10,8 +10,12 @@ recording_playback_loads_validated_actions_and_completes_in_order :: proc(
     playback := new(Playback, context.allocator)
     defer free(playback, context.allocator)
     clear_hosts: [2]u64 = {801, 802}
-    status := playback_request_load(
-        playback, {10, 11, 12, 13}, "Native take", clear_hosts[:])
+    status := playback_request_load(playback, {
+        request_id = 10,
+        session_generation = 11,
+        runtime_generation = 12,
+        animation_generation = 13,
+    }, "Native take", clear_hosts[:])
     testing.expect_value(t, status, Playback_Admission_Result.Accepted)
     request, request_available := playback_pending_load(playback)
     testing.expect(t, request_available)
@@ -35,7 +39,7 @@ recording_playback_loads_validated_actions_and_completes_in_order :: proc(
     point_action, point_available := playback_take_action(playback)
     testing.expect(t, point_available)
     testing.expect_value(t, point_action.kind, Action_Kind.Point)
-    testing.expect_value(t, point_action.identity, u64(91))
+    testing.expect_value(t, point_action.identities[0], u64(91))
     testing.expect(t, playback_complete_action(playback))
     _, final_available := playback_take_action(playback)
     testing.expect(t, !final_available)
@@ -49,9 +53,12 @@ recording_playback_rejects_corruption_and_cancels_stale_loads :: proc(
     t: ^testing.T) {
     playback := new(Playback, context.allocator)
     defer free(playback, context.allocator)
-    testing.expect_value(t,
-        playback_request_load(playback, {20, 21, 22, 23}, "Bad", nil),
-        Playback_Admission_Result.Accepted)
+    testing.expect_value(t, playback_request_load(playback, {
+        request_id = 20,
+        session_generation = 21,
+        runtime_generation = 22,
+        animation_generation = 23,
+    }, "Bad", nil), Playback_Admission_Result.Accepted)
     testing.expect(t, playback_mark_loading(playback, 20))
     invalid := recording_playback_test_actions()
     invalid[1].sequence = 3
@@ -61,9 +68,12 @@ recording_playback_rejects_corruption_and_cancels_stale_loads :: proc(
     testing.expect_value(t,
         playback_status(playback).failure, Playback_Failure.Invalid_Actions)
 
-    testing.expect_value(t,
-        playback_request_load(playback, {24, 25, 26, 27}, "Cancelled", nil),
-        Playback_Admission_Result.Accepted)
+    testing.expect_value(t, playback_request_load(playback, {
+        request_id = 24,
+        session_generation = 25,
+        runtime_generation = 26,
+        animation_generation = 27,
+    }, "Cancelled", nil), Playback_Admission_Result.Accepted)
     testing.expect(t, playback_mark_loading(playback, 24))
     testing.expect(t, playback_cancel(playback, 24))
     actions := recording_playback_test_actions()
@@ -71,9 +81,12 @@ recording_playback_rejects_corruption_and_cancels_stale_loads :: proc(
     testing.expect_value(t,
         playback_status(playback).status, Playback_Status.Cancelled)
 
-    testing.expect_value(t,
-        playback_request_load(playback, {28, 29, 30, 31}, "Missing", nil),
-        Playback_Admission_Result.Accepted)
+    testing.expect_value(t, playback_request_load(playback, {
+        request_id = 28,
+        session_generation = 29,
+        runtime_generation = 30,
+        animation_generation = 31,
+    }, "Missing", nil), Playback_Admission_Result.Accepted)
     testing.expect(t, playback_mark_loading(playback, 28))
     testing.expect(t, playback_complete_load(playback, 28, nil, false))
     testing.expect_value(t,
@@ -85,20 +98,12 @@ recording_playback_rejects_corruption_and_cancels_stale_loads :: proc(
 // Provide the initial clear and one valid point for playback state tests.
 recording_playback_test_actions :: proc() -> [2]Recording_Action {
     return {
-        {
-            format_version = RECORDING_FORMAT_VERSION,
-            kind = .Clear,
-            sequence = 1,
-        },
-        {
-            format_version = RECORDING_FORMAT_VERSION,
-            kind = .Point,
-            sequence = 2,
-            identity = 91,
+        recording_action_clear(1),
+        recording_action_point(2, 91, Recording_Point_Payload{
             position = {0.25, 0.5, 0},
             duration = 0.5,
             brush = 2,
             color_packed = 0xffffffff,
-        },
+        }),
     }
 }

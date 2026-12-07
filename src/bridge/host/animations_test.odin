@@ -307,6 +307,12 @@ explicit_reload_requests_animation_lifecycle_update :: proc(t: ^testing.T) {
     ji^.current_animation = animation
     service^.reload_requested = true
 
+    state^.iso_scale.view_progress = 1
+    state^.iso_scale.view_target_progress = 1
+    testing.expect(t, animation_lifecycle_work_pending(state))
+    testing.expect(t, !animation_lifecycle_update_needed(state))
+    state^.iso_scale.view_progress = 0
+    state^.iso_scale.view_target_progress = 0
     testing.expect(t, animation_lifecycle_update_needed(state))
 }
 

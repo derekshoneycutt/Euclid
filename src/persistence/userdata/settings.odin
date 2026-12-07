@@ -64,12 +64,18 @@ store_collect_known_settings :: proc(
             if read.reason == .None {
                 read.reason = .Value_Range
             }
-            result.invalid_values[result.invalid_count] = {id, read.reason}
+            result.invalid_values[result.invalid_count] = {
+                id = id,
+                reason = read.reason,
+            }
             result.invalid_count += 1
             continue
         }
         if !settings.apply_setting_value(staged, id, read.value, .Saved) {
-            result.invalid_values[result.invalid_count] = {id, .Value_Range}
+            result.invalid_values[result.invalid_count] = {
+                id = id,
+                reason = .Value_Range,
+            }
             result.invalid_count += 1
         }
     }

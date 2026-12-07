@@ -1,6 +1,6 @@
 CREATE TEMP TABLE IF NOT EXISTS animation_recording_definition (
     take_generation INTEGER PRIMARY KEY CHECK (take_generation > 0),
-    format_version INTEGER NOT NULL CHECK (format_version = 1),
+    format_version INTEGER NOT NULL CHECK (format_version = 2),
     next_sequence INTEGER NOT NULL CHECK (next_sequence BETWEEN 1 AND 4097),
     closed INTEGER NOT NULL CHECK (closed IN (0, 1))
 ) STRICT;
@@ -8,10 +8,10 @@ CREATE TEMP TABLE IF NOT EXISTS animation_recording_definition (
 CREATE TEMP TABLE IF NOT EXISTS animation_recording_action (
     take_generation INTEGER NOT NULL,
     sequence INTEGER NOT NULL CHECK (sequence BETWEEN 1 AND 4096),
-    format_version INTEGER NOT NULL CHECK (format_version = 1),
+    format_version INTEGER NOT NULL CHECK (format_version = 2),
     payload BLOB NOT NULL CHECK (
         typeof(payload) = 'blob'
-        AND length(payload) = 88
+        AND length(payload) = 512
     ),
     PRIMARY KEY (take_generation, sequence),
     FOREIGN KEY (take_generation)

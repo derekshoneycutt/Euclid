@@ -84,10 +84,10 @@ build_slider_knob :: proc(
     knob_pad_y := theme.SETTINGS_KNOB_PAD_Y * scale
     knob_center_x := slider_track.x + ratio * slider_track.width
     knob: geometry.Rectangle = {
-        knob_center_x - knob_width * 0.5,
-        slider_track.y - knob_pad_y,
-        knob_width,
-        slider_track.height + knob_pad_y * 2,
+        x = knob_center_x - knob_width * 0.5,
+        y = slider_track.y - knob_pad_y,
+        width = knob_width,
+        height = slider_track.height + knob_pad_y * 2,
     }
     return knob_center_x, knob
 }
@@ -109,10 +109,10 @@ slider_track_rect :: #force_inline proc(
     scale := theme.ui_control_size_scale(control_size_percent)
     inset := theme.SETTINGS_PANEL_INSET * scale
     return geometry.Rectangle{
-        panel.x + inset,
-        row_y + slider_track_top_offset(text_size_percent, control_size_percent),
-        panel.width - inset * 2,
-        theme.SETTINGS_TRACK_HEIGHT * scale,
+        x = panel.x + inset,
+        y = row_y + slider_track_top_offset(text_size_percent, control_size_percent),
+        width = panel.width - inset * 2,
+        height = theme.SETTINGS_TRACK_HEIGHT * scale,
     }
 }
 
@@ -122,10 +122,10 @@ slider_hit_rect :: #force_inline proc(
     scale := f32(1)) -> geometry.Rectangle {
     hit_pad_y := theme.SETTINGS_TRACK_HIT_PAD_Y * scale
     return geometry.Rectangle{
-        track.x,
-        track.y - hit_pad_y,
-        track.width,
-        track.height + hit_pad_y * 2,
+        x = track.x,
+        y = track.y - hit_pad_y,
+        width = track.width,
+        height = track.height + hit_pad_y * 2,
     }
 }
 
@@ -241,11 +241,19 @@ slider_resolve_value :: proc(
     slider_try_capture_press(params.press_owner, params.mouse_input, params.press_id,
         hovered_hit, &owns_press)
     slider_release_if_needed(params.press_owner, params.mouse_input, &owns_press)
-    slider_apply_drag_value(&clamped,
-        Slider_Drag_Input{params.min_value, params.max_value, denom, step,
-            params.mouse_input, track},
-        owns_press)
-    return {clamped, owns_press, clamped != before_pointer}
+    slider_apply_drag_value(&clamped, {
+        min_value = params.min_value,
+        max_value = params.max_value,
+        denom = denom,
+        step = step,
+        mouse_input = params.mouse_input,
+        track = track,
+    }, owns_press)
+    return {
+        value = clamped,
+        owns_press = owns_press,
+        changed = clamped != before_pointer,
+    }
 }
 
 // slider_apply_semantic_commands applies bounded keyboard adjustments.
@@ -339,12 +347,12 @@ update_settings_integer_slider :: proc(
             bounds = result.control_geometry.bounds,
             clip_bounds = result.control_geometry.clip_bounds,
             numeric_range = {
-                f64(result.minimum),
-                f64(result.maximum),
-                f64(result.value),
-                f64(result.step),
-                result.orientation,
-                true,
+                minimum = f64(result.minimum),
+                maximum = f64(result.maximum),
+                current = f64(result.value),
+                step = f64(result.step),
+                orientation = result.orientation,
+                present = true,
             },
             label = params.label,
             value = fmt.tprintf("%d%s", clamped, params.value_suffix),

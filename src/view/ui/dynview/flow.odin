@@ -440,12 +440,26 @@ flow_inline_shape_frame :: proc(
             atom_w := f32(cols) * effective_advance
             top_y := row_y + draw_ctx^.text_row_height * y_start_scale
             bottom_y := row_y + draw_ctx^.text_row_height * y_end_scale
-            return Inline_Shape_Frame{geometry.Rectangle{
-                atom_x, top_y, atom_w, max(1.0, bottom_y - top_y)}, cols, max_cols, true}
+            return {
+                rect = {
+                    x = atom_x,
+                    y = top_y,
+                    width = atom_w,
+                    height = max(1.0, bottom_y - top_y),
+                },
+                cols = cols,
+                max_cols = max_cols,
+                visible = true,
+            }
         }
     }
 
-    return Inline_Shape_Frame{{}, cols, max_cols, false}
+    return Inline_Shape_Frame{
+        rect = {},
+        cols = cols,
+        max_cols = max_cols,
+        visible = false,
+    }
 }
 
 //   Consume one text run in flow layout, optionally drawing each wrapped segment.
@@ -506,7 +520,9 @@ flow_draw_text_line_content :: proc(
     line_text: string, line_x, row_y: f32,
     style: dyncore.Dynview_Text_Style, draw_ctx: ^Dynview_Draw_Context) {
     text_font: viewtext.Ui_Text_Font = {
-        style_font(draw_ctx, style), draw_ctx^.font_size}
+        font = style_font(draw_ctx, style),
+        font_size = draw_ctx^.font_size,
+    }
     if draw_ctx^.state != nil {
         resolver := font.cache_terminal_resolver(&draw_ctx^.state^.font_cache)
         viewtext.ui_text_shaped({
@@ -725,7 +741,12 @@ flow_inline_box_rect :: #force_inline proc(
     raw_h := cmd.inline_box_height * frame.advance
     box_h := max(4.0, min(draw_ctx^.text_row_height - 3, raw_h))
     box_y := frame.row_y + (draw_ctx^.text_row_height - box_h) * 0.5
-    return geometry.Rectangle{frame.atom_x, box_y, frame.atom_w, box_h}
+    return {
+        x = frame.atom_x,
+        y = box_y,
+        width = frame.atom_w,
+        height = box_h,
+    }
 }
 
 //   Consume one inline-circle atom in flow layout, optionally drawing it.
@@ -840,14 +861,20 @@ draw_flow_inline_pie_section :: #force_inline proc(
     fill_color := command_draw_color(cmd, style)
     outline_color := cmd.has_outline_color ? cmd.outline_color : style.color
     stroke := max(1.0, cmd.inline_outline_stroke)
-    shape: Pie_Section_Geometry = {center, radius,
-        cmd.pie_start_angle_degrees, cmd.pie_end_angle_degrees}
+    shape: Pie_Section_Geometry = {
+        center = center,
+        radius = radius,
+        start_degrees = cmd.pie_start_angle_degrees,
+        end_degrees = cmd.pie_end_angle_degrees,
+    }
     if cmd.pie_is_filled {
         draw_filled_pie_section(draw_ctx^.encoder, shape, fill_color)
     }
     if !cmd.pie_is_filled || cmd.inline_outline_stroke > 0 {
-        draw_pie_section_outline(draw_ctx^.encoder, shape,
-            Pie_Section_Style{stroke, outline_color})
+        draw_pie_section_outline(draw_ctx^.encoder, shape, Pie_Section_Style{
+            stroke = stroke,
+            color = outline_color,
+        })
     }
 }
 
@@ -880,13 +907,16 @@ flow_consume_inline_perpendicular :: proc(
     style: dyncore.Dynview_Text_Style,
     draw_ctx: ^Dynview_Draw_Context) {
 
-    frame := flow_inline_shape_frame(flow, cmd, style, draw_ctx,
-        Flow_Shape_Span{0.34, 0.74})
+    frame := flow_inline_shape_frame(flow, cmd, style, draw_ctx, Flow_Shape_Span{
+        y_start_scale = 0.34,
+        y_end_scale = 0.74,
+    })
     if frame.visible {
         draw_perpendicular_shape(draw_ctx^.encoder, frame.rect,
-            max(1.0, cmd.inline_atom_stroke),
-            Perpendicular_Colors{command_draw_color(cmd, style),
-                cmd.shape_edge_color_1})
+            max(1.0, cmd.inline_atom_stroke), Perpendicular_Colors{
+                top = command_draw_color(cmd, style),
+                stem = cmd.shape_edge_color_1,
+            })
     }
 
     flow^.had_visible = true
@@ -901,17 +931,19 @@ flow_consume_inline_triangle :: proc(
     style: dyncore.Dynview_Text_Style,
     draw_ctx: ^Dynview_Draw_Context) {
 
-    frame := flow_inline_shape_frame(flow, cmd, style, draw_ctx,
-        Flow_Shape_Span{0.30, 0.78})
+    frame := flow_inline_shape_frame(flow, cmd, style, draw_ctx, Flow_Shape_Span{
+        y_start_scale = 0.30,
+        y_end_scale = 0.78,
+    })
     if frame.visible {
         base_color := command_draw_color(cmd, style)
-        draw_triangle_shape(draw_ctx^.encoder, frame.rect,
-            cmd.shape_is_filled, Triangle_Colors{
-            base_color,
-            shape_edge_color_or(cmd.shape_edge_color_1, base_color),
-            shape_edge_color_or(cmd.shape_edge_color_2, base_color),
-            shape_edge_color_or(cmd.shape_edge_color_3, base_color),
-        }, max(1.0, cmd.inline_atom_stroke))
+        draw_triangle_shape(draw_ctx^.encoder, frame.rect, cmd.shape_is_filled,
+            Triangle_Colors{
+                fill = base_color,
+                edge1 = shape_edge_color_or(cmd.shape_edge_color_1, base_color),
+                edge2 = shape_edge_color_or(cmd.shape_edge_color_2, base_color),
+                edge3 = shape_edge_color_or(cmd.shape_edge_color_3, base_color),
+            }, max(1.0, cmd.inline_atom_stroke))
     }
 
     flow^.had_visible = true
@@ -926,19 +958,21 @@ flow_consume_inline_pentagon :: proc(
     style: dyncore.Dynview_Text_Style,
     draw_ctx: ^Dynview_Draw_Context) {
 
-    frame := flow_inline_shape_frame(flow, cmd, style, draw_ctx,
-        Flow_Shape_Span{0.30, 0.78})
+    frame := flow_inline_shape_frame(flow, cmd, style, draw_ctx, Flow_Shape_Span{
+        y_start_scale = 0.30,
+        y_end_scale = 0.78,
+    })
     if frame.visible {
         base_color := command_draw_color(cmd, style)
         draw_pentagon_shape(draw_ctx^.encoder, frame.rect,
             cmd.shape_is_filled, Pentagon_Colors{
-            base_color,
-            shape_edge_color_or(cmd.shape_edge_color_1, base_color),
-            shape_edge_color_or(cmd.shape_edge_color_2, base_color),
-            shape_edge_color_or(cmd.shape_edge_color_3, base_color),
-            shape_edge_color_or(cmd.shape_edge_color_4, base_color),
-            shape_edge_color_or(cmd.shape_edge_color_5, base_color),
-        }, max(1.0, cmd.inline_atom_stroke))
+                fill = base_color,
+                edge1 = shape_edge_color_or(cmd.shape_edge_color_1, base_color),
+                edge2 = shape_edge_color_or(cmd.shape_edge_color_2, base_color),
+                edge3 = shape_edge_color_or(cmd.shape_edge_color_3, base_color),
+                edge4 = shape_edge_color_or(cmd.shape_edge_color_4, base_color),
+                edge5 = shape_edge_color_or(cmd.shape_edge_color_5, base_color),
+            }, max(1.0, cmd.inline_atom_stroke))
     }
 
     flow^.had_visible = true

@@ -22,8 +22,11 @@ terminal_presentation_test_seed :: proc(
         weight = .Bold,
         italic = 1,
     }}
-    testing.expect(t, terminal_highlight_publish(term,
-        {request.identity, request.source, runs[:]}))
+    testing.expect(t, terminal_highlight_publish(term, {
+        identity = request.identity,
+        source = request.source,
+        runs = runs[:],
+    }))
 }
 
 // Check source coverage and exact RGB/default appearance through the renderer-facing view.
@@ -91,8 +94,10 @@ terminal_test_presentation_repeated_edits :: proc(t: ^testing.T) {
     terminal_presentation_test_colors(t, &term, colors[:])
     second, ready := terminal_highlight_take_request(&term, 5)
     testing.expect(t, ready)
-    testing.expect(t,
-        terminal_highlight_fail(&term, {second.identity, .Transport_Capacity}))
+    testing.expect(t, terminal_highlight_fail(&term, {
+        identity = second.identity,
+        reason = .Transport_Capacity,
+    }))
     terminal_presentation_test_colors(t, &term, colors[:])
     terminal_highlight_observe_live(&term, 6)
     _, retry := terminal_highlight_take_request(&term, 7)
@@ -197,8 +202,11 @@ terminal_test_presentation_malformed_result :: proc(t: ^testing.T) {
     runs: [1]protocol.Highlight_Run = {{
         end_byte = 1,
     }}
-    testing.expect(t, !terminal_highlight_publish(&term,
-        {request.identity, request.source, runs[:]}))
+    testing.expect(t, !terminal_highlight_publish(&term, {
+        identity = request.identity,
+        source = request.source,
+        runs = runs[:],
+    }))
     colors: [5]u32 = {0x123456, 0x123456, 0x123456, 0x123456, 0}
     terminal_presentation_test_colors(t, &term, colors[:])
     testing.expect_value(t, term.highlighting.rejected_count, u64(1))
@@ -232,8 +240,11 @@ terminal_test_presentation_distinct_runs :: proc(t: ^testing.T) {
             foreground = 3,
         },
     }
-    testing.expect(t, terminal_highlight_publish(&term,
-        {request.identity, request.source, runs[:]}))
+    testing.expect(t, terminal_highlight_publish(&term, {
+        identity = request.identity,
+        source = request.source,
+        runs = runs[:],
+    }))
     testing.expect(t, termhist.termhist_replace_input_range(term.history, 1, 5, "X"))
     terminal_highlight_observe_live(&term, 3)
     mapped := terminal_live_highlight_runs(&term)
@@ -268,8 +279,11 @@ terminal_test_presentation_run_capacity :: proc(t: ^testing.T) {
             foreground = u32(index % 2 + 1),
         }
     }
-    testing.expect(t, terminal_highlight_publish(&term,
-        {request.identity, request.source, runs}))
+    testing.expect(t, terminal_highlight_publish(&term, {
+        identity = request.identity,
+        source = request.source,
+        runs = runs,
+    }))
     term.history.cursor = 1
     term.history.anchor = 1
     testing.expect(t, termhist.termhist_insert_text(term.history, "XY"))

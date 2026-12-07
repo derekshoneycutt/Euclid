@@ -24,7 +24,10 @@ math_stack_geometry_enforces_display_gap :: proc(t: ^testing.T) {
         constants = math_stack_test_constants(),
         generation = 17,
         font_size = 32,
-        style = {.Display, false},
+        style = {
+            level = .Display,
+            cramped = false,
+        },
         top = {
             width = 12,
             ascent = 7,

@@ -7,7 +7,10 @@ import math "core:math"
 // Clamp one shared translation independently at every edge and corner.
 @(test)
 line_translation_clamps_delta_and_slides :: proc(t: ^testing.T) {
-    line: Line_Geometry = {{0.25, 0.75, 0}, {0.75, 0.25, 0}}
+    line: Line_Geometry = {
+        first = {0.25, 0.75, 0},
+        second = {0.75, 0.25, 0},
+    }
     requests := [?]coregeometry.Vector3{
         {-2, 0.1, 0}, {2, -0.1, 0}, {0.1, -2, 0},
         {-0.1, 2, 0}, {2, 2, 0}, {-2, -2, 0},
@@ -30,7 +33,10 @@ line_translation_clamps_delta_and_slides :: proc(t: ^testing.T) {
 // Preserve a valid minimum-length line when float rounding shortens a translation.
 @(test)
 line_translation_keeps_minimum_after_rounding :: proc(t: ^testing.T) {
-    line: Line_Geometry = {{0.0012152016, 0.4, 0}, {0.026215201, 0.4, 0}}
+    line: Line_Geometry = {
+        first = {0.0012152016, 0.4, 0},
+        second = {0.026215201, 0.4, 0},
+    }
     translated, ok := line_resolve_translation(line, {0.067023635, 0, 0})
     testing.expect(t, line_geometry_is_valid(line))
     testing.expect(t, ok && line_geometry_is_valid(translated))
@@ -366,7 +372,10 @@ circle_radius_clamps_at_each_board_edge :: proc(t: ^testing.T) {
         {0.2, 0.5, 0}, {0.8, 0.5, 0}, {0.5, 0.2, 0}, {0.5, 0.8, 0},
     }
     for center in centers {
-        original: Circle_Geometry = {center, 0.1}
+        original: Circle_Geometry = {
+            center = center,
+            radius = 0.1,
+        }
         minimum, min_ok := circle_resolve_radius(original, -1)
         maximum, max_ok := circle_resolve_radius(original, 1)
         testing.expect(t, min_ok && max_ok)

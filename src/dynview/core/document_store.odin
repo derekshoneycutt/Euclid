@@ -291,7 +291,10 @@ document_store_resolve :: proc(
     document: Dynview_Document = {
         source = string(bytes[:int(entry.source_length)]),
         root_program = entry.root_program,
-        plain_text = {entry.plain_text_offset, entry.plain_text_length},
+        plain_text = {
+            offset = entry.plain_text_offset,
+            length = entry.plain_text_length,
+        },
         parse_status = dynparse.Tex_Parse_Status(entry.parse_status),
         error_offset = entry.error_offset,
         recoverable = entry.recoverable,

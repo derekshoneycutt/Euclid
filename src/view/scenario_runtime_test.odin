@@ -28,6 +28,7 @@ import uilibrary "ui/library"
 import uisemantics "ui/semantics"
 import viewscenario "scenario"
 import viewsimulation "simulation"
+import inspectionview "inspection"
 import uiaccordion "ui/layout/accordion"
 
 // Prepare one minimal indexed tree node for scenario rejection fixtures.
@@ -85,7 +86,12 @@ scenario_favorites_pointer_edges_are_one_shot :: proc(t: ^testing.T) {
     runtime: viewscenario.Scenario_Runtime
     testing.expect(t,
         !viewscenario.scenario_favorites_pointer(&runtime, {}, "press"))
-    bounds: geometry.Rectangle = {10, 20, 30, 40}
+    bounds: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 30,
+        height = 40,
+    }
     testing.expect(t,
         !viewscenario.scenario_favorites_pointer(&runtime, bounds, "unknown"))
     testing.expect(t,
@@ -314,23 +320,35 @@ scenario_builder_observation_matches_line_geometry_and_endpoint_job :: proc(
 scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testing.T) {
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state, context.allocator)
-    identity: buildermodel.Circle_Identity = {4, 8}
+    identity: buildermodel.Circle_Identity = {
+        generation = 4,
+        id = 8,
+    }
     state^.builder.generation = 4
     state^.builder.circle_count = 1
     state^.builder.selected_circle = identity
     state^.builder.circles[0] = {
         identity = identity,
-        circle_geometry = {{0.4, 0.5, 0}, 0.2},
+        circle_geometry = {
+            center = {0.4, 0.5, 0},
+            radius = 0.2,
+        },
         state = .Ready,
         color = {70, 130, 180, 255},
         brush_size = 5,
         visible = true,
         preview_active = true,
-        preview_geometry = {{0.3, 0.5, 0}, 0.1},
+        preview_geometry = {
+            center = {0.3, 0.5, 0},
+            radius = 0.1,
+        },
     }
     state^.builder.job_count = 1
     state^.builder.jobs[0] = {
-        identity = {4, 12},
+        identity = {
+            generation = 4,
+            id = 12,
+        },
         kind = .Resize_Circle,
         circle = identity,
     }
@@ -343,14 +361,22 @@ scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testi
         queue_count = 1,
         circle_present = true,
         circle = {
-            geometry = {8, {0.4, 0.5, 0}, 0.2},
+            geometry = {
+                id = 8,
+                center = {0.4, 0.5, 0},
+                radius = 0.2,
+            },
             state = .Ready,
             color = {70, 130, 180, 255},
             brush_size = 5,
             visible = true,
         },
         circle_preview_present = true,
-        circle_preview = {8, {0.3, 0.5, 0}, 0.1},
+        circle_preview = {
+            id = 8,
+            center = {0.3, 0.5, 0},
+            radius = 0.1,
+        },
         queue_head_present = true,
         queue_head = {
             command_id = 12,
@@ -361,7 +387,10 @@ scenario_builder_observation_matches_circle_geometry_and_queue :: proc(t: ^testi
     testing.expect(t, viewscenario.scenario_builder_observation_matches(state, expected))
     state^.builder.circle_drag_active = true
     state^.builder.circle_drag_circle = identity
-    state^.builder.circle_drag_preview = {{0.6, 0.5, 0}, 0.1}
+    state^.builder.circle_drag_preview = {
+        center = {0.6, 0.5, 0},
+        radius = 0.1,
+    }
     testing.expect(t, !viewscenario.scenario_builder_observation_matches(state, expected))
     expected.circle_preview.center[0] = 0.6
     testing.expect(t, viewscenario.scenario_builder_observation_matches(state, expected))
@@ -462,7 +491,12 @@ scenario_runtime_test_reject_hidden_tree_row :: proc(
             id = uilibrary.tree_placement_semantic_id(item),
             role = .Tree_Item,
             states = {.Enabled} if hidden else {.Visible},
-            bounds = {0, 0, 100, 20},
+            bounds = {
+                x = 0,
+                y = 0,
+                width = 100,
+                height = 20,
+            },
         },
     })
     testing.expect_value(t, status, viewmodel.Ui_Semantic_Status.Ok)
@@ -569,7 +603,12 @@ scenario_runtime_focus_assertion_uses_committed_snapshot :: proc(t: ^testing.T) 
     defer free(semantic)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
     state^.ui_runtime.semantic_focus = semantic
-    semantic^.logical_focus = {.Terminal, 0, {}, 4}
+    semantic^.logical_focus = {
+        domain = .Terminal,
+        local_id = 0,
+        stable_id = {},
+        generation = 4,
+    }
     testing.expect(t, uisemantics.semantic_begin(semantic))
     testing.expect_value(t, uisemantics.semantic_register_node(semantic, {
         node = {
@@ -710,6 +749,35 @@ scenario_runtime_animation_pause_uses_display_owned_state :: proc(t: ^testing.T)
     testing.expect(t, !state^.ui_runtime.playback.animation_policy_paused)
 }
 
+// Inspection-view scenario requests use the production completion admission gate.
+@(test)
+scenario_runtime_inspection_view_requires_completed_paused_figure :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.ui_runtime.preferences.values.interface.enable_particle_effects = true
+    state^.ui_runtime.playback.construction_paused = true
+    state^.ui_runtime.playback.completed = true
+    runtime: viewscenario.Scenario_Runtime = {
+        state = state,
+    }
+    identity: evidence_trace.Identity
+    request: scenario.Command = {
+        kind = .Set_Inspection_View,
+        inspection_view_target = .Top,
+    }
+    handled, accepted := viewscenario.scenario_issue_display_action(
+        &runtime, &request, &identity)
+    testing.expect(t, handled && accepted)
+    testing.expect(t, state^.ui_runtime.inspection_view.control_request_pending)
+    inspectionview.inspection_view_update(state, 0.05)
+    testing.expect(t, state^.iso_scale.view_transition_active)
+
+    state^.ui_runtime.playback.completed = false
+    _, accepted = viewscenario.scenario_issue_display_action(
+        &runtime, &request, &identity)
+    testing.expect(t, !accepted)
+}
+
 // Verify emit_dust queues one bounded worker request with scenario correlation.
 @(test)
 scenario_runtime_dust_emission_queues_particle_request :: proc(t: ^testing.T) {
@@ -732,7 +800,11 @@ scenario_runtime_dust_emission_queues_particle_request :: proc(t: ^testing.T) {
         tertiary_value = 0.2,
         dust_seed = 9,
     }
-    identity: evidence_trace.Identity = {.Scenario_Action, 12, 1}
+    identity: evidence_trace.Identity = {
+        kind = .Scenario_Action,
+        id = 12,
+        generation = 1,
+    }
 
     handled, accepted := viewscenario.scenario_issue_generic_action(
         &runtime, &command, &identity)
@@ -852,7 +924,10 @@ scenario_runtime_defers_viewport_mutations :: proc(t: ^testing.T) {
     animation := new(bridgemodel.Euclid_Julia_Animation_Interface, context.allocator)
     defer free(animation)
     state^.julia_interface^.selected_animation = animation
-    state^.ui_runtime.layout.window = {1280, 720}
+    state^.ui_runtime.layout.window = {
+        width = 1280,
+        height = 720,
+    }
     state^.ui_runtime.presentation.visible = true
     state^.ui_runtime.layout.landscape = {
         vertical_ratio = f32(900) / 1280,
@@ -895,7 +970,10 @@ scenario_runtime_defers_viewport_mutations :: proc(t: ^testing.T) {
 scenario_runtime_portrait_splitter_mutates_only_world_ratio :: proc(t: ^testing.T) {
     state := new(core.Euclid_General_State, context.allocator)
     defer free(state)
-    state^.ui_runtime.layout.window = {1280, 720}
+    state^.ui_runtime.layout.window = {
+        width = 1280,
+        height = 720,
+    }
     state^.ui_runtime.layout.landscape = {
         vertical_ratio = f32(900) / 1280,
         horizontal_ratio = f32(500) / 720,

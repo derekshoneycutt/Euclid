@@ -79,7 +79,12 @@ tree_favorites_fixture :: proc(
         collections = collections,
         collections_revision = 1,
         scroll_y = &runtime^.library.tree.scroll_y,
-        list_panel = {0, 0, 240, 240},
+        list_panel = {
+            x = 0,
+            y = 0,
+            width = 240,
+            height = 240,
+        },
         visibility = {
             search = &runtime^.library.search,
         },

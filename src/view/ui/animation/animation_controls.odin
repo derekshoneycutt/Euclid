@@ -32,6 +32,7 @@ ANIMATION_FAVORITE_BUTTON_ID :: 2103
 ANIMATION_MEMBERSHIP_BUTTON_ID :: uioverlay.MEMBERSHIP_CONTROL_ID
 ANIMATION_VISIBILITY_BUTTON_ID :: 2105
 ANIMATION_SPEED_BUTTON_ID :: 2106
+ANIMATION_INSPECTION_VIEW_BUTTON_ID :: 2107
 
 // Fixed board-relative geometry for the animation controls.
 Animation_Control_Slots :: struct {
@@ -42,6 +43,7 @@ Animation_Control_Slots :: struct {
     favorite: geometry.Rectangle,
     membership: geometry.Rectangle,
     eye: geometry.Rectangle,
+    inspection_view: geometry.Rectangle,
     speed: geometry.Rectangle,
 }
 
@@ -51,6 +53,8 @@ Animation_Control_Preparation :: struct {
     overlay_visible: bool,
     exercise_header: Exercise_Header_Preparation,
     eye: uiwidgets.Icon_Button_Result,
+    inspection_view: uiwidgets.Icon_Button_Result,
+    inspection_view_status: viewmodel.Ui_Inspection_View_Control_Status,
     speed: uiwidgets.Icon_Button_Result,
     speed_locked: bool,
     slots: Animation_Control_Slots,
@@ -83,6 +87,7 @@ Animation_Control_Hit :: struct {
 Animation_Control_Visibility :: struct {
     favorite: bool,
     membership: bool,
+    inspection_view: bool,
     hidden: bool,
     exercise_header_visible: bool,
     exercise_header: Exercise_Header_Layout,
@@ -107,6 +112,7 @@ Animation_Control_Descriptor :: struct {
     label: string,
     order: u32,
     expanded: bool,
+    selected: bool,
 }
 
 // Report whether animation controls should be presented and interactive.
@@ -115,10 +121,23 @@ animation_controls_visible :: #force_inline proc(
     return phase != .Recording
 }
 
+// Resolve shared inspection-view eligibility for drawing and interaction routing.
+animation_inspection_view_status :: proc(
+    state: ^core.Euclid_General_State) -> viewmodel.Ui_Inspection_View_Control_Status {
+    if state == nil {
+        return {}
+    }
+    capture_locked := capturemodel.inspection_view_change_locked(
+        &state^.png_capture_status, &state^.gif_capture_status)
+    return viewmodel.inspection_view_control_status(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale,
+        &state^.ui_runtime.playback, capture_locked)
+}
+
 // Resolve the selected canonical animation eligible for Favorites membership.
 animation_favorite_target :: proc(
     ji: ^bridgemodel.Euclid_Julia_Interface) ->
-    ^bridgemodel.Euclid_Julia_Animation_Interface {
+        ^bridgemodel.Euclid_Julia_Animation_Interface {
     if ji == nil || ji^.selected_animation == nil {
         return nil
     }
@@ -141,7 +160,7 @@ animation_control_layout_slots :: proc(
     world_rect: geometry.Rectangle,
     favorite_visible: bool, membership_visible := false,
     control_size_percent := theme.CONTROL_SIZE_DEFAULT_PERCENT) ->
-    Animation_Control_Slots {
+        Animation_Control_Slots {
     scale := theme.ui_control_size_scale(control_size_percent)
     padding := theme.ANIMATION_CONTROL_PADDING * scale
     button_size := theme.ANIMATION_CONTROL_BUTTON_SIZE * scale
@@ -151,15 +170,19 @@ animation_control_layout_slots :: proc(
     panel_height :=
         padding * 2 + button_size
     panel: geometry.Rectangle = {
-        world_rect.x + edge_inset,
-        world_rect.y + world_rect.height -
+        x = world_rect.x + edge_inset,
+        y = world_rect.y + world_rect.height -
             edge_inset - panel_height,
-        panel_width,
-        panel_height,
+        width = panel_width,
+        height = panel_height,
     }
     button_y := panel.y + padding
-    refresh: geometry.Rectangle = {panel.x + padding, button_y,
-        button_size, button_size}
+    refresh: geometry.Rectangle = {
+        x = panel.x + padding,
+        y = button_y,
+        width = button_size,
+        height = button_size,
+    }
     pause := refresh
     pause.x += button_size + button_gap
     result: Animation_Control_Slots = {
@@ -171,9 +194,16 @@ animation_control_layout_slots :: proc(
     result.speed.x +=
         button_size + button_gap
     result.eye = {
-        world_rect.x + world_rect.width - edge_inset - button_size,
-        world_rect.y + edge_inset,
-        button_size, button_size,
+        x = world_rect.x + world_rect.width - edge_inset - button_size,
+        y = world_rect.y + edge_inset,
+        width = button_size,
+        height = button_size,
+    }
+    result.inspection_view = {
+        x = result.eye.x,
+        y = result.eye.y + button_size + button_gap,
+        width = button_size,
+        height = button_size,
     }
     if favorite_visible {
         animation_collection_layout_slots(
@@ -194,14 +224,17 @@ animation_collection_layout_slots :: proc(
         width += extra
     }
     slots.favorite_panel = {
-        world.x + world.width - theme.ANIMATION_CONTROL_EDGE_INSET * scale - width,
-        slots.panel.y,
-        width, height,
+        x = world.x + world.width - theme.ANIMATION_CONTROL_EDGE_INSET * scale - width,
+        y = slots.panel.y,
+        width = width,
+        height = height,
     }
-    slots.favorite = {slots.favorite_panel.x + theme.ANIMATION_CONTROL_PADDING,
-        slots.panel.y + theme.ANIMATION_CONTROL_PADDING,
-        theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
-        theme.ANIMATION_CONTROL_BUTTON_SIZE * scale}
+    slots.favorite = {
+        x = slots.favorite_panel.x + theme.ANIMATION_CONTROL_PADDING,
+        y = slots.panel.y + theme.ANIMATION_CONTROL_PADDING,
+        width = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
+        height = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
+    }
     if membership {
         slots.membership = slots.favorite
         slots.membership.x += extra
@@ -249,6 +282,10 @@ animation_control_hit_test_remaining :: proc(
     slots: Animation_Control_Slots,
     point: geometry.Vector2,
     visibility: Animation_Control_Visibility) -> (int, bool) {
+    if visibility.inspection_view &&
+        geometry.rectangle_contains(slots.inspection_view, point) {
+        return ANIMATION_INSPECTION_VIEW_BUTTON_ID, true
+    }
     if visibility.hidden {
         return 0, false
     }
@@ -306,6 +343,7 @@ animation_control_id :: #force_inline proc(id: int) -> bool {
     return id == ANIMATION_REFRESH_BUTTON_ID || id == ANIMATION_PAUSE_BUTTON_ID ||
         id == ANIMATION_FAVORITE_BUTTON_ID || id == ANIMATION_MEMBERSHIP_BUTTON_ID ||
         id == ANIMATION_VISIBILITY_BUTTON_ID || id == ANIMATION_SPEED_BUTTON_ID ||
+        id == ANIMATION_INSPECTION_VIEW_BUTTON_ID ||
         id == EXERCISE_HEADER_PANEL_ID ||
         id == EXERCISE_HEADER_CLOSE_BUTTON_ID ||
         id == EXERCISE_HEADER_DISCLOSURE_BUTTON_ID
@@ -323,6 +361,9 @@ animation_control_button_params :: #force_inline proc(
     }
     if descriptor.expanded {
         states += {.Expanded}
+    }
+    if descriptor.selected {
+        states += {.Selected}
     }
     if !enabled {
         states -= {.Enabled}
@@ -429,10 +470,14 @@ prepare_animation_favorite_control :: proc(
     if active {
         label_id = .Animation_Remove_Favorite
     }
-    result := prepare_animation_control_button(&state^.ui_runtime,
-        {ANIMATION_FAVORITE_BUTTON_ID, slots.favorite, .Star, true,
-            viewmessages.shell_message(state, label_id), 3, false},
-        mouse_input, slots.favorite_panel)
+    result := prepare_animation_control_button(&state^.ui_runtime, {
+        id = ANIMATION_FAVORITE_BUTTON_ID,
+        rect = slots.favorite,
+        icon_id = .Star,
+        toggle = true,
+        label = viewmessages.shell_message(state, label_id),
+        order = 3,
+    }, mouse_input, slots.favorite_panel)
     return result, active
 }
 
@@ -452,14 +497,21 @@ prepare_animation_transport_controls :: proc(
     if runtime^.playback.completed {
         pause_label = viewmessages.shell_message(state, .Animation_Play_From_Beginning)
     }
-    refresh := prepare_animation_control_button(runtime,
-        {ANIMATION_REFRESH_BUTTON_ID, slots.refresh, .Refresh, false,
-            viewmessages.shell_message(state, .Animation_Restart), 0, false},
-        mouse_input, slots.panel)
-    pause := prepare_animation_control_button(runtime,
-        {ANIMATION_PAUSE_BUTTON_ID, slots.pause, pause_icon,
-            runtime^.playback.construction_paused, pause_label, 1, false},
-        mouse_input, slots.panel)
+    refresh := prepare_animation_control_button(runtime, {
+        id = ANIMATION_REFRESH_BUTTON_ID,
+        rect = slots.refresh,
+        icon_id = .Refresh,
+        label = viewmessages.shell_message(state, .Animation_Restart),
+        order = 0,
+    }, mouse_input, slots.panel)
+    pause := prepare_animation_control_button(runtime, {
+        id = ANIMATION_PAUSE_BUTTON_ID,
+        rect = slots.pause,
+        icon_id = pause_icon,
+        toggle = runtime^.playback.construction_paused,
+        label = pause_label,
+        order = 1,
+    }, mouse_input, slots.panel)
     return refresh, pause
 }
 
@@ -532,7 +584,9 @@ prepare_animation_controls :: proc(
     state: ^core.Euclid_General_State,
     mouse_input: input.Input_Frame) -> Animation_Control_Preparation {
     ui_runtime := &state^.ui_runtime
+    inspection_status := animation_inspection_view_status(state)
     if !animation_controls_visible(state^.gif_capture_status.gif_capture_phase) {
+        animation_inspection_view_retire(state, false)
         header_prepared: Exercise_Header_Preparation
         if !ui_runtime^.playback.controls_hidden {
             header_prepared = prepare_exercise_header(state, mouse_input)
@@ -549,11 +603,18 @@ prepare_animation_controls :: proc(
         favorite_visible, membership_visible,
         ui_runtime^.preferences.values.interface.control_size_percent)
     eye := prepare_animation_visibility_control(state, slots, mouse_input)
+    if !inspection_status.visible {
+        animation_inspection_view_retire(state, true)
+    }
+    inspection_view := prepare_animation_inspection_view_control(
+        state, slots, inspection_status, mouse_input)
     if ui_runtime^.playback.controls_hidden {
         return {
             visible = true,
             slots = slots,
             eye = eye,
+            inspection_view = inspection_view,
+            inspection_view_status = inspection_status,
         }
     }
     header_prepared := prepare_exercise_header(state, mouse_input)
@@ -563,11 +624,50 @@ prepare_animation_controls :: proc(
         exercise_header = header_prepared,
         slots = slots,
         eye = eye,
+        inspection_view = inspection_view,
+        inspection_view_status = inspection_status,
         favorite_visible = favorite_visible,
         membership_visible = membership_visible,
     }
     prepare_animation_overlay(state, mouse_input, favorite_target, &prepared)
     return prepared
+}
+
+// Prepare the persistent inspection control and queue its accepted target.
+prepare_animation_inspection_view_control :: proc(
+    state: ^core.Euclid_General_State, slots: Animation_Control_Slots,
+    status: viewmodel.Ui_Inspection_View_Control_Status,
+    mouse_input: input.Input_Frame) -> uiwidgets.Icon_Button_Result {
+    if !status.visible {
+        return {}
+    }
+    label_id := contentdata.Content_Message_Id.Animation_Inspection_View_Top
+    if status.target_top {
+        label_id = .Animation_Inspection_View_Isometric
+    }
+    if status.returning {
+        label_id = .Animation_Inspection_View_Returning
+    } else if status.capture_locked {
+        label_id = .Animation_Inspection_View_Capture_Locked
+    }
+    button := prepare_animation_control_button(&state^.ui_runtime, {
+        id = ANIMATION_INSPECTION_VIEW_BUTTON_ID,
+        rect = slots.inspection_view,
+        icon_id = .None,
+        label = viewmessages.shell_message(state, label_id),
+        order = 8,
+        selected = status.target_top,
+    }, mouse_input, slots.inspection_view, status.enabled)
+    if button.action.activated {
+        current := animation_inspection_view_status(state)
+        capture_locked := current.capture_locked
+        if !viewmodel.inspection_view_control_request(
+            &state^.ui_runtime.inspection_view, &state^.iso_scale,
+            &state^.ui_runtime.playback, capture_locked, !current.target_top) {
+            log.error("inspection_view_control_request_rejected")
+        }
+    }
+    return button
 }
 
 // Prepare the persistent header while the animation-control eye is showing it.
@@ -709,7 +809,10 @@ exercise_header_prepare_scroll :: proc(
         control_size_percent =
             ui^.preferences.values.interface.control_size_percent,
         press_owner = &ui^.input.press_owner,
-        state_in = {header^.scroll_dragging, header^.scroll_drag_off},
+        state_in = {
+            is_dragging_thumb = header^.scroll_dragging,
+            drag_offset_y = header^.scroll_drag_off,
+        },
         semantic_focus = ui^.semantic_focus,
         semantic_id = uisemantics.semantic_control_id(
             .Animation_Control, EXERCISE_HEADER_PROMPT_ID),
@@ -769,8 +872,12 @@ exercise_header_register_prompt :: proc(
             clip_bounds = geometry.Rectangle(
                 state^.ui_runtime.layout.ui_regions.world_rect),
             numeric_range = {
-                f64(scroll.minimum), f64(scroll.maximum), f64(scroll.scroll_y_out),
-                f64(scroll.step), .Vertical, layout.expanded,
+                minimum = f64(scroll.minimum),
+                maximum = f64(scroll.maximum),
+                current = f64(scroll.scroll_y_out),
+                step = f64(scroll.step),
+                orientation = .Vertical,
+                present = layout.expanded,
             },
             label = "Exercise instructions",
             value = source,
@@ -791,9 +898,9 @@ prepare_animation_overlay :: proc(
     membership := prepare_animation_membership_control(
         state, slots, mouse_input, prepared.membership_visible)
     hit: Animation_Control_Hit = {
-        refresh.action.activated,
-        pause.action.activated,
-        speed.action.activated,
+        refresh_requested = refresh.action.activated,
+        toggle_pause_requested = pause.action.activated,
+        cycle_speed_requested = speed.action.activated,
     }
     apply_animation_control_hit(state, hit)
     if favorite.action.activated {
@@ -820,8 +927,11 @@ prepare_animation_visibility_control :: proc(
         label = .Animation_Show_Controls
     }
     result := prepare_animation_control_button(&state.ui_runtime, {
-        ANIMATION_VISIBILITY_BUTTON_ID, slots.eye, .None, false,
-        viewmessages.shell_message(state, label), 5, false,
+        id = ANIMATION_VISIBILITY_BUTTON_ID,
+        rect = slots.eye,
+        icon_id = .None,
+        label = viewmessages.shell_message(state, label),
+        order = 5,
     }, mouse_input, slots.eye)
     if result.action.activated {
         state.ui_runtime.playback.controls_hidden =
@@ -831,6 +941,32 @@ prepare_animation_visibility_control :: proc(
         }
     }
     return result
+}
+
+// Retire ownership when the completed-only control is no longer eligible.
+animation_inspection_view_retire :: proc(
+    state: ^core.Euclid_General_State, eye_available: bool) {
+    runtime := &state^.ui_runtime
+    owner_id := uisemantics.semantic_control_id(
+        .Animation_Control, ANIMATION_INSPECTION_VIEW_BUTTON_ID)
+    press := &runtime^.input.press_owner
+    if press^.active && press^.kind == .Icon_Button &&
+        press^.id == ANIMATION_INSPECTION_VIEW_BUTTON_ID {
+        press^ = {}
+    }
+    if runtime^.tooltip.shown.owner == owner_id {
+        runtime^.tooltip.visible = false
+        uioverlay.tooltip_dismiss(&runtime^.tooltip, owner_id)
+    }
+    focus := runtime^.semantic_focus
+    if focus == nil || focus^.logical_focus != owner_id {
+        return
+    }
+    focus^.logical_focus = {}
+    if eye_available {
+        focus^.logical_focus = uisemantics.semantic_control_id(
+            .Animation_Control, ANIMATION_VISIBILITY_BUTTON_ID)
+    }
 }
 
 // Retire hidden popup, press and tooltip owners before their controls are prepared.
@@ -871,10 +1007,12 @@ prepare_animation_membership_control :: proc(
         return {}
     }
     result := prepare_animation_control_button(&state.ui_runtime, {
-            ANIMATION_MEMBERSHIP_BUTTON_ID, slots.membership, .None, false,
-            viewmessages.shell_message(state, .Animation_Add_Collections), 4, false,
-        },
-        mouse_input, slots.favorite_panel)
+        id = ANIMATION_MEMBERSHIP_BUTTON_ID,
+        rect = slots.membership,
+        icon_id = .None,
+        label = viewmessages.shell_message(state, .Animation_Add_Collections),
+        order = 4,
+    }, mouse_input, slots.favorite_panel)
     if result.action.activated {
         _ = uioverlay.membership_open(state, slots.membership)
     }
@@ -908,17 +1046,52 @@ prepare_animation_speed_control :: proc(
         }
     }
     result := prepare_animation_control_button(&state.ui_runtime, {
-        ANIMATION_SPEED_BUTTON_ID, slots.speed, .None, false,
-        viewmessages.shell_message(state, label), 2, false,
-    }, mouse_input, slots.panel, !locked && !state.ui_runtime.playback.completed &&
-        !state.ui_runtime.playback.completion_requested)
+        id = ANIMATION_SPEED_BUTTON_ID,
+        rect = slots.speed,
+        icon_id = .None,
+        label = viewmessages.shell_message(state, label),
+        order = 2,
+    }, mouse_input, slots.panel,
+        !locked && !state.ui_runtime.playback.completed &&
+            !state.ui_runtime.playback.completion_requested)
     return result, locked
+}
+
+// Admit transport intent before it mutates the selected animation lifecycle.
+animation_control_admit_continuation :: proc(
+    state: ^core.Euclid_General_State, hit: Animation_Control_Hit) -> bool {
+    ui_runtime := &state^.ui_runtime
+    continuation: viewmodel.Ui_Inspection_View_Continuation
+    if hit.refresh_requested {
+        continuation.kind = .Restart
+    } else if hit.toggle_pause_requested {
+        continuation.kind = .Play
+    }
+    if continuation.kind == .None {
+        return true
+    }
+    admission := viewmodel.inspection_view_admit_action(
+        &ui_runtime^.inspection_view, &state^.iso_scale,
+        &ui_runtime^.playback, continuation)
+    if admission == .Deferred {
+        ui_runtime^.playback.completion_failed = false
+        return false
+    }
+    if admission == .Rejected {
+        ui_runtime^.playback.completion_failed = true
+        log.warn("animation_transport_rejected_during_inspection_return")
+        return false
+    }
+    return true
 }
 
 // Apply reset and pause requests to their display-owned animation state.
 apply_animation_control_hit :: proc(
     state: ^core.Euclid_General_State,
     hit: Animation_Control_Hit) {
+    if !animation_control_admit_continuation(state, hit) {
+        return
+    }
     ui_runtime := &state^.ui_runtime
     if hit.refresh_requested {
         cancel_gif_capture_if_paused_mid_capture(state, ui_runtime)
@@ -1031,9 +1204,18 @@ draw_encoded_control_glyph :: proc(
         left := rectangle.x + (rectangle.width - width * 2 - gap) * 0.5
         top := rectangle.y + rectangle.height * 0.24
         height := rectangle.height * 0.52
-        _ = native.draw_encoder_rectangle(encoder, {left, top, width, height}, draw_color)
-        _ = native.draw_encoder_rectangle(
-            encoder, {left + width + gap, top, width, height}, draw_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = left,
+            y = top,
+            width = width,
+            height = height,
+        }, draw_color)
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = left + width + gap,
+            y = top,
+            width = width,
+            height = height,
+        }, draw_color)
         return
     }
     if icon == .Play {
@@ -1148,6 +1330,7 @@ draw_encoded_animation_controls :: proc(
         state.ui_runtime.preferences.values.interface.control_size_percent)
     draw_encoded_animation_eye(encoder, prepared.eye,
         state.ui_runtime.playback.controls_hidden)
+    draw_encoded_animation_inspection_view(state, encoder, prepared)
     if !prepared.overlay_visible {
         return
     }
@@ -1165,6 +1348,63 @@ draw_encoded_animation_controls :: proc(
     if prepared.membership_visible {
         draw_encoded_membership_control(encoder, prepared)
     }
+}
+
+// Draw the completed-figure view control before any hidden-overlay return.
+draw_encoded_animation_inspection_view :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation) {
+    status := prepared.inspection_view_status
+    if !status.visible {
+        return
+    }
+    tint := draw_encoded_animation_control_backing(
+        encoder, prepared.slots.inspection_view,
+        prepared.inspection_view.hovered, prepared.inspection_view.pressed,
+        status.target_top)
+    if !status.enabled {
+        tint = theme.draw_color(encoder, .Disabled_Text)
+    }
+    points := animation_inspection_view_glyph_points(
+        prepared.inspection_view.icon_drawn_rect, state.iso_scale.view_progress)
+    weight := max(f32(1.5), min(
+        prepared.inspection_view.icon_drawn_rect.width,
+        prepared.inspection_view.icon_drawn_rect.height) * 0.07)
+    for index in 0..<4 {
+        next := (index + 1) % 4
+        _ = native.draw_encoder_line(
+            encoder, points[index], points[next], weight, tint)
+    }
+}
+
+// Interpolate the inspection glyph from an isometric diamond to a square.
+animation_inspection_view_glyph_points :: proc(
+    rectangle: geometry.Rectangle, progress: f32) -> [4]geometry.Vector2 {
+    center: geometry.Vector2 = {
+        rectangle.x + rectangle.width * 0.5,
+        rectangle.y + rectangle.height * 0.5,
+    }
+    half_width := rectangle.width * 0.28
+    half_height := rectangle.height * 0.28
+    diamond: [4]geometry.Vector2 = {
+        {center.x, center.y - half_height},
+        {center.x + half_width, center.y},
+        {center.x, center.y + half_height},
+        {center.x - half_width, center.y},
+    }
+    square: [4]geometry.Vector2 = {
+        {center.x - half_width, center.y - half_height},
+        {center.x + half_width, center.y - half_height},
+        {center.x + half_width, center.y + half_height},
+        {center.x - half_width, center.y + half_height},
+    }
+    amount := max(f32(0), min(f32(1), progress))
+    result: [4]geometry.Vector2
+    for index in 0..<4 {
+        result[index] = diamond[index] +
+            (square[index] - diamond[index]) * amount
+    }
+    return result
 }
 
 // Draw a bounded one-line preview and close control in the shared board-control style.
@@ -1436,9 +1676,10 @@ draw_encoded_membership_control :: proc(
     rect := prepared.membership.icon_drawn_rect
     for index in 0..<3 {
         _ = native.draw_encoder_rectangle(encoder, {
-            rect.x + rect.width*0.5 - 1.5,
-            rect.y + rect.height*(0.25 + f32(index)*0.25) - 1.5,
-            3, 3,
+            x = rect.x + rect.width*0.5 - 1.5,
+            y = rect.y + rect.height*(0.25 + f32(index)*0.25) - 1.5,
+            width = 3,
+            height = 3,
         }, tint)
     }
 }

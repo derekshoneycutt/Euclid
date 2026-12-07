@@ -216,7 +216,12 @@ shape_all_math_command_sites :: proc(
     for command_index in 0..<cache^.math_command_count {
         command := cache^.math_commands[command_index]
         ctx: Shape_Command_Site_Context = {
-            builder, runtime, service, command_index, command}
+            builder = builder,
+            runtime = runtime,
+            service = service,
+            command_index = command_index,
+            command = command,
+        }
         for site in dynviewmodel.Dynview_Shaped_Site {
             status := shape_math_command_site(ctx, site)
             if status != .Ok {
@@ -538,8 +543,10 @@ math_accent_base_variant :: proc(
         return {}, false
     }
     glyph := service.glyph_workspace[0]
-    metrics := service.glyph_metrics(
-        service.user_data, {service.generation, glyph.glyph_id})
+    metrics := service.glyph_metrics(service.user_data, {
+        generation = service.generation,
+        glyph_id = glyph.glyph_id,
+    })
     if !metrics.ok {
         return {}, false
     }
@@ -640,18 +647,35 @@ math_command_site :: #force_inline proc(
     switch site {
     case .Primary:
         eligible := command.kind == .Math_Glyph_Run || command.kind == .Large_Op
-        return {command.text_offset, command.text_len, command.style_id, eligible}
+        return {
+            offset = command.text_offset,
+            count = command.text_len,
+            style_id = command.style_id,
+            eligible = eligible,
+        }
     case .Superscript:
         eligible := command.kind == .Script_Attach || command.kind == .Large_Op
-        return {command.script_sup_text_offset, command.script_sup_text_len,
-            command.script_style_id, eligible}
+        return {
+            offset = command.script_sup_text_offset,
+            count = command.script_sup_text_len,
+            style_id = command.script_style_id,
+            eligible = eligible,
+        }
     case .Subscript:
         eligible := command.kind == .Script_Attach || command.kind == .Large_Op
-        return {command.script_sub_text_offset, command.script_sub_text_len,
-            command.script_style_id, eligible}
+        return {
+            offset = command.script_sub_text_offset,
+            count = command.script_sub_text_len,
+            style_id = command.script_style_id,
+            eligible = eligible,
+        }
     case .Radical_Index:
-        return {command.radical_index_text_offset, command.radical_index_text_len,
-            command.script_style_id, command.kind == .Radical_Bar}
+        return {
+            offset = command.radical_index_text_offset,
+            count = command.radical_index_text_len,
+            style_id = command.script_style_id,
+            eligible = command.kind == .Radical_Bar,
+        }
     }
     return {}
 }
@@ -689,8 +713,10 @@ measure_shaped_glyph_include :: proc(
     glyph: fontmodel.Shaped_Glyph,
     glyph_index: int) -> bool {
 
-    metrics := service.glyph_metrics(service.user_data,
-        {service.generation, glyph.glyph_id})
+    metrics := service.glyph_metrics(service.user_data, {
+        generation = service.generation,
+        glyph_id = glyph.glyph_id,
+    })
     if !metrics.ok {
         return false
     }
@@ -699,7 +725,12 @@ measure_shaped_glyph_include :: proc(
     right := left + metrics.extents.width
     bottom := top + metrics.extents.height
     if glyph_index == 0 {
-        accumulator^.bounds = {left, right, top, bottom}
+        accumulator^.bounds = {
+            left = left,
+            right = right,
+            top = top,
+            bottom = bottom,
+        }
         accumulator^.top_accent = metrics.top_accent_attachment
     } else {
         shaped_ink_bounds_include(&accumulator^.bounds, left, right, top, bottom)

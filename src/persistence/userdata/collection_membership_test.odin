@@ -2,7 +2,6 @@
 package userdata
 
 import collections "../../collections"
-import uuid "core:encoding/uuid"
 import "core:os"
 import "core:testing"
 
@@ -118,7 +117,7 @@ userdata_test_membership_readd_snapshot :: proc(
         snapshot, userdata_test_id(41), userdata_test_id(44))
     testing.expect_value(t, policy, collections.Policy_Error.None)
     testing.expect_value(t, identity.entry_id, userdata_test_id(46))
-    testing.expect_value(t, identity.parent_entry_id, uuid.Identifier{})
+    testing.expect_value(t, identity.parent_entry_id, {})
     placement, _ := collections.placement_resolve(snapshot, identity)
     testing.expect_value(t, placement.custom_name_length, 0)
     testing.expect_value(t, placement.sibling_order, i64(1))

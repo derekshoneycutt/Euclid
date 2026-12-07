@@ -195,7 +195,12 @@ terminal_explorer_prepare_caret :: proc(
     cursor := coretext.text_grapheme_column(text[start:], max(0, query^.cursor - start))
     anchor := coretext.text_grapheme_column(text, query^.anchor) -
         coretext.text_grapheme_column(text, start)
-    caret: geometry.Rectangle = {rect.x + f32(cursor)*cell, rect.y, 1, rect.height}
+    caret: geometry.Rectangle = {
+        x = rect.x + f32(cursor)*cell,
+        y = rect.y,
+        width = 1,
+        height = rect.height,
+    }
     if query^.preedit_active {
         preedit := string(query^.preedit[:query^.preedit_length])
         caret.x += f32(coretext.text_grapheme_column(
@@ -203,10 +208,17 @@ terminal_explorer_prepare_caret :: proc(
     }
     caret.x = clamp(caret.x, rect.x, rect.x + max(0, rect.width - 1))
     prepared^.editable_geometry = {
-        control = {rect, rect},
+        control = {
+            bounds = rect,
+            clip_bounds = rect,
+        },
         caret = caret,
-        selection = {rect.x + f32(min(cursor, anchor))*cell, rect.y,
-            f32(abs(cursor - anchor))*cell, rect.height},
+        selection = {
+            x = rect.x + f32(min(cursor, anchor))*cell,
+            y = rect.y,
+            width = f32(abs(cursor - anchor))*cell,
+            height = rect.height,
+        },
         cursor_column = cursor,
         anchor_column = anchor,
     }

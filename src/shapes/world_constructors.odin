@@ -224,7 +224,10 @@ world_create_point :: proc(
         return {}, .Out_Of_Capacity
     }
     entity := world_shape_append_transform(world, position)
-    world_shape_publish_host(world, entity, style, {.Point, {}})
+    world_shape_publish_host(world, entity, style, {
+        kind = .Point,
+        payload = {},
+    })
     return {
         entity = entity,
     }, .Ok
@@ -496,7 +499,10 @@ world_create_trochoid :: proc(
     status := shapemodel.shape_component_insert(
         &world.trochoids, &world.registry, shape, value)
     assert(status == .Ok)
-    world_shape_publish_host(world, shape, input.style, {.Trochoid, {}})
+    world_shape_publish_host(world, shape, input.style, {
+        kind = .Trochoid,
+        payload = {},
+    })
     return {
         shape = shape,
     }, .Ok
@@ -537,7 +543,10 @@ world_create_trochoid_tool :: proc(
     status := shapemodel.shape_component_insert(
         &world.trochoid_tools, &world.registry, shape, value)
     assert(status == .Ok)
-    world_shape_publish_host(world, shape, input.style, {.Trochoid_Tool, {}})
+    world_shape_publish_host(world, shape, input.style, {
+        kind = .Trochoid_Tool,
+        payload = {},
+    })
     return {
         shape = shape,
     }, .Ok
@@ -631,7 +640,10 @@ world_create_parabola :: proc(
     status := shapemodel.shape_component_insert(
         &world.parabolas, &world.registry, shape, value)
     assert(status == .Ok)
-    world_shape_publish_host(world, shape, input.style, {.Parabola, {}})
+    world_shape_publish_host(world, shape, input.style, {
+        kind = .Parabola,
+        payload = {},
+    })
     return shape, .Ok
 }
 
@@ -671,7 +683,10 @@ world_create_hyperbola :: proc(
     status := shapemodel.shape_component_insert(
         &world.hyperbolas, &world.registry, shape, value)
     assert(status == .Ok)
-    world_shape_publish_host(world, shape, input.style, {.Hyperbola, {}})
+    world_shape_publish_host(world, shape, input.style, {
+        kind = .Hyperbola,
+        payload = {},
+    })
     return shape, .Ok
 }
 
@@ -711,7 +726,10 @@ world_create_parabola_tool :: proc(
     status := shapemodel.shape_component_insert(
         &world.parabola_tools, &world.registry, shape, value)
     assert(status == .Ok)
-    world_shape_publish_host(world, shape, input.style, {.Parabola_Tool, {}})
+    world_shape_publish_host(world, shape, input.style, {
+        kind = .Parabola_Tool,
+        payload = {},
+    })
     return shape, .Ok
 }
 
@@ -754,7 +772,10 @@ world_create_hyperbola_tool :: proc(
     status := shapemodel.shape_component_insert(
         &world.hyperbola_tools, &world.registry, shape, value)
     assert(status == .Ok)
-    world_shape_publish_host(world, shape, input.style, {.Hyperbola_Tool, {}})
+    world_shape_publish_host(world, shape, input.style, {
+        kind = .Hyperbola_Tool,
+        payload = {},
+    })
     return shape, .Ok
 }
 
@@ -981,18 +1002,18 @@ world_create_pen :: proc(
     }
     world_shape_publish_host(world, shape, input.style, geometry)
     feature_status := shapemodel.shape_component_insert(&world.active_features,
-        &world.registry, shape, shapemodel.Shape_Active_Feature{})
+        &world.registry, shape, {})
     assert(feature_status == .Ok)
     indices := world_append_pen_constraints(world, joint1, joint2, input.length)
     return {
-        shape,
-        joint1,
-        joint2,
-        indices[0],
-        indices[1],
-        indices[2],
-        indices[3],
-        indices[4],
+        shape = shape,
+        joint1 = joint1,
+        joint2 = joint2,
+        length_constraint = indices[0],
+        joint1_floor_constraint = indices[1],
+        joint2_floor_constraint = indices[2],
+        joint1_lock_constraint = indices[3],
+        joint2_lock_constraint = indices[4],
     }, .Ok
 }
 
@@ -1074,7 +1095,7 @@ world_create_compass :: proc(
     }
     world_shape_publish_host(world, shape, input.style, geometry)
     feature_status := shapemodel.shape_component_insert(&world.active_features,
-        &world.registry, shape, shapemodel.Shape_Active_Feature{})
+        &world.registry, shape, {})
     assert(feature_status == .Ok)
     indices := world_append_compass_constraints(
         world, joint1, pivot, joint2, input.limb_length)

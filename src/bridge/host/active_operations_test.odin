@@ -545,11 +545,23 @@ active_operation_test_create_conic_tools :: proc(
     testing.expect_value(t, hyperbola_status, shapemodel.Shape_World_Status.Ok)
     state^.world_parabola_tool = parabola
     state^.world_hyperbola_tool = hyperbola
-    testing.expect_value(t, bridge_scene.set_parabola_tool_geometry(
-        state, {0.075, 0.16, 0.6, 1, -1, 1}), i32(bridgemodel.BRIDGE_STATUS_OK))
-    testing.expect_value(t, bridge_scene.set_hyperbola_tool_geometry(
-        state, {0.12, 0.08, 0.6, 1, -1, 1, 0.3}),
-        i32(bridgemodel.BRIDGE_STATUS_OK))
+    testing.expect_value(t, bridge_scene.set_parabola_tool_geometry(state, {
+        focal_distance = 0.075,
+        link_length = 0.16,
+        rotation = 0.6,
+        parameter_start = 1,
+        parameter_finish = -1,
+        parameter = 1,
+    }), i32(bridgemodel.BRIDGE_STATUS_OK))
+    testing.expect_value(t, bridge_scene.set_hyperbola_tool_geometry(state, {
+        semimajor = 0.12,
+        semiminor = 0.08,
+        rotation = 0.6,
+        parameter_start = 1,
+        parameter_finish = -1,
+        parameter = 1,
+        rail_half_length = 0.3,
+    }), i32(bridgemodel.BRIDGE_STATUS_OK))
 }
 
 // Submit one host-bound conic sequence through ordinary captured admission.
@@ -585,13 +597,24 @@ active_operation_test_create_conic_host :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State, parabola: bool) -> u64 {
     style := bridge_shape_test_input({}).style
     if parabola {
-        result := bridge_scene.shape_create_parabola(state, {0.4, 0.5, 0},
-            {0.075, 0.6, 1, -1, 1}, style)
+        result := bridge_scene.shape_create_parabola(state, {0.4, 0.5, 0}, {
+            focal_distance = 0.075,
+            rotation = 0.6,
+            parameter_start = 1,
+            parameter_finish = -1,
+            draw_parameter = 1,
+        }, style)
         testing.expect_value(t, result.status, i32(bridgemodel.BRIDGE_STATUS_OK))
         return result.shape
     }
-    result := bridge_scene.shape_create_hyperbola(state, {0.5, 0.5, 0},
-        {0.12, 0.08, 0.6, 1, -1, 1}, style, .Negative)
+    result := bridge_scene.shape_create_hyperbola(state, {0.5, 0.5, 0}, {
+        semimajor = 0.12,
+        semiminor = 0.08,
+        rotation = 0.6,
+        parameter_start = 1,
+        parameter_finish = -1,
+        draw_parameter = 1,
+    }, style, .Negative)
     testing.expect_value(t, result.status, i32(bridgemodel.BRIDGE_STATUS_OK))
     return result.shape
 }
@@ -1270,8 +1293,11 @@ active_recipe_test_filled_circle_request :: proc(
     })
     testing.expect_value(t, compass_status, shapemodel.Shape_World_Status.Ok)
     state^.world_compass = compass
-    host := bridge_scene.shape_create_filled_arc(state, {0.5, 0.5, 0},
-        {0.2, 0, 0}, bridge_shape_test_input({}).style)
+    host := bridge_scene.shape_create_filled_arc(state, {0.5, 0.5, 0}, {
+        radius = 0.2,
+        start_theta = 0,
+        sweep_theta = 0,
+    }, bridge_shape_test_input({}).style)
     testing.expect_value(t, host.status, bridgemodel.BRIDGE_STATUS_OK)
     request: modifier.Modifier_Request = {
         kind = .Construct_Filled_Circle,

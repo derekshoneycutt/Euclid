@@ -51,7 +51,11 @@ graphics_protocol_test_base64_frame :: proc(t: ^testing.T) {
     for byte in transmute([]u8)payload {
         testing.expect(t, graphics_parser_ingest_base64(&state, byte))
     }
-    producer: termmodel.Terminal_Producer = {.Terminal_Session, 7, 3}
+    producer: termmodel.Terminal_Producer = {
+        kind = .Terminal_Session,
+        id = 7,
+        generation = 3,
+    }
     testing.expect(t, graphics_parser_finish_frame(
         &state, .Kitty, producer, true))
 
@@ -91,7 +95,11 @@ graphics_protocol_test_response_queue_is_bounded :: proc(t: ^testing.T) {
     state: Graphics_Parser_State
     for index in 0..<KITTY_GRAPHICS_RESPONSE_CAPACITY {
         testing.expect(t, graphics_parser_queue_kitty_response(&state, {
-            producer = {.Terminal_Session, u64(index + 1), 4},
+            producer = {
+                kind = .Terminal_Session,
+                id = u64(index + 1),
+                generation = 4,
+            },
             image_id = u32(index + 10),
             status = .Ok,
         }))

@@ -68,7 +68,10 @@ presentation_collection_notes_are_ordered_semantic_bodies :: proc(t: ^testing.T)
             animation_generation = 5,
             presentation_generation = 1,
             animation = fixture.state^.julia_interface^.current_animation,
-            content = {.Text_Latex, transmute([]u8)producer},
+            content = {
+                mime = .Text_Latex,
+                bytes = transmute([]u8)producer,
+            },
         }
         presentation_composition_accept(fixture.presentation, content)
         fixture.presentation^.composition.producer_ready = true
@@ -116,7 +119,10 @@ presentation_collection_notes_isolate_literal_and_rejected_bodies :: proc(t: ^te
             animation_generation = 5,
             presentation_generation = 1,
             animation = fixture.state^.julia_interface^.current_animation,
-            content = {mode, transmute([]u8)producer},
+            content = {
+                mime = mode,
+                bytes = transmute([]u8)producer,
+            },
         })
         fixture.presentation^.composition.producer_ready = true
         presentation_test_composition_wait(t, fixture)
@@ -162,7 +168,10 @@ presentation_collection_note_order_invalidates_without_producer_event :: proc(
         animation_generation = 5,
         presentation_generation = 1,
         animation = fixture.state^.julia_interface^.current_animation,
-        content = {.Text_Latex, transmute([]u8)string("Original")},
+        content = {
+            mime = .Text_Latex,
+            bytes = transmute([]u8)string("Original"),
+        },
     })
     fixture.presentation^.composition.producer_ready = true
     presentation_test_composition_wait(t, fixture)
@@ -308,7 +317,10 @@ presentation_collection_note_materialization_restores_producer :: proc(t: ^testi
             animation_generation = 5,
             presentation_generation = 1,
             animation = fixture.state^.julia_interface^.current_animation,
-            content = {.Text_Latex, transmute([]u8)source},
+            content = {
+                mime = .Text_Latex,
+                bytes = transmute([]u8)source,
+            },
         },
         source = source,
         mode = .Math,
@@ -334,7 +346,10 @@ presentation_collection_note_rejection_keeps_producer_math :: proc(t: ^testing.T
         animation_generation = 5,
         presentation_generation = 1,
         animation = fixture.state^.julia_interface^.current_animation,
-        content = {.Text_Latex, transmute([]u8)producer},
+        content = {
+            mime = .Text_Latex,
+            bytes = transmute([]u8)producer,
+        },
     })
     fixture.presentation^.composition.producer_ready = true
     presentation_test_composition_wait(t, fixture)

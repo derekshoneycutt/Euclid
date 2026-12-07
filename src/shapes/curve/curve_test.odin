@@ -478,7 +478,19 @@ cycloid_curve_frontier_preserves_cusp_transition :: proc(t: ^testing.T) {
         draw_parameter = 1.9 * math.PI,
     }
     cases := [?]Frontier_Case{
-        {1.9 * math.PI, 0}, {2 * math.PI, 1}, {2.1 * math.PI, 1}}
+        {
+            parameter = 1.9 * math.PI,
+            cusps = 0,
+        },
+        {
+            parameter = 2 * math.PI,
+            cusps = 1,
+        },
+        {
+            parameter = 2.1 * math.PI,
+            cusps = 1,
+        },
+    }
     for test_case in cases {
         value.draw_parameter = test_case.parameter
         vertices: [CYCLOID_MAX_VERTICES]Vector3

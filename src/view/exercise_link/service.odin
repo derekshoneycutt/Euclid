@@ -7,6 +7,7 @@ import bridgemodel "../../bridge/model"
 import core "../../core"
 import contentdata "../../core/content"
 import exerciseheader "../../core/exercise_header"
+import viewmodel "../ui/model"
 import userdata "../../persistence/userdata"
 import termhyperlink "../../terminal/hyperlink"
 import terminalview "../terminal"
@@ -131,6 +132,12 @@ exercise_link_service :: proc(state: ^core.Euclid_General_State) {
     if link^.phase == .Idle {
         return
     }
+    if link^.phase == .Awaiting_Inspection_Return {
+        terminal_exercise_link_observe_inspection_return(state)
+        if link^.phase == .Awaiting_Inspection_Return {
+            return
+        }
+    }
     if !terminal_exercise_link_intent_is_current(state) {
         exercise_link_cancel(state, "Exercise link cancelled.")
         return
@@ -195,15 +202,105 @@ terminal_exercise_link_service_resolution :: proc(
     }
     link^.identity = identity
     destination := terminal_exercise_link_find_destination(state, link^.destination)
-    if destination == nil ||
-       !bridge.select_animation_programmatically(state, destination) {
+    if destination == nil {
         exercise_link_cancel(state, "Exercise destination is unavailable.")
+        return
+    }
+    admission := bridge.request_animation_selection(state, destination)
+    if admission == .Rejected {
+        exercise_link_cancel(state, "Exercise destination is unavailable.")
+        return
+    }
+    link^.destination_animation_id = destination^.stable_id
+    if admission == .Deferred {
+        link^.phase = .Awaiting_Inspection_Return
         return
     }
     link^.phase = .Awaiting_Reset
     if destination == state^.julia_interface^.current_animation {
         state^.julia_interface^.pending_animation_reset = true
     }
+}
+
+// Continue a link only when its copied destination was the selection that returned.
+terminal_exercise_link_observe_inspection_return :: proc(
+    state: ^core.Euclid_General_State) {
+    link := &state^.exercise_link
+    service := state^.julia_runtime_service
+    if service == nil || state^.julia_interface == nil ||
+       service^.runtime_generation != link^.source_runtime_generation ||
+       bridgemodel.exercise_header_request_latest(
+            &service^.exercise_header_request_sequence) != link^.header_request_id {
+        exercise_link_cancel(state, "Exercise link cancelled.")
+        return
+    }
+    selected := state^.julia_interface^.selected_animation
+    if terminal_exercise_link_destination_is_selected(selected, link) {
+        link^.phase = .Awaiting_Reset
+        if selected == state^.julia_interface^.current_animation {
+            state^.julia_interface^.pending_animation_reset = true
+        }
+        return
+    }
+    if !terminal_exercise_link_inspection_source_is_current(
+        state, link, service, selected) {
+        exercise_link_cancel(state, "Exercise link cancelled.")
+        return
+    }
+    if terminal_exercise_link_return_continuation_matches(state, link) {
+        return
+    }
+    if terminal_exercise_link_cancel_superseded_return(state) {
+        return
+    }
+    if !viewmodel.inspection_view_return_ready(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale) {
+        return
+    }
+    exercise_link_cancel(state, "Exercise destination was not selected.")
+}
+
+// Cancel a link whose pending return now belongs to another action.
+terminal_exercise_link_cancel_superseded_return :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    inspection_view := &state^.ui_runtime.inspection_view
+    if !inspection_view^.return_active && !inspection_view^.return_requested {
+        return false
+    }
+    exercise_link_cancel(state, "Exercise destination was superseded.")
+    return true
+}
+
+// Compare the selected animation with the link's copied destination identity.
+terminal_exercise_link_destination_is_selected :: #force_inline proc(
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    link: ^exerciseheader.Link_State) -> bool {
+    return selected != nil &&
+        selected^.stable_id == link^.destination_animation_id
+}
+
+// Revalidate the source animation generation while a link awaits return.
+terminal_exercise_link_inspection_source_is_current :: proc(
+    state: ^core.Euclid_General_State,
+    link: ^exerciseheader.Link_State,
+    service: ^bridgemodel.Julia_Runtime_Service,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) -> bool {
+    if selected == nil || selected != state^.julia_interface^.current_animation ||
+       service^.animation_generation != link^.source_animation_generation {
+        return false
+    }
+    source_id: [36]u8
+    _ = uuid.to_string(selected^.stable_id, source_id[:])
+    return source_id == link^.source_animation_id
+}
+
+// Keep waiting only while the link owns the latest deferred destination.
+terminal_exercise_link_return_continuation_matches :: proc(
+    state: ^core.Euclid_General_State,
+    link: ^exerciseheader.Link_State) -> bool {
+    continuation := state^.ui_runtime.inspection_view.continuation
+    return continuation.kind == .Select_Animation &&
+        continuation.animation_id == link^.destination_animation_id
 }
 
 // Find a registered destination using its internal identity.

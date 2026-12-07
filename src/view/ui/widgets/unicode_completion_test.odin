@@ -8,10 +8,17 @@ import viewmodel "../model"
 @(test)
 unicode_completion_resolves_exact_symbols :: proc(t: ^testing.T) {
     cases := [?][2]string{
-        {"\\alpha", "α"}, {"\\Gamma", "Γ"}, {"\\epsilon", "ϵ"},
-        {"\\varepsilon", "ε"}, {"\\times", "×"}, {"\\leq", "≤"},
-        {"\\infty", "∞"}, {"\\sum", "∑"}, {"\\int", "∫"},
-        {"\\rightarrow", "→"}, {"one α\\beta", "β"},
+        {"\\alpha", "α"},
+        {"\\Gamma", "Γ"},
+        {"\\epsilon", "ϵ"},
+        {"\\varepsilon", "ε"},
+        {"\\times", "×"},
+        {"\\leq", "≤"},
+        {"\\infty", "∞"},
+        {"\\sum", "∑"},
+        {"\\int", "∫"},
+        {"\\rightarrow", "→"},
+        {"one α\\beta", "β"},
         {"\\\\\\alpha", "α"},
     }
     for &item in cases {
@@ -33,8 +40,18 @@ unicode_test_params :: proc(
     state: ^viewmodel.Ui_Input_Box_State, bytes: []u8,
     length: ^int) -> Input_Box_Params {
     return {
-        rect = {0, 0, 100, 30},
-        clip_rect = {0, 0, 100, 30},
+        rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 30,
+        },
+        clip_rect = {
+            x = 0,
+            y = 0,
+            width = 100,
+            height = 30,
+        },
         descriptor = {
             text = string(bytes[:length^]),
             mode = .Editable,
@@ -42,7 +59,10 @@ unicode_test_params :: proc(
         state = state,
         focused = true,
         column_advance = 8,
-        edit_target = {bytes, length},
+        edit_target = {
+            bytes = bytes,
+            length = length,
+        },
         edit_policy = {
             unicode_completion = true,
         },
@@ -70,12 +90,17 @@ unicode_completion_replaces_suffix_before_spelling :: proc(t: ^testing.T) {
             key = .Right,
         },
     }
-    result := input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-        {
-            events = events[:],
-        }, {
-            policy = {true, "spelling"},
-        })
+    result := input_box_apply_edit_keyboard(&state, {
+        bytes = bytes[:],
+        length = &length,
+    }, {
+        events = events[:],
+    }, {
+        policy = {
+            unicode_completion = true,
+            end_suggestion = "spelling",
+        },
+    })
     testing.expect(t, result.changed && !result.suggestion_accepted)
     testing.expect(t, !result.submit_requested)
     testing.expect_value(t, string(bytes[:length]), "é α")
@@ -92,8 +117,8 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
         expected: string,
     }{
         {
-            "\\alph",
-            {
+            text = "\\alph",
+            events = {
                 {
                     kind = .Text,
                     codepoint = 'a',
@@ -103,11 +128,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     key = .Right,
                 },
             },
-            "α",
+            expected = "α",
         },
         {
-            "\\alph",
-            {
+            text = "\\alph",
+            events = {
                 {
                     kind = .Press,
                     key = .Right,
@@ -117,11 +142,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     codepoint = 'a',
                 },
             },
-            "\\alpha",
+            expected = "\\alpha",
         },
         {
-            "\\alpha",
-            {
+            text = "\\alpha",
+            events = {
                 {
                     kind = .Press,
                     key = .Right,
@@ -131,11 +156,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     codepoint = 'x',
                 },
             },
-            "αx",
+            expected = "αx",
         },
         {
-            "\\alpha",
-            {
+            text = "\\alpha",
+            events = {
                 {
                     kind = .Press,
                     key = .Escape,
@@ -145,11 +170,11 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     key = .Right,
                 },
             },
-            "spelling",
+            expected = "spelling",
         },
         {
-            "\\alpha",
-            {
+            text = "\\alpha",
+            events = {
                 {
                     kind = .Text,
                     codepoint = 'x',
@@ -159,7 +184,7 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
                     key = .Right,
                 },
             },
-            "\\alphax",
+            expected = "\\alphax",
         },
     }
     for &item in cases {
@@ -171,12 +196,17 @@ unicode_completion_preserves_event_order :: proc(t: ^testing.T) {
             anchor_byte = length,
         }
         suggestion := "spelling" if item.events[0].key == .Escape else ""
-        result := input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-            {
-                events = item.events[:],
-            }, {
-                policy = {true, suggestion},
-            })
+        result := input_box_apply_edit_keyboard(&state, {
+            bytes = bytes[:],
+            length = &length,
+        }, {
+            events = item.events[:],
+        }, {
+            policy = {
+                unicode_completion = true,
+                end_suggestion = suggestion,
+            },
+        })
         testing.expect_value(t, string(bytes[:length]), item.expected)
         testing.expect(t, result.changed)
     }
@@ -198,14 +228,16 @@ unicode_completion_dismissal_tracks_text_changes :: proc(t: ^testing.T) {
             key = .Escape,
         },
     }
-    result := input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-        {
-            events = escape[:],
-        }, {
-            policy = {
-                unicode_completion = true,
-            },
-        })
+    result := input_box_apply_edit_keyboard(&state, {
+        bytes = bytes[:],
+        length = &length,
+    }, {
+        events = escape[:],
+    }, {
+        policy = {
+            unicode_completion = true,
+        },
+    })
     testing.expect(t, !result.changed && state.unicode_dismissed)
     testing.expect_value(t, string(bytes[:length]), "\\alpha")
     testing.expect_value(t, input_box_unicode_candidate(&state, "\\alpha").text, "")
@@ -221,14 +253,16 @@ unicode_completion_dismissal_tracks_text_changes :: proc(t: ^testing.T) {
             key = .Backspace,
         },
     }
-    _ = input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-        {
-            events = events[:],
-        }, {
-            policy = {
-                unicode_completion = true,
-            },
-        })
+    _ = input_box_apply_edit_keyboard(&state, {
+        bytes = bytes[:],
+        length = &length,
+    }, {
+        events = events[:],
+    }, {
+        policy = {
+            unicode_completion = true,
+        },
+    })
     testing.expect_value(t, input_box_unicode_candidate(
         &state, string(bytes[:length])).text, "α")
     state.unicode_dismissed = true
@@ -341,14 +375,16 @@ unicode_completion_preserves_ordinary_keys :: proc(t: ^testing.T) {
             cursor_byte = length,
             anchor_byte = length,
         }
-        result := input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-            {
-                events = []input.Input_Event{event},
-            }, {
-                policy = {
-                    unicode_completion = true,
-                },
-            })
+        result := input_box_apply_edit_keyboard(&state, {
+            bytes = bytes[:],
+            length = &length,
+        }, {
+            events = []input.Input_Event{event},
+        }, {
+            policy = {
+                unicode_completion = true,
+            },
+        })
         testing.expect(t, !result.changed)
         testing.expect_value(t, string(bytes[:length]), "\\alpha")
     }
@@ -372,8 +408,13 @@ unicode_completion_replacement_is_atomic :: proc(t: ^testing.T) {
         anchor_byte = length,
     }
     result: Input_Box_Update
-    input_box_accept_completion(&state, {bytes[:], &length},
-        {0, "α"}, &result)
+    input_box_accept_completion(&state, {
+        bytes = bytes[:],
+        length = &length,
+    }, {
+        start = 0,
+        text = "α",
+    }, &result)
     testing.expect_value(t, string(bytes[:length]), "α")
     testing.expect(t, result.changed)
     copy(bytes[:], "\\alpha")
@@ -383,8 +424,13 @@ unicode_completion_replacement_is_atomic :: proc(t: ^testing.T) {
         anchor_byte = length,
     }
     result = {}
-    input_box_accept_completion(&state, {bytes[:], &length},
-        {len("\\alpha"), "α"}, &result)
+    input_box_accept_completion(&state, {
+        bytes = bytes[:],
+        length = &length,
+    }, {
+        start = len("\\alpha"),
+        text = "α",
+    }, &result)
     testing.expect_value(t, string(bytes[:length]), "\\alpha")
     testing.expect_value(t, state.anchor_byte, length)
     testing.expect(t, !result.changed)
@@ -410,12 +456,17 @@ unicode_completion_rejects_stale_spelling_after_edit :: proc(t: ^testing.T) {
             key = .Right,
         },
     }
-    result := input_box_apply_edit_keyboard(&state, {bytes[:], &length},
-        {
-            events = events[:],
-        }, {
-            policy = {true, "spelling"},
-        })
+    result := input_box_apply_edit_keyboard(&state, {
+        bytes = bytes[:],
+        length = &length,
+    }, {
+        events = events[:],
+    }, {
+        policy = {
+            unicode_completion = true,
+            end_suggestion = "spelling",
+        },
+    })
     testing.expect_value(t, string(bytes[:length]), "\\alphax")
     testing.expect(t, result.changed && !result.suggestion_accepted)
 }

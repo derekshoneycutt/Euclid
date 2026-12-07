@@ -328,15 +328,19 @@ builder_surface_layout_sections :: proc(
     section_gap := 8 * scale
     inner_width := max(f32(0), panel.width - inset * 2)
     tool_section: geometry.Rectangle = {
-        panel.x + inset, panel.y + inset, inner_width,
-        button_height + section_padding * 2,
+        x = panel.x + inset,
+        y = panel.y + inset,
+        width = inner_width,
+        height = button_height + section_padding * 2,
     }
     toolbar := builder_toolbar_buttons_layout(
         tool_section, section_padding, button_height, 6 * scale)
     options_y := tool_section.y + tool_section.height + section_gap
     options_section: geometry.Rectangle = {
-        panel.x + inset, options_y, inner_width,
-        max(f32(0), panel.y + panel.height - inset - options_y),
+        x = panel.x + inset,
+        y = options_y,
+        width = inner_width,
+        height = max(f32(0), panel.y + panel.height - inset - options_y),
     }
     options := builder_options_layout({
         section = options_section,
@@ -421,10 +425,30 @@ builder_toolbar_buttons_layout :: proc(
     x := section.x + padding
     y := section.y + padding
     return {
-        {x, y, button_size, button_size},
-        {x + button_size + gap, y, button_size, button_size},
-        {x + (button_size + gap) * 2, y, button_size, button_size},
-        {x + (button_size + gap) * 3, y, button_size, button_size},
+        {
+            x = x,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
+        {
+            x = x + button_size + gap,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
+        {
+            x = x + (button_size + gap) * 2,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
+        {
+            x = x + (button_size + gap) * 3,
+            y = y,
+            width = button_size,
+            height = button_size,
+        },
     }
 }
 
@@ -448,16 +472,16 @@ builder_options_layout :: proc(
         palette = palette,
         brush_row_y = brush_row_y,
         hide = {
-            request.section.x + request.padding,
-            action_y,
-            action_width,
-            request.button_height,
+            x = request.section.x + request.padding,
+            y = action_y,
+            width = action_width,
+            height = request.button_height,
         },
         show = {
-            request.section.x + request.padding + action_width + gap,
-            action_y,
-            action_width,
-            request.button_height,
+            x = request.section.x + request.padding + action_width + gap,
+            y = action_y,
+            width = action_width,
+            height = request.button_height,
         },
         status_y = status_y,
         content_height = status_y + request.text_size +
@@ -471,10 +495,10 @@ builder_palette_layout :: proc(
     palette: [4]geometry.Rectangle
     for index in 0..<4 {
         palette[index] = {
-            x + f32(index) * (width + gap),
-            y,
-            width,
-            height,
+            x = x + f32(index) * (width + gap),
+            y = y,
+            width = width,
+            height = height,
         }
     }
     return palette
@@ -487,7 +511,12 @@ builder_rectangle_intersection :: #force_inline proc(
     top := max(rect.y, clip.y)
     right := min(rect.x + rect.width, clip.x + clip.width)
     bottom := min(rect.y + rect.height, clip.y + clip.height)
-    return {left, top, max(f32(0), right - left), max(f32(0), bottom - top)}
+    return {
+        x = left,
+        y = top,
+        width = max(f32(0), right - left),
+        height = max(f32(0), bottom - top),
+    }
 }
 
 // Prepare the contextual section's scroll range without moving the fixed header.
@@ -514,8 +543,8 @@ builder_prepare_scroll :: proc(
             control_size_percent = ui^.preferences.values.interface.control_size_percent,
             press_owner = &ui^.input.press_owner,
             state_in = {
-                builder_ui^.scroll_dragging,
-                builder_ui^.scroll_drag_off,
+                is_dragging_thumb = builder_ui^.scroll_dragging,
+                drag_offset_y = builder_ui^.scroll_drag_off,
             },
             semantic_focus = ui^.semantic_focus,
             semantic_id = uisemantics.semantic_control_id(
@@ -1240,7 +1269,10 @@ builder_brush_slider_input_frame :: proc(
         return frame
     }
     filtered := frame
-    filtered.mouse_position = {-1, -1}
+    filtered.mouse_position = {
+        x = -1,
+        y = -1,
+    }
     filtered.mouse_pressed = {}
     filtered.mouse_released = {}
     filtered.mouse_down = {}
@@ -3524,8 +3556,12 @@ builder_draw_palette :: proc(
         bounds := prepared.layout.palette[index]
         _ = native.draw_encoder_rectangle(encoder, bounds,
             theme.UI_COMPONENT_BACKGROUND_COLOR)
-        color_rect: geometry.Rectangle = {bounds.x + 3, bounds.y + 3,
-            max(f32(0), bounds.width - 6), max(f32(0), bounds.height - 6)}
+        color_rect: geometry.Rectangle = {
+            x = bounds.x + 3,
+            y = bounds.y + 3,
+            width = max(f32(0), bounds.width - 6),
+            height = max(f32(0), bounds.height - 6),
+        }
         _ = native.draw_encoder_rectangle(
             encoder, color_rect, builder_palette_color(index))
         selected := builder_palette_is_selected(&state^.builder, index)
@@ -3559,8 +3595,10 @@ builder_draw_slider :: proc(
     slider: uiwidgets.Integer_Slider_Result, layout: Builder_Surface_Layout) {
     storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     value := viewmessages.shell_format(state, .Builder_Brush_Value,
-        []contentdata.Content_Format_Argument{{"value", u32(slider.value)}},
-        storage[:])
+        []contentdata.Content_Format_Argument{{
+            name = "value",
+            value = u32(slider.value),
+        }}, storage[:])
     viewtext.draw_encoded_label(&state^.font_cache, encoder, value,
         layout.options_section.x + 8 * layout.scale, layout.brush_row_y)
     scale := slider.track.height / theme.SETTINGS_TRACK_HEIGHT
@@ -3568,8 +3606,10 @@ builder_draw_slider :: proc(
     _ = native.draw_encoder_rectangle(encoder, slider.track,
         worldmodel.BACKGROUND_COLOR)
     _ = native.draw_encoder_rectangle(encoder, {
-        slider.track.x, slider.track.y,
-        max(f32(0), knob_center_x - slider.track.x), slider.track.height,
+        x = slider.track.x,
+        y = slider.track.y,
+        width = max(f32(0), knob_center_x - slider.track.x),
+        height = slider.track.height,
     }, theme.draw_color(encoder, .Control_Border))
     _ = native.draw_encoder_rectangle(encoder, slider.knob,
         theme.draw_color(encoder, .Text))

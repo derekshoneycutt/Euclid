@@ -743,14 +743,18 @@ formation_kind_policy :: proc(
     switch kind {
     case .Label:
         return {
-            FORMATION_LABEL_LEAPER_INTERVAL,
-            FORMATION_LABEL_MOTION_SCALE, FORMATION_LABEL_SIZE_SCALE,
-            FORMATION_LABEL_FILL_START,
+            leaper_interval = FORMATION_LABEL_LEAPER_INTERVAL,
+            motion_scale = FORMATION_LABEL_MOTION_SCALE,
+            size_scale = FORMATION_LABEL_SIZE_SCALE,
+            fill_start = FORMATION_LABEL_FILL_START,
         }
     case .Region, .Sweep:
     }
     return {
-        FORMATION_REGION_LEAPER_INTERVAL, 1, 1, FORMATION_REGION_FILL_START,
+        leaper_interval = FORMATION_REGION_LEAPER_INTERVAL,
+        motion_scale = 1,
+        size_scale = 1,
+        fill_start = FORMATION_REGION_FILL_START,
     }
 }
 
@@ -806,9 +810,31 @@ formation_region_role_profile :: proc(
     role: particlemodel.Formation_Particle_Role) -> Formation_Region_Role_Profile {
     switch role {
     case .Leaper:
-        return {0, 0.7, 0.22, 0.28, 0.006, 0.02, 0, 0.03, 1.76, 2.72}
+        return {
+            birth_min = 0,
+            birth_max = 0.7,
+            flight_min = 0.22,
+            flight_max = 0.28,
+            height_min = 0.006,
+            height_max = 0.02,
+            reach_min = 0,
+            reach_max = 0.03,
+            size_min = 1.76,
+            size_max = 2.72,
+        }
     case .Pigment:
-        return {0, 0.62, 0.2, 0.35, 0.06, 0.16, 0, 0.025, 2.2, 3.4}
+        return {
+            birth_min = 0,
+            birth_max = 0.62,
+            flight_min = 0.2,
+            flight_max = 0.35,
+            height_min = 0.06,
+            height_max = 0.16,
+            reach_min = 0,
+            reach_max = 0.025,
+            size_min = 2.2,
+            size_max = 3.4,
+        }
     }
     return {}
 }
@@ -1252,7 +1278,11 @@ shape_world_cached_polygon_material :: proc(
         return {}
     }
     triangles := polygon_fill_cached_triangles(cache, draw)
-    return {draw, triangles, triangles.total_area > 0}
+    return {
+        draw = draw,
+        triangles = triangles,
+        valid = triangles.total_area > 0,
+    }
 }
 
 // Measure every valid triangle in one prepared polygon draw record.
@@ -1311,8 +1341,13 @@ emit_shape_world_arc_burst :: proc(
         return
     }
     emission: Circle_Dust_Emission = {
-        center, arc.radius, arc.start_theta, arc.sweep_theta, ctx.color,
-        1}
+        center = center,
+        radius = arc.radius,
+        start_theta = arc.start_theta,
+        sweep_theta = arc.sweep_theta,
+        color = ctx.color,
+        orientation = 1,
+    }
     pose, has_pose := shapemodel.shape_component_get(
         &ctx.world.orientations, &ctx.world.registry, entity)
     if has_pose {
@@ -1546,7 +1581,11 @@ emit_shape_world_hide_burst :: proc(
     ps: ^Particle_System,
     world: ^shapemodel.Shape_World,
     entity: shapemodel.Shape_Entity,
-    options: Hide_Burst_Options = {true, 1, 1}) -> bool {
+    options: Hide_Burst_Options = {
+        kick_dust = true,
+        projected_scale = 1,
+        opacity = 1,
+    }) -> bool {
     if ps == nil || world == nil || ps.use_max_dust_particles < 1 ||
         !(options.opacity > 0) ||
         !shapemodel.shape_registry_resolves(&world.registry, entity) {
@@ -1563,8 +1602,13 @@ emit_shape_world_hide_burst :: proc(
     }
     tint := style^.color
     tint[3] = u8(f32(tint[3]) * min(options.opacity, 1))
-    return emit_shape_world_hide_geometry_burst(
-        {ps, world, tint, options.projected_scale, true}, entity, options.kick_dust)
+    return emit_shape_world_hide_geometry_burst({
+        particles = ps,
+        world = world,
+        color = tint,
+        projected_scale = options.projected_scale,
+        authored_ink = true,
+    }, entity, options.kick_dust)
 }
 
 // Emit one copied material origin with its sampled coverage.
@@ -1928,11 +1972,19 @@ formation_accept_native_interval :: proc(
         return .Invalid
     }
     state := &ps^.formation
-    state^.native_last_interval = {step, generation, authored_seconds}
+    state^.native_last_interval = {
+        step = step,
+        generation = generation,
+        authored_seconds = authored_seconds,
+    }
     state^.native_last_interval_set = true
     if reconcile_julia {
         interval := &state^.native_time_intervals[state^.native_time_interval_count]
-        interval^ = {step, generation, authored_seconds}
+        interval^ = {
+            step = step,
+            generation = generation,
+            authored_seconds = authored_seconds,
+        }
         state^.native_time_interval_count += 1
     }
     return .Accepted
@@ -2124,7 +2176,10 @@ formation_add_particle :: proc(
         state^.particles[index] = stored
         state^.particle_count += 1
         state^.next_particle_slot = (index + 1) % MAX_FORMATION_PARTICLES
-        return {i32(index), stored.slot_generation}, true
+        return {
+            slot = i32(index),
+            generation = stored.slot_generation,
+        }, true
     }
     return {}, false
 }

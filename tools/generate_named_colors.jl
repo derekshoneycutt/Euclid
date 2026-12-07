@@ -15,7 +15,11 @@ function generate_named_colors(output_path::AbstractString)
         print(io, Header)
         for name in names
             red, green, blue = Colors.color_names[name]
-            println(io, "    {\"$name\", {$red, $green, $blue, 255}},")
+            println(io,
+                "    {\n" *
+                "        name = \"$name\",\n" *
+                "        value = {$red, $green, $blue, 255},\n" *
+                "    },")
         end
         println(io, "}")
     end

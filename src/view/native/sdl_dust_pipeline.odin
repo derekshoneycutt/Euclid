@@ -167,8 +167,11 @@ sdl_dust_runtime_admit :: proc(
         sdl_dust_runtime_release(runtime, device)
         return false
     }
-    runtime^.dust_pipeline = sdl_dust_pipeline_create(device, paths.vertex,
-        {paths.fragment, 1, sdl_stroke_target_description()}, sample_count)
+    runtime^.dust_pipeline = sdl_dust_pipeline_create(device, paths.vertex, {
+        path = paths.fragment,
+        samplers = 1,
+        target = sdl_stroke_target_description(),
+    }, sample_count)
     if runtime^.dust_pipeline == nil {
        return true
     }
@@ -198,11 +201,17 @@ sdl_dust_light_pipelines_admit :: proc(
     runtime: ^Sdl_Draw_Runtime, device: ^sdl.GPUDevice,
     paths: Sdl_Dust_Shader_Paths, sample_count: sdl.GPUSampleCount) {
     runtime^.light_brighten_pipeline = sdl_dust_pipeline_create(device,
-        paths.vertex, {paths.light, 0, sdl_light_target_description(false)},
-        sample_count)
+        paths.vertex, {
+            path = paths.light,
+            samplers = 0,
+            target = sdl_light_target_description(false),
+        }, sample_count)
     runtime^.light_glow_pipeline = sdl_dust_pipeline_create(device,
-        paths.vertex, {paths.light, 0, sdl_light_target_description(true)},
-        sample_count)
+        paths.vertex, {
+            path = paths.light,
+            samplers = 0,
+            target = sdl_light_target_description(true),
+        }, sample_count)
 }
 
 // sdl_dust_runtime_release releases all optional dust resources in reverse order.
@@ -248,9 +257,30 @@ sdl_dust_stage_upload :: proc(
        return false
     }
     quad: [DUST_QUAD_VERTEX_COUNT]Dust_Quad_Vertex = {
-        {{-0.5, -0.5}, {0, 0}}, {{-0.5, 0.5}, {0, 1}},
-        {{0.5, 0.5}, {1, 1}}, {{-0.5, -0.5}, {0, 0}},
-        {{0.5, 0.5}, {1, 1}}, {{0.5, -0.5}, {1, 0}},
+        {
+            position = {-0.5, -0.5},
+            texcoord = {0, 0},
+        },
+        {
+            position = {-0.5, 0.5},
+            texcoord = {0, 1},
+        },
+        {
+            position = {0.5, 0.5},
+            texcoord = {1, 1},
+        },
+        {
+            position = {-0.5, -0.5},
+            texcoord = {0, 0},
+        },
+        {
+            position = {0.5, 0.5},
+            texcoord = {1, 1},
+        },
+        {
+            position = {0.5, -0.5},
+            texcoord = {1, 0},
+        },
     }
     offset: u32
     if layout.instance_bytes > 0 {
@@ -343,8 +373,12 @@ sdl_dust_record_instanced :: proc(
     sdl.BindGPUFragmentSamplers(pass, 0, raw_data(texture_binding[:]), 1)
     sdl.PushGPUVertexUniformData(command_buffer, 0,
         rawptr(&draw^.viewport_extent), 16)
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(pass, DUST_QUAD_VERTEX_COUNT, draw^.count, 0, draw^.first)
 }
 
@@ -369,8 +403,12 @@ sdl_dust_record_light :: proc(
     sdl.BindGPUVertexBuffers(pass, 0, raw_data(bindings[:]), len(bindings))
     sdl.PushGPUVertexUniformData(command_buffer, 0,
         rawptr(&draw^.viewport_extent), 16)
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(pass, DUST_QUAD_VERTEX_COUNT, draw^.count, 0, draw^.first)
     sdl.BindGPUGraphicsPipeline(pass, runtime^.light_glow_pipeline)
     sdl.SetGPUBlendConstants(pass, {
@@ -391,7 +429,11 @@ sdl_dust_record_expanded :: proc(
     sdl.BindGPUGraphicsPipeline(pass, runtime^.textured_pipeline)
     sdl.BindGPUVertexBuffers(pass, 0, raw_data(binding[:]), 1)
     sdl.BindGPUFragmentSamplers(pass, 0, raw_data(texture_binding[:]), 1)
-    sdl.SetGPUScissor(pass, {draw^.scissor.x, draw^.scissor.y,
-        i32(draw^.scissor.width), i32(draw^.scissor.height)})
+    sdl.SetGPUScissor(pass, {
+        x = draw^.scissor.x,
+        y = draw^.scissor.y,
+        w = i32(draw^.scissor.width),
+        h = i32(draw^.scissor.height),
+    })
     sdl.DrawGPUPrimitives(pass, draw^.count, 1, draw^.first, 0)
 }

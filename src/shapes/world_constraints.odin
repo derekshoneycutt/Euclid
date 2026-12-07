@@ -363,8 +363,13 @@ world_angle_constraint_limbs :: proc(
     }
     theta := math.acos(math.clamp(
         linalg.dot(first_limb, second_limb) / denominator, -1, 1))
-    return {pivot.position, first_limb, second_limb,
-        linalg.normalize(linalg.cross(first_limb, second_limb)), theta}, true
+    return {
+        pivot = pivot.position,
+        first = first_limb,
+        second = second_limb,
+        axis = linalg.normalize(linalg.cross(first_limb, second_limb)),
+        theta = theta,
+    }, true
 }
 
 // Compute error outside one direct minimum or maximum angle bound.

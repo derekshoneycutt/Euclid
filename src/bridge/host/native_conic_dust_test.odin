@@ -12,9 +12,21 @@ import "core:testing"
 native_parabola_nib_pushes_grounded_dust :: proc(t: ^testing.T) {
     state := native_conic_test_state(t)
     defer bridge_conic_test_destroy(state)
-    _ = bridge_scene.set_parabola_tool_geometry(state, {0.1, 0.2, 0, -1, 1, 0})
-    host := bridge_scene.shape_create_parabola(state, {0.4, 0.4, 0},
-        {0.1, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
+    _ = bridge_scene.set_parabola_tool_geometry(state, {
+        focal_distance = 0.1,
+        link_length = 0.2,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        parameter = 0,
+    })
+    host := bridge_scene.shape_create_parabola(state, {0.4, 0.4, 0}, {
+        focal_distance = 0.1,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
     request: modifier.Modifier_Request = {
         kind = .Parabola_Draw,
         entity = host.shape,
@@ -28,7 +40,13 @@ native_parabola_nib_pushes_grounded_dust :: proc(t: ^testing.T) {
     left := 150 * particles.DUST_FIELD_DIM + 124
     right := left + 2
     ps.dust_field.density[left], ps.dust_field.density[right] = 1, 1
-    ps.dust_field.support_bounds = {124, 150, 126, 150, true}
+    ps.dust_field.support_bounds = {
+        min_x = 124,
+        min_y = 150,
+        max_x = 126,
+        max_y = 150,
+        valid = true,
+    }
     native_conic_test_sample(t, state, request)
     testing.expect_value(t, ps.dust_tool_contact_count, 1)
     testing.expect_value(t, ps.dust_tool_contacts[0].endpoint,
@@ -46,8 +64,13 @@ native_parabola_nib_pushes_grounded_dust :: proc(t: ^testing.T) {
 native_parabola_contact_admission_is_transactional :: proc(t: ^testing.T) {
     state := native_conic_test_state(t)
     defer bridge_conic_test_destroy(state)
-    host := bridge_scene.shape_create_parabola(state, {0.4, 0.5, 0},
-        {0.075, 0, -1, 1, -1}, bridge_shape_test_input({}).style)
+    host := bridge_scene.shape_create_parabola(state, {0.4, 0.5, 0}, {
+        focal_distance = 0.075,
+        rotation = 0,
+        parameter_start = -1,
+        parameter_finish = 1,
+        draw_parameter = -1,
+    }, bridge_shape_test_input({}).style)
     batch: bridge_scene.Scene_Command_Batch
     bridge_scene.begin_native_scene_command_batch(state, &batch)
     command, captured := bridge_scene.append_scene_command(state, .Apply_Native_Modifier)

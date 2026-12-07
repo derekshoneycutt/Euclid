@@ -2,6 +2,7 @@ package uigif
 
 import uilayout "../layout"
 import native "../../native"
+
 import core "../../../core"
 import contentdata "../../../core/content"
 import geometry "../../../core/geometry"
@@ -17,6 +18,7 @@ import uisemantics "../semantics"
 import uisettings "../settings"
 import sharinglayout "../layout/sharing"
 
+GIF_SAVE_BUTTON_ID :: 3001
 GIF_PATH_INPUT_BOX_ID :: 6205
 GIF_PATH_LABEL_WIDTH :: f32(42)
 GIF_PATH_INPUT_HEIGHT :: f32(24)
@@ -93,18 +95,22 @@ gif_path_input_rect_for_panel :: proc(
         theme.SETTINGS_PANEL_INSET, control_size_percent)
     header_offset := theme.ui_control_size_metric(
         theme.SETTINGS_HEADER_TOP_OFFSET, control_size_percent)
-    stack: geometry.Rectangle = {panel.x + inset,
-        panel.y + header_offset,
-        panel.width - inset * 2,
-        panel.height - header_offset}
+    stack: geometry.Rectangle = {
+        x = panel.x + inset,
+        y = panel.y + header_offset,
+        width = panel.width - inset * 2,
+        height = panel.height - header_offset,
+    }
     rows := gif_view_layout_rows(stack, text_size_percent, control_size_percent)
     label_width := theme.ui_scaled_metric(
         GIF_PATH_LABEL_WIDTH, text_size_percent)
-    return {stack.x + label_width,
-        rows.status_y + gif_path_input_top_offset(
+    return {
+        x = stack.x + label_width,
+        y = rows.status_y + gif_path_input_top_offset(
             text_size_percent, control_size_percent),
-        max(f32(0), stack.width - label_width),
-        gif_path_input_height(text_size_percent, control_size_percent)}
+        width = max(f32(0), stack.width - label_width),
+        height = gif_path_input_height(text_size_percent, control_size_percent),
+    }
 }
 
 // gif_path_input_visible reports whether the saved-path control exists this frame.
@@ -163,10 +169,11 @@ draw_encoded_gif_text :: proc(
     header_offset := theme.ui_control_size_metric(
         theme.SETTINGS_HEADER_TOP_OFFSET, control_percent)
     rows := gif_view_layout_rows({
-        panel.x + inset, panel.y + header_offset,
-        panel.width - inset * 2, panel.height - header_offset},
-        state^.ui_runtime.preferences.values.interface.text_size_percent,
-        control_percent)
+        x = panel.x + inset,
+        y = panel.y + header_offset,
+        width = panel.width - inset * 2,
+        height = panel.height - header_offset,
+    }, state^.ui_runtime.preferences.values.interface.text_size_percent, control_percent)
     x := panel.x + inset
     draw_encoded_gif_slider_text(state, encoder, panel, rows, prepared)
     viewtext.draw_encoded_label(&state^.font_cache, encoder,
@@ -246,9 +253,12 @@ gif_path_input_params :: proc(
     state: ^core.Euclid_General_State, rect: geometry.Rectangle,
     frame: input.Input_Frame, text: string) -> uiwidgets.Input_Box_Params {
     return saved_path_input_params(state, rect, frame, text, {
-        &state.ui_runtime.gif_path_input, GIF_PATH_INPUT_BOX_ID,
-        state.gif_capture_status.last_gif_path_revision,
-        viewmessages.shell_message(state, .Gif_Saved_Path_Accessible), 15})
+        state = &state.ui_runtime.gif_path_input,
+        id = GIF_PATH_INPUT_BOX_ID,
+        revision = state.gif_capture_status.last_gif_path_revision,
+        label = viewmessages.shell_message(state, .Gif_Saved_Path_Accessible),
+        order = 15,
+    })
 }
 
 // Build one selectable, read-only published-path field with independent selection storage.
@@ -335,7 +345,10 @@ gif_capture_cadence_label :: proc(
         return viewmessages.shell_message(state, .Gif_Cadence_Single)
     }
     return viewmessages.shell_format(state, .Gif_Cadence_Multiple,
-        []contentdata.Content_Format_Argument{{"count", u32(clamped)}}, storage)
+        []contentdata.Content_Format_Argument{{
+            name = "count",
+            value = u32(clamped),
+        }}, storage)
 }
 
 // gif_timing_button_rects divides one row into two stable timing choices.
@@ -351,17 +364,28 @@ gif_timing_button_rects :: proc(
     width := max(f32(0), available * 0.5)
     y := row_y + gif_timing_button_top_offset(text_size_percent, control_size_percent)
     height := gif_timing_button_height(text_size_percent, control_size_percent)
-    animation: geometry.Rectangle = {panel.x + inset, y,
-        width, height}
-    recorded: geometry.Rectangle = {animation.x + width +
-        button_gap, y, width, height}
+    animation: geometry.Rectangle = {
+        x = panel.x + inset,
+        y = y,
+        width = width,
+        height = height,
+    }
+    recorded: geometry.Rectangle = {
+        x = animation.x + width + button_gap,
+        y = y,
+        width = width,
+        height = height,
+    }
     if gif_timing_buttons_stack(
         panel.width, text_size_percent, control_size_percent) {
         stacked_width := max(f32(0), panel.width - inset * 2)
         animation.width = stacked_width
-        recorded = {animation.x,
-            animation.y + height + button_gap,
-            stacked_width, height}
+        recorded = {
+            x = animation.x,
+            y = animation.y + height + button_gap,
+            width = stacked_width,
+            height = height,
+        }
     }
     return animation, recorded
 }
@@ -420,16 +444,16 @@ gif_save_button_params :: proc(
     row_y: f32) -> uiwidgets.Text_Button_Params {
     phase := ctx.gif_capture_status.gif_capture_phase
     return {
-        id = 3001,
+        id = GIF_SAVE_BUTTON_ID,
         rect = {
-            ctx.panel.x + theme.ui_control_size_metric(
+            x = ctx.panel.x + theme.ui_control_size_metric(
                 theme.SETTINGS_PANEL_INSET,
                 ctx.ui_runtime^.preferences.values.interface.control_size_percent),
-            row_y,
-            max(f32(0), ctx.panel.width - theme.ui_control_size_metric(
+            y = row_y,
+            width = max(f32(0), ctx.panel.width - theme.ui_control_size_metric(
                 theme.SETTINGS_PANEL_INSET * 2,
                 ctx.ui_runtime^.preferences.values.interface.control_size_percent)),
-            gif_save_button_height(
+            height = gif_save_button_height(
                 ctx.ui_runtime^.preferences.values.interface.text_size_percent,
                 ctx.ui_runtime^.preferences.values.interface.control_size_percent),
         },
@@ -443,7 +467,7 @@ gif_save_button_params :: proc(
         semantics = {
             publish = true,
             focus = ctx.ui_runtime.semantic_focus,
-            id = uisemantics.semantic_control_id(.Gif_Control, 3001),
+            id = uisemantics.semantic_control_id(.Gif_Control, GIF_SAVE_BUTTON_ID),
             role = .Button,
             states = uiwidgets.button_semantic_states(
                 gif_capture_button_enabled(phase)),
@@ -525,8 +549,10 @@ gif_capture_status_label :: proc(
         return viewmessages.shell_message(state, .Gif_Status_Armed)
     case .Recording:
         return viewmessages.shell_format(state, .Gif_Status_Recording,
-            []contentdata.Content_Format_Argument{{"count", i64(captured_frames)}},
-            storage)
+            []contentdata.Content_Format_Argument{{
+                name = "count",
+                value = i64(captured_frames),
+            }}, storage)
     case .Finalizing:
         return viewmessages.shell_message(state, .Gif_Status_Saving)
     case .Saved:
@@ -565,9 +591,12 @@ register_gif_status :: proc(
     inset := theme.ui_control_size_metric(
         theme.SETTINGS_PANEL_INSET,
         ctx.ui_runtime.preferences.values.interface.control_size_percent)
-    bounds: geometry.Rectangle = {ctx.panel.x + inset,
-        result^.rows.status_y, max(f32(0), ctx.panel.width - inset * 2),
-        gif_status_line_height(text_percent)}
+    bounds: geometry.Rectangle = {
+        x = ctx.panel.x + inset,
+        y = result^.rows.status_y,
+        width = max(f32(0), ctx.panel.width - inset * 2),
+        height = gif_status_line_height(text_percent),
+    }
     states: viewmodel.Ui_Node_State = {.Visible}
     if result^.phase == .Recording || result^.phase == .Finalizing {
         states += {.Busy}
@@ -761,7 +790,10 @@ gif_view_layout_rows :: proc(
         timing_row.cursor_out)
     status_row := gif_stack_row(stack_rect, 0, save_button_row.cursor_out)
     return {
-        sliders = {downsample_row.segment_rect.y, frame_step_row.segment_rect.y},
+        sliders = {
+            downsample_y = downsample_row.segment_rect.y,
+            frame_step_y = frame_step_row.segment_rect.y,
+        },
         timing_y = timing_row.segment_rect.y,
         save_button_y = save_button_row.segment_rect.y,
         status_y = status_row.segment_rect.y,
@@ -777,15 +809,24 @@ prepare_gif_timing_controls :: proc(
         panel, timing_y, text_percent,
         ctx.ui_runtime^.preferences.values.interface.control_size_percent)
     result^.animation_timing = uiwidgets.prepare_text_button(gif_timing_button_params(
-        ctx, {6203, viewmessages.shell_message(ctx.state, .Gif_Timing_Animation),
-            viewmessages.shell_message(ctx.state, .Gif_Timing_Animation_Description),
-            12, animation_rect}),
+        ctx, {
+            id = 6203,
+            label = viewmessages.shell_message(ctx.state, .Gif_Timing_Animation),
+            semantic_label = viewmessages.shell_message(
+                ctx.state, .Gif_Timing_Animation_Description),
+            order = 12,
+            rectangle = animation_rect,
+        }),
         &ctx.ui_runtime.input.press_owner, interactive)
     result^.recorded_timing = uiwidgets.prepare_text_button(gif_timing_button_params(
-        ctx, {6204, viewmessages.shell_message(ctx.state, .Gif_Timing_Recorded),
-            viewmessages.shell_message(ctx.state, .Gif_Timing_Recorded_Description),
-            13, recorded_rect}),
-        &ctx.ui_runtime.input.press_owner, interactive)
+        ctx, Gif_Timing_Button_Descriptor{
+            id = 6204,
+            label = viewmessages.shell_message(ctx.state, .Gif_Timing_Recorded),
+            semantic_label = viewmessages.shell_message(
+                ctx.state, .Gif_Timing_Recorded_Description),
+            order = 13,
+            rectangle = recorded_rect,
+        }), &ctx.ui_runtime.input.press_owner, interactive)
     if result^.animation_timing.action.activated {
         ctx.gif_capture_status.gif_timing_mode = .Animation
     }
@@ -861,18 +902,25 @@ prepare_gif_view :: proc(
     if state == nil {
         return {}
     }
-    ctx: Gif_Panel_Context = {state, panel, mouse_input, &state.ui_runtime,
-        &state.gif_capture_status,
-        view_font.cache_borrow(&state.font_cache, .Regular),
-        view_font.cache_terminal_resolver(&state.font_cache)}
+    ctx: Gif_Panel_Context = {
+        state = state,
+        panel = panel,
+        mouse_input = mouse_input,
+        ui_runtime = &state.ui_runtime,
+        gif_capture_status = &state.gif_capture_status,
+        font = view_font.cache_borrow(&state.font_cache, .Regular),
+        resolver = view_font.cache_terminal_resolver(&state.font_cache),
+    }
     control_percent := ctx.ui_runtime^.preferences.values.interface.control_size_percent
     inset := theme.ui_control_size_metric(theme.SETTINGS_PANEL_INSET, control_percent)
     header_offset := theme.ui_control_size_metric(
         theme.SETTINGS_HEADER_TOP_OFFSET, control_percent)
-    stack_rect: geometry.Rectangle = {panel.x + inset,
-        panel.y + header_offset,
-        panel.width - inset * 2,
-        panel.height - header_offset}
+    stack_rect: geometry.Rectangle = {
+        x = panel.x + inset,
+        y = panel.y + header_offset,
+        width = panel.width - inset * 2,
+        height = panel.height - header_offset,
+    }
     text_percent := ctx.ui_runtime^.preferences.values.interface.text_size_percent
     result: Gif_View_Preparation = {
         rows = gif_view_layout_rows(stack_rect, text_percent, control_percent),

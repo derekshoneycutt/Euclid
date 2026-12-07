@@ -818,9 +818,10 @@ view_snapshot_expect_publication_evidence :: proc(
 @(test)
 view_snapshot_publication_records_animation_generation :: proc(t: ^testing.T) {
     fixture: View_Snapshot_Publication_Fixture = {
-        new(app_core.Euclid_General_State, context.allocator),
-        new(app_bridge.Julia_Runtime_Service, context.allocator),
-        new(bridgemodel.Euclid_Julia_Animation_Interface, context.allocator)}
+        state = new(app_core.Euclid_General_State, context.allocator),
+        service = new(app_bridge.Julia_Runtime_Service, context.allocator),
+        animation = new(bridgemodel.Euclid_Julia_Animation_Interface, context.allocator),
+    }
     defer free(fixture.animation)
     defer free(fixture.service)
     defer free(fixture.state)
@@ -875,9 +876,10 @@ dynview_publication_requires_valid_view_snapshot :: proc(t: ^testing.T) {
 @(test)
 presentation_semantic_rollback_preserves_published_fallback :: proc(t: ^testing.T) {
     fixture: View_Snapshot_Publication_Fixture = {
-        new(app_core.Euclid_General_State, context.allocator),
-        new(app_bridge.Julia_Runtime_Service, context.allocator),
-        new(bridgemodel.Euclid_Julia_Animation_Interface, context.allocator)}
+        state = new(app_core.Euclid_General_State, context.allocator),
+        service = new(app_bridge.Julia_Runtime_Service, context.allocator),
+        animation = new(bridgemodel.Euclid_Julia_Animation_Interface, context.allocator),
+    }
     defer free(fixture.animation)
     defer free(fixture.service)
     defer free(fixture.state)
@@ -1005,7 +1007,11 @@ view_snapshot_expect_replacement_published :: proc(
     testing.expect(t, app_bridge.publish_available_view_snapshot(fixture.state))
     view_snapshot_expect_released_without_reset(t, first)
     expected: View_Snapshot_Published_Expected = {
-        "second", raw_data(second^.presentation_bytes), raw_data(second^.commands), 2}
+        text = "second",
+        fallback_storage = raw_data(second^.presentation_bytes),
+        record_storage = raw_data(second^.commands),
+        block_id = 2,
+    }
     view_snapshot_expect_published_generation(t, fixture.state, expected)
     testing.expect(t, app_bridge.prepare_view_snapshot_slot(first))
     testing.expect_value(t, first^.arena.reset_count, u64(1))
@@ -1038,10 +1044,18 @@ view_snapshot_fallback_lifetime_survives_stale_and_repeated_publication :: proc(
     first_storage := raw_data(first^.presentation_bytes)
     first_records := raw_data(first^.commands)
     first_expected: View_Snapshot_Published_Expected = {
-        "first", first_storage, first_records, 1}
+        text = "first",
+        fallback_storage = first_storage,
+        record_storage = first_records,
+        block_id = 1,
+    }
     view_snapshot_expect_published_generation(t, state, first_expected)
 
-    fixture: View_Snapshot_Publication_Fixture = {state, service, animation}
+    fixture: View_Snapshot_Publication_Fixture = {
+        state = state,
+        service = service,
+        animation = animation,
+    }
     second := &service^.view_snapshots[1]
     view_snapshot_expect_stale_candidate_rejected(t, fixture, first_expected)
     defer storage.arena_owner_destroy(&second^.arena)

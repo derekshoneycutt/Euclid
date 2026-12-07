@@ -22,7 +22,10 @@ ui_dust_matching_build :: proc(system: ^Ui_Dust_System) {
     for cursor != 0 {
         index := cursor - 1
         cursor = system^.order[index].previous
-        if !ui_dust_reclaim_eligible(system, {index, system^.order[index].generation}) {
+        if !ui_dust_reclaim_eligible(system, {
+            index = index,
+            generation = system^.order[index].generation,
+        }) {
             continue
         }
         bin := ui_dust_matching_bin(system,
@@ -182,7 +185,10 @@ ui_dust_claim_target :: proc(system: ^Ui_Dust_System, target_index: int) {
     if index < 0 {
         return
     }
-    reference: Ui_Dust_Slot_Ref = {index, system^.order[index].generation}
+    reference: Ui_Dust_Slot_Ref = {
+        index = index,
+        generation = system^.order[index].generation,
+    }
     appearance, valid := ui_dust_evaluate(system, reference)
     assert(valid)
     ui_dust_matching_remove(system, index)
@@ -244,7 +250,10 @@ ui_dust_release_arrivals :: proc(system: ^Ui_Dust_System) {
         if !ui_dust_phase_is_arrival(system^.particles.phase[index]) {
             continue
         }
-        reference: Ui_Dust_Slot_Ref = {index, system^.order[index].generation}
+        reference: Ui_Dust_Slot_Ref = {
+            index = index,
+            generation = system^.order[index].generation,
+        }
         appearance, valid := ui_dust_evaluate(system, reference)
         assert(valid)
         if appearance.alpha <= 0 {

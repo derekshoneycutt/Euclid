@@ -310,7 +310,10 @@ command_cycloid_line :: proc(state: ^core.Euclid_General_State,
     if !first_ok || !second_ok {
         return {}, false
     }
-    return {first.position, second.position}, true
+    return {
+        first = first.position,
+        second = second.position,
+    }, true
 }
 
 // Validate one complete Cycloid mutation against its immutable literal rail.

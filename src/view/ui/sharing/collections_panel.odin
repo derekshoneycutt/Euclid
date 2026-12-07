@@ -215,9 +215,11 @@ share_collection_checkbox :: proc(
     params: uiwidgets.Checkbox_Params = {
         id = checkbox.id,
         rect = {
-            checkbox.row.x + 2*scale,
-            checkbox.row.y + (checkbox.row.height - 18*scale)*0.5,
-            18*scale, 18*scale},
+            x = checkbox.row.x + 2*scale,
+            y = checkbox.row.y + (checkbox.row.height - 18*scale)*0.5,
+            width = 18*scale,
+            height = 18*scale,
+        },
         checked = checkbox.checked,
         enabled = checkbox.enabled,
         mouse = checkbox.frame,
@@ -380,9 +382,13 @@ share_register_status :: proc(
             role = .Status,
             states = {.Visible},
             region = .Accordion_Content,
-            bounds = {layout.export_list.x, layout.collections_status_y,
-                layout.export_list.width, theme.ui_font_size(
-                    state^.ui_runtime.preferences.values.interface.text_size_percent)},
+            bounds = {
+                x = layout.export_list.x,
+                y = layout.collections_status_y,
+                width = layout.export_list.width,
+                height = theme.ui_font_size(
+                    state^.ui_runtime.preferences.values.interface.text_size_percent),
+            },
             clip_bounds = panel,
             label = status,
             value = status,
@@ -405,7 +411,10 @@ share_prepare_export_rows :: proc(
             continue
         }
         row: geometry.Rectangle = {
-            list.x, list.y + f32(row_index)*row_height, list.width, row_height,
+            x = list.x,
+            y = list.y + f32(row_index)*row_height,
+            width = list.width,
+            height = row_height,
         }
         selected := share_export_selection_index(state, collection.id) >= 0
         enabled := !selection_locked &&
@@ -445,7 +454,12 @@ share_prepare_export_button :: proc(
         (exchange == nil || exchange.phase == .Idle)
     button: Share_Button_Params = {
         id = SHARE_EXPORT_BUTTON_ID,
-        rect = {row.x, row.y, width, row.height},
+        rect = {
+            x = row.x,
+            y = row.y,
+            width = width,
+            height = row.height,
+        },
         label = viewmessages.shell_message(state, .Share_Export),
         enabled = enabled,
         traversal = 400,
@@ -471,7 +485,12 @@ share_prepare_import_button :: proc(
         (exchange == nil || exchange.phase == .Idle || exchange.phase == .Staged)
     button: Share_Button_Params = {
         id = SHARE_IMPORT_BUTTON_ID,
-        rect = {row.x + width + gap, row.y, width, row.height},
+        rect = {
+            x = row.x + width + gap,
+            y = row.y,
+            width = width,
+            height = row.height,
+        },
         label = viewmessages.shell_message(state, .Share_Import),
         enabled = enabled,
         traversal = 401,
@@ -499,7 +518,10 @@ share_prepare_import_rows :: proc(
         }
         source := exchange.payload.staged.collections[resolved.source_index]
         row: geometry.Rectangle = {
-            list.x, collection_y, list.width, row_height,
+            x = list.x,
+            y = collection_y,
+            width = list.width,
+            height = row_height,
         }
         checkbox: Share_Collection_Checkbox_Params = {
             row = row,
@@ -519,9 +541,12 @@ share_prepare_import_rows :: proc(
         }
         collection_y += row.height
         if resolved.omitted_entry_count > 0 {
-            share_register_import_warning(state, panel,
-                {list.x, collection_y, list.width, row.height},
-                index, resolved.omitted_entry_count)
+            share_register_import_warning(state, panel, {
+                x = list.x,
+                y = collection_y,
+                width = list.width,
+                height = row.height,
+            }, index, resolved.omitted_entry_count)
             collection_y += row.height
         }
     }
@@ -594,7 +619,12 @@ share_prepare_non_importable_rows :: proc(
                 states = {.Visible},
                 region = .Accordion_Content,
                 traversal_order = u32(800 + index),
-                bounds = {list.x, row_y, list.width, row_height},
+                bounds = {
+                    x = list.x,
+                    y = row_y,
+                    width = list.width,
+                    height = row_height,
+                },
                 clip_bounds = panel,
                 label = label,
                 value = reason,
@@ -632,8 +662,10 @@ share_prepare_import_actions :: proc(
     confirm_params: Share_Button_Params = {
         id = SHARE_IMPORT_CONFIRM_ID,
         rect = {
-            layout.import_buttons.x, layout.import_buttons.y, width,
-            layout.import_buttons.height,
+            x = layout.import_buttons.x,
+            y = layout.import_buttons.y,
+            width = width,
+            height = layout.import_buttons.height,
         },
         label = label,
         enabled = count > 0 && exchange != nil && exchange.phase == .Staged,
@@ -642,8 +674,10 @@ share_prepare_import_actions :: proc(
     cancel_params: Share_Button_Params = {
         id = SHARE_IMPORT_CANCEL_ID,
         rect = {
-            layout.import_buttons.x + width + gap, layout.import_buttons.y,
-            width, layout.import_buttons.height,
+            x = layout.import_buttons.x + width + gap,
+            y = layout.import_buttons.y,
+            width = width,
+            height = layout.import_buttons.height,
         },
         label = viewmessages.shell_message(state, .Share_Cancel),
         enabled = exchange != nil && exchange.phase == .Staged,
@@ -672,9 +706,10 @@ share_prepare_import_actions :: proc(
 share_count_message :: proc(
     state: ^core.Euclid_General_State, id: contentdata.Content_Message_Id,
     count: int, storage: []u8) -> string {
-    return viewmessages.shell_format(state, id,
-        []contentdata.Content_Format_Argument{{"count", u32(max(0, count))}},
-        storage)
+    return viewmessages.shell_format(state, id, []contentdata.Content_Format_Argument{{
+        name = "count",
+        value = u32(max(0, count)),
+    }}, storage)
 }
 
 // Resolve the current exchange feedback without hiding parser or writer failures.
@@ -791,10 +826,10 @@ share_draw_checkbox :: proc(
     font_size := theme.ui_font_size(
         state^.ui_runtime.preferences.values.interface.text_size_percent)
     box: geometry.Rectangle = {
-        row.x + 2*scale,
-        row.y + (row.height - 18*scale)*0.5,
-        18*scale,
-        18*scale,
+        x = row.x + 2*scale,
+        y = row.y + (row.height - 18*scale)*0.5,
+        width = 18*scale,
+        height = 18*scale,
     }
     uiwidgets.draw_encoded_checkbox_geometry(
         encoder, box, visual.checked, scale)
@@ -802,8 +837,12 @@ share_draw_checkbox :: proc(
         state^.ui_runtime.semantic_focus.logical_focus ==
             uisemantics.semantic_control_id(.Sharing_Control, visual.id) &&
         state^.ui_runtime.semantic_focus.focus_origin == .Keyboard {
-        uiwidgets.draw_encoded_focus_ring(encoder,
-            {row.x, row.y, row.width, row.height}, scale)
+        uiwidgets.draw_encoded_focus_ring(encoder, {
+            x = row.x,
+            y = row.y,
+            width = row.width,
+            height = row.height,
+        }, scale)
     }
     viewtext.draw_encoded_label(&state^.font_cache, encoder, visual.label,
         box.x + box.width + 8*scale, row.y + (row.height - font_size)*0.5)
@@ -871,7 +910,10 @@ share_draw_export_rows :: proc(
         }
         id := SHARE_EXPORT_ROW_ID_BASE + index
         row: geometry.Rectangle = {
-            list.x, list.y + f32(row_index)*row_height, list.width, row_height,
+            x = list.x,
+            y = list.y + f32(row_index)*row_height,
+            width = list.width,
+            height = row_height,
         }
         visual: Share_Checkbox_Visual = {
             id = id,
@@ -890,7 +932,12 @@ share_draw_button :: proc(
     gap := theme.ui_control_size_metric(8,
         state^.ui_runtime.preferences.values.interface.control_size_percent)
     width := max(f32(0), (row.width - gap)*0.5)
-    rect: geometry.Rectangle = {row.x, row.y, width, row.height}
+    rect: geometry.Rectangle = {
+        x = row.x,
+        y = row.y,
+        width = width,
+        height = row.height,
+    }
     if visual.half == 1 {
         rect.x += width + gap
     }
@@ -938,7 +985,10 @@ share_draw_import_rows :: proc(
         }
         source := exchange.payload.staged.collections[resolved.source_index]
         row: geometry.Rectangle = {
-            layout.import_list.x, row_y, layout.import_list.width, row_height,
+            x = layout.import_list.x,
+            y = row_y,
+            width = layout.import_list.width,
+            height = row_height,
         }
         visual: Share_Checkbox_Visual = {
             id = SHARE_IMPORT_ROW_ID_BASE + index,
@@ -1000,9 +1050,17 @@ share_draw_import_actions :: proc(
         state^.ui_runtime.preferences.values.interface.control_size_percent)
     row := layout.import_buttons
     width := max(f32(0), (row.width - gap)*0.5)
-    confirm: geometry.Rectangle = {row.x, row.y, width, row.height}
+    confirm: geometry.Rectangle = {
+        x = row.x,
+        y = row.y,
+        width = width,
+        height = row.height,
+    }
     cancel: geometry.Rectangle = {
-        row.x + width + gap, row.y, width, row.height,
+        x = row.x + width + gap,
+        y = row.y,
+        width = width,
+        height = row.height,
     }
     label_storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
     label := share_count_message(

@@ -517,7 +517,10 @@ input_box_replace_selection :: proc(
     first := min(state^.anchor_byte, state^.cursor_byte)
     last := max(state^.anchor_byte, state^.cursor_byte)
     return input_box_replace_range(state, target, {
-        range = {first, last},
+        range = {
+            first = first,
+            last = last,
+        },
         text = replacement,
         multiline = multiline,
     }, result)
@@ -545,7 +548,10 @@ input_box_delete_selection :: proc(
         }
     }
     return input_box_replace_range(state, target, {
-        range = {first, last},
+        range = {
+            first = first,
+            last = last,
+        },
     }, result)
 }
 
@@ -634,6 +640,28 @@ input_box_apply_edit_event :: proc(
     input_box_apply_key_edit(state, target, event, result, options)
 }
 
+// Resolve the composition range, rejecting commits from stale content revisions.
+input_box_commit_range :: proc(
+    state: ^viewmodel.Ui_Input_Box_State, result: ^Input_Box_Update) ->
+    (Input_Box_Edit_Range, bool) {
+    range: Input_Box_Edit_Range = {
+        first = min(state^.anchor_byte, state^.cursor_byte),
+        last = max(state^.anchor_byte, state^.cursor_byte),
+    }
+    if !state^.preedit_active {
+        return range, true
+    }
+    if state^.preedit_content_revision != state^.content_revision {
+        result^.edit_rejected = true
+        return {}, false
+    }
+    range = {
+        first = state^.preedit_replace_start,
+        last = state^.preedit_replace_end,
+    }
+    return range, true
+}
+
 // input_box_apply_commit_event replaces the active selection atomically.
 input_box_apply_commit_event :: proc(
     state: ^viewmodel.Ui_Input_Box_State, target: Input_Box_Edit_Target,
@@ -656,17 +684,10 @@ input_box_apply_commit_event :: proc(
         }
         replacement = normalized_replacement
     }
-    range: Input_Box_Edit_Range = {
-        first = min(state^.anchor_byte, state^.cursor_byte),
-        last = max(state^.anchor_byte, state^.cursor_byte),
-    }
-    if state^.preedit_active {
-        if state^.preedit_content_revision != state^.content_revision {
-            result^.edit_rejected = true
-            input_box_clear_preedit(state)
-            return
-        }
-        range = {state^.preedit_replace_start, state^.preedit_replace_end}
+    range, valid := input_box_commit_range(state, result)
+    if !valid {
+        input_box_clear_preedit(state)
+        return
     }
     input_box_clear_preedit(state)
     result^.changed = input_box_replace_range(state, target, {
@@ -846,7 +867,10 @@ input_box_apply_focused_input :: proc(
         params.state, params.edit_target, routed_frame, {
             clipboard_text = clipboard_text,
             policy = policy,
-            layout = {params.multiline, input_box_multiline_columns(params)},
+            layout = {
+                multiline = params.multiline,
+                line_columns = input_box_multiline_columns(params),
+            },
         })
     resolved^.descriptor.text = string(
         params.edit_target.bytes[:params.edit_target.length^])
@@ -931,7 +955,10 @@ input_box_apply_semantic_text :: proc(
             replacement := string(command.payload[:command.payload_length])
             if command.kind == .Replace_Text {
                 changed = input_box_replace_range(params.state, params.edit_target, {
-                    range = {0, len(text)},
+                    range = {
+                        first = 0,
+                        last = len(text),
+                    },
                     text = replacement,
                     multiline = params.multiline,
                 }, update) || changed
@@ -1263,10 +1290,10 @@ input_box_draw_result :: proc(
         caret = caret,
         unicode_completion = candidate,
         unicode_hint = {
-            caret.x + params.column_advance * 0.5,
-            caret.y,
-            params.column_advance * 3,
-            caret.height,
+            x = caret.x + params.column_advance * 0.5,
+            y = caret.y,
+            width = params.column_advance * 3,
+            height = caret.height,
         },
     }
 }
@@ -1286,18 +1313,21 @@ input_box_text_geometry :: proc(
     }
     text_y := params.rect.y + (params.rect.height - font_size) * 0.5
     return {
-        control = {params.rect, params.clip_rect},
+        control = {
+            bounds = params.rect,
+            clip_bounds = params.clip_rect,
+        },
         caret = {
-            inner.x + f32(cursor) * params.column_advance - params.state^.scroll_x,
-            text_y,
-            1,
-            font_size,
+            x = inner.x + f32(cursor) * params.column_advance - params.state^.scroll_x,
+            y = text_y,
+            width = 1,
+            height = font_size,
         },
         selection = {
-            inner.x + start_x - params.state^.scroll_x,
-            text_y,
-            width,
-            font_size,
+            x = inner.x + start_x - params.state^.scroll_x,
+            y = text_y,
+            width = width,
+            height = font_size,
         },
         cursor_column = cursor,
         anchor_column = anchor,
@@ -1320,12 +1350,24 @@ input_box_multiline_text_geometry :: proc(
     if cursor.row == anchor.row {
         start_column := min(cursor.column, anchor.column)
         end_column := max(cursor.column, anchor.column)
-        selection = {inner.x + f32(start_column) * params.column_advance, y,
-            f32(end_column - start_column) * params.column_advance, line_height}
+        selection = {
+            x = inner.x + f32(start_column) * params.column_advance,
+            y = y,
+            width = f32(end_column - start_column) * params.column_advance,
+            height = line_height,
+        }
     }
     return {
-        control = {params.rect, params.clip_rect},
-        caret = {x, y, 1, line_height},
+        control = {
+            bounds = params.rect,
+            clip_bounds = params.clip_rect,
+        },
+        caret = {
+            x = x,
+            y = y,
+            width = 1,
+            height = line_height,
+        },
         selection = selection,
         cursor_column = cursor.column,
         anchor_column = anchor.column,
@@ -1443,9 +1485,12 @@ draw_encoded_input_box_preedit :: proc(
     input_box_draw_preedit_selection(
         encoder, params, prepared, preedit, x)
     if width > 0 {
-        _ = native.draw_encoder_rectangle(encoder,
-            {x, prepared.caret.y + prepared.caret.height - 1, width, 1},
-            theme.draw_color(encoder, .Text))
+        _ = native.draw_encoder_rectangle(encoder, {
+            x = x,
+            y = prepared.caret.y + prepared.caret.height - 1,
+            width = width,
+            height = 1,
+        }, theme.draw_color(encoder, .Text))
     }
 }
 
@@ -1468,10 +1513,10 @@ input_box_preedit_x :: proc(
         input_box_byte_column(source, start)) * params.column_advance
     if replacement_width > 0 {
         _ = native.draw_encoder_rectangle(encoder, {
-            x,
-            prepared.caret.y,
-            replacement_width,
-            prepared.caret.height,
+            x = x,
+            y = prepared.caret.y,
+            width = replacement_width,
+            height = prepared.caret.height,
         }, theme.UI_COMPONENT_BACKGROUND_COLOR)
     }
     return x
@@ -1493,10 +1538,10 @@ input_box_draw_preedit_selection :: proc(
         state^.preedit_selection_start:state^.preedit_selection_end]
     selection_x := x + f32(selection_start) * params.column_advance
     selection_bounds: geometry.Rectangle = {
-        selection_x,
-        prepared.caret.y,
-        f32(selection_end - selection_start) * params.column_advance,
-        prepared.caret.height,
+        x = selection_x,
+        y = prepared.caret.y,
+        width = f32(selection_end - selection_start) * params.column_advance,
+        height = prepared.caret.height,
     }
     _ = native.draw_encoder_rectangle(
         encoder, selection_bounds, theme.draw_color(encoder, .Selection_Background))
@@ -1575,9 +1620,16 @@ draw_encoded_input_box_multiline_text :: proc(
                 encoder, params, {
                     text = text[start:end],
                     start = start,
-                    selection = {max(start, selection_start), min(end, selection_end)},
-                },
-                {prepared.inner.x, y, prepared.inner.width, line_height})
+                    selection = {
+                        first = max(start, selection_start),
+                        last = min(end, selection_end),
+                    },
+                }, {
+                    x = prepared.inner.x,
+                    y = y,
+                    width = prepared.inner.width,
+                    height = line_height,
+                })
         }
         if end == len(text) {
             break
@@ -1600,9 +1652,12 @@ draw_encoded_input_box_multiline_line :: proc(
         first_column := input_box_byte_column(
             line, selected_start - start)
         last_column := input_box_byte_column(line, selected_end - start)
-        selection_rect: geometry.Rectangle = {bounds.x +
-            f32(first_column) * params.column_advance, bounds.y,
-            f32(last_column - first_column) * params.column_advance, bounds.height}
+        selection_rect: geometry.Rectangle = {
+            x = bounds.x + f32(first_column) * params.column_advance,
+            y = bounds.y,
+            width = f32(last_column - first_column) * params.column_advance,
+            height = bounds.height,
+        }
         _ = native.draw_encoder_rectangle(
             encoder, selection_rect, theme.draw_color(encoder, .Selection_Background))
     }

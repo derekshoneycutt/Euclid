@@ -148,10 +148,18 @@ tree_transition_fixture :: proc(
         ji = ji,
         ui_runtime = runtime,
         scroll_y = &runtime^.library.tree.scroll_y,
-        list_panel = {10, 20, 200, 200},
+        list_panel = {
+            x = 10,
+            y = 20,
+            width = 200,
+            height = 200,
+        },
         mouse_input = {
             sample_time_seconds = 1,
-            mouse_position = {-1, -1},
+            mouse_position = {
+                x = -1,
+                y = -1,
+            },
         },
         visibility = {
             search = &runtime^.library.search,
@@ -201,8 +209,12 @@ tree_transition_finishes_at_180_ms :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_layout_prepare(frame.geometry, frame.admission, &layout)
     initial_height := layout.content_height
@@ -238,8 +250,12 @@ tree_transition_reverses_without_a_queue :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_layout_prepare(frame.geometry, frame.admission, &layout)
     tree_transition_set_component_expanded(&state, &nodes[0], false)
@@ -266,8 +282,12 @@ tree_transition_composes_concurrent_nested_branches :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     layout: viewmodel.Ui_Tree_Prepared_Layout
     uilibrary.tree_layout_prepare(frame.geometry, frame.admission, &layout)
     tree_transition_set_component_expanded(&state, &nodes[0], false)
@@ -363,8 +383,9 @@ tree_transition_hidden_release_cannot_activate :: proc(t: ^testing.T) {
         id = uilibrary.tree_placement_press_id(row^.item),
     }
     params.mouse_input.mouse_position = {
-        params.list_panel.x + 30,
-        params.list_panel.y + row^.content_y + theme.TREE_ROW_HEIGHT - 1}
+        x = params.list_panel.x + 30,
+        y = params.list_panel.y + row^.content_y + theme.TREE_ROW_HEIGHT - 1,
+    }
     params.mouse_input.mouse_released = {.Left}
     prepared.scroll = uiwidgets.scroll_container_visual(params.list_panel,
         prepared.layout.content_height, 0, 1)
@@ -554,7 +575,12 @@ tree_transition_covers_full_catalogue_capacity :: proc(t: ^testing.T) {
     params: uilibrary.Tree_List_Params = {
         ji = &ji,
         ui_runtime = &runtime,
-        list_panel = {0, 0, 200, 1000},
+        list_panel = {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 1000,
+        },
         scroll_y = &runtime.library.tree.scroll_y,
     }
     testing.expect(t, uilibrary.tree_projection_prepare(params))
@@ -585,8 +611,10 @@ tree_transition_pointer_toggle_uses_prepared_row :: proc(t: ^testing.T) {
     tree_transition_set_expanded(&runtime, &nodes[0], false)
     uilibrary.prepare_tree_list_panel(params, &prepared)
     params.mouse_input.mouse_position = {
-        params.list_panel.x + theme.TREE_ROW_ICON_OFFSET_X + 2,
-        params.list_panel.y + theme.TREE_ROW_HEIGHT + theme.TREE_ROW_ICON_OFFSET_Y + 2}
+        x = params.list_panel.x + theme.TREE_ROW_ICON_OFFSET_X + 2,
+        y = params.list_panel.y + theme.TREE_ROW_HEIGHT +
+            theme.TREE_ROW_ICON_OFFSET_Y + 2,
+    }
     params.mouse_input.mouse_pressed = {.Left}
     params.mouse_input.mouse_down = {.Left}
     uilibrary.prepare_tree_list_panel(params, &prepared)
@@ -727,8 +755,12 @@ tree_transition_prepared_disclosure_is_frozen :: proc(t: ^testing.T) {
     state: Tree_Transition_Components
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
-    frame := tree_transition_geometry_fixture(
-        &state, &ji, nodes[:], {10, 20, 200, 200})
+    frame := tree_transition_geometry_fixture(&state, &ji, nodes[:], {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    })
     tree_transition_set_component_expanded(&state, &nodes[0], false)
     defer viewmodel.library_search_destroy(&state.search)
     testing.expect(t, viewmodel.library_search_reserve_ids(&state.search, false, 2))
@@ -772,8 +804,12 @@ tree_layout_workspace_reuses_deep_topology :: proc(t: ^testing.T) {
     tree_transition_seed_deep_chain(&ji, nodes)
     tree_transition_geometry_seed_projection(&state.tree.projection, nodes)
     defer viewmodel.ui_tree_projection_destroy(&state.tree.projection)
-    frame := tree_transition_deep_geometry(
-        &state, &ji, {10, 20, 400, 800})
+    frame := tree_transition_deep_geometry(&state, &ji, {
+        x = 10,
+        y = 20,
+        width = 400,
+        height = 800,
+    })
     prepared: viewmodel.Ui_Tree_Prepared_Layout
     scratch: viewmodel.Ui_Tree_Prepared_Layout
     testing.expect(t, uilibrary.tree_layout_prepare(
@@ -843,7 +879,12 @@ tree_semantics_retain_offscreen_identity_and_reveal :: proc(t: ^testing.T) {
     nodes: [6]bridgemodel.Euclid_Julia_Animation_Interface
     params := tree_transition_fixture(&runtime, &ji, nodes[:])
     defer viewmodel.ui_tree_projection_destroy(&runtime.library.tree.projection)
-    params.list_panel = {10, 20, 75, theme.TREE_ROW_HEIGHT}
+    params.list_panel = {
+        x = 10,
+        y = 20,
+        width = 75,
+        height = theme.TREE_ROW_HEIGHT,
+    }
     runtime.library.tree.reveal_pending = false
     prepared: uilibrary.Tree_List_Preparation
     testing.expect(t, uisemantics.semantic_begin(&semantic))
@@ -860,7 +901,12 @@ tree_semantics_retain_offscreen_identity_and_reveal :: proc(t: ^testing.T) {
         uilibrary.tree_item_semantic_id(&nodes[4]))
     runtime.library.tree.scroll_y = theme.TREE_ROW_HEIGHT * 5
     tree_transition_assert_scrolled_identity(t, params, &prepared, before)
-    params.list_panel = {10, 20, 320, theme.TREE_ROW_HEIGHT * 2}
+    params.list_panel = {
+        x = 10,
+        y = 20,
+        width = 320,
+        height = theme.TREE_ROW_HEIGHT * 2,
+    }
     uilibrary.tree_set_active_node(&runtime, &nodes[5], true)
     tree_transition_assert_scrolled_identity(t, params, &prepared, before)
     testing.expect(t, !runtime.library.tree.reveal_pending)

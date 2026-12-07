@@ -181,17 +181,26 @@ sdl_input_consume_event :: proc(
 sdl_input_consume_pointer_event :: proc(
     event: ^sdl.Event, accumulation: ^Sdl_Input_Accumulation) {
     if event^.type == .MOUSE_MOTION {
-        accumulation^.mouse_position = {event^.motion.x, event^.motion.y}
+        accumulation^.mouse_position = {
+            x = event^.motion.x,
+            y = event^.motion.y,
+        }
         accumulation^.mouse_down = sdl_input_mouse_buttons(event^.motion.state)
         return
     }
     if event^.type == .MOUSE_WHEEL {
-        accumulation^.mouse_position = {event^.wheel.mouse_x, event^.wheel.mouse_y}
+        accumulation^.mouse_position = {
+            x = event^.wheel.mouse_x,
+            y = event^.wheel.mouse_y,
+        }
         accumulation^.diagnostics.wheel_events += 1
         accumulation^.mouse_wheel_delta += event^.wheel.y
         return
     }
-    accumulation^.mouse_position = {event^.button.x, event^.button.y}
+    accumulation^.mouse_position = {
+        x = event^.button.x,
+        y = event^.button.y,
+    }
     if button, mapped := sdl_input_mouse_button(event^.button.button); mapped {
         accumulation^.diagnostics.button_events += 1
         if event^.button.down {
@@ -285,7 +294,10 @@ sdl_input_finish_frame :: proc(
         levels = {}
     }
     runtime^.device_mouse_down = levels
-    frame.mouse_position = {mouse_x, mouse_y}
+    frame.mouse_position = {
+        x = mouse_x,
+        y = mouse_y,
+    }
     frame.mouse_moved = input.input_runtime_update_mouse_position(
         runtime, frame.mouse_position)
     frame.mouse_pressed = accumulation.mouse_pressed

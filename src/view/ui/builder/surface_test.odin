@@ -15,7 +15,12 @@ import testing "core:testing"
 // Create the minimum display state needed to exercise Builder board gestures.
 builder_surface_test_state_create :: proc() -> ^core.Euclid_General_State {
     state := new(core.Euclid_General_State, context.allocator)
-    state^.ui_runtime.layout.ui_regions.world_rect = {0, 0, 900, 500}
+    state^.ui_runtime.layout.ui_regions.world_rect = {
+        x = 0,
+        y = 0,
+        width = 900,
+        height = 500,
+    }
     projection.fit_iso_scale_to_viewport(&state^.iso_scale, 900, 500)
     state^.builder.tool = .Point
     state^.builder.color = {10, 20, 30, 255}
@@ -35,7 +40,10 @@ builder_surface_test_frame :: proc(
     pressed, down, released: input.Input_Mouse_Buttons) -> input.Input_Frame {
     return {
         window_focused = true,
-        mouse_position = {position.x, position.y},
+        mouse_position = {
+            x = position.x,
+            y = position.y,
+        },
         mouse_pressed = pressed,
         mouse_down = down,
         mouse_released = released,
@@ -52,7 +60,10 @@ builder_surface_test_screen :: proc(
 // Add one completed visible point to the fixed Builder test fixture.
 builder_surface_test_point :: proc(
     state: ^core.Euclid_General_State) -> buildermodel.Point_Identity {
-    point: buildermodel.Point_Identity = {1, 1}
+    point: buildermodel.Point_Identity = {
+        generation = 1,
+        id = 1,
+    }
     state^.builder.generation = 1
     state^.builder.point_count = 1
     state^.builder.points[0] = {
@@ -69,7 +80,10 @@ builder_surface_test_point :: proc(
 builder_surface_test_line :: proc(
     state: ^core.Euclid_General_State,
     first, second: geometry.Vector3) -> buildermodel.Line_Identity {
-    line: buildermodel.Line_Identity = {1, 1}
+    line: buildermodel.Line_Identity = {
+        generation = 1,
+        id = 1,
+    }
     state^.builder.generation = 1
     state^.builder.line_count = 1
     state^.builder.lines[0] = {
@@ -88,13 +102,19 @@ builder_surface_test_line :: proc(
 // Add one completed visible circle to the fixed Builder surface fixture.
 builder_surface_test_circle :: proc(
     state: ^core.Euclid_General_State) -> buildermodel.Circle_Identity {
-    circle: buildermodel.Circle_Identity = {1, 1}
+    circle: buildermodel.Circle_Identity = {
+        generation = 1,
+        id = 1,
+    }
     state^.builder.generation = 1
     state^.builder.circle_count = 1
     state^.builder.circles[0] = {
         identity = circle,
         creation_order = 1,
-        circle_geometry = {{0.5, 0.5, 0}, 0.2},
+        circle_geometry = {
+            center = {0.5, 0.5, 0},
+            radius = 0.2,
+        },
         color = {70, 130, 180, 255},
         brush_size = 5,
         visible = true,
@@ -127,8 +147,8 @@ builder_drag_requires_selection_and_tracks_offset :: proc(t: ^testing.T) {
     point := builder_surface_test_point(state)
     origin := state^.builder.points[0].position
     screen := builder_surface_test_screen(state, origin)
-    press := screen + geometry.Vector2{3, 0}
-    moved := press + geometry.Vector2{60, 20}
+    press := screen + {3, 0}
+    moved := press + {60, 20}
     state^.builder.tool = .None
     builder_surface_test_select_first(t, state, point, press, moved)
     result: Builder_Surface_Preparation
@@ -164,7 +184,10 @@ builder_drag_cancellation_restores_pending_preview :: proc(t: ^testing.T) {
     record := &state^.builder.points[0]
     record^.preview_active = true
     record^.preview_position = {0.4, 0.4, 0}
-    record^.preview_command = {1, 4}
+    record^.preview_command = {
+        generation = 1,
+        id = 4,
+    }
     original := record^.preview_position
     press := builder_surface_test_screen(state, original)
     result: Builder_Surface_Preparation
@@ -195,7 +218,10 @@ builder_rejected_move_restores_prior_preview :: proc(t: ^testing.T) {
     point := builder_surface_test_point(state)
     record := &state^.builder.points[0]
     record^.preview_active = true
-    record^.preview_command = {1, 4}
+    record^.preview_command = {
+        generation = 1,
+        id = 4,
+    }
     state^.builder.drag_original = {0.4, 0.4, 0}
     request: Builder_Command_Request = {
         kind = .Move_Point,
@@ -305,7 +331,17 @@ builder_palette_selection_matches_active_color :: proc(t: ^testing.T) {
 builder_toolbar_controls_are_square_and_left_aligned :: proc(t: ^testing.T) {
     state := builder_surface_test_state_create()
     defer builder_surface_test_state_destroy(state)
-    layout := builder_surface_layout(state, {0, 0, 400, 180}, {0, 0, 400, 180})
+    layout := builder_surface_layout(state, {
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 180,
+    }, {
+        x = 0,
+        y = 0,
+        width = 400,
+        height = 180,
+    })
     testing.expect_value(t, layout.select_tool.width, layout.select_tool.height)
     testing.expect_value(t, layout.tool.width, layout.tool.height)
     testing.expect_value(t, layout.line_tool.width, layout.line_tool.height)
@@ -335,8 +371,7 @@ builder_select_button_returns_to_neutral_mode :: proc(t: ^testing.T) {
     brush_before := state^.builder.brush_size
     builder_clear_selection(&state^.builder)
     testing.expect_value(t, state^.builder.tool, buildermodel.Tool_Mode.None)
-    testing.expect_value(t, state^.builder.selected_point,
-        buildermodel.Point_Identity{})
+    testing.expect_value(t, state^.builder.selected_point, buildermodel.Point_Identity{})
     testing.expect_value(t, state^.builder.placement_phase,
         buildermodel.Placement_Phase.Idle)
     testing.expect_value(t, state^.builder.placement_status,
@@ -608,12 +643,20 @@ builder_surface_test_expect_circle_preview :: proc(
     expected_batches: [8]native.Draw_Batch
     expected_commands: [8]native.Draw_Command
     encoder, expected: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {900, 500}, {900, 500}))
-    testing.expect(t, native.draw_encoder_begin(&expected,
-        {expected_vertices[:], expected_indices[:], expected_batches[:],
-            expected_commands[:], nil}, {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&expected, {
+        vertices = expected_vertices[:],
+        indices = expected_indices[:],
+        batches = expected_batches[:],
+        commands = expected_commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
     builder_draw_placement_markers(state, &encoder, &state^.builder)
     builder_draw_circle_outline(state, &expected, preview, {10, 20, 30, 220}, 7)
     testing.expect(t, encoder.vertex_count > 0)
@@ -700,10 +743,38 @@ builder_surface_test_cancel_circle :: proc(
         frame.events = events[:]
         builder_prepare_board_gesture(state, frame, result)
     case 5:
-        builder_reconcile_capture_layout(state, {0, 0, 200, 200},
-            {0, 0, 200, 200}, {0, 0, 900, 500})
-        builder_reconcile_capture_layout(state, {0, 0, 200, 150},
-            {0, 0, 200, 150}, {0, 0, 900, 500})
+        builder_reconcile_capture_layout(state, {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        }, {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 200,
+        }, {
+            x = 0,
+            y = 0,
+            width = 900,
+            height = 500,
+        })
+        builder_reconcile_capture_layout(state, {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 150,
+        }, {
+            x = 0,
+            y = 0,
+            width = 200,
+            height = 150,
+        }, {
+            x = 0,
+            y = 0,
+            width = 900,
+            height = 500,
+        })
     }
 }
 
@@ -873,8 +944,14 @@ builder_waiting_line_completion_preserves_newer_selection :: proc(t: ^testing.T)
     state := builder_surface_test_state_create()
     defer builder_surface_test_state_destroy(state)
     state^.builder.generation = 8
-    line: buildermodel.Line_Identity = {8, 1}
-    point: buildermodel.Point_Identity = {8, 2}
+    line: buildermodel.Line_Identity = {
+        generation = 8,
+        id = 1,
+    }
+    point: buildermodel.Point_Identity = {
+        generation = 8,
+        id = 2,
+    }
     state^.builder.line_count = 1
     state^.builder.lines[0] = {
         identity = line,
@@ -921,13 +998,11 @@ builder_waiting_circle_completion_preserves_newer_selection :: proc(t: ^testing.
     builder_select_point(&state^.builder, point)
     state^.builder.circles[0].state = .Ready
     builder_reconcile_waiting_circle(&state^.builder)
-    testing.expect_value(t, state^.builder.selection,
-        buildermodel.Selection{
-            kind = .Point,
-            point = point,
-        })
-    testing.expect_value(t, state^.builder.waiting_circle,
-        buildermodel.Circle_Identity{})
+    testing.expect_value(t, state^.builder.selection, {
+        kind = .Point,
+        point = point,
+    })
+    testing.expect_value(t, state^.builder.waiting_circle, buildermodel.Circle_Identity{})
     testing.expect_value(t, state^.builder.placement_phase,
         buildermodel.Placement_Phase.Idle)
 }
@@ -946,9 +1021,13 @@ builder_waiting_circle_draws_only_while_pending :: proc(t: ^testing.T) {
     batches: [8]native.Draw_Batch
     commands: [8]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
     builder_draw_waiting_marker(state, &encoder, &state^.builder)
     testing.expect(t, encoder.vertex_count > 0)
     count := encoder.vertex_count
@@ -984,9 +1063,13 @@ builder_waiting_marker_has_a_separate_draw_pass :: proc(t: ^testing.T) {
     batches: [4]native.Draw_Batch
     commands: [4]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
     builder_draw_placement_markers(state, &encoder, &state^.builder)
     testing.expect_value(t, encoder.vertex_count, 0)
     builder_draw_waiting_marker(state, &encoder, &state^.builder)
@@ -1058,7 +1141,10 @@ builder_hit_test_uses_stable_overlap_and_screen_shake :: proc(t: ^testing.T) {
     mouse := projection.iso_to_cartesian(location, scale)
     expected: buildermodel.Selection = {
         kind = buildermodel.Selection_Kind.Point,
-        point = buildermodel.Point_Identity{4, 2},
+        point = {
+            generation = 4,
+            id = 2,
+        },
     }
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
 }
@@ -1072,7 +1158,10 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     state^.builder.generation = 6
     state^.builder.point_count = 1
     state^.builder.points[0] = {
-        identity = {6, 1},
+        identity = {
+            generation = 6,
+            id = 1,
+        },
         creation_order = 1,
         position = {0.5, 0.3, 0},
         brush_size = 5,
@@ -1081,7 +1170,10 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     }
     state^.builder.line_count = 1
     state^.builder.lines[0] = {
-        identity = {6, 2},
+        identity = {
+            generation = 6,
+            id = 2,
+        },
         creation_order = 2,
         first_position = {0.2, 0.3, 0},
         second_position = {0.8, 0.3, 0},
@@ -1092,7 +1184,10 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     mouse := builder_surface_test_screen(state, {0.5, 0.3, 0})
     expected: buildermodel.Selection = {
         kind = .Line,
-        line = buildermodel.Line_Identity{6, 2},
+        line = {
+            generation = 6,
+            id = 2,
+        },
     }
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
     state^.builder.tool = .None
@@ -1102,7 +1197,10 @@ builder_line_hit_testing_selects_segment_and_newest_overlap :: proc(
     state^.builder.lines[0].visible = false
     expected = {
         kind = .Point,
-        point = buildermodel.Point_Identity{6, 1},
+        point = {
+            generation = 6,
+            id = 1,
+        },
     }
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
     state^.builder.lines[0].state = .Constructing
@@ -1118,13 +1216,19 @@ builder_circle_hit_testing_and_selection_priority :: proc(t: ^testing.T) {
     first := builder_surface_test_circle(state)
     state^.builder.circle_count = 2
     state^.builder.circles[1] = state^.builder.circles[0]
-    state^.builder.circles[1].identity = {1, 2}
+    state^.builder.circles[1].identity = {
+        generation = 1,
+        id = 2,
+    }
     state^.builder.circles[1].creation_order = 2
     mouse := builder_projected_circle_points(
         state^.builder.circles[0].circle_geometry, state^.iso_scale)[0]
     expected: buildermodel.Selection = {
         kind = .Circle,
-        circle = {1, 2},
+        circle = buildermodel.Circle_Identity{
+            generation = 1,
+            id = 2,
+        },
     }
     testing.expect_value(t, builder_hit_test(state, mouse), expected)
     state^.builder.tool = .None
@@ -1203,7 +1307,10 @@ builder_circle_hit_testing_competes_with_point :: proc(t: ^testing.T) {
     circle := builder_surface_test_circle(state)
     state^.builder.point_count = 1
     state^.builder.points[0] = {
-        identity = {1, 2},
+        identity = {
+            generation = 1,
+            id = 2,
+        },
         creation_order = 2,
         position = {0.5, 0.5, 0},
         brush_size = 5,
@@ -1214,7 +1321,10 @@ builder_circle_hit_testing_competes_with_point :: proc(t: ^testing.T) {
     testing.expect_value(t, builder_hit_test(state, center),
         buildermodel.Selection{
             kind = .Point,
-            point = {1, 2},
+            point = {
+                generation = 1,
+                id = 2,
+            },
         })
     outline := builder_projected_circle_points(
         state^.builder.circles[0].circle_geometry, state^.iso_scale)[0]
@@ -1332,7 +1442,10 @@ builder_circle_radius_drag_clamps_to_maximum :: proc(t: ^testing.T) {
     state := builder_surface_test_state_create()
     defer builder_surface_test_state_destroy(state)
     circle := builder_surface_test_circle(state)
-    state^.builder.circles[0].circle_geometry = {{0.3, 0.5, 0}, 0.1}
+    state^.builder.circles[0].circle_geometry = {
+        center = {0.3, 0.5, 0},
+        radius = 0.1,
+    }
     builder_select_circle(&state^.builder, circle)
     press := builder_surface_test_screen(state, {0.4, 0.5, 0})
     pointer := builder_surface_test_screen(state, {0.9, 0.5, 0})
@@ -1400,8 +1513,14 @@ builder_circle_drag_cancel_preserves_accepted_preview :: proc(t: ^testing.T) {
         builder_select_circle(&state^.builder, circle)
         record := &state^.builder.circles[0]
         record^.preview_active = true
-        record^.preview_command = {1, 4}
-        record^.preview_geometry = {{0.4, 0.4, 0}, 0.1}
+        record^.preview_command = {
+            generation = 1,
+            id = 4,
+        }
+        record^.preview_geometry = {
+            center = {0.4, 0.4, 0},
+            radius = 0.1,
+        }
         press := builder_surface_test_screen(state, {0.4, 0.4, 0})
         result: Builder_Surface_Preparation
         builder_prepare_board_gesture(
@@ -1411,10 +1530,12 @@ builder_circle_drag_cancel_preserves_accepted_preview :: proc(t: ^testing.T) {
         builder_surface_test_cancel_circle_drag(state, press, mode, &result)
         testing.expect(t, !state^.builder.circle_drag_active)
         testing.expect(t, record^.preview_active)
+        testing.expect_value(t, record^.preview_command, {
+            generation = 1,
+            id = 4,
+        })
         testing.expect_value(t,
-            record^.preview_command, buildermodel.Command_Identity{1, 4})
-        testing.expect_value(t,
-            record^.preview_geometry.center, geometry.Vector3{0.4, 0.4, 0})
+            record^.preview_geometry.center, {0.4, 0.4, 0})
         testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
         builder_surface_test_state_destroy(state)
     }
@@ -1461,7 +1582,10 @@ builder_circle_frame_cache_uses_effective_preview :: proc(t: ^testing.T) {
     })
     builder_select_circle(&state^.builder, circle)
     record^.preview_active = true
-    record^.preview_geometry = {{0.4, 0.4, 0}, 0.1}
+    record^.preview_geometry = {
+        center = {0.4, 0.4, 0},
+        radius = 0.1,
+    }
     state^.shape_world.draw_cache.item_count = 1
     state^.shape_world.draw_cache.items[0] = shapemodel.Shapes_Circle_Draw{
         base = {
@@ -1534,7 +1658,10 @@ builder_line_body_drag_cancel_preserves_queued_preview :: proc(t: ^testing.T) {
     builder_select_line(&state^.builder, line)
     record := &state^.builder.lines[0]
     record^.preview_active = true
-    record^.preview_command = {1, 4}
+    record^.preview_command = {
+        generation = 1,
+        id = 4,
+    }
     record^.preview_first = {0.3, 0.3, 0}
     record^.preview_second = {0.8, 0.5, 0}
     press := builder_surface_test_screen(state, {0.55, 0.4, 0})
@@ -1552,7 +1679,10 @@ builder_line_body_drag_cancel_preserves_queued_preview :: proc(t: ^testing.T) {
     frame.events = events[:]
     builder_prepare_board_gesture(state, frame, &result)
     testing.expect(t, !state^.builder.line_drag_active && record^.preview_active)
-    testing.expect_value(t, record^.preview_command, buildermodel.Command_Identity{1, 4})
+    testing.expect_value(t, record^.preview_command, {
+        generation = 1,
+        id = 4,
+    })
     testing.expect_value(t, record^.preview_first, geometry.Vector3{0.3, 0.3, 0})
     testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
 }
@@ -1581,7 +1711,7 @@ builder_line_body_drag_tracks_offset_and_cancels_invalid_release :: proc(
     testing.expect(t, builder_screen_distance_squared(first_delta, moved - press) < 0.01)
     testing.expect(t,
         builder_screen_distance_squared(second_delta, moved - press) < 0.01)
-    state^.iso_scale.half_scale = 0
+    state^.iso_scale.screen_x_row = {}
     builder_prepare_board_gesture(
         state, builder_surface_test_frame(moved, {}, {}, {.Left}), &result)
     testing.expect(t, !state^.builder.line_drag_active)
@@ -1694,7 +1824,10 @@ builder_line_endpoint_drag_cancellation_preserves_accepted_preview :: proc(
     record^.preview_active = true
     record^.preview_first = {0.3, 0.45, 0}
     record^.preview_second = record^.second_position
-    record^.preview_command = {1, 4}
+    record^.preview_command = {
+        generation = 1,
+        id = 4,
+    }
     original: buildermodel.Line_Geometry = {
         first = record^.preview_first,
         second = record^.preview_second,
@@ -1718,8 +1851,10 @@ builder_line_endpoint_drag_cancellation_preserves_accepted_preview :: proc(
     builder_prepare_board_gesture(state, escape, &result)
     testing.expect(t, !state^.builder.line_endpoint_drag_active)
     testing.expect(t, record^.preview_active)
-    testing.expect_value(t, record^.preview_command,
-        buildermodel.Command_Identity{1, 4})
+    testing.expect_value(t, record^.preview_command, {
+        generation = 1,
+        id = 4,
+    })
     testing.expect_value(t, record^.preview_first, original.first)
     testing.expect_value(t, record^.preview_second, original.second)
     testing.expect_value(t, result.command.kind, Builder_Command_Kind.None)
@@ -1802,7 +1937,10 @@ builder_surface_test_line_draw_cache_setup :: proc(
     record^.preview_active = true
     record^.preview_first = {0.2, 0.35, 0}
     record^.preview_second = {0.8, 0.35, 0}
-    record^.preview_command = {1, 7}
+    record^.preview_command = {
+        generation = 1,
+        id = 7,
+    }
     builder_select_line(&state^.builder, line)
     state^.simulation_time = BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5
     state^.shape_world.draw_cache.item_count = 1
@@ -1857,9 +1995,13 @@ builder_selected_line_handles_are_static_and_visibility_gated :: proc(
     batches: [8]native.Draw_Batch
     commands: [8]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
     builder_draw_selected_line_handles(state, &encoder, &state^.builder)
     testing.expect(t, encoder.vertex_count > 0)
     before_hide := encoder.vertex_count
@@ -1878,7 +2020,10 @@ builder_line_inspector_emits_ordered_typed_commands :: proc(t: ^testing.T) {
     state := builder_surface_test_state_create()
     defer builder_surface_test_state_destroy(state)
     state^.builder.generation = 7
-    identity: buildermodel.Line_Identity = {7, 3}
+    identity: buildermodel.Line_Identity = {
+        generation = 7,
+        id = 3,
+    }
     state^.builder.line_count = 1
     state^.builder.lines[0] = {
         identity = identity,
@@ -1965,9 +2110,13 @@ builder_selected_circle_presentation_respects_visibility_and_motion :: proc(
     batches: [8]native.Draw_Batch
     commands: [8]native.Draw_Command
     encoder: native.Draw_Encoder
-    testing.expect(t, native.draw_encoder_begin(&encoder,
-        {vertices[:], indices[:], batches[:], commands[:], nil},
-        {900, 500}, {900, 500}))
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {900, 500}, {900, 500}))
     builder_draw_selected_circle_marker(state, &encoder, &state^.builder)
     testing.expect(t, encoder.vertex_count > 0)
     count := encoder.vertex_count
@@ -2056,8 +2205,7 @@ builder_hidden_selection_retains_inspector_identity :: proc(t: ^testing.T) {
     }
     builder_select_point(&state^.builder, hidden)
     testing.expect_value(t, state^.builder.selected_point, hidden)
-    testing.expect_value(t, builder_hit_test(state, {0, 0}),
-        buildermodel.Selection{})
+    testing.expect_value(t, builder_hit_test(state, {0, 0}), buildermodel.Selection{})
     command: Builder_Command_Request
     builder_apply_palette_choice(&state^.builder, 1, &command)
     testing.expect_value(t, command.point, hidden)
@@ -2229,29 +2377,69 @@ builder_inspector_scroll_moves_controls_inside_clip :: proc(t: ^testing.T) {
     defer builder_surface_test_state_destroy(state)
     result: Builder_Surface_Preparation = {
         layout = {
-            panel = {0, 0, 200, 100},
-            clip = {0, 0, 200, 100},
-            tool = {10, 20, 160, 24},
+            panel = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 100,
+            },
+            clip = {
+                x = 0,
+                y = 0,
+                width = 200,
+                height = 100,
+            },
+            tool = {
+                x = 10,
+                y = 20,
+                width = 160,
+                height = 24,
+            },
             brush_row_y = 80,
-            hide = {10, 110, 70, 24},
-            show = {90, 110, 70, 24},
+            hide = {
+                x = 10,
+                y = 110,
+                width = 70,
+                height = 24,
+            },
+            show = {
+                x = 90,
+                y = 110,
+                width = 70,
+                height = 24,
+            },
             status_y = 140,
             text_size = 16,
             scale = 1,
             content_height = 220,
         },
     }
-    result.layout.palette[0] = {10, 80, 40, 24}
+    result.layout.palette[0] = {
+        x = 10,
+        y = 80,
+        width = 40,
+        height = 24,
+    }
     frame := builder_surface_test_frame({100, 50}, {}, {}, {})
     frame.mouse_wheel_delta = -2
     builder_prepare_scroll(state, frame, true, &result)
     testing.expect(t, result.scroll.scroll_y_out > 0)
     testing.expect(t, result.scroll.scrollbar.has_scrollbar)
     testing.expect_value(t, result.layout.tool.y, f32(20))
-    testing.expect_value(t, result.layout.palette[0].y,
-        f32(80) - result.scroll.scroll_y_out)
-    testing.expect_value(t, result.layout.panel, geometry.Rectangle{0, 0, 200, 100})
-    testing.expect_value(t, result.layout.clip, geometry.Rectangle{0, 0, 200, 100})
+    testing.expect_value(t,
+        result.layout.palette[0].y, f32(80) - result.scroll.scroll_y_out)
+    testing.expect_value(t, result.layout.panel, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 100,
+    })
+    testing.expect_value(t, result.layout.clip, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 100,
+    })
 }
 
 // Release placement and scrollbar captures when the surface geometry changes.
@@ -2266,10 +2454,38 @@ builder_layout_change_invalidates_capture :: proc(t: ^testing.T) {
         kind = .Builder_Placement,
         id = BUILDER_PLACEMENT_PRESS_ID,
     }
-    builder_reconcile_capture_layout(state, {0, 0, 200, 200},
-        {0, 0, 200, 200}, {0, 0, 900, 500})
-    builder_reconcile_capture_layout(state, {0, 0, 200, 150},
-        {0, 0, 200, 150}, {0, 0, 900, 500})
+    builder_reconcile_capture_layout(state, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    }, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    }, {
+        x = 0,
+        y = 0,
+        width = 900,
+        height = 500,
+    })
+    builder_reconcile_capture_layout(state, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 150,
+    }, {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 150,
+    }, {
+        x = 0,
+        y = 0,
+        width = 900,
+        height = 500,
+    })
     testing.expect(t, !state^.builder.gesture_active)
     testing.expect(t, !state^.ui_runtime.input.press_owner.active)
 }

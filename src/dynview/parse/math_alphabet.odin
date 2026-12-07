@@ -10,10 +10,34 @@ Tex_Math_Alphabet :: struct {
 }
 
 TEX_MATH_ALPHABETS :: [?]Tex_Math_Alphabet{
-    {"\\mathbb", .Mathbb, 0x1D538, 0x1D552, 0x1D7D8},
-    {"\\mathbf", .Mathbf, 0x1D400, 0x1D41A, 0x1D7CE},
-    {"\\mathit", .Mathit, 0x1D434, 0x1D44E, 0},
-    {"\\mathcal", .Mathcal, 0x1D49C, 0, 0},
+    {
+        command = "\\mathbb",
+        role = .Mathbb,
+        uppercase_start = 0x1D538,
+        lowercase_start = 0x1D552,
+        digit_start = 0x1D7D8,
+    },
+    {
+        command = "\\mathbf",
+        role = .Mathbf,
+        uppercase_start = 0x1D400,
+        lowercase_start = 0x1D41A,
+        digit_start = 0x1D7CE,
+    },
+    {
+        command = "\\mathit",
+        role = .Mathit,
+        uppercase_start = 0x1D434,
+        lowercase_start = 0x1D44E,
+        digit_start = 0,
+    },
+    {
+        command = "\\mathcal",
+        role = .Mathcal,
+        uppercase_start = 0x1D49C,
+        lowercase_start = 0,
+        digit_start = 0,
+    },
 }
 
 TEX_MATHBB_UPPERCASE_EXCEPTIONS :: [7]u32{

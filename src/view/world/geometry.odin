@@ -313,8 +313,9 @@ resolve_animation_authored_ink :: proc(
 
 
 //   Return canonical view depth, with larger values closer to the camera.
-tool_brush_view_depth :: #force_inline proc(point: geometry.Vector3) -> f32 {
-    return linalg.dot(point, STROKE3D_VIEW_FORWARD)
+tool_brush_view_depth :: #force_inline proc(
+    point, view_forward: geometry.Vector3) -> f32 {
+    return linalg.dot(point, view_forward)
 }
 
 //   Build projected and view-space metadata for one world-space tool segment.
@@ -325,14 +326,16 @@ make_tool_brush_occluder :: #force_inline proc(
     direction := p1 - p0
     tangent: geometry.Vector3 = {}
     if linalg.dot(direction, direction) > 0.00000001 {
-        tangent = linalg.normalize(tool_brush_light_to_view(direction))
+        tangent = linalg.normalize(tool_brush_light_to_view(
+            direction, state^.iso_scale.view_right,
+            state^.iso_scale.view_up, state^.iso_scale.view_forward))
     }
     return Tool_Brush_Occluder{
         p0 = projection.iso_to_cartesian(p0, state^.iso_scale),
         p1 = projection.iso_to_cartesian(p1, state^.iso_scale),
         thickness = thickness,
-        depth0 = tool_brush_view_depth(p0),
-        depth1 = tool_brush_view_depth(p1),
+        depth0 = tool_brush_view_depth(p0, state^.iso_scale.view_forward),
+        depth1 = tool_brush_view_depth(p1, state^.iso_scale.view_forward),
         tangent = tangent,
     }
 }
@@ -475,7 +478,10 @@ draw_encoded_basic_label :: proc(
         text = source,
         position = geometry.Vector2{screen.x, screen.y},
         color = draw_color,
-        font = {view_font.cache_borrow(&state^.font_cache, .Regular), font_size},
+        font = {
+            font = view_font.cache_borrow(&state^.font_cache, .Regular),
+            font_size = font_size,
+        },
     })
 }
 
@@ -565,7 +571,9 @@ encoded_stroke_fragment_uniforms :: proc(
     scale_y := f32(encoder^.physical_extent.y) / encoder^.logical_extent.y
     average_scale := (scale_x + scale_y) * 0.5
     light := linalg.normalize(-state^.iso_scale.main_light_dir)
-    light = tool_brush_light_to_view(light)
+    light = tool_brush_light_to_view(
+        light, state^.iso_scale.view_right,
+        state^.iso_scale.view_up, state^.iso_scale.view_forward)
     material := STROKE3D_TITANIUM_MATERIAL
     return {
         light_direction_view = {light.x, light.y, light.z},
@@ -797,11 +805,14 @@ build_trochoid_tool_ring_samples :: proc(
         tangent /= tangent_length
         perpendicular: geometry.Vector2 = {-tangent.y, tangent.x}
         samples^.tangents_view[index] =
-            linalg.normalize(tool_brush_light_to_view(tangent3d))
+            linalg.normalize(tool_brush_light_to_view(
+                tangent3d, state^.iso_scale.view_right,
+                state^.iso_scale.view_up, state^.iso_scale.view_forward))
         samples^.left[index] = projected - perpendicular * coverage_radius
         samples^.right[index] = projected + perpendicular * coverage_radius
         samples^.auxiliary[index] = geometry.Vector2{
-            tool_brush_view_depth(center3d), parameter}
+            tool_brush_view_depth(
+                center3d, state^.iso_scale.view_forward), parameter}
     }
     return true
 }
@@ -812,7 +823,8 @@ build_trochoid_tool_ring_samples :: proc(
 //   - Uses projected hinge winding as primary rule.
 //   - Falls back to world-depth ordering near collinear poses.
 compass_draw_joint1_leg_last :: #force_inline proc(
-    comp: ^shapemodel.Shapes_Compass_Draw, c0, c1, c2: geometry.Vector2) -> bool {
+    comp: ^shapemodel.Shapes_Compass_Draw, c0, c1, c2: geometry.Vector2,
+    view_forward: geometry.Vector3) -> bool {
     v01 := c0 - c1
     v21 := c2 - c1
     hinge_cross := v01.x * v21.y - v01.y * v21.x
@@ -823,8 +835,8 @@ compass_draw_joint1_leg_last :: #force_inline proc(
 
     mid1 := (comp^.joint1 + comp^.pivot) * 0.5
     mid2 := (comp^.joint2 + comp^.pivot) * 0.5
-    depth1 := mid1.x + mid1.y - mid1.z
-    depth2 := mid2.x + mid2.y - mid2.z
+    depth1 := linalg.dot(mid1, view_forward)
+    depth2 := linalg.dot(mid2, view_forward)
 
     if depth1 > depth2 + COMPASS_DEPTH_TIE_EPSILON {
         return true
@@ -842,11 +854,11 @@ compass_draw_joint1_leg_last :: #force_inline proc(
 // Returns:
 //   - direction: Light direction expressed as view right, up, and forward components.
 tool_brush_light_to_view :: #force_inline proc(
-    light: geometry.Vector3) -> geometry.Vector3 {
+    light, view_right, view_up, view_forward: geometry.Vector3) -> geometry.Vector3 {
     return {
-        linalg.dot(light, STROKE3D_VIEW_RIGHT),
-        linalg.dot(light, STROKE3D_VIEW_UP),
-        linalg.dot(light, STROKE3D_VIEW_FORWARD),
+        linalg.dot(light, view_right),
+        linalg.dot(light, view_up),
+        linalg.dot(light, view_forward),
     }
 }
 
@@ -1035,7 +1047,11 @@ curve_visible_append_point :: #force_inline proc(input: Curve_Visible_Run_Input,
 curve_visible_finish_run :: #force_inline proc(buffers: Curve_Visible_Run_Buffers,
     first_point, point_count: int, topology: shapemodel.Curve_Topology,
     run_count: ^int) {
-    buffers.runs[run_count^] = {first_point, point_count - first_point, topology}
+    buffers.runs[run_count^] = {
+        first_point = first_point,
+        point_count = point_count - first_point,
+        topology = topology,
+    }
     run_count^ += 1
 }
 
@@ -1078,7 +1094,8 @@ curve_visible_write_edge :: proc(
 }
 
 // Clip world-space curve edges and assemble contiguous projected visible runs.
-build_projected_curve_visible_runs :: proc(input: Curve_Visible_Run_Input,
+build_projected_curve_visible_runs :: proc(
+    input: Curve_Visible_Run_Input,
     buffers: Curve_Visible_Run_Buffers) -> Curve_Visible_Run_Result {
     if len(input.points) < 2 || len(input.kinds) < len(input.points) {
         return {}
@@ -1106,19 +1123,35 @@ build_projected_curve_visible_runs :: proc(input: Curve_Visible_Run_Input,
         curve_visible_finish_run(buffers, writer.run_start,
             writer.point_count, output_topology, &writer.run_count)
     }
-    return {writer.point_count, writer.run_count, true}
+    return {
+        point_count = writer.point_count,
+        run_count = writer.run_count,
+        ok = true,
+    }
 }
 
 // curve_reduction_budget selects one stable logical-pixel quality tier.
 curve_reduction_budget :: #force_inline proc(
-    half_scale: f32) -> Curve_Reduction_Budget {
-    if half_scale < 240 {
-        return {0.20, 0.12, COLORED_STROKE_MITER_LIMIT}
+    projection_size: f32) -> Curve_Reduction_Budget {
+    if projection_size < 240 {
+        return {
+            center_error = 0.20,
+            stroke_error = 0.12,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+        }
     }
-    if half_scale < 480 {
-        return {0.30, 0.18, COLORED_STROKE_MITER_LIMIT}
+    if projection_size < 480 {
+        return {
+            center_error = 0.30,
+            stroke_error = 0.18,
+            miter_limit = COLORED_STROKE_MITER_LIMIT,
+        }
     }
-    return {0.40, 0.24, COLORED_STROKE_MITER_LIMIT}
+    return {
+        center_error = 0.40,
+        stroke_error = 0.24,
+        miter_limit = COLORED_STROKE_MITER_LIMIT,
+    }
 }
 
 // curve_reduction_distance_to_chord measures distance to one finite segment.
@@ -1311,7 +1344,11 @@ reduce_projected_curve_visible_runs :: proc(
     buffers: Curve_Visible_Run_Buffers, visible: Curve_Visible_Run_Result,
     width: f32, budget: Curve_Reduction_Budget) -> Curve_Reduction_Result {
     if !curve_reduction_input_valid(buffers, visible, width, budget) {
-        return {visible.point_count, 0, false}
+        return {
+            candidate_count = visible.point_count,
+            retained_count = 0,
+            ok = false,
+        }
     }
     destination := 0
     for run_index in 0..<visible.run_count {
@@ -1319,9 +1356,17 @@ reduce_projected_curve_visible_runs :: proc(
         first := destination
         destination += curve_reduction_apply_run(
             buffers, run, destination, width, budget)
-        buffers.runs[run_index] = {first, destination - first, run.topology}
+        buffers.runs[run_index] = {
+            first_point = first,
+            point_count = destination - first,
+            topology = run.topology,
+        }
     }
-    return {visible.point_count, destination, true}
+    return {
+        candidate_count = visible.point_count,
+        retained_count = destination,
+        ok = true,
+    }
 }
 
 //   Apply 0.25x alpha attenuation for lower z-split fragments.
@@ -1433,9 +1478,11 @@ polygon_plane :: proc(
         local_a := tri.a - polygon^.first_vertex
         local_b := tri.b - polygon^.first_vertex
         local_c := tri.c - polygon^.first_vertex
-        if !polygon_triangle_indices_valid(
-            shapemodel.Shapes_Polygon_Triangle{local_a, local_b, local_c},
-            polygon^.vertex_count) {
+        if !polygon_triangle_indices_valid({
+            a = local_a,
+            b = local_b,
+            c = local_c,
+        }, polygon^.vertex_count) {
             continue
         }
 
@@ -1471,9 +1518,11 @@ point_inside_polygon :: proc(
         local_a := tri.a - polygon^.first_vertex
         local_b := tri.b - polygon^.first_vertex
         local_c := tri.c - polygon^.first_vertex
-        if !polygon_triangle_indices_valid(
-            shapemodel.Shapes_Polygon_Triangle{local_a, local_b, local_c},
-            polygon^.vertex_count) {
+        if !polygon_triangle_indices_valid({
+            a = local_a,
+            b = local_b,
+            c = local_c,
+        }, polygon^.vertex_count) {
             continue
         }
 
@@ -1912,11 +1961,11 @@ project_iso_points_batch_with_components :: proc(
     }
 
     return projection.iso_to_cartesian_components_batch_selected({
-        params.xs[:count],
-        params.ys[:count],
-        params.zs[:count],
-        params.out[:count],
-        state^.iso_scale,
+        xs = params.xs[:count],
+        ys = params.ys[:count],
+        zs = params.zs[:count],
+        out = params.out[:count],
+        scale = state^.iso_scale,
     }, state^.ui_runtime.rendering.use_simd_batch_projection)
 }
 
@@ -1994,6 +2043,21 @@ draw_encoded_curve_visible_runs :: proc(
     }
 }
 
+// reduce_encoded_curve_runs compacts projected runs and records successful reduction.
+reduce_encoded_curve_runs :: proc(
+    encoder: ^native.Draw_Encoder, buffers: Curve_Visible_Run_Buffers,
+    result: ^Curve_Visible_Run_Result, width: f32,
+    budget: Curve_Reduction_Budget) -> bool {
+    reduction := reduce_projected_curve_visible_runs(buffers, result^, width, budget)
+    if !reduction.ok {
+        return false
+    }
+    native.draw_encoder_record_curve_reduction(
+        encoder, reduction.candidate_count, reduction.retained_count)
+    result^.point_count = reduction.retained_count
+    return true
+}
+
 // cached_curve_fragment_color resolves the visible curve's depth treatment.
 cached_curve_fragment_color :: proc(
     curve: ^shapemodel.Shapes_Curve_Draw,
@@ -2022,23 +2086,29 @@ draw_encoded_cached_curve :: proc(
     projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
     projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
     runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
-    result := build_projected_curve_visible_runs({state^.iso_scale,
-        vertices, kinds, curve^.topology, keep_above, false}, buffers)
+    buffers: Curve_Visible_Run_Buffers = {
+        points = projected[:],
+        kinds = projected_kinds[:],
+        runs = runs[:],
+    }
+    result := build_projected_curve_visible_runs(Curve_Visible_Run_Input{
+        scale = state^.iso_scale,
+        points = vertices,
+        kinds = kinds,
+        topology = curve^.topology,
+        keep_above = keep_above,
+        shadow = false,
+    }, buffers)
     if !result.ok {
         return
     }
     brush_size := projection.effective_ink_size(
         curve^.brush_size, state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    reduction := reduce_projected_curve_visible_runs(buffers, result, brush_size,
-        curve_reduction_budget(state^.iso_scale.half_scale))
-    if !reduction.ok {
+    budget := curve_reduction_budget(state^.iso_scale.effective_projection_size)
+    if !reduce_encoded_curve_runs(encoder, buffers, &result, brush_size, budget) {
         return
     }
-    native.draw_encoder_record_curve_reduction(
-        encoder, reduction.candidate_count, reduction.retained_count)
-    result.point_count = reduction.retained_count
     draw_color := resolve_animation_authored_ink(
         state, cached_curve_fragment_color(curve, vertices, keep_above))
     draw_encoded_curve_visible_runs(
@@ -2195,9 +2265,19 @@ draw_encoded_cached_curve_shadow :: proc(
     projected: [MAX_CURVE_VISIBLE_POINTS]geometry.Vector2
     projected_kinds: [MAX_CURVE_VISIBLE_POINTS]shapemodel.Curve_Point_Kind
     runs: [MAX_CURVE_VISIBLE_RUNS]Curve_Visible_Run
-    buffers: Curve_Visible_Run_Buffers = {projected[:], projected_kinds[:], runs[:]}
-    result := build_projected_curve_visible_runs({state^.iso_scale,
-        vertices, kinds, curve^.topology, true, true}, buffers)
+    buffers: Curve_Visible_Run_Buffers = {
+        points = projected[:],
+        kinds = projected_kinds[:],
+        runs = runs[:],
+    }
+    result := build_projected_curve_visible_runs({
+        scale = state^.iso_scale,
+        points = vertices,
+        kinds = kinds,
+        topology = curve^.topology,
+        keep_above = true,
+        shadow = true,
+    }, buffers)
     if !result.ok {
         return
     }
@@ -2205,14 +2285,10 @@ draw_encoded_cached_curve_shadow :: proc(
         math.max(curve^.brush_size * 0.8, SHADOW_MIN_THICKNESS),
         state^.iso_scale,
         state^.ui_runtime.preferences.values.animation.scale_percent)
-    reduction := reduce_projected_curve_visible_runs(buffers, result, thickness,
-        curve_reduction_budget(state^.iso_scale.half_scale))
-    if !reduction.ok {
+    budget := curve_reduction_budget(state^.iso_scale.effective_projection_size)
+    if !reduce_encoded_curve_runs(encoder, buffers, &result, thickness, budget) {
         return
     }
-    native.draw_encoder_record_curve_reduction(
-        encoder, reduction.candidate_count, reduction.retained_count)
-    result.point_count = reduction.retained_count
     draw_encoded_curve_visible_runs(encoder, buffers, result, thickness,
         encoded_shadow_color(average_shadow_height(vertices)))
 }
@@ -2336,8 +2412,9 @@ compass_top_circle_basis :: proc(
 
 //   Return the normalized arc extent occupied by one welded attachment.
 compass_arc_attachment_extent :: #force_inline proc(
-    brush_size, arc_radius, sweep, half_scale: f32) -> f32 {
-    arc_length_pixels := math.abs(sweep) * arc_radius * math.max(half_scale, 0.0001)
+    brush_size, arc_radius, sweep, projection_size: f32) -> f32 {
+    arc_length_pixels := math.abs(sweep) * arc_radius *
+        math.max(projection_size, 0.0001)
     return math.clamp(brush_size * 1.5 / math.max(arc_length_pixels, brush_size),
         1.0 / f32(COMPASS_TOPCIRCLE_SEGMENTS), 0.18)
 }
@@ -2372,11 +2449,14 @@ build_compass_arc_samples :: proc(
         tangent /= tangent_length
         perpendicular: geometry.Vector2 = {-tangent.y, tangent.x}
         samples^.tangents_view[i] =
-            linalg.normalize(tool_brush_light_to_view(tangent3d))
+            linalg.normalize(tool_brush_light_to_view(
+                tangent3d, draw.state^.iso_scale.view_right,
+                draw.state^.iso_scale.view_up, draw.state^.iso_scale.view_forward))
         samples^.left[i] = projected - perpendicular * coverage_radius
         samples^.right[i] = projected + perpendicular * coverage_radius
         samples^.auxiliary[i] = geometry.Vector2{
-            tool_brush_view_depth(center3d),
+            tool_brush_view_depth(
+                center3d, draw.state^.iso_scale.view_forward),
             parameter,
         }
     }
