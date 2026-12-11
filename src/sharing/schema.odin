@@ -5,6 +5,7 @@ import json "core:encoding/json"
 import uuid "core:encoding/uuid"
 import "core:strings"
 import "core:unicode/utf8"
+import recording "../animation/recording"
 
 Schema_Frame_Kind :: enum u8 {
     Collection,
@@ -29,10 +30,13 @@ Reader :: struct {
     frames: [SHARING_MAX_SCOPE_DEPTH]Schema_Frame,
     frame_count: int,
     header_seen: bool,
+    recordings_declared: bool,
     block_note_pending: bool,
     block_note_entry: int,
     block_note_mime: Note_Mime,
     block_notes_on_top: bool,
+    block_recording_pending: bool,
+    block_recording_index: int,
     header_detail: [64]u8,
     header_detail_length: int,
     failed: bool,
@@ -48,7 +52,9 @@ Reader_Feed_Step :: struct {
 }
 
 Entry_Values :: struct {
+    kind: Staged_Entry_Kind,
     animation_id: uuid.Identifier,
+    recording_id: string,
     id: string,
     name: string,
     name_rule: Sharing_Rule,
@@ -75,6 +81,20 @@ Note_Validation_Result :: struct {
 Unknown_Scope_Result :: struct {
     opened: bool,
     failure: Sharing_Rule,
+}
+
+Recording_Definition_Invalid_Values :: struct {
+    title: string,
+    title_ok: bool,
+    format: int,
+    format_ok: bool,
+    invalid_format: bool,
+}
+
+Recording_Definition_Valid_Values :: struct {
+    title: string,
+    format: int,
+    action_count: int,
 }
 
 // Retain a collection-local diagnostic while allowing other collections to stage.
@@ -108,7 +128,9 @@ reader_init :: proc(
         document.limits.diagnostic_count < limits.diagnostic_count ||
         len(workspace.line_buffer) < limits.record_bytes ||
         len(workspace.json_scratch) < 4 * limits.record_bytes ||
-        len(workspace.block_buffer) < limits.note_bytes {
+        len(workspace.block_buffer) <
+            max(limits.note_bytes, recording.RECORDING_ACTION_ENCODED_BYTES) ||
+        len(document.recording_actions) < 1 {
         return .Staged_Capacity_Exceeded
     }
     syntax_limits: syntax.Limits = {
@@ -181,8 +203,7 @@ sharing_reader_next_event :: proc(
             event = event,
         }
     }
-    consumed, diagnostic := syntax.syntax_feed(
-        &reader.syntax_reader, bytes, is_final)
+    consumed, diagnostic := syntax.syntax_feed(&reader.syntax_reader, bytes, is_final)
     if diagnostic.rule != .None {
         rule := sharing_rule_from_syntax(diagnostic.rule)
         if diagnostic.rule == .Block_Too_Large_For_Destination &&
@@ -191,8 +212,7 @@ sharing_reader_next_event :: proc(
         }
         return {
             consumed = consumed,
-            failure = sharing_reader_fail(
-                reader, rule, diagnostic.line,
+            failure = sharing_reader_fail(reader, rule, diagnostic.line,
                 string(diagnostic.scope_id[:diagnostic.scope_id_length])),
         }
     }
@@ -219,6 +239,7 @@ sharing_reader_event :: proc(reader: ^Reader, event: syntax.Event) -> Sharing_Ru
         if !reader.header_seen || reader.document^.collection_count == 0 {
             return sharing_reader_fail(reader, .Invalid_Header, event.line, "")
         }
+        return sharing_recordings_finalize(reader)
     case .Need_More:
         return .None
     case .Error:
@@ -250,11 +271,22 @@ sharing_record :: proc(reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
     if !present || len(kind) == 0 {
         return sharing_reader_fail(reader, .Invalid_Record, event.line, "")
     }
+    return sharing_schema_record_dispatch(reader, event, kind)
+}
+
+// Dispatch one validated schema record to its flat type handler.
+sharing_schema_record_dispatch :: proc(
+    reader: ^Reader, event: syntax.Event, kind: string) -> Sharing_Rule {
     switch kind {
     case "collection":
         return sharing_collection_record(reader, event)
     case "entry":
         return sharing_entry_record(reader, event)
+    case "recording_definition":
+        return sharing_recording_definition_record(reader, event)
+    case "recording_action":
+        return sharing_reader_fail(
+            reader, .Invalid_Recording_Action, event.line, "")
     case "notes":
         return sharing_reader_fail(reader, .Invalid_Notes, event.line, "")
     case:
@@ -321,8 +353,7 @@ sharing_collection_stage :: proc(
     if len(name.value) > 0 {
         cloned_name, alloc_error := strings.clone(name.value, document^.allocator)
         if alloc_error != nil {
-            return sharing_reader_fail(
-                reader, .Staged_Capacity_Exceeded, event.line, id)
+            return sharing_reader_fail(reader, .Staged_Capacity_Exceeded, event.line, id)
         }
         copied_name = cloned_name
     }
@@ -333,13 +364,12 @@ sharing_collection_stage :: proc(
     }
     document^.collection_count += 1
     if name.rule != .None {
-        _ = sharing_collection_reject(
-            reader, index, {
-                reason = .Invalid_Name,
-                rule = name.rule,
-                line = event.line,
-                scope_id = id,
-            })
+        _ = sharing_collection_reject(reader, index, {
+            reason = .Invalid_Name,
+            rule = name.rule,
+            line = event.line,
+            scope_id = id,
+        })
     }
     begin := sharing_record_begin(record)
     if begin {
@@ -357,8 +387,7 @@ sharing_entry_record :: proc(reader: ^Reader, event: syntax.Event) -> Sharing_Ru
     }
     parent_frame := reader.frames[reader.frame_count - 1]
     if parent_frame.kind == .Entry {
-        return sharing_reader_fail(
-            reader, .Unsupported_Hierarchy, event.line,
+        return sharing_reader_fail(reader, .Unsupported_Hierarchy, event.line,
             parent_frame.scope_id, "entry_hierarchy")
     }
     document := reader.document
@@ -387,15 +416,15 @@ sharing_entry_append :: proc(
         return sharing_reader_fail(reader, rule, event.line, values.id)
     }
     start := sharing_collection_entry_start(reader, collection_index)
-    if sharing_entry_is_duplicate(
-        reader, start, document^.entry_total, values.animation_id) {
-        _ = sharing_collection_reject(
-            reader, collection_index, {
-                reason = .Duplicate_Animation,
-                rule = .Duplicate_Animation,
-                line = event.line,
-                scope_id = values.id,
-            })
+    if values.kind == .Animation &&
+       sharing_entry_is_duplicate(
+            reader, start, document^.entry_total, values.animation_id) {
+        _ = sharing_collection_reject(reader, collection_index, {
+            reason = .Duplicate_Animation,
+            rule = .Duplicate_Animation,
+            line = event.line,
+            scope_id = values.id,
+        })
         if sharing_record_begin(record) {
             return sharing_frame_push(
                 reader, .Skipped, collection_index, -1, values.id)
@@ -422,7 +451,9 @@ sharing_entry_commit :: proc(
     }
     index := document^.entry_total
     document^.entries_storage[index] = {
+        kind = values.kind,
         animation_id = values.animation_id,
+        recording_id = values.recording_id,
         parent = -1,
         name = copied_name,
         line = event.line,
@@ -430,13 +461,12 @@ sharing_entry_commit :: proc(
     document^.entry_total += 1
     document^.collections[collection_index].entry_count += 1
     if values.name_rule != .None {
-        _ = sharing_collection_reject(
-            reader, collection_index, {
-                reason = .Invalid_Name,
-                rule = values.name_rule,
-                line = event.line,
-                scope_id = values.id,
-            })
+        _ = sharing_collection_reject(reader, collection_index, {
+            reason = .Invalid_Name,
+            rule = values.name_rule,
+            line = event.line,
+            scope_id = values.id,
+        })
     }
     if sharing_record_begin(record) {
         return sharing_frame_push(reader, .Entry, collection_index, index, values.id)
@@ -449,14 +479,63 @@ sharing_entry_commit :: proc(
 sharing_entry_validate :: proc(
     reader: ^Reader, event: syntax.Event) -> Entry_Values {
     record := event.record
+    recording_text, recording_present := sharing_record_string(record, "recording_id")
     animation_text, animation_present := sharing_record_string(record, "animation_id")
-    animation_id, id_error := uuid.read(animation_text)
-    if !animation_present || id_error != .None || animation_id == {} {
+    if recording_present == animation_present {
         return {
-            failure = sharing_reader_fail(
-                reader, .Invalid_Animation_Id, event.line, ""),
+            failure = sharing_reader_fail(reader, .Invalid_Entry, event.line, ""),
         }
     }
+    if recording_present {
+        return sharing_entry_validate_recording(reader, event, recording_text)
+    }
+    return sharing_entry_validate_animation(reader, event, animation_text)
+}
+
+// Validate and copy a document-local recording placement reference.
+sharing_entry_validate_recording :: proc(
+    reader: ^Reader, event: syntax.Event,
+    recording_text: string) -> Entry_Values {
+    if len(recording_text) == 0 {
+        return {
+            failure = sharing_reader_fail(reader, .Invalid_Recording_Id, event.line, ""),
+        }
+    }
+    cloned, alloc_error := strings.clone(
+        recording_text, reader.document^.allocator)
+    if alloc_error != nil {
+        return {
+            failure = sharing_reader_fail(
+                reader, .Staged_Capacity_Exceeded, event.line, ""),
+        }
+    }
+    name, name_rule := sharing_entry_name(event.record, reader.limits.name_bytes)
+    entry_id, entry_id_present := sharing_record_string(event.record, "id")
+    if !entry_id_present {
+        return {
+            failure = sharing_reader_fail(reader, .Invalid_Entry, event.line, ""),
+        }
+    }
+    return {
+        kind = .Recording,
+        recording_id = cloned,
+        id = entry_id,
+        name = name,
+        name_rule = name_rule,
+    }
+}
+
+// Validate a built-in animation placement UUID.
+sharing_entry_validate_animation :: proc(
+    reader: ^Reader, event: syntax.Event,
+    animation_text: string) -> Entry_Values {
+    animation_id, id_error := uuid.read(animation_text)
+    if id_error != .None || animation_id == {} {
+        return {
+            failure = sharing_reader_fail(reader, .Invalid_Animation_Id, event.line, ""),
+        }
+    }
+    record := event.record
     name, name_rule := sharing_entry_name(record, reader.limits.name_bytes)
     entry_id, entry_id_present := sharing_record_string(record, "id")
     if !entry_id_present {
@@ -465,6 +544,7 @@ sharing_entry_validate :: proc(
         }
     }
     return {
+        kind = .Animation,
         animation_id = animation_id,
         id = entry_id,
         name = name,
@@ -507,19 +587,18 @@ sharing_block_begin :: proc(reader: ^Reader, event: syntax.Event) -> Sharing_Rul
         return sharing_syntax_action_result(reader, rule, event.line)
     }
     kind, present := sharing_record_type(event.record)
+    return sharing_block_payload_prepare(reader, event, kind, present)
+}
+
+// Select note, recording, or unknown block delivery after scope checks.
+sharing_block_payload_prepare :: proc(
+    reader: ^Reader, event: syntax.Event,
+    kind: string, present: bool) -> Sharing_Rule {
     if present && kind == "notes" {
-        if rule := sharing_note_prepare(reader, event); rule != .None {
-            return rule
-        }
-        if !reader.block_note_pending {
-            diagnostic := syntax.syntax_block_skip(&reader.syntax_reader)
-            return sharing_syntax_action_result(reader, diagnostic, event.line)
-        }
-        diagnostic := syntax.syntax_block_deliver(
-            &reader.syntax_reader,
-            reader.workspace.block_buffer[:reader.limits.note_bytes],
-            true)
-        return sharing_syntax_action_result(reader, diagnostic, event.line)
+        return sharing_note_block_prepare(reader, event)
+    }
+    if present && kind == "recording_action" {
+        return sharing_recording_action_block_prepare(reader, event)
     }
     if !present {
         return sharing_reader_fail(reader, .Invalid_Record, event.line, "")
@@ -530,6 +609,306 @@ sharing_block_begin :: proc(reader: ^Reader, event: syntax.Event) -> Sharing_Rul
     }
     diagnostic := syntax.syntax_block_skip(&reader.syntax_reader)
     return sharing_syntax_action_result(reader, diagnostic, event.line)
+}
+
+// Deliver a note block or skip it according to the staged note state.
+sharing_note_block_prepare :: proc(
+    reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
+    if rule := sharing_note_prepare(reader, event); rule != .None {
+        return rule
+    }
+    if !reader.block_note_pending {
+        diagnostic := syntax.syntax_block_skip(&reader.syntax_reader)
+        return sharing_syntax_action_result(reader, diagnostic, event.line)
+    }
+    diagnostic := syntax.syntax_block_deliver(&reader.syntax_reader,
+        reader.workspace.block_buffer[:reader.limits.note_bytes], true)
+    return sharing_syntax_action_result(reader, diagnostic, event.line)
+}
+
+// Deliver an exact recording action block or skip an invalid definition.
+sharing_recording_action_block_prepare :: proc(
+    reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
+    if rule := sharing_recording_action_prepare(reader, event);
+       rule != .None {
+        return rule
+    }
+    if !reader.block_recording_pending {
+        diagnostic := syntax.syntax_block_skip(&reader.syntax_reader)
+        return sharing_syntax_action_result(reader, diagnostic, event.line)
+    }
+    diagnostic := syntax.syntax_block_deliver(&reader.syntax_reader,
+        reader.workspace.block_buffer[:recording.RECORDING_ACTION_ENCODED_BYTES],
+        true)
+    return sharing_syntax_action_result(reader, diagnostic, event.line)
+}
+
+// Stage a recording definition once and reserve a bounded action-pool slice.
+sharing_recording_definition_record :: proc(
+    reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
+    record := event.record
+    if reader.document^.recording_count >= len(reader.document^.recordings) {
+        return sharing_reader_fail(
+            reader, .Staged_Capacity_Exceeded, event.line, "")
+    }
+    local_id, id_ok := sharing_record_string(record, "id")
+    title, title_ok := sharing_record_string(record, "title")
+    format, format_ok := sharing_record_integer(record, "format_version")
+    action_count, count_ok := sharing_record_integer(record, "action_count")
+    if !id_ok || len(local_id) == 0 {
+        return sharing_reader_fail(
+            reader, .Invalid_Recording_Definition, event.line, local_id)
+    }
+    invalid_format := !format_ok || u16(format) != recording.RECORDING_FORMAT_VERSION
+    invalid_title := !title_ok || !sharing_name_valid(title, reader.limits.name_bytes)
+    invalid_count := !count_ok || action_count < 0 ||
+        action_count > recording.RECORDING_MAX_ACTIONS
+    if invalid_format || invalid_title || invalid_count {
+        return sharing_recording_definition_stage_invalid(reader, event, local_id, {
+            title = title,
+            title_ok = title_ok,
+            format = format,
+            format_ok = format_ok,
+            invalid_format = invalid_format,
+        })
+    }
+    return sharing_recording_definition_stage_valid(reader, event, local_id, {
+        title = title,
+        format = format,
+        action_count = action_count,
+    })
+}
+
+// Stage an invalid definition locally so only its referenced placements are blocked.
+sharing_recording_definition_stage_invalid :: proc(
+    reader: ^Reader, event: syntax.Event, local_id: string,
+    values: Recording_Definition_Invalid_Values) -> Sharing_Rule {
+    if rule := sharing_document_id_add(reader, local_id); rule != .None {
+        return sharing_reader_fail(reader, rule, event.line, local_id)
+    }
+    document := reader.document
+    copied_title := ""
+    if values.title_ok && len(values.title) > 0 {
+        cloned, title_error := strings.clone(values.title, document^.allocator)
+        if title_error == nil {
+            copied_title = cloned
+        }
+    }
+    index := document^.recording_count
+    document^.recordings[index] = {
+        local_id = document^.seen_ids[document^.seen_id_count - 1],
+        title = copied_title,
+        format_version = u16(values.format),
+        action_count = 0,
+        valid = false,
+        line = event.line,
+    }
+    document^.recording_count += 1
+    invalid_rule := Sharing_Rule.Invalid_Recording_Definition
+    if values.invalid_format && values.format_ok {
+        invalid_rule = .Unsupported_Recording_Format
+    }
+    staged_diagnostic_add(document, event.line, invalid_rule, local_id)
+    return .None
+}
+
+// Stage a valid definition and reserve its exact action-pool segment.
+sharing_recording_definition_stage_valid :: proc(
+    reader: ^Reader, event: syntax.Event, local_id: string,
+    values: Recording_Definition_Valid_Values) -> Sharing_Rule {
+    if rule := sharing_document_id_add(reader, local_id); rule != .None {
+        return sharing_reader_fail(reader, rule, event.line, local_id)
+    }
+    copied_title, title_error := strings.clone(
+        values.title, reader.document^.allocator)
+    if title_error != nil {
+        return sharing_reader_fail(
+            reader, .Staged_Capacity_Exceeded, event.line, local_id)
+    }
+    document := reader.document
+    start := document^.recording_action_total
+    if values.action_count > len(document^.recording_actions) - start {
+        return sharing_reader_fail(
+            reader, .Too_Many_Recording_Actions, event.line, local_id)
+    }
+    index := document^.recording_count
+    document^.recordings[index] = {
+        local_id = document^.seen_ids[document^.seen_id_count - 1],
+        title = copied_title,
+        format_version = u16(values.format),
+        action_count = values.action_count,
+        actions = document^.recording_actions[start:start + values.action_count],
+        valid = true,
+        line = event.line,
+    }
+    document^.recording_action_total += values.action_count
+    document^.recording_count += 1
+    return .None
+}
+
+// Validate the exact counted form for one recording action block.
+sharing_recording_action_descriptor :: proc(
+    reader: ^Reader, event: syntax.Event,
+    record: json.Object, local_id: string) -> Sharing_Rule {
+    if _, present := record["block_end"]; present {
+        return sharing_reader_fail(
+            reader, .Invalid_Block_Descriptor, event.line, local_id)
+    }
+    block_bytes, bytes_present := sharing_record_integer(record, "block_bytes")
+    if !bytes_present ||
+       block_bytes != recording.RECORDING_ACTION_ENCODED_BYTES {
+        return sharing_reader_fail(
+            reader, .Invalid_Block_Length, event.line, local_id)
+    }
+    return .None
+}
+
+// Validate one exact counted recording action block and select its staged definition.
+sharing_recording_action_prepare :: proc(
+    reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
+    record := event.record
+    local_id, id_ok := sharing_record_string(record, "recording_id")
+    if !id_ok || len(local_id) == 0 {
+        return sharing_reader_fail(reader, .Invalid_Recording_Id, event.line, "")
+    }
+    if rule := sharing_recording_action_descriptor(reader, event, record, local_id);
+       rule != .None {
+        return rule
+    }
+    index := sharing_recording_index(reader.document, local_id)
+    if index < 0 {
+        return sharing_recording_action_skip(
+            reader, event, local_id, .Invalid_Recording_Id)
+    }
+    definition := &reader.document^.recordings[index]
+    if !definition.valid ||
+       definition.staged_action_count >= definition.action_count {
+        return sharing_recording_action_skip(
+            reader, event, local_id, .Invalid_Recording_Action)
+    }
+    reader.block_recording_pending = true
+    reader.block_recording_index = index
+    return .None
+}
+
+// Skip a block for an unknown or already-invalid recording definition.
+sharing_recording_action_skip :: proc(
+    reader: ^Reader, event: syntax.Event,
+    local_id: string, rule: Sharing_Rule) -> Sharing_Rule {
+    diagnostic := syntax.syntax_block_skip(&reader.syntax_reader)
+    staged_diagnostic_add(reader.document, event.line, rule, local_id)
+    if diagnostic.rule != .None {
+        return sharing_syntax_action_result(reader, diagnostic, event.line)
+    }
+    return .None
+}
+
+// Decode and append exactly one 512-byte action to its staged definition.
+sharing_block_end_recording :: proc(
+    reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
+    if !reader.block_recording_pending {
+        return .None
+    }
+    index := reader.block_recording_index
+    reader.block_recording_pending = false
+    definition := &reader.document^.recordings[index]
+    if event.block_overflowed ||
+       event.block_bytes != recording.RECORDING_ACTION_ENCODED_BYTES ||
+       event.delivered_bytes != recording.RECORDING_ACTION_ENCODED_BYTES {
+        definition.valid = false
+        staged_diagnostic_add(reader.document, event.line,
+            .Invalid_Recording_Action, definition.local_id)
+        return .None
+    }
+    action, valid := recording.recording_action_decode(
+        reader.workspace.block_buffer[:recording.RECORDING_ACTION_ENCODED_BYTES])
+    if !valid || action.format_version != recording.RECORDING_FORMAT_VERSION ||
+       action.sequence != u64(definition.staged_action_count + 1) ||
+       definition.staged_action_count >= definition.action_count {
+        definition.valid = false
+        staged_diagnostic_add(reader.document, event.line,
+            .Invalid_Recording_Action, definition.local_id)
+        return .None
+    }
+    definition.actions[definition.staged_action_count] = action
+    definition.staged_action_count += 1
+    return .None
+}
+
+// Resolve an exact document-local recording ID from staged definitions.
+sharing_recording_index :: proc(
+    document: ^Staged_Document, local_id: string) -> int {
+    if document == nil {
+        return -1
+    }
+    for index in 0..<document^.recording_count {
+        if document^.recordings[index].local_id == local_id {
+            return index
+        }
+    }
+    return -1
+}
+
+// Finalize action counts and cross-action references, then reject dependent collections.
+sharing_recordings_finalize :: proc(reader: ^Reader) -> Sharing_Rule {
+    document := reader.document
+    if document^.recording_count > 0 && !reader.recordings_declared {
+        return sharing_reader_fail(reader, .Invalid_Header, 1, "")
+    }
+    sharing_recordings_finalize_definitions(reader)
+    sharing_recordings_finalize_collections(reader)
+    return .None
+}
+
+// Validate counts and codec references once after every action block has arrived.
+sharing_recordings_finalize_definitions :: proc(reader: ^Reader) {
+    document := reader.document
+    for index in 0..<document^.recording_count {
+        definition := &document^.recordings[index]
+        if definition.staged_action_count != definition.action_count {
+            definition.valid = false
+            staged_diagnostic_add(document, definition.line,
+                .Invalid_Recording_Action, definition.local_id)
+        } else if recording.recording_actions_valid(
+            definition.actions[:definition.staged_action_count]) != .None {
+            definition.valid = false
+            staged_diagnostic_add(document, definition.line,
+                .Invalid_Recording_Action, definition.local_id)
+        }
+    }
+}
+
+// Reject collections whose retained placements reference missing or invalid definitions.
+sharing_recordings_finalize_collections :: proc(reader: ^Reader) {
+    document := reader.document
+    for collection_index in 0..<document^.collection_count {
+        collection := &document^.collections[collection_index]
+        for entry_index in 0..<collection.entry_count {
+            if len(collection.entries) <= entry_index {
+                break
+            }
+            entry := &collection.entries[entry_index]
+            if entry.kind != .Recording {
+                continue
+            }
+            recording_index := sharing_recording_index(document, entry.recording_id)
+            if recording_index < 0 {
+                _ = sharing_collection_reject(reader, collection_index, {
+                    reason = .Invalid_Recording,
+                    rule = .Invalid_Recording_Id,
+                    line = entry.line,
+                    scope_id = entry.recording_id,
+                })
+            } else if !document.recordings[recording_index].valid {
+                _ = sharing_collection_reject(reader, collection_index, {
+                    reason = .Invalid_Recording,
+                    rule = .Invalid_Recording_Action,
+                    line = entry.line,
+                    scope_id = entry.recording_id,
+                })
+            }
+        }
+    }
 }
 
 // Validate note metadata and reserve the current entry for one block.
@@ -569,8 +948,7 @@ sharing_note_options :: proc(
     if !mime_ok || note_mime == .None {
         return {
             rejected = true,
-            failure = sharing_note_reject(
-                reader, event, .Invalid_Notes, .Invalid_Notes),
+            failure = sharing_note_reject(reader, event, .Invalid_Notes, .Invalid_Notes),
         }
     }
     top := false
@@ -628,42 +1006,42 @@ sharing_note_reject :: proc(
     reader: ^Reader, event: syntax.Event,
     reason: Collection_Reason, rule: Sharing_Rule) -> Sharing_Rule {
     frame := reader.frames[reader.frame_count - 1]
-    return sharing_collection_reject(
-        reader, frame.collection_index, {
-            reason = reason,
-            rule = rule,
-            line = event.line,
-            scope_id = frame.scope_id,
-        })
+    return sharing_collection_reject(reader, frame.collection_index, {
+        reason = reason,
+        rule = rule,
+        line = event.line,
+        scope_id = frame.scope_id,
+    })
 }
 
 // Validate and copy completed note bytes into the document allocator.
 sharing_block_end :: proc(reader: ^Reader, event: syntax.Event) -> Sharing_Rule {
+    if reader.block_recording_pending {
+        return sharing_block_end_recording(reader, event)
+    }
     if !reader.block_note_pending {
         return .None
     }
     if event.block_overflowed || event.block_bytes > reader.limits.note_bytes {
         reader.block_note_pending = false
         frame := reader.frames[reader.frame_count - 1]
-        return sharing_collection_reject(
-            reader, frame.collection_index, {
-                reason = .Note_Too_Large,
-                rule = .Note_Too_Large,
-                line = event.line,
-                scope_id = frame.scope_id,
-            })
+        return sharing_collection_reject(reader, frame.collection_index, {
+            reason = .Note_Too_Large,
+            rule = .Note_Too_Large,
+            line = event.line,
+            scope_id = frame.scope_id,
+        })
     }
     bytes := reader.workspace.block_buffer[:event.delivered_bytes]
     if !utf8.valid_string(string(bytes)) {
         reader.block_note_pending = false
         frame := reader.frames[reader.frame_count - 1]
-        return sharing_collection_reject(
-            reader, frame.collection_index, {
-                reason = .Invalid_Notes,
-                rule = .Invalid_Utf8,
-                line = event.line,
-                scope_id = frame.scope_id,
-            })
+        return sharing_collection_reject(reader, frame.collection_index, {
+            reason = .Invalid_Notes,
+            rule = .Invalid_Utf8,
+            line = event.line,
+            scope_id = frame.scope_id,
+        })
     }
     note, alloc_error := strings.clone(string(bytes), reader.document^.allocator)
     if alloc_error != nil {
@@ -919,7 +1297,10 @@ sharing_header_capabilities :: proc(
         if !is_string {
             return .Invalid_Header
         }
-        if capability != "entry_hierarchy" {
+        if capability == "animation_recordings" {
+            reader.recordings_declared = true
+        }
+        if capability != "entry_hierarchy" && capability != "animation_recordings" {
             reader.header_detail_length = min(len(capability), len(reader.header_detail))
             copy(
                 reader.header_detail[:],

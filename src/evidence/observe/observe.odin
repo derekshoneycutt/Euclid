@@ -11,6 +11,7 @@ import shapemodel "../../shapes/model"
 import allocation_evidence "../allocation"
 import evidence_trace "../trace"
 import settings "../../settings"
+import sharing "../../sharing"
 import preferencesmodel "../../view/preferences/model"
 import viewmodel "../../view/ui/model"
 import capturemodel "../../view/capture/model"
@@ -171,8 +172,17 @@ Display :: struct {
 
     // Current initialized prefixes of display-visible model storage.
     point_count: int,
+    transform_count: int,
+    arc_count: int,
     constraint_count: int,
     particle_count: int,
+    recording_playback_status: int,
+    construction_compass_visible: bool,
+    recording_playback_action_count: int,
+    recording_playback_cursor: int,
+    exchange_phase: sharing.Exchange_Phase,
+    exported_collection_count: int,
+    imported_collection_count: int,
 
     // Particle-owned dust settling and bounded contact diagnostics.
     dust_live_count: int,
@@ -631,6 +641,8 @@ display :: proc(source: ^Display_Source) -> Display {
     observe_display_ui(source, &result)
     if source.shape_world != nil {
         result.point_count = int(source.shape_world.transforms.count)
+        result.transform_count = int(source.shape_world.transforms.count)
+        result.arc_count = int(source.shape_world.arcs.count)
         result.constraint_count = int(source.shape_world.constraints.count)
     }
     observe_display_particles(source.particle_system, &result)

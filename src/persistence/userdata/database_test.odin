@@ -1443,7 +1443,7 @@ userdata_test_save_and_reopen :: proc(
     userdata_expect_constraint(t, &store,
         "INSERT INTO user_collection_entry VALUES (" +
         "X'00000000000000000000000000000099', " +
-        "X'00000000000000000000000000000098', NULL, 0, 'group', NULL, NULL)")
+        "X'00000000000000000000000000000098', NULL, 0, 'group', NULL, NULL, NULL)")
     userdata_expect_constraint(t, &store,
         "UPDATE user_collection SET is_read_only=1 WHERE system_role='favorites'")
     testing.expect_value(t, store_replace_collections(&store, snapshot).kind,

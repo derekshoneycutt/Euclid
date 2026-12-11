@@ -225,6 +225,49 @@ animation_recording_save :: proc(
     return i32(outcome)
 }
 
+// Copy and queue a save destined by exact Collection name.
+animation_recording_save_collection_name :: proc(
+    state: ^appcore.Euclid_General_State,
+    take_generation: u64,
+    title: cstring,
+    collection_name: cstring) -> i32 {
+    if state == nil || title == nil || collection_name == nil {
+        return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    outcome, _ := recording.journal_save_collection_name(
+        &state^.animation_recording_journal,
+        take_generation, string(title), string(collection_name))
+    return i32(outcome)
+}
+
+// Copy and queue a save destined by a pinned Collection UUID text.
+animation_recording_save_collection_uuid :: proc(
+    state: ^appcore.Euclid_General_State,
+    take_generation: u64,
+    title: cstring,
+    collection_uuid: cstring) -> i32 {
+    if state == nil || title == nil || collection_uuid == nil {
+        return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    outcome, _ := recording.journal_save_collection_uuid(
+        &state^.animation_recording_journal,
+        take_generation, string(title), string(collection_uuid))
+    return i32(outcome)
+}
+
+// Queue exact-name Collection occurrence lookup in the existing worker lane.
+animation_recording_collection_lookup :: proc(
+    state: ^appcore.Euclid_General_State,
+    name: cstring,
+    occurrence: u32) -> i32 {
+    if state == nil || name == nil {
+        return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    outcome, _ := recording.journal_collection_lookup(
+        &state^.animation_recording_journal, string(name), occurrence)
+    return i32(outcome)
+}
+
 // Copy journal status fields to caller-owned storage without exposing live state.
 animation_recording_status :: proc(
     state: ^appcore.Euclid_General_State,

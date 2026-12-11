@@ -3,6 +3,7 @@ package recording
 import geometry "../../core/geometry"
 import strings "core:strings"
 import sync "core:sync"
+import uuid "core:encoding/uuid"
 import utf8 "core:unicode/utf8"
 
 RECORDING_FORMAT_VERSION :: u16(2)
@@ -301,6 +302,29 @@ Journal_Request_Kind :: enum u8 {
     Close,
     Discard,
     Save,
+    Collection_Lookup,
+}
+
+Journal_Destination_Kind :: enum u8 {
+    Terminal,
+    Collection_Name,
+    Collection_Uuid,
+}
+
+Journal_Save_Destination_Request :: struct {
+    take_generation: u64,
+    title: [RECORDING_NAME_MAX_BYTES]u8,
+    title_length: u16,
+    destination_kind: Journal_Destination_Kind,
+    collection_name: [RECORDING_NAME_MAX_BYTES]u8,
+    collection_name_length: u16,
+    collection_uuid: [37]u8,
+    collection_uuid_length: u16,
+}
+
+Journal_Destination_Result :: struct {
+    uuid_text: [37]u8,
+    uuid_length: u16,
 }
 
 Journal_Request :: struct {
@@ -312,6 +336,14 @@ Journal_Request :: struct {
     action_bytes: [RECORDING_ACTION_ENCODED_BYTES]u8,
     name: [RECORDING_NAME_MAX_BYTES]u8,
     name_length: u16,
+    destination_kind: Journal_Destination_Kind,
+    collection_name: [RECORDING_NAME_MAX_BYTES]u8,
+    collection_name_length: u16,
+    collection_uuid: [37]u8,
+    collection_uuid_length: u16,
+    occurrence: u32,
+    destination_uuid: [37]u8,
+    destination_uuid_length: u16,
 }
 
 // Preserve the exact request identity and store outcome across the worker join.
@@ -321,6 +353,8 @@ Journal_Result :: struct {
     sequence: u64,
     kind: Journal_Request_Kind,
     succeeded: bool,
+    destination_uuid: [37]u8,
+    destination_uuid_length: u16,
 }
 
 Journal_Admission_Result :: enum u8 {
@@ -426,6 +460,8 @@ Playback_Load_Request :: struct {
     name_length: u16,
     clear_host_count: u16,
     clear_host_ids: [RECORDING_PLAYBACK_CLEAR_CAPACITY]u64,
+    recording_id: uuid.Identifier,
+    recording_selection_id: uuid.Identifier,
 }
 
 // Playback_Status_Snapshot is safe to copy across the native bridge.
@@ -440,7 +476,10 @@ Playback_Status_Snapshot :: struct {
 // Playback owns immutable loaded actions and fresh runtime identities for one native run.
 Playback :: struct {
     mutex: sync.Mutex,
+    next_request_id: u64,
     request: Playback_Load_Request,
+    staged_recording_id: uuid.Identifier,
+    staged_recording_selection_id: uuid.Identifier,
     status: Playback_Status,
     actions: [RECORDING_MAX_ACTIONS]Recording_Action,
     action_count: int,
@@ -457,6 +496,10 @@ Playback :: struct {
     host_identity_count: int,
     cancel_requested: bool,
     initial_clear_done: bool,
+    completion_requested: bool,
+    completed: bool,
+    restart_requested: bool,
+    cycle_hold_elapsed: f32,
     active_execution_index: u16,
     active_execution_generation: u64,
     active_outcome_index: u16,

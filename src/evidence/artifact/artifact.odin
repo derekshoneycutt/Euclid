@@ -238,12 +238,18 @@ artifact_playback_state_json :: proc(state: observe.Display) -> string {
         "\"construction_paused\":%v,\"animation_completed\":%v," +
         "\"animation_completion_pending\":%v,\"animation_completion_failed\":%v," +
         "\"animation_controls_hidden\":%v,\"animation_playback_rate\":%d," +
-        "\"animation_effective_rate\":%d",
+        "\"animation_effective_rate\":%d,\"recording_playback_status\":%d," +
+        "\"recording_playback_action_count\":%d,\"recording_playback_cursor\":%d," +
+        "\"exchange_phase\":%d,\"exported_collection_count\":%d," +
+        "\"imported_collection_count\":%d",
         state.simulation_paused, state.animation_policy_paused,
         state.construction_paused, state.animation_completed,
         state.animation_completion_pending, state.animation_completion_failed,
         state.animation_controls_hidden, state.animation_playback_rate,
-        state.animation_effective_rate)
+        state.animation_effective_rate, state.recording_playback_status,
+        state.recording_playback_action_count, state.recording_playback_cursor,
+        int(state.exchange_phase), state.exported_collection_count,
+        state.imported_collection_count)
 }
 
 //   Serialize the synchronized display, host, and simulation observation snapshot.
@@ -257,7 +263,8 @@ artifact_state_json :: proc(
         "\"failed_runtime_request_count\":%d,\"animation_generation\":%d," +
         "\"animation_tick_sequence\":%d," +
         "\"animation_last_committed_sequence\":%d," +
-        "\"point_count\":%d,\"constraint_count\":%d," +
+        "\"point_count\":%d,\"transform_count\":%d,\"arc_count\":%d," +
+        "\"constraint_count\":%d," +
         "\"particle_count\":%d,%s,\"dynview_enabled\":%v," +
         "%s," +
         "\"gif_capture_active\":%v,\"gif_captured_frames\":%d," +
@@ -269,7 +276,8 @@ artifact_state_json :: proc(
         state.active_runtime_request_id, state.failed_runtime_request_count,
         state.animation_generation, state.animation_tick_sequence,
         state.animation_last_committed_sequence, state.point_count,
-        state.constraint_count, state.particle_count,
+        state.transform_count, state.arc_count, state.constraint_count,
+        state.particle_count,
         artifact_dust_state_json(state), state.dynview_enabled,
         artifact_view_state_json(state),
         state.gif_capture_active, state.gif_captured_frames,

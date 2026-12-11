@@ -110,12 +110,25 @@ store_can_open :: proc(store: ^Store) -> bool {
         store^.exercise_delete.handle == nil &&
         store^.exercise_retire_alias.handle == nil &&
         store^.exercise_retire_identity.handle == nil &&
-        store^.user_recording_by_name.handle == nil &&
+        store_recording_statements_closed(store) &&
+        !store^.collection_replay_workspace.initialized
+}
+
+// Check recording and UUID lookup statements in one bounded resource guard.
+store_recording_statements_closed :: proc(store: ^Store) -> bool {
+    return store^.user_recording_by_name.handle == nil &&
         store^.user_recording_delete.handle == nil &&
         store^.user_recording_insert.handle == nil &&
         store^.user_recording_action_insert.handle == nil &&
         store^.user_recording_action_rows.handle == nil &&
-        !store^.collection_replay_workspace.initialized
+        store^.user_terminal_recording_insert.handle == nil &&
+        store^.user_collection_recording_insert.handle == nil &&
+        store^.user_recording_by_id.handle == nil &&
+        store^.user_recording_action_rows_by_id.handle == nil &&
+        store^.read_collection_by_name.handle == nil &&
+        store^.read_collection_by_id.handle == nil &&
+        store^.read_collection_root_next_order.handle == nil &&
+        store^.delete_orphan_collection_recordings.handle == nil
 }
 
 // Open an explicitly read-only connection and retain the native failure details.
@@ -494,11 +507,19 @@ store_close :: proc(store: ^Store) -> Store_Error {
 // Finalize every recording statement while preserving the first teardown failure.
 store_finalize_recording_statements :: proc(
     store: ^Store, failure: ^Store_Error) {
+    store_finalize_owned(store, &store^.delete_orphan_collection_recordings, failure)
+    store_finalize_owned(store, &store^.read_collection_root_next_order, failure)
+    store_finalize_owned(store, &store^.read_collection_by_id, failure)
+    store_finalize_owned(store, &store^.read_collection_by_name, failure)
+    store_finalize_owned(store, &store^.user_recording_action_rows_by_id, failure)
+    store_finalize_owned(store, &store^.user_recording_by_id, failure)
+    store_finalize_owned(store, &store^.user_collection_recording_insert, failure)
     store_finalize_owned(store, &store^.user_recording_action_rows, failure)
     store_finalize_owned(store, &store^.user_recording_by_name, failure)
     store_finalize_owned(store, &store^.user_recording_action_insert, failure)
     store_finalize_owned(store, &store^.user_recording_insert, failure)
     store_finalize_owned(store, &store^.user_recording_delete, failure)
+    store_finalize_owned(store, &store^.user_terminal_recording_insert, failure)
 }
 
 // Finalize every exercise statement while preserving the first cleanup failure.

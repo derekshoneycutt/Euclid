@@ -152,8 +152,12 @@ function run_scenario(binary::String, name::String)
     arguments = ["--no-user-db"]
     artifacts = fresh_artifact_path(name)
     if name in ("presentation-surface-dust-acceptance",
-        "presentation-surface-motion-acceptance")
+        "presentation-surface-motion-acceptance",
+        "terminal-recording-reentry-acceptance")
         arguments = ["--user-db=$(joinpath(artifacts, "user.sqlite3"))"]
+    end
+    if name == "terminal-recording-reentry-acceptance"
+        push!(arguments, "--semantic-trace-events=runtime,domain,scenario")
     end
     if name == "accordion-portrait-acceptance"
         append!(arguments, ["--layout=portrait", "--window-size=640x900"])
@@ -638,6 +642,158 @@ function validate_terminal_recording_trace(record)
     return nothing
 end
 
+"""Prove a recording exchange round trip across isolated source and destination stores."""
+function run_collection_recording_roundtrip(binary::String)
+    root = fresh_artifact_path("collection-recording-roundtrip")
+    mkpath(root)
+    source_database = joinpath(root, "source.sqlite3")
+    imported_database = joinpath(root, "imported.sqlite3")
+    fake_home = joinpath(root, "data-home")
+    export_path = joinpath(REPOSITORY_ROOT, ".build", "recording-roundtrip.euclid")
+    mkpath(dirname(export_path))
+    isfile(export_path) && rm(export_path)
+    environment = ["XDG_DATA_HOME" => fake_home,
+        "LOCALAPPDATA" => fake_home, "APPDATA" => fake_home]
+    source_record = run_collection_recording_phase(
+        binary, root, "source", source_database; environment)
+    validate_collection_recording_trace(source_record)
+    isfile(export_path) || error("Collection recording export was not published")
+
+    imported = run_collection_recording_phase(
+        binary, root, "import", imported_database; environment)
+    validate_collection_recording_trace(imported; verify_replay=true)
+    source_ids = collection_recording_rows(source_database)
+    imported_ids = collection_recording_rows(imported_database)
+    validate_collection_recording_import(source_ids, imported_ids)
+
+    reimported = run_collection_recording_phase(
+        binary, root, "reimport", imported_database; environment)
+    reimported_ids = collection_recording_rows(imported_database)
+    validate_collection_recording_reimport(
+        only(source_ids), only(imported_ids), reimported_ids)
+    validate_collection_recording_completion_figure(source_record, imported)
+    ispath(fake_home) && error("Recording round trip touched the default data home")
+    isfile(export_path) && rm(export_path)
+    return NamedTuple[source_record, imported, reimported]
+end
+
+"""Run one round-trip phase in its isolated store and require complete evidence."""
+function run_collection_recording_phase(binary, root, phase, database; environment)
+    script = joinpath("tools", "scenarios", "terminal", "recording",
+        "collection-roundtrip-$phase.jsonl")
+    record = run_scenario_launch(binary,
+        "collection-recording-roundtrip-$phase", script, joinpath(root, phase),
+        ["--user-db=$database", "--semantic-trace-events=runtime,domain,scenario"];
+        environment, diagnostics=true)
+    scenario_passed(record) || error("Collection recording $phase phase failed")
+    return record
+end
+
+"""Require two independent copies without replacing the first import."""
+function validate_collection_recording_reimport(source, imported, rows)
+    length(rows) == 2 ||
+        error("Reimport did not create a second independent collection")
+    collection_recording_rows_distinct(rows[1], rows[2]) ||
+        error("Reimport reused a Collection, recording, or placement identity")
+    imported in rows ||
+        error("Reimport replaced the first imported recording")
+    all(row -> collection_recording_payloads_equal(source, row), rows) ||
+        error("Reimport changed recording actions or placement notes")
+    return nothing
+end
+
+"""Verify that the first import preserves one recording and note under fresh IDs."""
+function validate_collection_recording_import(source_rows, imported_rows)
+    length(source_rows) == 1 && length(imported_rows) == 1 ||
+        error("Round trip did not preserve exactly one collection recording")
+    source, imported = only(source_rows), only(imported_rows)
+    source["note_text"] == "\\textbf{Recorded construction}\n\nThe line crosses the circle." &&
+        source["notes_on_top"] == 1 ||
+        error("The recording placement note was not saved")
+    collection_recording_rows_distinct(source, imported) ||
+        error("Import reused a source recording, entry, or collection identity")
+    collection_recording_payloads_equal(source, imported) ||
+        error("Imported recording actions or placement notes changed")
+    return nothing
+end
+
+"""Read durable exchange identities, placement notes, and exact action payloads."""
+function collection_recording_rows(database::String)
+    query = "SELECT hex(r.recording_id) AS recording_id,hex(e.entry_id) AS entry_id," *
+        "hex(e.collection_id) AS collection_id,r.title,r.action_count,n.note_text,n.notes_on_top," *
+        "group_concat(hex(a.payload),'|' ORDER BY a.sequence) AS payloads " *
+        "FROM user_recording r " *
+        "JOIN user_collection_entry e ON e.recording_id=r.recording_id " *
+        "JOIN user_recording_action a ON a.recording_id=r.recording_id " *
+        "LEFT JOIN user_collection_note n ON n.collection_id=e.collection_id AND n.entry_id=e.entry_id " *
+        "GROUP BY r.recording_id,e.entry_id,e.collection_id"
+    return terminal_recording_query(database, query)
+end
+
+"""Require fresh IDs across one source and imported recording row."""
+function collection_recording_rows_distinct(first, second)
+    all(key -> first[key] != second[key],
+        ("recording_id", "entry_id", "collection_id"))
+end
+
+"""Require recording actions and placement notes to survive export and import."""
+collection_recording_payloads_equal(first, second) =
+    first["title"] == second["title"] &&
+    first["action_count"] == second["action_count"] &&
+    first["payloads"] == second["payloads"] &&
+    first["note_text"] == second["note_text"] &&
+    first["notes_on_top"] == second["notes_on_top"]
+
+"""Prove ordered playback and optionally both restart paths on the imported take."""
+function validate_collection_recording_trace(record; verify_replay::Bool=false)
+    trace_path = joinpath(REPOSITORY_ROOT, record.artifacts, "evidence.bin")
+    actions = EuclidEvidence.query_trace(trace_path;
+        kind="recording_playback_action_completed", limit=16)
+    completions = EuclidEvidence.query_trace(trace_path;
+        kind="recording_playback_completed", limit=4)
+    kinds = UInt32[5, 2, 1]
+    if !verify_replay
+        identity = validate_terminal_recording_actions(actions, kinds)
+        validate_terminal_recording_completion(completions, identity, actions)
+        return nothing
+    end
+    validate_collection_recording_replays(actions, completions, kinds)
+    return nothing
+end
+
+"""Check the interrupted prefix, full Play restart, and timed loop of one request."""
+function validate_collection_recording_replays(actions, completions, kinds)
+    prefix_count = length(actions) - length(kinds) - 1
+    1 <= prefix_count < length(kinds) ||
+        error("Show Completed did not interrupt a timed recording in progress")
+    identity = validate_terminal_recording_actions(
+        actions[1:prefix_count], kinds[1:prefix_count])
+    run = actions[prefix_count+1:end-1]
+    validate_terminal_recording_actions(run, kinds)
+    validate_terminal_recording_completion(completions, identity, run)
+    loop_start = validate_terminal_recording_actions(actions[end:end], kinds[1:1])
+    loop_start.correlation == identity.correlation &&
+        loop_start.generation == identity.generation ||
+        error("Collection playback did not loop the retained take")
+    loop_start.sequence > first(completions).sequence &&
+        59 <= loop_start.tick - first(completions).tick <= 62 ||
+        error("Collection playback did not hold the final frame for one second")
+    return nothing
+end
+
+"""Compare the source playback figure with the imported completed figure."""
+function validate_collection_recording_completion_figure(source, imported)
+    source_bundle = EuclidEvidence.inspect_bundle(
+        joinpath(REPOSITORY_ROOT, source.artifacts))
+    imported_bundle = EuclidEvidence.inspect_bundle(
+        joinpath(REPOSITORY_ROOT, imported.artifacts))
+    source_state = source_bundle.state
+    imported_state = imported_bundle.state
+    imported_state["transform_count"] == source_state["transform_count"] &&
+        imported_state["arc_count"] == source_state["arc_count"] ||
+        error("Imported completed figure differs from the source figure")
+end
+
 """Check every completed action's sequence, kind, cursor, and shared identity."""
 function validate_terminal_recording_actions(actions, expected_kinds)
     length(actions) == length(expected_kinds) ||
@@ -791,6 +947,8 @@ function scenario_workflows()
             run_terminal_history_explorer_acceptance,
         "terminal-history-persistence-acceptance" => run_terminal_history_acceptance,
         "terminal-recording-acceptance" => run_terminal_recording_acceptance,
+        "collection-recording-roundtrip-acceptance" =>
+            run_collection_recording_roundtrip,
         "user-exercise-persistence-acceptance" =>
             run_user_exercise_persistence_acceptance,
         "dynview-exercise-links-acceptance" =>

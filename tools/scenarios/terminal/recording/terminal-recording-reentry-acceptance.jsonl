@@ -1,0 +1,29 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"select_animation":"Terminal","as":"first_terminal"}
+{"wait_event":"animation_selected","correlation":"first_terminal","timeout_ms":10000}
+{"wait_state":"terminal_ready","timeout_ms":10000}
+{"type":"start_recording!(); println(\"first-take-\", \"started\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"first-take-started","timeout_ms":10000}
+{"type":"rim = circle!([0.5, 0.5, 0], 0.25); println(\"circle-\", \"admitted\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"circle-admitted","timeout_ms":10000}
+{"type":"segment = line!([0.2, 0.35, 0], [0.8, 0.35, 0]; color=:palevioletred1); println(\"line-\", \"admitted\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"line-admitted","timeout_ms":10000}
+{"type":"end_recording!(); deadline=time()+25; while !status().drained && !status().failed && time()<deadline; sleep(0.01); end; @assert status().drained && !status().failed; println(\"first-take-\", \"ended\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"first-take-ended","timeout_ms":30000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"select_animation":"Point","as":"point"}
+{"wait_event":"animation_selected","correlation":"point","timeout_ms":10000}
+{"select_animation":"Line","as":"line"}
+{"wait_event":"animation_selected","correlation":"line","timeout_ms":10000}
+{"select_animation":"Terminal","as":"second_terminal"}
+{"wait_event":"animation_selected","correlation":"second_terminal","timeout_ms":10000}
+{"wait_state":"terminal_ready","timeout_ms":10000}
+{"type":"start_recording!(); @assert recording_status().recording; println(\"second-take-\", \"started\")"}
+{"key":"enter"}
+{"wait_terminal_contains":"second-take-started","timeout_ms":10000}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

@@ -3,6 +3,7 @@ package userdata
 import sqlite "../../sqlite"
 import recording "../../animation/recording"
 import "core:strings"
+import uuid "core:encoding/uuid"
 
 USER_RECORDING_ACTION_BYTES :: recording.RECORDING_ACTION_ENCODED_BYTES
 
@@ -23,6 +24,7 @@ User_Recording_Journal_Operation :: enum u8 {
     Close,
     Discard,
     Save,
+    Collection_Lookup,
 }
 
 // User_Recording_Journal_Task owns one generation-qualified write request.
@@ -35,6 +37,14 @@ User_Recording_Journal_Task :: struct {
     action_bytes: [USER_RECORDING_ACTION_BYTES]u8,
     name: [USER_RECORDING_NAME_MAX_BYTES]u8,
     name_length: u16,
+    destination_kind: recording.Journal_Destination_Kind,
+    collection_name: [USER_RECORDING_NAME_MAX_BYTES]u8,
+    collection_name_length: u16,
+    collection_uuid: [37]u8,
+    collection_uuid_length: u16,
+    occurrence: u32,
+    destination_uuid: [37]u8,
+    destination_uuid_length: u16,
     failure: Store_Error,
 }
 
@@ -57,6 +67,8 @@ User_Recording_Load_Task :: struct {
     action_count: int,
     found: bool,
     failure: Store_Error,
+    recording_id: uuid.Identifier,
+    recording_selection_id: uuid.Identifier,
 }
 
 // User_Recording_Journal_Definition_Result owns the validated TEMP take metadata.
@@ -71,8 +83,10 @@ User_Recording_Journal_Definition_Result :: struct {
 store_recording_journal_task_is_valid :: proc(
     task: User_Recording_Journal_Task) -> bool {
     task_copy := task
-    if task.request_id == 0 || task.take_generation == 0 ||
-       task.take_generation > u64(max(i64)) ||
+    if task.request_id == 0 ||
+       (task.operation != .Collection_Lookup &&
+        (task.take_generation == 0 ||
+         task.take_generation > u64(max(i64)))) ||
        task.format_version != recording.RECORDING_FORMAT_VERSION {
         return false
     }
@@ -90,6 +104,15 @@ store_recording_journal_task_is_valid :: proc(
         return task.sequence == 0 &&
             store_recording_journal_bytes_are_zero(task_copy.action_bytes[:]) &&
             store_recording_journal_name_is_valid(task_copy)
+    case .Collection_Lookup:
+        return task.sequence == 0 &&
+            task.take_generation == 0 &&
+            task.occurrence > 0 &&
+            task.name_length == 0 &&
+            task.collection_name_length > 0 &&
+            task.collection_name_length <=
+                USER_RECORDING_NAME_MAX_BYTES &&
+            store_recording_journal_bytes_are_zero(task_copy.action_bytes[:])
     }
     return false
 }
@@ -120,11 +143,85 @@ store_recording_journal_task_execute :: proc(
     case .Discard:
         failure = store_recording_journal_discard(store, task^)
     case .Save:
-        name := string(task^.name[:task^.name_length])
-        failure = store_user_recording_save(store, task^.take_generation, name)
+        failure = store_recording_journal_execute_save(store, task)
+    case .Collection_Lookup:
+        failure = store_recording_journal_execute_lookup(store, task)
     }
     task^.failure = failure
     return failure
+}
+
+// Dispatch one admitted save destination through the existing store transaction.
+store_recording_journal_execute_save :: proc(
+    store: ^Store,
+    task: ^User_Recording_Journal_Task) -> Store_Error {
+    name := string(task^.name[:task^.name_length])
+    switch task^.destination_kind {
+    case .Terminal:
+        return store_user_recording_save(
+            store, task^.take_generation, name)
+    case .Collection_Name:
+        collection_name := string(
+            task^.collection_name[:task^.collection_name_length])
+        result := store_user_recording_collection_save_by_name(
+            store, task^.take_generation, name, collection_name)
+        store_user_recording_journal_copy_destination(
+            task, result.destination_id)
+        return result.failure
+    case .Collection_Uuid:
+        return store_recording_journal_execute_save_uuid(store, task, name)
+    }
+    return {
+        kind = .Invalid_Recording,
+    }
+}
+
+// Resolve and execute one UUID-pinned Collection save.
+store_recording_journal_execute_save_uuid :: proc(
+    store: ^Store,
+    task: ^User_Recording_Journal_Task,
+    name: string) -> Store_Error {
+    uuid_text := string(
+        task^.collection_uuid[:task^.collection_uuid_length])
+    destination, uuid_failure := uuid.read(uuid_text)
+    if uuid_failure != .None {
+        return {
+            kind = .Invalid_Batch,
+        }
+    }
+    result := store_user_recording_collection_save(
+        store, task^.take_generation, name, destination)
+    store_user_recording_journal_copy_destination(
+        task, result.destination_id)
+    return result.failure
+}
+
+// Resolve one exact-name Collection occurrence in the worker transaction.
+store_recording_journal_execute_lookup :: proc(
+    store: ^Store,
+    task: ^User_Recording_Journal_Task) -> Store_Error {
+    name := string(
+        task^.collection_name[:task^.collection_name_length])
+    lookup := store_user_recording_collection_lookup(
+        store, name, int(task^.occurrence))
+    store_user_recording_journal_copy_destination(
+        task, lookup.collection_id)
+    return lookup.failure
+}
+
+// Copy a resolved destination UUID into the worker task result text.
+store_user_recording_journal_copy_destination :: proc(
+    task: ^User_Recording_Journal_Task,
+    destination: uuid.Identifier) {
+    if task == nil {
+        return
+    }
+    task^.destination_uuid_length = 0
+    if destination == {} {
+        return
+    }
+    destination_text := uuid.to_string(destination, task^.destination_uuid[:])
+    task^.destination_uuid_length = u16(len(destination_text))
 }
 
 // Copy and validate all journal rows in deterministic sequence order.

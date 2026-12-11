@@ -52,15 +52,19 @@ tree_projection_add_custom_entry :: proc(
     ji: ^bridgemodel.Euclid_Julia_Interface,
     entry: collections.Entry) -> bool {
     target := tree_find_stable_id(ji, entry.animation_id)
+    target_id := entry.animation_id
+    if entry.kind == .Recording {
+        target_id = entry.recording_id
+    }
     canonical_name := target^.name if target != nil else
         string(entry.canonical_name[:entry.canonical_name_length])
     kind := viewmodel.Ui_Tree_Item_Kind.Placement if
-        entry.kind == .Animation else .Group
+        entry.kind == .Animation || entry.kind == .Recording else .Group
     retained := tree_projection_find(previous, entry.id)
     expanded := retained != TREE_NO_ITEM && previous^.items[retained].expanded
     return viewmodel.ui_tree_projection_add_node(projection, {
         key = entry.id,
-        target_animation_id = entry.animation_id,
+        target_animation_id = target_id,
         kind = kind,
         parent = TREE_NO_ITEM,
         first_child = TREE_NO_ITEM,
@@ -319,14 +323,18 @@ tree_projection_stage_custom_entry :: proc(
     nodes: []^viewmodel.Ui_Tree_Item,
     count: ^int) -> bool {
     target := tree_find_stable_id(ji, entry.animation_id)
+    target_id := entry.animation_id
+    if entry.kind == .Recording {
+        target_id = entry.recording_id
+    }
     canonical_name := target^.name if target != nil else
         string(entry.canonical_name[:entry.canonical_name_length])
     kind := viewmodel.Ui_Tree_Item_Kind.Placement if
-        entry.kind == .Animation else .Group
+        entry.kind == .Animation || entry.kind == .Recording else .Group
     allocator := storage.tlsf_owner_allocator(&projection^.allocator)
     node, ok := viewmodel.ui_tree_projection_make_node({
         key = entry.id,
-        target_animation_id = entry.animation_id,
+        target_animation_id = target_id,
         kind = kind,
         parent = TREE_NO_ITEM,
         first_child = TREE_NO_ITEM,

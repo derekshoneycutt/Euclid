@@ -18,6 +18,7 @@ import collectionmodel "../../../collections"
 import storage "../../../core/storage"
 import log "core:log"
 import viewpreferences "../../preferences"
+import recording "../../../animation/recording"
 
 TREE_SEMANTIC_LOCAL_ID :: 1
 TREE_NO_ITEM :: viewmodel.UI_TREE_NO_ITEM
@@ -1677,8 +1678,11 @@ tree_request_placement_selection :: proc(
     if state == nil || item == nil {
         return .Rejected
     }
+    if tree_item_is_recording(state, item) {
+        return tree_request_recording_placement_selection(state, item, reconcile_actions)
+    }
     if item^.target_animation_id == (uuid.Identifier{}) {
-        if !tree_collection_note_select(state, item^.key) {
+        if !tree_collection_note_select(state, item^.key, preserve_recording = true) {
             return .Rejected
         }
         tree_commit_placement_selection(state, item, reconcile_actions)
@@ -1686,6 +1690,61 @@ tree_request_placement_selection :: proc(
     }
     return tree_request_animation_placement_selection(
         state, item, reconcile_actions)
+}
+
+// Admit a recorded placement and load it by recording UUID through the worker lane.
+tree_request_recording_placement_selection :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item,
+    reconcile_actions: bool) -> viewmodel.Ui_Inspection_View_Admission {
+    if state == nil || item == nil || state^.julia_runtime_service == nil {
+        return .Rejected
+    }
+    set := &state^.preferences_runtime.collections_state
+    entry_index := collectionmodel.find_entry(set, item^.key)
+    if entry_index < 0 {
+        return .Rejected
+    }
+    entry := set^.entries[entry_index]
+    if entry.kind != .Recording || entry.recording_id == {} {
+        return .Rejected
+    }
+    if state^.julia_interface == nil {
+        return .Rejected
+    }
+    if !tree_collection_note_select(state, item^.key) {
+        return .Rejected
+    }
+    playback := &state^.animation_recording_playback
+    if !recording.playback_stage_recording_load(
+        playback, entry.recording_id, item^.key) {
+        return .Rejected
+    }
+    state^.ui_runtime.playback.recording_placement_id = item^.key
+    tree_prepare_recording_selection(state)
+    tree_commit_placement_selection(state, item, reconcile_actions)
+    return .Apply
+}
+
+// Restore ordinary playback controls for a newly selected native recording.
+tree_prepare_recording_selection :: proc(state: ^core.Euclid_General_State) {
+    playback := &state^.ui_runtime.playback
+    completion := state^.ui_runtime.preferences.values.animation.open_completed
+    playback^.completed = false
+    playback^.completion_failed = false
+    playback^.completion_requested = completion
+    playback^.completion_initial = completion
+    playback^.construction_paused = completion
+    ji := state^.julia_interface
+    if ji != nil {
+        for node := ji^.animation_head;
+            node != nil;
+            node = node^.next_in_registry {
+            node^.is_selected = false
+        }
+        ji^.selected_animation = &ji^.null_animation
+        ji^.pending_animation_reset = false
+    }
 }
 
 // Resolve and admit one animation placement after note and entry-name guards.
@@ -1792,24 +1851,26 @@ tree_collection_note_prepare_selection :: proc(
     return false
 }
 
-// Load only an eligible selected placement and retain a dirty owner on failure.
+// Bind an eligible placement note, or keep the playing recording's note during navigation.
 tree_collection_note_select :: proc(
-    state: ^core.Euclid_General_State, entry_id: uuid.Identifier) -> bool {
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier,
+    preserve_recording := false) -> bool {
     if state == nil {
         return true
     }
     if !tree_collection_note_prepare_selection(state, entry_id) {
         return false
     }
+    if preserve_recording && library_collection_note_owns_recording(&state^.ui_runtime) {
+        return library_collection_note_done(state)
+    }
     set := &state^.preferences_runtime.collections_state
     identity, identity_error := collectionmodel.placement_identity_for_entry(
         set, entry_id)
     if identity_error == .None {
-        placement, placement_error := collectionmodel.placement_resolve(set, identity)
-        collection_index := collectionmodel.find_collection(set, identity.collection_id)
-        if placement_error == .None && placement.kind == .Animation &&
-            collection_index >= 0 &&
-            set^.collections[collection_index].role == .User {
+        _, eligible := viewpreferences.settings_save_collection_note_placement(
+            set, identity)
+        if eligible {
             return viewpreferences.settings_save_collection_note_load(
                 state, identity)
         }
@@ -1829,17 +1890,18 @@ tree_collection_note_apply_pending_selection :: proc(
         note^.saved_revision < note^.pending_selection_revision {
         return
     }
-    index := tree_projection_find(
-        &state^.ui_runtime.library.tree.projection, target_id)
+    index := tree_projection_find(&state^.ui_runtime.library.tree.projection, target_id)
     if index == TREE_NO_ITEM {
         log.warn("collection_note_deferred_selection_target_missing")
         note^.pending_selection_entry_id = {}
         return
     }
     item := state^.ui_runtime.library.tree.projection.items[index]
-    target := tree_find_stable_id(
-        state^.julia_interface, item^.target_animation_id)
-    if target == nil || !item^.selectable {
+    recorded := tree_item_is_recording(state, item)
+    target := tree_find_stable_id(state^.julia_interface, item^.target_animation_id)
+    navigation := item^.target_animation_id == {} &&
+        library_collection_note_owns_recording(&state^.ui_runtime)
+    if (!recorded && target == nil && !navigation) || !item^.selectable {
         log.warn("collection_note_deferred_selection_target_rejected")
         note^.pending_selection_entry_id = {}
         return
@@ -1849,6 +1911,17 @@ tree_collection_note_apply_pending_selection :: proc(
     if tree_request_placement_selection(state, item, true) == .Rejected {
         log.warn("collection_note_deferred_selection_rejected")
     }
+}
+
+// Return whether one projected item resolves to a durable recording placement.
+tree_item_is_recording :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item) -> bool {
+    entry_index := collectionmodel.find_entry(
+        &state^.preferences_runtime.collections_state, item^.key)
+    return entry_index >= 0 &&
+        state^.preferences_runtime.collections_state.entries[entry_index].kind ==
+            .Recording
 }
 
 // Apply one addressed command without conflating placement selection and playback.

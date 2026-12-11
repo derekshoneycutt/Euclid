@@ -879,6 +879,7 @@ Ui_Collection_Note_Status :: enum u8 {
 Ui_Library_Collection_Note :: struct {
     identity: collections.Placement_Identity,
     animation_id: uuid.Identifier,
+    recording_id: uuid.Identifier,
     generation: u64,
     request_id: u64,
     text_length: int,
@@ -984,8 +985,9 @@ Ui_Rendering_Control_State :: struct {
     use_gpu_dust_instancing: bool,
 }
 
-// Ui_Playback_Control_State retains display-owned pause controls.
+// Ui_Playback_Control_State retains display-owned transport and native selection.
 Ui_Playback_Control_State :: struct {
+    recording_placement_id: uuid.Identifier,
     simulation_paused: bool,
     construction_paused: bool,
     completed: bool,

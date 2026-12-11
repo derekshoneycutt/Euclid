@@ -31,9 +31,11 @@ CREATE TABLE user_collection_entry (
     parent_entry_id BLOB
         CHECK (parent_entry_id IS NULL OR length(parent_entry_id) = 16),
     sibling_order INTEGER NOT NULL CHECK (sibling_order >= 0),
-    entry_kind TEXT NOT NULL CHECK (entry_kind IN ('animation', 'group')),
+    entry_kind TEXT NOT NULL CHECK (entry_kind IN ('animation', 'recording', 'group')),
     animation_id BLOB
         CHECK (animation_id IS NULL OR length(animation_id) = 16),
+    recording_id BLOB
+        CHECK (recording_id IS NULL OR length(recording_id) = 16),
     custom_name TEXT
         CHECK (
             custom_name IS NULL
@@ -44,12 +46,22 @@ CREATE TABLE user_collection_entry (
         ),
     UNIQUE (collection_id, entry_id),
     FOREIGN KEY (collection_id) REFERENCES user_collection(collection_id),
+    FOREIGN KEY (recording_id)
+        REFERENCES user_recording(recording_id)
+        ON DELETE RESTRICT,
     FOREIGN KEY (collection_id, parent_entry_id)
         REFERENCES user_collection_entry(collection_id, entry_id),
     CHECK (parent_entry_id IS NULL OR parent_entry_id <> entry_id),
     CHECK (
-        (entry_kind = 'animation' AND animation_id IS NOT NULL)
-        OR (entry_kind = 'group' AND animation_id IS NULL)
+        (entry_kind = 'animation'
+            AND animation_id IS NOT NULL
+            AND recording_id IS NULL)
+        OR (entry_kind = 'recording'
+            AND recording_id IS NOT NULL
+            AND animation_id IS NULL)
+        OR (entry_kind = 'group'
+            AND animation_id IS NULL
+            AND recording_id IS NULL)
     )
 ) STRICT, WITHOUT ROWID;
 

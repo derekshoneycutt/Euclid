@@ -132,7 +132,8 @@ function euclid_sqlite_userdata_case()
             "src/persistence/userdata/sql/insert_collection_entry.sql";
             bindings=euclid_sqlite_bindings(
                 entry_id, collection_id, SQLiteNull(), SQLiteInteger(0),
-                SQLiteText("animation"), animation_id, SQLiteNull())),
+                SQLiteText("animation"), animation_id, SQLiteNull(), SQLiteNull())),
+        euclid_sqlite_collection_lookup_steps(collection_id)...,
         euclid_sqlite_file_step("src/persistence/userdata/sql/read_collections.sql"),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/read_collection_entries.sql"),
@@ -141,11 +142,21 @@ function euclid_sqlite_userdata_case()
         euclid_sqlite_file_step("src/persistence/userdata/sql/delete_setting.sql";
             bindings=euclid_sqlite_bindings(
                 SQLiteText("phase5"), SQLiteText("manifest"))),
-        euclid_sqlite_file_step(
-            "src/persistence/userdata/sql/delete_collection_entries.sql"),
-        euclid_sqlite_file_step("src/persistence/userdata/sql/delete_collections.sql"),
+        euclid_sqlite_collection_delete_steps()...,
     ]
     return SQLiteValidationCase("user-settings-and-collections"; steps)
+end
+
+"""Exercise final Collection topology deletion and recording reclamation."""
+function euclid_sqlite_collection_delete_steps()
+    return SQLiteValidationStep[
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/delete_collection_entries.sql"),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/delete_orphan_collection_recordings.sql"),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/delete_collections.sql"),
+    ]
 end
 
 """Exercise connection-local journal DDL and every named journal statement."""
@@ -181,18 +192,20 @@ end
 """Exercise durable recording DDL and every named-recording statement."""
 function euclid_sqlite_named_recording_steps()
     payload = SQLiteBlob(fill(UInt8(0), 512))
+    recording_id = SQLiteBlob(fill(UInt8(0x51), 16))
     return SQLiteValidationStep[
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_schema.sql"; role=:setup),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_insert.sql";
             bindings=euclid_sqlite_bindings(
-                SQLiteText("Journal validation"), SQLiteInteger(2), SQLiteInteger(1))),
+                recording_id, SQLiteText("Journal validation"),
+                SQLiteInteger(2), SQLiteInteger(1))),
         euclid_sqlite_file_step(
-            "src/persistence/userdata/sql/user_recording_action_insert.sql";
+            "src/persistence/userdata/sql/user_terminal_recording_insert.sql";
             bindings=euclid_sqlite_bindings(
-                SQLiteText("Journal validation"), SQLiteInteger(1),
-                SQLiteInteger(2), payload)),
+                SQLiteText("Journal validation"), recording_id)),
+        euclid_sqlite_collection_recording_steps(recording_id, payload)...,
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_recording_by_name.sql";
             bindings=euclid_sqlite_bindings(SQLiteText("Journal validation"))),
@@ -205,6 +218,29 @@ function euclid_sqlite_named_recording_steps()
     ]
 end
 
+"""Exercise UUID-keyed Collection recording definition and action statements."""
+function euclid_sqlite_collection_recording_steps(recording_id, payload)
+    return SQLiteValidationStep[
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_collection_recording_insert.sql";
+            bindings=euclid_sqlite_bindings(
+                SQLiteBlob(fill(UInt8(0x52), 16)),
+                SQLiteText("Collection validation"),
+                SQLiteInteger(2), SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_by_id.sql";
+            bindings=euclid_sqlite_bindings(recording_id)),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_action_insert.sql";
+            bindings=euclid_sqlite_bindings(
+                recording_id, SQLiteInteger(1),
+                SQLiteInteger(2), payload)),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_action_rows_by_id.sql";
+            bindings=euclid_sqlite_bindings(recording_id)),
+    ]
+end
+
 """Combine the user-data schema and exercise fixture steps."""
 function euclid_sqlite_userdata_setup_steps()
     animation_id = SQLiteBlob(fill(UInt8(0x33), 16))
@@ -214,8 +250,25 @@ function euclid_sqlite_userdata_setup_steps()
         euclid_sqlite_user_exercise_steps(exercise_id, animation_id))
 end
 
+"""Exercise the 1B Collection lookup and root-order statements."""
+function euclid_sqlite_collection_lookup_steps(collection_id)
+    return SQLiteValidationStep[
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/read_collection_by_name.sql";
+            bindings=euclid_sqlite_bindings(
+                SQLiteText("Validation collection"), SQLiteInteger(0))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/read_collection_by_id.sql";
+            bindings=euclid_sqlite_bindings(collection_id)),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/read_collection_root_next_order.sql";
+            bindings=euclid_sqlite_bindings(collection_id)),
+    ]
+end
+
 """Exercise the streamed collection cursor and import-order query."""
 function euclid_sqlite_collection_exchange_steps(collection_id)
+    recording_id = SQLiteBlob(fill(UInt8(0x44), 16))
     return SQLiteValidationStep[
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/read_collection_export.sql";
@@ -225,6 +278,12 @@ function euclid_sqlite_collection_exchange_steps(collection_id)
             bindings=euclid_sqlite_bindings(collection_id)),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/read_next_collection_order.sql"),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/read_collection_recording_definition.sql";
+            bindings=euclid_sqlite_bindings(recording_id)),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/read_collection_recording_actions.sql";
+            bindings=euclid_sqlite_bindings(recording_id)),
     ]
 end
 
@@ -235,6 +294,8 @@ function euclid_sqlite_userdata_schema_steps()
             "src/persistence/userdata/sql/user_setting.sql"; role=:setup),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_collection_schema.sql"; role=:setup),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_schema.sql"; role=:setup),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_collection_note_schema.sql"; role=:setup),
         euclid_sqlite_file_step(

@@ -1,6 +1,7 @@
 package sharing
 
 import syntax "./syntax"
+import recording "../animation/recording"
 import uuid "core:encoding/uuid"
 import "core:mem"
 
@@ -9,6 +10,8 @@ STAGED_DIAGNOSTIC_CAPACITY :: 64
 SHARING_MAX_NAME_BYTES :: 256
 SHARING_MAX_NOTE_BYTES :: 4096
 SHARING_MAX_SCOPE_DEPTH :: 3
+SHARING_MAX_RECORDING_DEFINITIONS :: 16_384
+SHARING_MAX_RECORDING_ACTIONS :: 8192
 
 Sharing_Limits :: struct {
     document_bytes: int,
@@ -36,6 +39,17 @@ DEFAULT_SHARING_LIMITS :: Sharing_Limits{
     diagnostic_count = STAGED_DIAGNOSTIC_CAPACITY,
 }
 
+// Shared exchange lifecycle values published in display evidence.
+Exchange_Phase :: enum u8 {
+    Idle,
+    Draining_For_Export,
+    Exporting,
+    Parsing,
+    Staged,
+    Draining_For_Commit,
+    Committing,
+}
+
 Note_Mime :: enum u8 {
     None,
     Latex,
@@ -49,6 +63,7 @@ Collection_Reason :: enum u8 {
     Duplicate_Animation,
     Invalid_Notes,
     Note_Too_Large,
+    Invalid_Recording,
 }
 
 Sharing_Rule :: enum u16 {
@@ -96,16 +111,40 @@ Sharing_Rule :: enum u16 {
     Unsupported_Content,
     Invalid_Failure_Scope,
     Staged_Capacity_Exceeded,
+    Invalid_Recording_Definition,
+    Invalid_Recording_Action,
+    Invalid_Recording_Id,
+    Unsupported_Recording_Format,
+    Too_Many_Recording_Actions,
 }
 
 Staged_Entry :: struct {
+    kind: Staged_Entry_Kind,
     animation_id: uuid.Identifier,
+    recording_id: string,
     parent: int,
     name: string,
     note: string,
     note_mime: Note_Mime,
     has_note: bool,
     notes_on_top: bool,
+    line: int,
+}
+
+Staged_Entry_Kind :: enum u8 {
+    Animation,
+    Recording,
+}
+
+// Staged_Recording retains one document-local definition and its decoded action pool slice.
+Staged_Recording :: struct {
+    local_id: string,
+    title: string,
+    format_version: u16,
+    action_count: int,
+    actions: []recording.Recording_Action,
+    staged_action_count: int,
+    valid: bool,
     line: int,
 }
 
@@ -135,6 +174,10 @@ Staged_Document :: struct {
     collection_count: int,
     entries_storage: []Staged_Entry,
     entry_total: int,
+    recordings: []Staged_Recording,
+    recording_count: int,
+    recording_actions: []recording.Recording_Action,
+    recording_action_total: int,
     seen_ids: []string,
     seen_id_count: int,
     diagnostics: [STAGED_DIAGNOSTIC_CAPACITY]Staged_Diagnostic,
@@ -156,20 +199,39 @@ Staging_Workspace :: struct {
 staged_document_init :: proc(
     document: ^Staged_Document, allocator: mem.Allocator,
     limits := DEFAULT_SHARING_LIMITS) -> Sharing_Rule {
-    if document == nil || limits.document_bytes < 1 ||
-        limits.record_bytes < 1 || limits.record_count < 1 ||
-        limits.collection_count < 1 || limits.entries_per_collection < 1 ||
-        limits.entries_per_document < 1 || limits.note_bytes < 0 ||
-        limits.name_bytes < 1 || limits.name_bytes > SHARING_MAX_NAME_BYTES ||
-        limits.scope_depth < 1 ||
-        limits.diagnostic_count < 1 ||
-        limits.diagnostic_count > STAGED_DIAGNOSTIC_CAPACITY {
+    if !staged_document_limits_valid(document, limits) {
         return .Staged_Capacity_Exceeded
     }
     document^ = {
         allocator = allocator,
         limits = limits,
     }
+    if rule := staged_document_allocate_fixed(document, allocator); rule != .None {
+        return rule
+    }
+    document.initialized = true
+    return .None
+}
+
+// Reject limits that cannot be represented by the bounded staging model.
+staged_document_limits_valid :: proc(
+    document: ^Staged_Document, limits: Sharing_Limits) -> bool {
+    return document != nil && limits.document_bytes >= 1 &&
+        limits.record_bytes >= 1 && limits.record_count >= 1 &&
+        limits.collection_count >= 1 &&
+        limits.entries_per_collection >= 1 &&
+        limits.entries_per_document >= 1 && limits.note_bytes >= 0 &&
+        limits.name_bytes >= 1 &&
+        limits.name_bytes <= SHARING_MAX_NAME_BYTES &&
+        limits.scope_depth >= 1 &&
+        limits.diagnostic_count >= 1 &&
+        limits.diagnostic_count <= STAGED_DIAGNOSTIC_CAPACITY
+}
+
+// Allocate all fixed staging arrays with the caller's owning allocator.
+staged_document_allocate_fixed :: proc(
+    document: ^Staged_Document, allocator: mem.Allocator) -> Sharing_Rule {
+    limits := document^.limits
     collections, collection_error := make(
         []Staged_Collection, limits.collection_count, allocator)
     if collection_error != nil {
@@ -184,10 +246,36 @@ staged_document_init :: proc(
     if id_error != nil {
         return .Staged_Capacity_Exceeded
     }
+    if rule := staged_document_allocate_recordings(document, allocator);
+       rule != .None {
+        return .Staged_Capacity_Exceeded
+    }
     document.collections = collections
     document.entries_storage = entries
     document.seen_ids = ids
-    document.initialized = true
+    return .None
+}
+
+// Allocate bounded recording definitions and their decoded action pool.
+staged_document_allocate_recordings :: proc(
+    document: ^Staged_Document, allocator: mem.Allocator) -> Sharing_Rule {
+    recording_count_limit := document^.limits.entries_per_document
+    if recording_count_limit > SHARING_MAX_RECORDING_DEFINITIONS {
+        recording_count_limit = SHARING_MAX_RECORDING_DEFINITIONS
+    }
+    recording_action_limit := recording_count_limit
+    if recording_action_limit > SHARING_MAX_RECORDING_ACTIONS {
+        recording_action_limit = SHARING_MAX_RECORDING_ACTIONS
+    }
+    recordings, recording_error := make(
+        []Staged_Recording, recording_count_limit, allocator)
+    recording_actions, action_error := make(
+        []recording.Recording_Action, recording_action_limit, allocator)
+    if recording_error != nil || action_error != nil {
+        return .Staged_Capacity_Exceeded
+    }
+    document.recordings = recordings
+    document.recording_actions = recording_actions
     return .None
 }
 

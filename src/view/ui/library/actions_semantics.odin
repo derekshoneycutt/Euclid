@@ -152,14 +152,8 @@ tree_actions_note_ready_matches :: proc(
         params.collections, item) {
         return false
     }
-    note := params.general_state^.ui_runtime.library.collection_note
-    identity, failure := collections.placement_identity_for_entry(
-        params.collections, item^.key)
-    return failure == .None && note.status == .Ready &&
-        note.generation == params.general_state^.animation_memory.generation &&
-        note.identity.collection_id == identity.collection_id &&
-        note.identity.entry_id == identity.entry_id &&
-        note.identity.parent_entry_id == identity.parent_entry_id
+    return params.general_state^.ui_runtime.library.collection_note.status == .Ready &&
+        tree_actions_note_owner_matches(params.general_state, item)
 }
 
 // tree_actions_apply_command converges keyboard and native intents with owned mutations.

@@ -2,7 +2,6 @@ package uilibrary
 
 import core "../../../core"
 import collections "../../../collections"
-import bridgemodel "../../../bridge/model"
 import viewmodel "../model"
 import viewpreferences "../../preferences"
 import uuid "core:encoding/uuid"
@@ -55,13 +54,7 @@ library_collection_note_refresh_generation :: proc(
         log.error("collection_note_generation_retired_with_dirty_text")
         return
     }
-    animation: ^bridgemodel.Euclid_Julia_Animation_Interface
-    if state^.julia_interface != nil {
-        animation = state^.julia_interface.current_animation
-    }
-    if animation == nil || animation^.stable_id != note^.animation_id ||
-       note^.identity.entry_id !=
-            state^.ui_runtime.library.tree.selected_item_id {
+    if !library_collection_note_matches_selection(state) {
         _ = viewpreferences.settings_save_collection_note_clear(state)
         return
     }
@@ -69,6 +62,34 @@ library_collection_note_refresh_generation :: proc(
     request_edit := note^.editing || note^.edit_requested
     _ = viewpreferences.settings_save_collection_note_load(
         state, identity, request_edit)
+}
+
+// Match the note owner to the active recording, even before its scene commits.
+library_collection_note_owns_recording :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> bool {
+    note := &runtime^.library.collection_note
+    return note^.identity.entry_id != {} && note^.recording_id != {} &&
+        note^.identity.entry_id == runtime^.playback.recording_placement_id
+}
+
+// Match the exact placement and its committed scene owner independently of note lifetime.
+library_collection_note_matches_selection :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    if state == nil || state^.julia_interface == nil {
+        return false
+    }
+    runtime := &state^.ui_runtime
+    note := &runtime^.library.collection_note
+    ji := state^.julia_interface
+    if note^.recording_id != {} {
+        return library_collection_note_owns_recording(runtime) &&
+            ji^.current_animation == &ji^.null_animation &&
+            ji^.selected_animation == &ji^.null_animation
+    }
+    return note^.identity.entry_id != {} &&
+        note^.identity.entry_id == runtime^.library.tree.selected_item_id &&
+        ji^.current_animation != nil &&
+        ji^.current_animation^.stable_id == note^.animation_id
 }
 
 // Keep the active animation generation alive until its latest note revision is durable.

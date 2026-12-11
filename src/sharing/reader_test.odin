@@ -3,6 +3,7 @@ package sharing
 
 import "core:testing"
 import "core:mem"
+import recording "../animation/recording"
 
 SHARING_TEST_LIMITS :: Sharing_Limits{
     document_bytes = 16 * 1024,
@@ -75,7 +76,8 @@ sharing_test_parse :: proc(
         []u8, 4 * limits.record_bytes, context.allocator)
     defer delete(scratch, context.allocator)
     block, block_error := make(
-        []u8, max(limits.note_bytes, 1), context.allocator)
+        []u8, max(limits.note_bytes, recording.RECORDING_ACTION_ENCODED_BYTES),
+        context.allocator)
     defer delete(block, context.allocator)
     if line_error != nil || scratch_error != nil || block_error != nil {
         return {
@@ -109,6 +111,108 @@ sharing_test_parse :: proc(
         document = document,
         backing = backing,
     }
+}
+
+// Returned documents retain a usable caller-owned arena after parsing completes.
+@(test)
+sharing_reader_stages_recorded_entries_and_definitions :: proc(t: ^testing.T) {
+    arena: mem.Arena
+    source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
+        "\"schema_version\":1,\"requires\":[\"entry_hierarchy\",\"animation_recordings\"]}\n" +
+        "{\"type\":\"recording_definition\",\"id\":\"r1\",\"title\":\"Take 9\"," +
+        "\"format_version\":2,\"action_count\":0}\n" +
+        "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\",\"begin\":true}\n" +
+        "{\"type\":\"entry\",\"id\":\"e\",\"recording_id\":\"r1\"}\n" +
+        "{\"end\":\"c\"}\n"
+    result := sharing_test_parse(&arena, source, len(source))
+    defer delete(result.backing)
+    testing.expect_value(t, result.rule, Sharing_Rule.None)
+    testing.expect(t, result.document.valid)
+    testing.expect_value(t, result.document.recording_count, 1)
+    testing.expect_value(t, result.document.recordings[0].action_count, 0)
+    testing.expect(t, result.document.recordings[0].valid)
+    testing.expect_value(t, result.document.entry_total, 1)
+    testing.expect_value(t, result.document.entries_storage[0].kind,
+        Staged_Entry_Kind.Recording)
+    testing.expect(t, result.document.collections[0].importable)
+}
+
+// A missing definition retains the placement but marks only its owning collection.
+@(test)
+sharing_reader_missing_recording_blocks_only_dependent_collection :: proc(t: ^testing.T) {
+    arena: mem.Arena
+    source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
+        "\"schema_version\":1,\"requires\":[\"entry_hierarchy\",\"animation_recordings\"]}\n" +
+        "{\"type\":\"collection\",\"id\":\"bad\",\"name\":\"Bad\",\"begin\":true}\n" +
+        "{\"type\":\"entry\",\"id\":\"e1\",\"recording_id\":\"missing\"}\n" +
+        "{\"end\":\"bad\"}\n" +
+        "{\"type\":\"collection\",\"id\":\"good\",\"name\":\"Good\",\"begin\":true}\n" +
+        "{\"type\":\"entry\",\"id\":\"e2\",\"animation_id\":\"550e8400-e29b-41d4-a716-446655440000\"}\n" +
+        "{\"end\":\"good\"}\n"
+    result := sharing_test_parse(&arena, source, len(source))
+    defer delete(result.backing)
+    testing.expect_value(t, result.rule, Sharing_Rule.None)
+    testing.expect(t, result.document.valid)
+    testing.expect_value(t, result.document.entry_total, 2)
+    testing.expect(t, !result.document.collections[0].importable)
+    testing.expect(t, result.document.collections[1].importable)
+    testing.expect_value(t, result.document.collections[0].reason,
+        Collection_Reason.Invalid_Recording)
+}
+
+// A mismatched action count invalidates the definition and dependent placement.
+@(test)
+sharing_reader_recording_action_count_mismatch_is_collection_local :: proc(
+    t: ^testing.T) {
+    arena: mem.Arena
+    source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
+        "\"schema_version\":1,\"requires\":[\"entry_hierarchy\",\"animation_recordings\"]}\n" +
+        "{\"type\":\"recording_definition\",\"id\":\"r1\",\"title\":\"Take\"," +
+        "\"format_version\":2,\"action_count\":1}\n" +
+        "{\"type\":\"collection\",\"id\":\"c\",\"name\":\"C\",\"begin\":true}\n" +
+        "{\"type\":\"entry\",\"id\":\"e\",\"recording_id\":\"r1\"}\n" +
+        "{\"end\":\"c\"}\n"
+    result := sharing_test_parse(&arena, source, len(source))
+    defer delete(result.backing)
+    testing.expect_value(t, result.rule, Sharing_Rule.None)
+    testing.expect(t, result.document.valid)
+    testing.expect_value(t, result.document.entry_total, 1)
+    testing.expect(t, !result.document.recordings[0].valid)
+    testing.expect(t, !result.document.collections[0].importable)
+}
+
+// Unsupported embedded formats remain collection-local staging failures.
+@(test)
+sharing_reader_unsupported_recording_format_is_collection_local :: proc(t: ^testing.T) {
+    arena: mem.Arena
+    source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
+        "\"schema_version\":1,\"requires\":[\"entry_hierarchy\",\"animation_recordings\"]}\n" +
+        "{\"type\":\"recording_definition\",\"id\":\"r1\",\"title\":\"Take\"," +
+        "\"format_version\":99,\"action_count\":1}\n" +
+        "{\"type\":\"collection\",\"id\":\"bad\",\"name\":\"Bad\",\"begin\":true}\n" +
+        "{\"type\":\"entry\",\"id\":\"e\",\"recording_id\":\"r1\"}\n" +
+        "{\"end\":\"bad\"}\n"
+    result := sharing_test_parse(&arena, source, len(source))
+    defer delete(result.backing)
+    testing.expect_value(t, result.rule, Sharing_Rule.None)
+    testing.expect(t, result.document.valid)
+    testing.expect(t, !result.document.recordings[0].valid)
+    testing.expect(t, !result.document.collections[0].importable)
+}
+
+// Recording actions require the exact 512-byte counted block form.
+@(test)
+sharing_reader_rejects_wrong_recording_action_block_size :: proc(t: ^testing.T) {
+    arena: mem.Arena
+    source := "{\"format\":\"euclid-collections\",\"framing_version\":1," +
+        "\"schema_version\":1,\"requires\":[\"entry_hierarchy\",\"animation_recordings\"]}\n" +
+        "{\"type\":\"recording_definition\",\"id\":\"r1\",\"title\":\"Take\"," +
+        "\"format_version\":2,\"action_count\":1}\n" +
+        "{\"type\":\"recording_action\",\"recording_id\":\"r1\",\"block_bytes\":511}\n"
+    result := sharing_test_parse(&arena, source, len(source))
+    defer delete(result.backing)
+    testing.expect_value(t, result.rule, Sharing_Rule.Invalid_Block_Length)
+    testing.expect(t, !result.document.valid)
 }
 
 // Returned documents retain a usable caller-owned arena after parsing completes.
@@ -644,7 +748,9 @@ sharing_test_large_optional_buffers :: proc(
     line, line_error := make([]u8, limits.record_bytes, context.allocator)
     scratch, scratch_error := make(
         []u8, 4 * limits.record_bytes, context.allocator)
-    block, block_error := make([]u8, limits.note_bytes, context.allocator)
+    block, block_error := make(
+        []u8, max(limits.note_bytes, recording.RECORDING_ACTION_ENCODED_BYTES),
+        context.allocator)
     if backing_error != nil || input_error != nil || line_error != nil ||
         scratch_error != nil || block_error != nil {
         delete(backing)

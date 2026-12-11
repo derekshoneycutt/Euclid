@@ -128,8 +128,9 @@ transaction queue and one durability status in Settings. Julia requests pass thr
 the display owner; Julia never accesses SQLite directly. Loaded exercise text is a
 display-owned snapshot, independent of later record edits.
 
-Collection notes belong to individual placements. Save barriers preserve their
-animation-generation storage until pending writes finish. The native presentation
+Collection notes belong to individual placements of installed animations and saved
+recordings. Save barriers preserve their animation-generation storage until pending
+writes finish. The native presentation
 owner combines notes with retained animation content, so note edits do not require
 Julia to republish. Dynview exercise links can open Builder or Terminal through the
 shared exercise-link lifecycle. See [SQLite Storage](Sqlite3.md) for schema and

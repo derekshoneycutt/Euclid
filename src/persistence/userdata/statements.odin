@@ -35,6 +35,19 @@ USER_RECORDING_DELETE_SQL :: #load("sql/user_recording_delete.sql", string)
 USER_RECORDING_INSERT_SQL :: #load("sql/user_recording_insert.sql", string)
 USER_RECORDING_ACTION_INSERT_SQL :: #load("sql/user_recording_action_insert.sql", string)
 USER_RECORDING_ACTION_ROWS_SQL :: #load("sql/user_recording_action_rows.sql", string)
+USER_TERMINAL_RECORDING_INSERT_SQL :: #load(
+    "sql/user_terminal_recording_insert.sql", string)
+USER_COLLECTION_RECORDING_INSERT_SQL :: #load(
+    "sql/user_collection_recording_insert.sql", string)
+USER_RECORDING_BY_ID_SQL :: #load("sql/user_recording_by_id.sql", string)
+USER_RECORDING_ACTION_ROWS_BY_ID_SQL :: #load(
+    "sql/user_recording_action_rows_by_id.sql", string)
+READ_COLLECTION_BY_NAME_SQL :: #load("sql/read_collection_by_name.sql", string)
+READ_COLLECTION_BY_ID_SQL :: #load("sql/read_collection_by_id.sql", string)
+READ_COLLECTION_ROOT_NEXT_ORDER_SQL :: #load(
+    "sql/read_collection_root_next_order.sql", string)
+DELETE_ORPHAN_COLLECTION_RECORDINGS_SQL :: #load(
+    "sql/delete_orphan_collection_recordings.sql", string)
 
 // Prepare only the known-key statements needed by admitted stores.
 store_prepare_statements :: proc(
@@ -98,13 +111,23 @@ store_prepare_write_statements :: proc(store: ^Store) -> Store_Error {
 // Prepare saved-recording reads on writable and read-only connections.
 store_prepare_user_recording_read_statements :: proc(
     store: ^Store) -> Store_Error {
-    statements: [2]^sqlite.Statement = {
+    statements: [7]^sqlite.Statement = {
         &store^.user_recording_by_name,
         &store^.user_recording_action_rows,
+        &store^.user_recording_by_id,
+        &store^.user_recording_action_rows_by_id,
+        &store^.read_collection_by_id,
+        &store^.read_collection_by_name,
+        &store^.read_collection_root_next_order,
     }
-    queries: [2]string = {
+    queries: [7]string = {
         USER_RECORDING_BY_NAME_SQL,
         USER_RECORDING_ACTION_ROWS_SQL,
+        USER_RECORDING_BY_ID_SQL,
+        USER_RECORDING_ACTION_ROWS_BY_ID_SQL,
+        READ_COLLECTION_BY_ID_SQL,
+        READ_COLLECTION_BY_NAME_SQL,
+        READ_COLLECTION_ROOT_NEXT_ORDER_SQL,
     }
     for index in 0..<len(statements) {
         failure := store_prepare_statement(store, statements[index], queries[index])
@@ -118,15 +141,21 @@ store_prepare_user_recording_read_statements :: proc(
 // Prepare transactional saved-recording replacement statements on writable stores.
 store_prepare_user_recording_write_statements :: proc(
     store: ^Store) -> Store_Error {
-    statements: [3]^sqlite.Statement = {
+    statements: [6]^sqlite.Statement = {
         &store^.user_recording_delete,
         &store^.user_recording_insert,
         &store^.user_recording_action_insert,
+        &store^.user_terminal_recording_insert,
+        &store^.user_collection_recording_insert,
+        &store^.delete_orphan_collection_recordings,
     }
-    queries: [3]string = {
+    queries: [6]string = {
         USER_RECORDING_DELETE_SQL,
         USER_RECORDING_INSERT_SQL,
         USER_RECORDING_ACTION_INSERT_SQL,
+        USER_TERMINAL_RECORDING_INSERT_SQL,
+        USER_COLLECTION_RECORDING_INSERT_SQL,
+        DELETE_ORPHAN_COLLECTION_RECORDINGS_SQL,
     }
     for index in 0..<len(statements) {
         failure := store_prepare_statement(store, statements[index], queries[index])

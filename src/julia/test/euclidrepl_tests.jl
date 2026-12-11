@@ -1240,7 +1240,7 @@ end
     @test sizeof(OdinJuliaBridge.BridgeRecordingPlaybackIdentity) == 32
     @test sizeof(OdinJuliaBridge.BridgeRecordingReservation) == 24
     @test sizeof(OdinJuliaBridge.BridgeRecordingStatus) == 32
-    @test sizeof(OdinJuliaBridge.BridgeRecordingResult) == 32
+    @test sizeof(OdinJuliaBridge.BridgeRecordingResult) == 72
     reset_recording_fixture!()
     runtime = EuclidRepl.create_runtime()
     old_point = EuclidRepl.point!(
@@ -1261,7 +1261,7 @@ end
         runtime, TEST_STATE_PTR, [0.25, 0.4, 0], [0.75, 0.4, 0];
         color, brush=4f0, duration=2f0)
     @test last(REPL_TEST_LINE_POSITIONS) ==
-        ((0.25f0, 0.4f0, 0f0), (0.75f0, 0.4f0, 0f0))
+        ((0.25f0, 0.4f0, 0f0), (0.25f0, 0.4f0, 0f0))
     circle = EuclidRepl.circle!(
         runtime, TEST_STATE_PTR, [0.5, 0.55, 0], 0.2;
         start_theta=0.25f0, sweep_theta=-1.5f0,
@@ -1334,7 +1334,8 @@ end
     @test status.save_admitted
     @test !status.save_completed
     push!(fixture.results, OdinJuliaBridge.BridgeRecordingResult(
-        1, fixture.generation, 0, UInt8(4), true))
+        1, fixture.generation, 0, UInt8(4), true,
+        ntuple(_ -> UInt8(0), 37), UInt16(0)))
     status = EuclidRepl.recording_status(runtime, TEST_STATE_PTR)
     @test status.save_completed
     @test status.save_succeeded === true

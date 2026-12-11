@@ -52,7 +52,7 @@ export DEFAULT_POINT_DURATION, DEFAULT_LINE_DURATION, DEFAULT_CIRCLE_DURATION,
     ACTION_QUEUE_CAPACITY, ACTIVE_OPERATION_OUTCOME_CAPACITY,
     TRANSFORM_POINT_CAPACITY, clear!, ingest_active_operation_outcome!,
     status, take_active_operation_outcome!, start_recording!, end_recording!,
-    save_recording!, recording_status, wait!
+    save_recording!, collection_uuid, recording_status, wait!
 
 const ACTION_QUEUE_CAPACITY = 32
 const TRANSFORM_POINT_CAPACITY = 16
@@ -347,6 +347,11 @@ mutable struct EuclidReplRuntime
     recording_save_admitted::Bool
     recording_save_completed::Bool
     recording_save_succeeded::Union{Nothing,Bool}
+    recording_save_destination::Union{Nothing,String}
+    collection_lookup_admitted::Bool
+    collection_lookup_completed::Bool
+    collection_lookup_succeeded::Union{Nothing,Bool}
+    collection_lookup_destination::Union{Nothing,String}
     recording_playback_request_id::UInt64
 end
 
@@ -361,7 +366,8 @@ function create_runtime(
     return EuclidReplRuntime(ReplDrawSession(
         nothing, UInt64[], UInt64[], slots, 1, 0, 0, false, false),
         outcomes, 1, 0, request_ids, session_generation, 0, 0,
-        0, false, false, false, nothing, 0)
+        0, false, false, false, nothing, nothing, false, false,
+        nothing, nothing, 0)
 end
 
 """Refresh identities; built-in Terminal ticks use their animation generation as runtime identity."""
@@ -955,10 +961,16 @@ function install_recording_helpers!(context_module::Module)::Nothing
         """Close recording membership immediately without waiting for live actions."""
         end_recording!() =
             EuclidRepl.end_recording!(EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR)
-        """Queue a named durable save; poll `recording_status()` for completion."""
-        save_recording!(name::AbstractString) =
+        """Queue a named durable save or Collection save; poll `recording_status()`."""
+        save_recording!(name::AbstractString; collection=nothing) =
             EuclidRepl.save_recording!(
-                EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR, name)
+                EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR, name;
+                collection=collection)
+        """Resolve an exact Collection name occurrence to its UUID."""
+        collection_uuid(name::AbstractString; occurrence::Integer=1) =
+            EuclidRepl.collection_uuid(
+                EUCLID_REPL_RUNTIME, EUCLID_STATE_PTR, name;
+                occurrence=occurrence)
         """Queue a named saved construction for native sequential playback."""
         play_recording!(name::AbstractString) =
             EuclidRepl.play_recording!(
@@ -2987,6 +2999,7 @@ function start_recording!(
     runtime.recording_save_admitted = false
     runtime.recording_save_completed = false
     runtime.recording_save_succeeded = nothing
+    runtime.recording_save_destination = nothing
     empty!(session.recording_local_ids)
     payload = visibility_payload(copy(session.managed_host_ids), false)
     start_job!(runtime, state_ptr,
@@ -3011,20 +3024,67 @@ end
 """Queue a named durable save; completion is reported later by `recording_status`."""
 function save_recording!(
     runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
-    name::AbstractString)::Nothing
+    name::AbstractString;
+    collection=nothing)::Nothing
     runtime.recording_open &&
         throw(ArgumentError("end the Terminal recording before saving it"))
     runtime.recording_generation != 0 ||
         throw(ArgumentError("there is no Terminal recording to save"))
     copied_name = validated_recording_name(name)
-    outcome = OdinJuliaBridge.save_recording!(
-        state_ptr, runtime.recording_generation, copied_name)
+    outcome = if collection === nothing
+        OdinJuliaBridge.save_recording!(
+            state_ptr, runtime.recording_generation, copied_name)
+    elseif collection isa AbstractString
+        copied_collection = validated_recording_name(String(collection))
+        if ncodeunits(copied_collection) == 36
+            OdinJuliaBridge.save_recording_collection_uuid!(
+                state_ptr, runtime.recording_generation,
+                copied_name, copied_collection)
+        else
+            OdinJuliaBridge.save_recording_collection_name!(
+                state_ptr, runtime.recording_generation,
+                copied_name, copied_collection)
+        end
+    else
+        throw(ArgumentError("collection destination must be a name or UUID text"))
+    end
     outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
         error("Terminal recording save admission failed with status $outcome")
     runtime.recording_save_admitted = true
     runtime.recording_save_completed = false
     runtime.recording_save_succeeded = nothing
+    runtime.recording_save_destination = nothing
     return nothing
+end
+
+"""Resolve a Collection exact-name occurrence through the worker lane."""
+function collection_uuid(
+    runtime::EuclidReplRuntime, state_ptr::Ptr{Cvoid},
+    name::AbstractString; occurrence::Integer=1)::String
+    occurrence isa Integer && occurrence > 0 ||
+        throw(ArgumentError("collection occurrence must be a positive integer"))
+    copied_name = validated_recording_name(name)
+    outcome = OdinJuliaBridge.collection_lookup!(
+        state_ptr, copied_name, UInt32(occurrence))
+    outcome == OdinJuliaBridge.RECORDING_ADMISSION_ACCEPTED ||
+        error("Terminal Collection lookup admission failed with status $outcome")
+    runtime.collection_lookup_admitted = true
+    runtime.collection_lookup_completed = false
+    runtime.collection_lookup_succeeded = nothing
+    runtime.collection_lookup_destination = nothing
+    for _ in 1:5000
+        update_recording_results!(runtime, state_ptr)
+        if runtime.collection_lookup_completed
+            runtime.collection_lookup_succeeded === true ||
+                error("Collection name has no requested exact-name match")
+            destination = runtime.collection_lookup_destination
+            destination !== nothing ||
+                error("Collection lookup completed without a destination UUID")
+            return destination
+        end
+        sleep(0.001)
+    end
+    error("Collection lookup did not complete")
 end
 
 """Copy and validate an exact recording name for the native byte-oriented API."""
@@ -3095,9 +3155,30 @@ function update_recording_results!(
         if result.kind == UInt8(4)
             runtime.recording_save_completed = true
             runtime.recording_save_succeeded = result.succeeded
+            if result.succeeded
+                runtime.recording_save_destination =
+                    recording_result_destination(result)
+            end
+        elseif result.kind == UInt8(5)
+            runtime.collection_lookup_completed = true
+            runtime.collection_lookup_succeeded = result.succeeded
+            if result.succeeded
+                runtime.collection_lookup_destination =
+                    recording_result_destination(result)
+            end
         end
     end
     return nothing
+end
+
+"""Copy a UUID text from one joined recording worker result."""
+function recording_result_destination(result)::Union{Nothing,String}
+    length = Int(result.destination_uuid_length)
+    length in 36:36 || return nothing
+    bytes = UInt8[
+        result.destination_uuid[index] for index in 1:length
+    ]
+    return String(bytes)
 end
 
 """Return a nonblocking status snapshot after consuming joined journal results."""
@@ -3117,6 +3198,11 @@ function recording_status(
         save_admitted=runtime.recording_save_admitted,
         save_completed=runtime.recording_save_completed,
         save_succeeded=runtime.recording_save_succeeded,
+        save_destination=runtime.recording_save_destination,
+        collection_lookup_admitted=runtime.collection_lookup_admitted,
+        collection_lookup_completed=runtime.collection_lookup_completed,
+        collection_lookup_succeeded=runtime.collection_lookup_succeeded,
+        collection_lookup_destination=runtime.collection_lookup_destination,
         playback_request_id=runtime.recording_playback_request_id,
         playback=runtime.recording_playback_request_id == 0 ? nothing :
             OdinJuliaBridge.recording_playback_status(state_ptr),)
@@ -3373,7 +3459,8 @@ end
 """
 Draw a line with pen animation and return a `BridgeShapeLine` handle.
 
-Append to the bounded FIFO; the reserved host is hidden until its action runs.
+Append to the bounded FIFO; the hidden host starts with both endpoints at
+`start_pos` so its first visible frame interpolates from an undrawn line.
 Keywords:
 - `color=:steelblue`
 - `brush=5f0`
@@ -3398,7 +3485,7 @@ function line!(
         Int32(3))
     line_shape = try
         OdinJuliaBridge.create_new_line(
-            state_ptr, start_pos3, end_pos3, color, brush_value)
+            state_ptr, start_pos3, start_pos3, color, brush_value)
     catch exception
         cancel_recording_reservation!(state_ptr, reservation)
         @debug "Terminal line reservation was cancelled after construction threw" exception

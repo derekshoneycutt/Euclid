@@ -6,6 +6,7 @@ import uuid "core:encoding/uuid"
 import "core:mem"
 import "core:strings"
 import "core:testing"
+import recording "../animation/recording"
 
 Sharing_Writer_Test_Output :: struct {
     bytes: []u8,
@@ -98,6 +99,80 @@ sharing_writer_test_round_trip_rows :: proc() -> [3]Export_Row {
     copy(rows[2].name[:], transmute([]u8)child_name)
     copy(rows[2].note[:], transmute([]u8)child_note)
     return rows
+}
+
+// Build one collection, definition, action, and recorded placement fixture.
+sharing_writer_test_recording_rows :: proc(
+    recording_id: uuid.Identifier) -> [4]Export_Row {
+    rows: [4]Export_Row
+    rows[0] = {
+        kind = .Collection,
+        name_length = 1,
+        entry_count = 1,
+    }
+    rows[0].name[0] = 'C'
+    rows[1] = {
+        kind = .Recording_Definition,
+        recording_id = recording_id,
+        recording_title_length = 6,
+        recording_action_count = 1,
+        recording_action_format_version = recording.RECORDING_FORMAT_VERSION,
+    }
+    title := "Take 9"
+    copy(rows[1].recording_title[:], transmute([]u8)title)
+    rows[2] = {
+        kind = .Recording_Action,
+        recording_id = recording_id,
+        recording_action_present = true,
+    }
+    rows[2].recording_action[0] = 7
+    rows[3] = {
+        kind = .Recorded_Entry,
+        recording_id = recording_id,
+        depth = 0,
+    }
+    return rows
+}
+
+// Stream a recording definition, exact action block, and placement reference.
+@(test)
+sharing_writer_emits_recording_definition_action_and_placement :: proc(
+    t: ^testing.T) {
+    recording_id := sharing_writer_test_animation_id(9)
+    rows := sharing_writer_test_recording_rows(recording_id)
+    destination, destination_error := make(
+        []u8, SHARING_TEST_LIMITS.document_bytes, context.allocator)
+    buffer, buffer_error := make([]u8, 64, context.allocator)
+    if destination_error != nil || buffer_error != nil {
+        delete(destination)
+        delete(buffer)
+        testing.expect(t, false)
+        return
+    }
+    defer delete(destination)
+    defer delete(buffer)
+    output: Sharing_Writer_Test_Output = {
+        bytes = destination,
+    }
+    sink: Export_Sink = {
+        buffer = buffer,
+        flush = sharing_writer_test_flush,
+        user = rawptr(&output),
+    }
+    writer: Export_Writer
+    testing.expect_value(t,
+        export_writer_init(&writer, &sink, SHARING_TEST_LIMITS, true),
+        Export_Writer_Error.None)
+    for row in rows {
+        testing.expect_value(t, export_writer_row(&writer, row),
+            Export_Writer_Error.None)
+    }
+    testing.expect_value(t, export_writer_finish(&writer), Export_Writer_Error.None)
+    text := string(destination[:output.length])
+    testing.expect(t, strings.contains(text, "\"animation_recordings\""))
+    testing.expect(t, strings.contains(text, "\"type\":\"recording_definition\""))
+    testing.expect(t, strings.contains(text, "\"block_bytes\":512"))
+    testing.expect(t, strings.contains(text, "\"recording_id\":\"r1\""))
 }
 
 // Assert every exported field survives the schema reader unchanged.

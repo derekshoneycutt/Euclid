@@ -407,6 +407,7 @@ journal_retire_current :: proc(
     }
     sync.mutex_lock(&journal^.mutex)
     defer sync.mutex_unlock(&journal^.mutex)
+    journal_forget_take_results(journal)
     if journal^.take_generation == 0 {
         return .Not_Recording, 0
     }
@@ -435,6 +436,21 @@ journal_retire_current :: proc(
         format_version = RECORDING_FORMAT_VERSION,
     })
     return .Accepted, request_id
+}
+
+// Drop the closed Terminal's take results without disturbing collection lookups.
+journal_forget_take_results :: proc(journal: ^Journal) {
+    kept := 0
+    for offset in 0..<journal^.result_count {
+        index := (journal^.result_head + offset) % RECORDING_JOURNAL_RESULT_CAPACITY
+        result := journal^.results[index]
+        if result.take_generation == 0 {
+            tail := (journal^.result_head + kept) % RECORDING_JOURNAL_RESULT_CAPACITY
+            journal^.results[tail] = result
+            kept += 1
+        }
+    }
+    journal^.result_count = kept
 }
 
 // Report queued requests that the shared userdata worker must service.
@@ -603,6 +619,123 @@ journal_save :: proc(
     return .Accepted, request_id
 }
 
+// Admit a save destined by exact Collection name.
+journal_save_collection_name :: proc(
+    journal: ^Journal,
+    take_generation: u64,
+    title: string,
+    collection_name: string) -> (Journal_Admission_Result, u64) {
+    if journal == nil || take_generation == 0 ||
+       !recording_name_is_valid(title) ||
+       !recording_name_is_valid(collection_name) {
+        return .Invalid_Request, 0
+    }
+    sync.mutex_lock(&journal^.mutex)
+    defer sync.mutex_unlock(&journal^.mutex)
+    destination: Journal_Save_Destination_Request = {
+        take_generation = take_generation,
+        title_length = u16(len(title)),
+        destination_kind = .Collection_Name,
+        collection_name_length = u16(len(collection_name)),
+    }
+    copy(destination.title[:len(title)], transmute([]u8)title)
+    copy(destination.collection_name[:len(collection_name)],
+        transmute([]u8)collection_name)
+    return journal_save_destination_locked(journal, &destination)
+}
+
+// Admit a save destined by a pinned Collection UUID text.
+journal_save_collection_uuid :: proc(
+    journal: ^Journal,
+    take_generation: u64,
+    title: string,
+    collection_uuid: string) -> (Journal_Admission_Result, u64) {
+    if journal == nil || take_generation == 0 ||
+       !recording_name_is_valid(title) || len(collection_uuid) != 36 {
+        return .Invalid_Request, 0
+    }
+    sync.mutex_lock(&journal^.mutex)
+    defer sync.mutex_unlock(&journal^.mutex)
+    destination: Journal_Save_Destination_Request = {
+        take_generation = take_generation,
+        title_length = u16(len(title)),
+        destination_kind = .Collection_Uuid,
+        collection_uuid_length = u16(len(collection_uuid)),
+    }
+    copy(destination.title[:len(title)], transmute([]u8)title)
+    copy(destination.collection_uuid[:len(collection_uuid)],
+        transmute([]u8)collection_uuid)
+    return journal_save_destination_locked(journal, &destination)
+}
+
+// Enqueue one collection-destination save after validating closed take state.
+journal_save_destination_locked :: proc(
+    journal: ^Journal,
+    destination: ^Journal_Save_Destination_Request) -> (Journal_Admission_Result, u64) {
+    if journal^.take_generation != destination^.take_generation ||
+       !journal^.closed || journal^.failed || journal^.retiring ||
+       journal^.save_requested {
+        return .Closed, 0
+    }
+    if !journal_has_request_capacity(journal) {
+        return .Queue_Full, 0
+    }
+    request_id, available := journal_next_request_id(journal)
+    if !available {
+        return .Queue_Full, 0
+    }
+    request: Journal_Request = {
+        request_id = request_id,
+        take_generation = destination^.take_generation,
+        kind = .Save,
+        format_version = RECORDING_FORMAT_VERSION,
+        destination_kind = destination^.destination_kind,
+        name_length = destination^.title_length,
+        collection_name_length = destination^.collection_name_length,
+        collection_uuid_length = destination^.collection_uuid_length,
+    }
+    copy(request.name[:destination^.title_length],
+        destination^.title[:destination^.title_length])
+    copy(request.collection_name[:destination^.collection_name_length],
+        destination^.collection_name[:destination^.collection_name_length])
+    copy(request.collection_uuid[:destination^.collection_uuid_length],
+        destination^.collection_uuid[:destination^.collection_uuid_length])
+    journal_enqueue(journal, request)
+    journal^.save_requested = true
+    return .Accepted, request_id
+}
+
+// Admit an exact-name Collection lookup behind the shared worker queue.
+journal_collection_lookup :: proc(
+    journal: ^Journal,
+    name: string,
+    occurrence: u32) -> (Journal_Admission_Result, u64) {
+    if journal == nil || occurrence == 0 ||
+       !recording_name_is_valid(name) {
+        return .Invalid_Request, 0
+    }
+    sync.mutex_lock(&journal^.mutex)
+    defer sync.mutex_unlock(&journal^.mutex)
+    if !journal_has_request_capacity(journal) {
+        return .Queue_Full, 0
+    }
+    request_id, available := journal_next_request_id(journal)
+    if !available {
+        return .Queue_Full, 0
+    }
+    request: Journal_Request = {
+        request_id = request_id,
+        kind = .Collection_Lookup,
+        format_version = RECORDING_FORMAT_VERSION,
+        destination_kind = .Collection_Name,
+        occurrence = occurrence,
+    }
+    request.collection_name_length = u16(len(name))
+    copy(request.collection_name[:len(name)], transmute([]u8)name)
+    journal_enqueue(journal, request)
+    return .Accepted, request_id
+}
+
 // Retire a take, retaining its ordered source when a named save was admitted.
 journal_discard :: proc(
     journal: ^Journal, take_generation: u64) -> (Journal_Admission_Result, u64) {
@@ -702,6 +835,35 @@ journal_complete :: proc(
     return journal_complete_result(journal, request, take_generation, succeeded)
 }
 
+// Complete an active save or lookup and copy its joined destination UUID text.
+journal_complete_destination :: proc(
+    journal: ^Journal,
+    request_id, take_generation: u64,
+    succeeded: bool,
+    destination: ^Journal_Destination_Result) -> bool {
+    if journal == nil || destination == nil ||
+       destination^.uuid_length > u16(len(destination^.uuid_text)) {
+        return false
+    }
+    sync.mutex_lock(&journal^.mutex)
+    defer sync.mutex_unlock(&journal^.mutex)
+    if !journal^.request_active {
+        return false
+    }
+    request := journal^.active_request
+    if request.request_id != request_id ||
+       (request.kind != .Collection_Lookup &&
+        request.take_generation != take_generation) {
+        return false
+    }
+    copy(request.destination_uuid[:destination^.uuid_length],
+        destination^.uuid_text[:destination^.uuid_length])
+    request.destination_uuid_length = destination^.uuid_length
+    journal^.request_active = false
+    journal^.active_request = {}
+    return journal_complete_result(journal, request, take_generation, succeeded)
+}
+
 // Publish or retire one joined request after its identity has been verified.
 journal_complete_result :: proc(
     journal: ^Journal,
@@ -714,6 +876,10 @@ journal_complete_result :: proc(
     if request.kind == .Save {
         journal^.save_requested = false
         journal^.retiring_after_save = false
+        journal_publish_result(journal, request, succeeded)
+        return true
+    }
+    if request.kind == .Collection_Lookup {
         journal_publish_result(journal, request, succeeded)
         return true
     }
@@ -848,9 +1014,12 @@ journal_enqueue :: proc(journal: ^Journal, request: Journal_Request) {
     journal^.request_count += 1
 }
 
-// Add a completed request to its bounded result FIFO.
+// Publish only while the result still has a consumer.
 journal_publish_result :: proc(
     journal: ^Journal, request: Journal_Request, succeeded: bool) {
+    if journal^.retiring && request.take_generation != 0 {
+        return
+    }
     tail := (journal^.result_head + journal^.result_count) %
         RECORDING_JOURNAL_RESULT_CAPACITY
     journal^.results[tail] = {
@@ -859,6 +1028,8 @@ journal_publish_result :: proc(
         sequence = request.sequence,
         kind = request.kind,
         succeeded = succeeded,
+        destination_uuid = request.destination_uuid,
+        destination_uuid_length = request.destination_uuid_length,
     }
     journal^.result_count += 1
 }

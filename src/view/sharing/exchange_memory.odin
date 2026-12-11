@@ -2,8 +2,27 @@ package viewsharing
 
 import sharingmodel "../../view/sharing/model"
 import sharing "../../sharing"
+import userdata "../../persistence/userdata"
 import storage "../../core/storage"
 
+// Allocate export cursor and file-work state in the exchange lifetime arena.
+exchange_memory_prepare_export :: proc(
+    runtime: ^sharingmodel.Exchange_Runtime) -> bool {
+    if runtime == nil || runtime.arena.initialized || runtime.task_active ||
+       !storage.arena_owner_init(&runtime.arena) {
+        return false
+    }
+    allocator := storage.arena_owner_allocator(&runtime.arena)
+    cursor := new(userdata.Collection_Export_Cursor, allocator)
+    work := new(Exchange_File_Work_State, allocator)
+    if cursor == nil || work == nil {
+        storage.arena_owner_destroy(&runtime.arena)
+        return false
+    }
+    runtime.payload.export_cursor = cursor
+    runtime.payload.export_work = rawptr(work)
+    return true
+}
 // Allocate all parse and resolution storage from the exchange lifetime arena.
 exchange_memory_prepare_import :: proc(
     runtime: ^sharingmodel.Exchange_Runtime) -> bool {
@@ -54,6 +73,8 @@ exchange_memory_destroy :: proc(runtime: ^sharingmodel.Exchange_Runtime) -> bool
     storage.arena_owner_destroy(&runtime.arena)
     runtime.payload.staged = nil
     runtime.payload.plan = nil
+    runtime.payload.export_cursor = nil
+    runtime.payload.export_work = nil
     runtime.payload.workspace = {}
     runtime.resolved_collections = nil
     runtime.resolved_entries = nil

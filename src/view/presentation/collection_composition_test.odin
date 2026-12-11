@@ -5,6 +5,8 @@ import bridge "../../bridge/host"
 import bridgemodel "../../bridge/model"
 import presentation_model "../../bridge/presentation"
 import dynviewmodel "../../dynview/model"
+import uilibrary "../ui/library"
+import viewmodel "../ui/model"
 import testing "core:testing"
 import thread "core:thread"
 import core "../../core"
@@ -16,7 +18,13 @@ presentation_test_note :: proc(
         &fixture.state^.animation_memory)
     testing.expect(t, ready)
     copy(buffer, source)
+    library := &fixture.state^.ui_runtime.library
+    library^.tree.selected_item_id[0] = 1
     fixture.state^.ui_runtime.library.collection_note = {
+        identity = {
+            entry_id = library^.tree.selected_item_id,
+        },
+        animation_id = fixture.state^.julia_interface^.current_animation^.stable_id,
         status = .Ready,
         generation = fixture.state^.animation_memory.generation,
         request_id = 1,
@@ -24,6 +32,38 @@ presentation_test_note :: proc(
         text_length = len(source),
         notes_on_top = on_top,
     }
+}
+
+// A recording's note follows playback through folder navigation, but not another take.
+@(test)
+presentation_recording_note_follows_playback_placement :: proc(t: ^testing.T) {
+    fixture := presentation_test_fixture_create(t)
+    defer presentation_test_fixture_destroy(fixture)
+    source := "\\textbf{Recorded construction}"
+    presentation_test_note(t, fixture, source, false)
+    library := &fixture.state^.ui_runtime.library
+    library^.collection_note.animation_id = {}
+    library^.collection_note.recording_id[0] = 2
+    playback := &fixture.state^.ui_runtime.playback
+    playback^.recording_placement_id = library^.collection_note.identity.entry_id
+    ji := fixture.state^.julia_interface
+    testing.expect_value(t, presentation_composition_note_text(fixture.state), "")
+    ji^.selected_animation = &ji^.null_animation
+    ji^.current_animation = &ji^.null_animation
+    presentation_test_composition_wait(t, fixture)
+    presentation_test_document_source(t, fixture, 0, source)
+    folder: viewmodel.Ui_Tree_Item = {
+        kind = .Collections,
+        selectable = true,
+    }
+    folder.key[0] = 3
+    testing.expect_value(t, uilibrary.tree_request_placement_selection(
+        fixture.state, &folder), .Apply)
+    testing.expect_value(t, library^.tree.selected_item_id, folder.key)
+    presentation_test_composition_wait(t, fixture)
+    presentation_test_document_source(t, fixture, 0, source)
+    playback^.recording_placement_id[0] = 4
+    testing.expect_value(t, presentation_composition_note_text(fixture.state), "")
 }
 
 // Bound the wait for one local composition, including its owner-side parse commit.

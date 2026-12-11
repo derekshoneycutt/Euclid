@@ -6,9 +6,265 @@ import core "../../core"
 import shapes "../../shapes"
 import shapemodel "../../shapes/model"
 import particles "../../particles"
+import operations "../../animation/operations"
 import evidence_trace "../../evidence/trace"
+import uuid "core:encoding/uuid"
 import math "core:math"
 import testing "core:testing"
+
+// Rebuild the figure after playback without reacquiring the fixed-step mutex.
+@(test)
+native_recording_playback_completes_after_timed_run :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    testing.expect_value(t, shapemodel.shape_world_freeze_baseline(
+        &state^.shape_world), shapemodel.Shape_World_Status.Ok)
+    old_host, _ := animation_recording_playback_test_visible_host(t, state)
+    playback := &state^.animation_recording_playback
+    recording_id, _ := uuid.read("33333333-3333-4333-8333-333333333333")
+    selection_id, _ := uuid.read("44444444-4444-4444-8444-444444444444")
+    playback^.request = {
+        request_id = 1,
+        recording_id = recording_id,
+        recording_selection_id = selection_id,
+    }
+    playback^.status = .Completed
+    playback^.actions[0] = recording.recording_action_clear(1)
+    playback^.actions[1] = recording.recording_action_point(2, 91, {
+        position = {0.5, 0.5, 0},
+        brush = 0.1,
+        color_packed = 0x123456ff,
+    })
+    playback^.action_count = 2
+    playback^.host_identities[0] = old_host
+    playback^.host_identity_count = 1
+    state^.ui_runtime.playback.recording_placement_id = selection_id
+    state^.ui_runtime.playback.completion_requested = true
+    animation_recording_playback_fixed_step(state, 0.1, false)
+
+    testing.expect(t, state^.ui_runtime.playback.completed)
+    snapshot := recording.playback_status(playback)
+    testing.expect_value(t, snapshot.status, recording.Playback_Status.Completed)
+    testing.expect_value(t, snapshot.cursor, 2)
+    testing.expect_value(t, playback^.host_identity_count, 1)
+    testing.expect(t, playback^.host_identities[0] != old_host)
+}
+
+// Show the complete circle and line without leaving the partial circle or compass.
+@(test)
+native_recording_show_completed_reveals_figure_and_hides_compass :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    compass, status := shapes.world_create_compass(&state^.shape_world, {
+        joint1 = {0.5, 0.5, 0},
+        joint2 = {0.75, 0.5, 0},
+        limb_length = 0.25,
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    state^.world_compass = compass
+    playback := animation_recording_playback_test_library_point(t, state)
+    actions := animation_recording_playback_test_completed_figure()
+    copy(playback^.actions[:], actions[:])
+    playback^.action_count = len(actions)
+    animation_recording_playback_test_step(state, 0.1)
+    animation_recording_playback_test_step(state, 0.2)
+    tool, found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry, compass.shape)
+    testing.expect(t, found && tool^.visible)
+    testing.expect_value(t, playback^.cursor, 1)
+    testing.expect(t, playback^.action_active)
+
+    state^.ui_runtime.playback.completion_requested = true
+    animation_recording_playback_fixed_step(state, 0.1, false)
+
+    testing.expect(t, state^.ui_runtime.playback.completed)
+    testing.expect(t, !tool^.visible)
+    animation_recording_playback_test_expect_completed_figure(t, state, playback)
+}
+
+// Keep the line after the circle so Show Completed must publish both actions.
+animation_recording_playback_test_completed_figure :: proc() ->
+        [2]recording.Recording_Action {
+    return {
+        recording.recording_action_circle(1, 91, {
+            center = {0.5, 0.5, 0},
+            radius = 0.25,
+            sweep_theta = 2 * math.PI,
+            duration = 1,
+            brush = 2,
+            color_packed = 0xffaa55ff,
+            filled = true,
+        }),
+        recording.recording_action_line(2, 92, 93, 94, {
+            first_position = {0.2, 0.35, 0},
+            second_position = {0.8, 0.35, 0},
+            duration = 1,
+            brush = 2,
+            color_packed = 0xaa55ffff,
+        }),
+    }
+}
+
+// Check visible host styles as well as the completed arc's signed extent.
+animation_recording_playback_test_expect_completed_figure :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State, playback: ^recording.Playback) {
+    testing.expect_value(t, playback^.host_identity_count, 2)
+    world := &state^.shape_world
+    for host in playback^.host_identities[:playback^.host_identity_count] {
+        entity := shapemodel.shape_entity_unpack(host)
+        style, found := shapemodel.shape_component_get(
+            &world^.render_styles, &world^.registry, entity)
+        testing.expect(t, found && style^.visible)
+    }
+    circle := shapemodel.shape_entity_unpack(playback^.host_identities[0])
+    arc, found := shapemodel.shape_component_get(&world^.arcs, &world^.registry, circle)
+    testing.expect(t, found && arc^.sweep_theta == f32(2 * math.PI))
+    testing.expect_value(t, int(world^.arcs.count - world^.arcs.animation_start), 1)
+}
+
+// On first visibility, the rendered line must grow from the start, not the far end.
+@(test)
+native_recording_line_first_visible_sample_does_not_flash :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    playback := animation_recording_playback_test_library_point(t, state)
+    action := animation_recording_playback_test_completed_figure()[1]
+    payload := action.payload.(recording.Recording_Line_Payload)
+    playback^.actions[0] = action
+    world := &state^.shape_world
+    line, available := builder_next_line_handle(world)
+    testing.expect(t, available)
+    for _ in 0..<60 {
+        shapes.shape_world_update_previous_values(world)
+        animation_recording_playback_test_step(state, 1.0 / 60)
+        style, found := shapemodel.shape_component_get(
+            &world^.render_styles, &world^.registry, line.shape)
+        if !found || !style^.visible {
+            continue
+        }
+        rendered, renderable := shapes.shape_world_lerped_position(
+            world, line.second, 0.5)
+        tip, live := shapes.shape_world_lerped_position(world, line.second, 1)
+        testing.expect(t, renderable && live)
+        testing.expect(t, rendered.x >= payload.first_position.x && rendered.x <= tip.x)
+        testing.expect(t, tip.x < payload.second_position.x)
+        return
+    }
+    testing.expect(t, false, "recorded line never became visible during its draw phase")
+}
+
+// Skip from a paused live operation, then restart the retained take from its baseline.
+@(test)
+native_recording_playback_restarts_after_mid_action_completion :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    playback := animation_recording_playback_test_library_point(t, state)
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    partial_host := playback^.host_identities[0]
+    outcome: operations.Active_Operation_Outcome_Handle = {
+        index = playback^.active_outcome_index,
+        generation = playback^.active_outcome_generation,
+    }
+    testing.expect(t, outcome.generation != 0)
+    animation_recording_playback_fixed_step(state, 0.1, false)
+    testing.expect_value(t, playback^.active_outcome_generation, outcome.generation)
+    state^.ui_runtime.playback.completion_requested = true
+    animation_recording_playback_fixed_step(state, 0.1, false)
+    testing.expect(t, state^.ui_runtime.playback.completed)
+    testing.expect_value(t, playback^.active_execution_generation, u64(0))
+    _, status := operations.active_operation_read_outcome(
+        &state^.active_operations, outcome)
+    testing.expect_value(t, status, operations.Active_Operation_Status.Invalid_Handle)
+    completed_host := playback^.host_identities[0]
+    testing.expect(t, completed_host != partial_host)
+    animation_recording_playback_fixed_step(state, 2, true)
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Completed)
+    testing.expect(t, recording.playback_request_recording_restart(
+        playback, playback^.request.recording_selection_id))
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    testing.expect_value(t, playback^.action_count, 1)
+    testing.expect(t, playback^.active_execution_generation != 0)
+    testing.expect(t, playback^.host_identities[0] != completed_host)
+}
+
+// Keep the last frame through the hold and rewind only when timed playback continues.
+@(test)
+native_recording_playback_loops_after_unpaused_hold :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    playback := animation_recording_playback_test_library_point(t, state)
+    for _ in 0..<4 {
+        animation_recording_playback_test_step(state, 0.5)
+    }
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Completed)
+    host := playback^.host_identities[0]
+    animation_recording_playback_fixed_step(state, 0.75, true)
+    animation_recording_playback_fixed_step(state, 2, false)
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Completed)
+    testing.expect(t, animation_recording_playback_host_exists(state, host))
+    animation_recording_playback_fixed_step(state, 0.25, true)
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Playing)
+    testing.expect(t, !animation_recording_playback_host_exists(state, host))
+    testing.expect(t, playback^.active_execution_generation != 0)
+}
+
+// Install a bounded Library take and freeze its pen-bearing world baseline.
+animation_recording_playback_test_library_point :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State) -> ^recording.Playback {
+    pen, status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+    particles.formation_reset_generation(&state^.particle_system, 4)
+    testing.expect_value(t, shapemodel.shape_world_freeze_baseline(
+        &state^.shape_world), shapemodel.Shape_World_Status.Ok)
+    playback := &state^.animation_recording_playback
+    recording_id, _ := uuid.read("33333333-3333-4333-8333-333333333333")
+    selection_id, _ := uuid.read("44444444-4444-4444-8444-444444444444")
+    playback^.request = {
+        request_id = 1,
+        session_generation = 2,
+        runtime_generation = 3,
+        animation_generation = 4,
+        recording_id = recording_id,
+        recording_selection_id = selection_id,
+    }
+    playback^.status = .Ready
+    playback^.actions[0] = recording.recording_action_point(1, 91, {
+        position = {0.25, 0.4, 0},
+        duration = 1,
+        brush = 2,
+        color_packed = 0xffffffff,
+    })
+    playback^.action_count = 1
+    state^.ui_runtime.playback.recording_placement_id = selection_id
+    return playback
+}
+
+// Keep the in-flight action when tree navigation changes, but stop on owner retirement.
+@(test)
+native_recording_playback_ignores_tree_navigation :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    playback := animation_recording_playback_test_library_point(t, state)
+    tree := &state^.ui_runtime.library.tree
+    tree^.selected_item_id = playback^.request.recording_selection_id
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    execution := playback^.active_execution_generation
+    testing.expect(t, execution != 0)
+
+    tree^.selected_item_id[0] = 1
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Playing)
+    testing.expect_value(t, playback^.active_execution_generation, execution)
+
+    state^.ui_runtime.playback.recording_placement_id = {}
+    animation_recording_playback_fixed_step(state, 0.1, true)
+    testing.expect_value(t, playback^.status, recording.Playback_Status.Cancelled)
+}
 
 // Keep the Julia-facing playback snapshot layout fixed across the native bridge.
 @(test)

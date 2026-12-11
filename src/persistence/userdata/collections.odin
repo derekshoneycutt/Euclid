@@ -286,7 +286,9 @@ store_read_collection_entry_rows :: proc(
             return store_collection_read_failure(statement, invalid)
         }
         name_buffer: [collections.ENTRY_NAME_MAX_BYTES]u8
-        decoded := store_decode_collection_entry(statement, name_buffer[:])
+        title_buffer: [collections.ENTRY_NAME_MAX_BYTES]u8
+        decoded := store_decode_collection_entry(
+            statement, name_buffer[:], title_buffer[:])
         if !store_sqlite_error_is_clear(decoded.failure) {
             return store_collection_read_failure(statement, decoded.failure)
         }
@@ -304,7 +306,8 @@ store_read_collection_entry_rows :: proc(
 // Decode one placement row and reject malformed nullable UUID columns.
 store_decode_collection_entry :: proc(
     statement: ^sqlite.Statement,
-    name_buffer: []u8) -> Collection_Entry_Decode_Result {
+    name_buffer: []u8,
+    title_buffer: []u8) -> Collection_Entry_Decode_Result {
     result := store_decode_entry_links(statement)
     if !store_sqlite_error_is_clear(result.failure) || !result.valid {
         return result
@@ -327,9 +330,56 @@ store_decode_collection_entry :: proc(
     if !store_sqlite_error_is_clear(result.failure) || !result.valid {
         return result
     }
-    result.valid, result.failure = store_decode_nullable_entry_name(
-        statement, 6, &result.value, name_buffer)
+    recording_id := store_read_nullable_uuid(statement, 6)
+    result.value.recording_id = recording_id.value
+    result.valid = recording_id.valid
+    result.failure = recording_id.failure
+    if !store_sqlite_error_is_clear(result.failure) || !result.valid {
+        return result
+    }
+    result.valid, result.failure = store_decode_collection_entry_name(
+        statement, &result.value, name_buffer, title_buffer)
     return result
+}
+
+// Decode custom-name and canonical-title fields for one loaded placement.
+store_decode_collection_entry_name :: proc(
+    statement: ^sqlite.Statement,
+    value: ^collections.Entry,
+    name_buffer: []u8,
+    title_buffer: []u8) -> (bool, sqlite.Error) {
+    valid, failure := store_decode_nullable_entry_name(statement, 7, value, name_buffer)
+    if !store_sqlite_error_is_clear(failure) || !valid ||
+       value^.kind != collections.Entry_Kind.Recording {
+        return valid, failure
+    }
+    return store_decode_recording_title(statement, 8, value, title_buffer)
+}
+
+// Copy the durable recording title as the placement's canonical label.
+store_decode_recording_title :: proc(
+    statement: ^sqlite.Statement,
+    column: int,
+    value: ^collections.Entry,
+    title_buffer: []u8) -> (bool, sqlite.Error) {
+    if sqlite.column_type(statement, column) != .Text {
+        return false, {}
+    }
+    count, failure := sqlite.column_text_copy(statement, column, title_buffer)
+    if !store_sqlite_error_is_clear(failure) ||
+       count == 0 ||
+       count > len(title_buffer) ||
+       !utf8.valid_string(string(title_buffer[:count])) {
+        return false, failure
+    }
+    for character in title_buffer[:count] {
+        if character == 0 {
+            return false, {}
+        }
+    }
+    value^.canonical_name = title_buffer[:count]
+    value^.canonical_name_length = count
+    return true, {}
 }
 
 // Decode a nullable optional entry name and reject malformed stored text.
@@ -388,7 +438,7 @@ store_decode_entry_links :: proc(
     return result
 }
 
-// Decode only the two persisted collection entry kinds.
+// Decode the persisted collection entry kinds.
 store_read_entry_kind :: proc(
     statement: ^sqlite.Statement, column: int) -> Collection_Kind_Decode_Result {
     result: Collection_Kind_Decode_Result
@@ -404,6 +454,9 @@ store_read_entry_kind :: proc(
     switch string(buffer[:count]) {
     case "animation":
         result.value = .Animation
+        result.valid = true
+    case "recording":
+        result.value = .Recording
         result.valid = true
     case "group":
         result.value = .Group
@@ -464,6 +517,9 @@ store_apply_collection_snapshot :: proc(
     }
     if store_sqlite_error_is_clear(failure) {
         failure = store_execute_prepared(&store^.delete_orphan_collection_notes)
+    }
+    if store_sqlite_error_is_clear(failure) {
+        failure = store_execute_prepared(&store^.delete_orphan_collection_recordings)
     }
     return failure
 }
@@ -538,12 +594,19 @@ store_bind_collection_entry_values :: proc(
     value: ^collections.Entry, failure: sqlite.Error) -> sqlite.Error {
     result := failure
     if store_sqlite_error_is_clear(result) {
-        kind := value^.kind == .Animation ? "animation" : "group"
+        kind := "group"
+        if value^.kind == .Animation {
+            kind = "animation"
+        } else if value^.kind == .Recording {
+            kind = "recording"
+        }
         result = sqlite.statement_bind_text(statement, 5, kind)
     }
     result = store_bind_nullable_entry_uuid(
         statement, 6, value^.animation_id, result)
-    result = store_bind_nullable_entry_name(statement, 7, value, result)
+    result = store_bind_nullable_entry_uuid(
+        statement, 7, value^.recording_id, result)
+    result = store_bind_nullable_entry_name(statement, 8, value, result)
     return result
 }
 

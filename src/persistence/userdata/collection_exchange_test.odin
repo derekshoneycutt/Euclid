@@ -4,6 +4,7 @@ package userdata
 import collections "../../collections"
 import sqlite "../../sqlite"
 import uuid "core:encoding/uuid"
+import recording "../../animation/recording"
 import "core:os"
 import "core:testing"
 
@@ -339,6 +340,180 @@ userdata_collection_exchange_import_failure_after_first_insert_rolls_back :: pro
     failure := store_import_collections_internal(&store, &plan, 1)
     testing.expect_value(t, failure.kind, Store_Error_Kind.Write)
     userdata_exchange_expect_collection_count(t, &store, 1)
+}
+
+// Build a shared recording import plan and owned test action storage.
+userdata_exchange_build_shared_recording_plan :: proc(
+    plan: ^Collection_Import_Plan,
+    collection_rows: []Import_Plan_Collection,
+    entry_rows: []Import_Plan_Entry,
+    recording_rows: []Import_Plan_Recording,
+    actions: []recording.Recording_Action) {
+    collection_rows[0] = {
+        id = userdata_test_id(71),
+        name = "Shared",
+    }
+    recording_rows[0] = {
+        id = userdata_test_id(72),
+        local_id = "r1",
+        title = "Take",
+        format_version = recording.RECORDING_FORMAT_VERSION,
+        actions = actions,
+    }
+    entry_rows[0] = {
+        collection = 0,
+        parent = -1,
+        id = userdata_test_id(73),
+        kind = .Recording,
+        recording_id = userdata_test_id(72),
+        sibling_order = 0,
+    }
+    entry_rows[1] = {
+        collection = 0,
+        parent = -1,
+        id = userdata_test_id(74),
+        kind = .Recording,
+        recording_id = userdata_test_id(72),
+        sibling_order = 1,
+    }
+    plan^ = {
+        collections = collection_rows,
+        entries = entry_rows,
+        recordings = recording_rows,
+    }
+}
+
+// Assert two durable placements share one recording and one ordered action.
+userdata_exchange_expect_shared_recording :: proc(
+    t: ^testing.T, store: ^Store,
+    snapshot: ^collections.Set, action: recording.Recording_Action) {
+    testing.expect_value(t, snapshot.entry_count, 2)
+    testing.expect_value(
+        t, snapshot.entries[0].kind, collections.Entry_Kind.Recording)
+    testing.expect_value(
+        t, snapshot.entries[1].kind, collections.Entry_Kind.Recording)
+    testing.expect(t, snapshot.entries[0].recording_id ==
+        snapshot.entries[1].recording_id)
+    read_actions: [1]recording.Recording_Action
+    read := store_user_recording_read_by_id(
+        store, snapshot.entries[0].recording_id, read_actions[:])
+    testing.expect(t, store_error_is_clear(read.failure))
+    testing.expect_value(t, read.action_count, 1)
+    testing.expect(t, read_actions[0] == action)
+}
+
+// Commit one remapped recording definition once and share it across placements.
+@(test)
+userdata_collection_exchange_imports_shared_recording :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    store: Store
+    testing.expect_value(
+        t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    defer store_close(&store)
+    collection_rows: [1]Import_Plan_Collection = {
+        {
+            id = userdata_test_id(71),
+            name = "Shared",
+        },
+    }
+    action := recording.recording_action_wait(1, 0.5)
+    actions: [1]recording.Recording_Action = {action}
+    recording_rows: [1]Import_Plan_Recording
+    entry_rows: [2]Import_Plan_Entry
+    plan: Collection_Import_Plan
+    userdata_exchange_build_shared_recording_plan(
+        &plan, collection_rows[:], entry_rows[:],
+        recording_rows[:], actions[:])
+    testing.expect_value(
+        t, store_import_collections(&store, &plan).kind, Store_Error_Kind.None)
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+    testing.expect_value(
+        t, store_load_collections(&store, snapshot).kind, Store_Error_Kind.None)
+    userdata_exchange_expect_shared_recording(t, &store, snapshot, action)
+}
+
+// Build a recording plan whose mid-transaction insertion can be injected to fail.
+userdata_exchange_build_rollback_recording_plan :: proc(
+    plan: ^Collection_Import_Plan,
+    collection_rows: []Import_Plan_Collection,
+    entry_rows: []Import_Plan_Entry,
+    recording_rows: []Import_Plan_Recording,
+    actions: []recording.Recording_Action) {
+    collection_rows[0] = {
+        id = userdata_test_id(75),
+        name = "Rollback",
+    }
+    recording_rows[0] = {
+        id = userdata_test_id(76),
+        local_id = "r1",
+        title = "Rollback Take",
+        format_version = recording.RECORDING_FORMAT_VERSION,
+        actions = actions,
+    }
+    entry_rows[0] = {
+        collection = 0,
+        parent = -1,
+        id = userdata_test_id(77),
+        kind = .Recording,
+        recording_id = userdata_test_id(76),
+        sibling_order = 0,
+    }
+    plan^ = {
+        collections = collection_rows,
+        entries = entry_rows,
+        recordings = recording_rows,
+    }
+}
+
+// Assert an exchange rollback leaves no imported User Collection.
+userdata_exchange_expect_no_user_collections :: proc(
+    t: ^testing.T, store: ^Store) {
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+    testing.expect_value(
+        t, store_load_collections(store, snapshot).kind, Store_Error_Kind.None)
+    user_count := 0
+    for collection in snapshot.collections[:snapshot.collection_count] {
+        if collection.role == .User {
+            user_count += 1
+        }
+    }
+    testing.expect_value(t, user_count, 0)
+}
+
+// Inject a recording-insert failure and verify no Collection or placement survives.
+@(test)
+userdata_collection_exchange_recording_commit_failure_rolls_back :: proc(
+    t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    defer store_close(&store)
+    collection_rows: [1]Import_Plan_Collection
+    actions: [1]recording.Recording_Action = {
+        recording.recording_action_wait(1, 0.25),
+    }
+    recording_rows: [1]Import_Plan_Recording
+    entry_rows: [1]Import_Plan_Entry
+    plan: Collection_Import_Plan
+    userdata_exchange_build_rollback_recording_plan(&plan, collection_rows[:],
+        entry_rows[:], recording_rows[:], actions[:])
+    failure := store_import_collections_internal(&store, &plan, 1)
+    testing.expect_value(t, failure.kind, Store_Error_Kind.Write)
+    userdata_exchange_expect_no_user_collections(t, &store)
 }
 
 // Reload the collection set to assert an exact durable collection count.

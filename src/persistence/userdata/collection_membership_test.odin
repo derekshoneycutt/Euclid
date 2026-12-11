@@ -25,7 +25,7 @@ userdata_collection_membership_sql_rejects_duplicate_animation :: proc(t: ^testi
         "INSERT INTO user_collection_entry VALUES (" +
         "X'00000000000000000000000000000063'," +
         "X'00000000000000000000000000000029',NULL,1,'animation'," +
-        "X'0000000000000000000000000000002C',NULL)")
+        "X'0000000000000000000000000000002C',NULL,NULL)")
     testing.expect_value(t,
         store_load_collections(&store, snapshot).kind, Store_Error_Kind.None)
     testing.expect_value(t, snapshot.entry_count, 3)
@@ -54,7 +54,7 @@ userdata_collection_membership_load_rejects_duplicate_rows :: proc(t: ^testing.T
         "INSERT INTO user_collection_entry VALUES (" +
         "X'00000000000000000000000000000063'," +
         "X'00000000000000000000000000000029',NULL,1,'animation'," +
-        "X'0000000000000000000000000000002C',NULL)")))
+        "X'0000000000000000000000000000002C',NULL,NULL)")))
     testing.expect_value(t,
         store_load_collections(&store, snapshot).kind, Store_Error_Kind.Invalid_Schema)
 }
