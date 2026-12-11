@@ -30,7 +30,7 @@ Tree_Action_Toggle_Style :: struct {
     create: bool,
 }
 
-// tree_actions_notes_eligible admits only animation placements in user collections.
+// Admit note actions only for eligible user collection placements.
 tree_actions_notes_eligible :: proc(
     set: ^collections.Set, item: ^viewmodel.Ui_Tree_Item) -> bool {
     if set == nil || item == nil || item^.kind != .Placement {
@@ -41,11 +41,8 @@ tree_actions_notes_eligible :: proc(
     if identity_error != .None {
         return false
     }
-    placement, placement_error := collections.placement_resolve(set, identity)
-    collection_index := collections.find_collection(set, identity.collection_id)
-    return placement_error == .None && placement.kind == .Animation &&
-        collection_index >= 0 &&
-        set^.collections[collection_index].role == .User
+    _, eligible := viewpreferences.settings_save_collection_note_placement(set, identity)
+    return eligible
 }
 
 // Apply action hits in owner order and retire frame-borrowed pointers before topology refresh.
@@ -101,6 +98,7 @@ tree_actions_note_owner_matches :: proc(
         &state^.preferences_runtime.collections_state, item^.key)
     return failure == .None && note.status != .Idle &&
         note.generation == state^.animation_memory.generation &&
+        (note.status != .Ready || library_collection_note_matches_selection(state)) &&
         note.identity.collection_id == identity.collection_id &&
         note.identity.entry_id == identity.entry_id &&
         note.identity.parent_entry_id == identity.parent_entry_id

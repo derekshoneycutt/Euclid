@@ -5,6 +5,7 @@ import collections "../../collections"
 import uuid "core:encoding/uuid"
 import "core:strings"
 import "core:unicode/utf8"
+import recording "../../animation/recording"
 
 COLLECTION_EXPORT_NAME_CAPACITY :: 256
 COLLECTION_EXPORT_NOTE_CAPACITY :: 4096
@@ -14,10 +15,17 @@ READ_COLLECTION_EXPORT_ENTRIES_SQL :: #load(
     "sql/read_collection_export_entries.sql", string)
 READ_NEXT_COLLECTION_ORDER_SQL :: #load(
     "sql/read_next_collection_order.sql", string)
+READ_COLLECTION_RECORDING_DEFINITION_SQL :: #load(
+    "sql/read_collection_recording_definition.sql", string)
+READ_COLLECTION_RECORDING_ACTIONS_SQL :: #load(
+    "sql/read_collection_recording_actions.sql", string)
 
 Collection_Export_Row_Kind :: enum u8 {
     Collection,
     Entry,
+    Recording_Definition,
+    Recording_Action,
+    Recorded_Entry,
 }
 
 // Collection_Export_Row is a fixed-buffer persistence row independent of the codec.
@@ -32,6 +40,13 @@ Collection_Export_Row :: struct {
     has_note: bool,
     notes_on_top: bool,
     entry_count: int,
+    recording_id: uuid.Identifier,
+    recording_title: [COLLECTION_EXPORT_NAME_CAPACITY]u8,
+    recording_title_length: int,
+    recording_action_count: int,
+    recording_action_format_version: u16,
+    recording_action: [recording.RECORDING_ACTION_ENCODED_BYTES]u8,
+    recording_action_present: bool,
 }
 
 // Collection_Export_Cursor borrows selected IDs and owns its SQLite snapshot statements.
@@ -47,12 +62,29 @@ Collection_Export_Cursor :: struct {
     active_entries: bool,
     in_transaction: bool,
     ended: bool,
+    recording_definition_statement: sqlite.Statement,
+    recording_actions_statement: sqlite.Statement,
+    recording_ids: [16_384]uuid.Identifier,
+    recording_count: int,
+    recording_index: int,
+    recording_action_index: int,
+    recording_action_count: int,
+    has_recordings: bool,
 }
 
 // A Collection_Import_Plan borrows names and notes from the staged arena.
 Collection_Import_Plan :: struct {
     collections: []Import_Plan_Collection,
     entries: []Import_Plan_Entry,
+    recordings: []Import_Plan_Recording,
+}
+
+Import_Plan_Recording :: struct {
+    id: uuid.Identifier,
+    local_id: string,
+    title: string,
+    format_version: u16,
+    actions: []recording.Recording_Action,
 }
 
 Import_Plan_Collection :: struct {
@@ -65,7 +97,10 @@ Import_Plan_Entry :: struct {
     collection: int,
     parent: int,
     id: uuid.Identifier,
+    kind: collections.Entry_Kind,
     animation_id: uuid.Identifier,
+    recording_id: uuid.Identifier,
+    canonical_name: string,
     sibling_order: int,
     name: string,
     note: string,
@@ -104,9 +139,93 @@ store_export_begin :: proc(
     if store_error_is_clear(failure) {
         failure = store_export_validate_selection(cursor)
     }
+    if store_error_is_clear(failure) {
+        failure = store_export_discover_recordings(cursor)
+    }
     if !store_error_is_clear(failure) {
         return store_export_abort(cursor, failure)
     }
+    return {}
+}
+
+// Discover distinct referenced recording IDs inside the selected snapshot.
+store_export_discover_recordings :: proc(
+    cursor: ^Collection_Export_Cursor) -> Store_Error {
+    cursor.recording_count = 0
+    cursor.recording_index = 0
+    cursor.recording_action_index = -1
+    cursor.has_recordings = false
+    for collection_id in cursor.collection_ids {
+        failure := store_export_discover_collection_recordings(
+            cursor, collection_id)
+        if !store_error_is_clear(failure) {
+            return failure
+        }
+    }
+    return {}
+}
+
+// Scan one collection entry stream and append distinct recording references.
+store_export_discover_collection_recordings :: proc(
+    cursor: ^Collection_Export_Cursor,
+    collection_id: uuid.Identifier) -> Store_Error {
+    statement := &cursor.entries_statement
+    failure := sqlite.statement_reset(statement)
+    if store_sqlite_error_is_clear(failure) {
+        identifier := collection_id
+        failure = sqlite.statement_bind_blob(statement, 1, identifier[:])
+    }
+    if !store_sqlite_error_is_clear(failure) {
+        return store_export_statement_failure(statement, failure)
+    }
+    for { // TODO : Unguarded for is not great at all
+        status, step_failure := sqlite.statement_step(statement)
+        if !store_sqlite_error_is_clear(step_failure) {
+            return store_export_statement_failure(statement, step_failure)
+        }
+        if status == .Done {
+            break
+        }
+        if status != .Row {
+            return store_export_statement_failure(statement,
+                sqlite.sqlite_make_validation_error(.Step, .Invalid_State))
+        }
+        if sqlite.column_type(statement, 2) == .Blob {
+            add_failure := store_export_add_discovered_recording(cursor, statement)
+            if !store_error_is_clear(add_failure) {
+                return add_failure
+            }
+        }
+    }
+    _ = sqlite.statement_reset(statement)
+    return {}
+}
+
+// Validate and deduplicate one UUID from the export entry stream.
+store_export_add_discovered_recording :: proc(
+    cursor: ^Collection_Export_Cursor,
+    statement: ^sqlite.Statement) -> Store_Error {
+    id_result := store_read_uuid(statement, 2)
+    if !store_sqlite_error_is_clear(id_result.failure) || !id_result.valid {
+        return {
+            kind = .Invalid_Schema,
+            sqlite_error = id_result.failure,
+        }
+    }
+    for previous in 0..<cursor.recording_count {
+        if cursor.recording_ids[previous] == id_result.value {
+            return {}
+        }
+    }
+    if cursor.recording_count >= len(cursor.recording_ids) {
+        return {
+            kind = .Invalid_Schema,
+            sqlite_error = sqlite.sqlite_make_validation_error(.Step, .Capacity),
+        }
+    }
+    cursor.recording_ids[cursor.recording_count] = id_result.value
+    cursor.recording_count += 1
+    cursor.has_recordings = true
     return {}
 }
 
@@ -123,9 +242,8 @@ store_export_begin_valid :: proc(
 
 // Prepare both reusable row queries owned by the export cursor.
 store_export_prepare :: proc(cursor: ^Collection_Export_Cursor) -> Store_Error {
-    failure := sqlite.statement_prepare_text(
-        &cursor.store.connection, &cursor.metadata_statement,
-        READ_COLLECTION_EXPORT_SQL)
+    failure := sqlite.statement_prepare_text(&cursor.store.connection,
+        &cursor.metadata_statement, READ_COLLECTION_EXPORT_SQL)
     if !store_sqlite_error_is_clear(failure) {
         return {
             kind = .Read,
@@ -135,6 +253,24 @@ store_export_prepare :: proc(cursor: ^Collection_Export_Cursor) -> Store_Error {
     failure = sqlite.statement_prepare_text(
         &cursor.store.connection, &cursor.entries_statement,
         READ_COLLECTION_EXPORT_ENTRIES_SQL)
+    if !store_sqlite_error_is_clear(failure) {
+        return {
+            kind = .Read,
+            sqlite_error = failure,
+        }
+    }
+    failure = sqlite.statement_prepare_text(
+        &cursor.store.connection, &cursor.recording_definition_statement,
+        READ_COLLECTION_RECORDING_DEFINITION_SQL)
+    if !store_sqlite_error_is_clear(failure) {
+        return {
+            kind = .Read,
+            sqlite_error = failure,
+        }
+    }
+    failure = sqlite.statement_prepare_text(
+        &cursor.store.connection, &cursor.recording_actions_statement,
+        READ_COLLECTION_RECORDING_ACTIONS_SQL)
     if !store_sqlite_error_is_clear(failure) {
         return {
             kind = .Read,
@@ -178,7 +314,13 @@ store_export_next :: proc(
         }
     }
     row^ = {}
-    for {
+    for { //TODO : not thrilled about an unguarded for......
+        if cursor.recording_index < cursor.recording_count {
+            has_row, failure := store_export_next_recording(cursor, row)
+            if !store_error_is_clear(failure) || has_row {
+                return has_row, failure
+            }
+        }
         if cursor.active_entries {
             has_row, failure := store_export_next_entry(cursor, row)
             if !store_error_is_clear(failure) || has_row {
@@ -193,6 +335,155 @@ store_export_next :: proc(
             return has_row, failure
         }
     }
+}
+
+// Emit one recording definition and then its 512-byte action blocks in order.
+store_export_next_recording :: proc(
+    cursor: ^Collection_Export_Cursor,
+    row: ^Collection_Export_Row) -> (bool, Store_Error) {
+    row^ = {}
+    if cursor.recording_action_index < 0 {
+        return store_export_next_recording_definition(cursor, row)
+    }
+    return store_export_next_recording_action(cursor, row)
+}
+
+// Read one definition and open its ordered action stream.
+store_export_next_recording_definition :: proc(
+    cursor: ^Collection_Export_Cursor,
+    row: ^Collection_Export_Row) -> (bool, Store_Error) {
+    recording_id := cursor.recording_ids[cursor.recording_index]
+    statement := &cursor.recording_definition_statement
+    failure := sqlite.statement_reset(statement)
+    if store_sqlite_error_is_clear(failure) {
+        identifier := recording_id
+        failure = sqlite.statement_bind_blob(statement, 1, identifier[:])
+    }
+    if !store_sqlite_error_is_clear(failure) {
+        return false, store_export_statement_failure(statement, failure)
+    }
+    status, step_failure := sqlite.statement_step(statement)
+    if !store_sqlite_error_is_clear(step_failure) {
+        return false, store_export_statement_failure(statement, step_failure)
+    }
+    if status != .Row {
+        return false, store_export_abort(cursor, {
+            kind = .Invalid_Schema,
+            sqlite_error = sqlite.sqlite_make_validation_error(
+                .Step, .Invalid_Argument),
+        })
+    }
+    decode_failure := store_export_decode_recording_definition(statement, row)
+    if !store_sqlite_error_is_clear(decode_failure) {
+        return false, store_export_abort(cursor, {
+            kind = .Invalid_Schema,
+            sqlite_error = decode_failure,
+        })
+    }
+    row.recording_id = recording_id
+    row.kind = .Recording_Definition
+    cursor.recording_action_count = row.recording_action_count
+    cursor.recording_action_index = 0
+    failure = sqlite.statement_reset(statement)
+    if !store_sqlite_error_is_clear(failure) {
+        return false, store_export_abort(cursor, {
+            kind = .Read,
+            sqlite_error = failure,
+        })
+    }
+    return true, {}
+}
+
+// Stream the next action or finish the current recording action stream.
+store_export_next_recording_action :: proc(
+    cursor: ^Collection_Export_Cursor,
+    row: ^Collection_Export_Row) -> (bool, Store_Error) {
+    if cursor.recording_action_index == 0 {
+        failure := store_export_start_recording_actions(cursor)
+        if !store_error_is_clear(failure) {
+            return false, failure
+        }
+    }
+    if cursor.recording_action_index >= cursor.recording_action_count {
+        return store_export_finish_recording_actions(cursor)
+    }
+    return store_export_step_recording_action(cursor, row)
+}
+
+// Bind the reusable action query for the current recording definition.
+store_export_start_recording_actions :: proc(
+    cursor: ^Collection_Export_Cursor) -> Store_Error {
+    statement := &cursor.recording_actions_statement
+    failure := sqlite.statement_reset(statement)
+    if store_sqlite_error_is_clear(failure) {
+        identifier := cursor.recording_ids[cursor.recording_index]
+        failure = sqlite.statement_bind_blob(statement, 1, identifier[:])
+    }
+    if !store_sqlite_error_is_clear(failure) {
+        return store_export_statement_failure(statement, failure)
+    }
+    return {}
+}
+
+// Verify no extra action exists, reset the query, and advance the recording cursor.
+store_export_finish_recording_actions :: proc(
+    cursor: ^Collection_Export_Cursor) -> (bool, Store_Error) {
+    statement := &cursor.recording_actions_statement
+    status, failure := sqlite.statement_step(statement)
+    if !store_sqlite_error_is_clear(failure) {
+        return false, store_export_abort(cursor, {
+            kind = .Read,
+            sqlite_error = failure,
+        })
+    }
+    if status != .Done {
+        return false, store_export_abort(cursor, {
+            kind = .Invalid_Schema,
+            sqlite_error = sqlite.sqlite_make_validation_error(
+                .Step, .Invalid_Argument),
+        })
+    }
+    reset_failure := sqlite.statement_reset(statement)
+    if !store_sqlite_error_is_clear(reset_failure) {
+        return false, store_export_abort(cursor, {
+            kind = .Read,
+            sqlite_error = reset_failure,
+        })
+    }
+    cursor.recording_index += 1
+    cursor.recording_action_index = -1
+    cursor.recording_action_count = 0
+    return false, {}
+}
+
+// Decode one exact 512-byte action and advance the sequence index.
+store_export_step_recording_action :: proc(
+    cursor: ^Collection_Export_Cursor,
+    row: ^Collection_Export_Row) -> (bool, Store_Error) {
+    statement := &cursor.recording_actions_statement
+    status, failure := sqlite.statement_step(statement)
+    if !store_sqlite_error_is_clear(failure) {
+        return false, store_export_statement_failure(statement, failure)
+    }
+    if status != .Row {
+        return false, store_export_abort(cursor, {
+            kind = .Invalid_Schema,
+            sqlite_error = sqlite.sqlite_make_validation_error(
+                .Step, .Invalid_Argument),
+        })
+    }
+    decode_failure := store_export_decode_recording_action(
+        statement, cursor.recording_action_index + 1, row)
+    if !store_sqlite_error_is_clear(decode_failure) {
+        return false, store_export_abort(cursor, {
+            kind = .Invalid_Schema,
+            sqlite_error = decode_failure,
+        })
+    }
+    row.recording_id = cursor.recording_ids[cursor.recording_index]
+    row.kind = .Recording_Action
+    cursor.recording_action_index += 1
+    return true, {}
 }
 
 // Fetch one collection record, then prime its entry query for subsequent calls.
@@ -279,6 +570,69 @@ store_export_entries_done :: proc(
         })
     }
     return false, {}
+}
+
+// Decode a collection-scoped recording definition into fixed export storage.
+store_export_decode_recording_definition :: proc(
+    statement: ^sqlite.Statement,
+    row: ^Collection_Export_Row) -> sqlite.Error {
+    if sqlite.column_type(statement, 0) != .Text {
+        return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+    }
+    title_length, title_failure := sqlite.column_text_copy(
+        statement, 0, row.recording_title[:])
+    if !store_sqlite_error_is_clear(title_failure) ||
+       title_length == 0 ||
+       !store_exchange_text_valid(
+            string(row.recording_title[:title_length]),
+            COLLECTION_EXPORT_NAME_CAPACITY, false) {
+        return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+    }
+    format_version, format_failure := store_export_integer(statement, 1)
+    if !store_sqlite_error_is_clear(format_failure) ||
+       format_version != int(recording.RECORDING_FORMAT_VERSION) {
+        return sqlite.sqlite_make_validation_error(.Column, .Range)
+    }
+    action_count, count_failure := store_export_integer(statement, 2)
+    if !store_sqlite_error_is_clear(count_failure) ||
+       action_count < 0 ||
+       action_count > recording.RECORDING_MAX_ACTIONS {
+        return sqlite.sqlite_make_validation_error(.Column, .Range)
+    }
+    row.recording_title_length = title_length
+    row.recording_action_format_version = recording.RECORDING_FORMAT_VERSION
+    row.recording_action_count = action_count
+    return {}
+}
+
+// Decode and validate one exact 512-byte opaque recording action.
+store_export_decode_recording_action :: proc(
+    statement: ^sqlite.Statement,
+    expected_sequence: int,
+    row: ^Collection_Export_Row) -> sqlite.Error {
+    if sqlite.column_type(statement, 0) != .Integer ||
+       sqlite.column_type(statement, 1) != .Integer ||
+       sqlite.column_type(statement, 2) != .Blob {
+        return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+    }
+    sequence, sequence_failure := store_export_integer(statement, 0)
+    if !store_sqlite_error_is_clear(sequence_failure) ||
+       sequence != expected_sequence {
+        return sqlite.sqlite_make_validation_error(.Column, .Range)
+    }
+    format_version, format_failure := store_export_integer(statement, 1)
+    if !store_sqlite_error_is_clear(format_failure) ||
+       format_version != int(recording.RECORDING_FORMAT_VERSION) {
+        return sqlite.sqlite_make_validation_error(.Column, .Range)
+    }
+    copied, copy_failure := sqlite.column_blob_copy(
+        statement, 2, row.recording_action[:])
+    if !store_sqlite_error_is_clear(copy_failure) ||
+       copied != recording.RECORDING_ACTION_ENCODED_BYTES {
+        return sqlite.sqlite_make_validation_error(.Column, .Capacity)
+    }
+    row.recording_action_present = true
+    return {}
 }
 
 // Read collection metadata into bounded storage and reject unsupported stored nodes.
@@ -400,24 +754,49 @@ store_export_decode_entry :: proc(
         return failure
     }
     row.depth = depth
-    if sqlite.column_type(statement, 1) != .Blob {
-        return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+    failure = store_export_decode_entry_identity(statement, row)
+    if !store_sqlite_error_is_clear(failure) {
+        return failure
     }
-    copied, copy_failure := sqlite.column_blob_copy(
-        statement, 1, row.animation_id[:])
-    if !store_sqlite_error_is_clear(copy_failure) {
-        return copy_failure
-    }
-    if copied != len(row.animation_id) ||
-        row.animation_id == {} {
-        return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
-    }
-    row.kind = .Entry
-    failure = store_export_decode_optional_name(statement, 2, row)
+    failure = store_export_decode_optional_name(statement, 3, row)
     if store_sqlite_error_is_clear(failure) {
         failure = store_export_decode_note(statement, row)
     }
     return failure
+}
+
+// Decode exactly one built-in or recorded placement identity.
+store_export_decode_entry_identity :: proc(
+    statement: ^sqlite.Statement,
+    row: ^Collection_Export_Row) -> sqlite.Error {
+    animation_type := sqlite.column_type(statement, 1)
+    recording_type := sqlite.column_type(statement, 2)
+    if recording_type == .Blob {
+        if animation_type != .Null {
+            return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+        }
+        copied, copy_failure := sqlite.column_blob_copy(
+            statement, 2, row.recording_id[:])
+        if !store_sqlite_error_is_clear(copy_failure) ||
+           copied != len(row.recording_id) || row.recording_id == {} {
+            return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+        }
+        row.animation_id = {}
+        row.kind = .Recorded_Entry
+    } else {
+        if recording_type != .Null || animation_type != .Blob {
+            return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+        }
+        copied, copy_failure := sqlite.column_blob_copy(
+            statement, 1, row.animation_id[:])
+        if !store_sqlite_error_is_clear(copy_failure) ||
+           copied != len(row.animation_id) || row.animation_id == {} {
+            return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
+        }
+        row.recording_id = {}
+        row.kind = .Entry
+    }
+    return {}
 }
 
 // Copy an optional custom name while preserving NULL as an empty format name.
@@ -428,8 +807,7 @@ store_export_decode_optional_name :: proc(
     case .Null:
         return {}
     case .Text:
-        length, failure := sqlite.column_text_copy(
-            statement, column, row.name[:])
+        length, failure := sqlite.column_text_copy(statement, column, row.name[:])
         if !store_sqlite_error_is_clear(failure) {
             return failure
         }
@@ -449,14 +827,14 @@ store_export_decode_optional_name :: proc(
 store_export_decode_note :: proc(
     statement: ^sqlite.Statement,
     row: ^Collection_Export_Row) -> sqlite.Error {
-    has_note, failure := store_export_integer(statement, 5)
+    has_note, failure := store_export_integer(statement, 6)
     if !store_sqlite_error_is_clear(failure) || (has_note != 0 && has_note != 1) {
         return sqlite.sqlite_make_validation_error(.Column, .Range)
     }
     row.has_note = has_note == 1
     if !row.has_note {
-        if sqlite.column_type(statement, 3) != .Null ||
-            sqlite.column_type(statement, 4) != .Null {
+        if sqlite.column_type(statement, 4) != .Null ||
+            sqlite.column_type(statement, 5) != .Null {
             return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
         }
         return {}
@@ -468,20 +846,19 @@ store_export_decode_note :: proc(
 store_export_decode_note_values :: proc(
     statement: ^sqlite.Statement,
     row: ^Collection_Export_Row) -> sqlite.Error {
-    if sqlite.column_type(statement, 3) != .Text {
+    if sqlite.column_type(statement, 4) != .Text {
         return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
     }
-    length, note_failure := sqlite.column_text_copy(
-        statement, 3, row.note[:])
+    length, note_failure := sqlite.column_text_copy(statement, 4, row.note[:])
     if !store_sqlite_error_is_clear(note_failure) {
         return note_failure
     }
     if !store_exchange_text_valid(
         string(row.note[:length]), COLLECTION_EXPORT_NOTE_CAPACITY, true) ||
-        sqlite.column_type(statement, 4) != .Integer {
+        sqlite.column_type(statement, 5) != .Integer {
         return sqlite.sqlite_make_validation_error(.Column, .Type_Mismatch)
     }
-    top, top_failure := sqlite.column_i64(statement, 4)
+    top, top_failure := sqlite.column_i64(statement, 5)
     if !store_sqlite_error_is_clear(top_failure) {
         return top_failure
     }
@@ -573,6 +950,20 @@ store_export_finalize_statements :: proc(
             failure = finalize_error
         }
     }
+    if cursor.recording_definition_statement.handle != nil {
+        finalize_error := sqlite.statement_finalize(
+            &cursor.recording_definition_statement)
+        if store_sqlite_error_is_clear(failure) {
+            failure = finalize_error
+        }
+    }
+    if cursor.recording_actions_statement.handle != nil {
+        finalize_error := sqlite.statement_finalize(
+            &cursor.recording_actions_statement)
+        if store_sqlite_error_is_clear(failure) {
+            failure = finalize_error
+        }
+    }
     return failure
 }
 
@@ -653,6 +1044,22 @@ store_import_plan_valid :: proc(plan: ^Collection_Import_Plan) -> bool {
             return false
         }
     }
+    for imported, index in plan.recordings {
+        if imported.id == {} ||
+            imported.local_id == "" ||
+            !store_exchange_text_valid(
+                imported.title, COLLECTION_EXPORT_NAME_CAPACITY, false) ||
+            imported.format_version != recording.RECORDING_FORMAT_VERSION ||
+            len(imported.actions) > recording.RECORDING_MAX_ACTIONS {
+            return false
+        }
+        for previous in 0..<index {
+            if plan.recordings[previous].id == imported.id ||
+               plan.recordings[previous].local_id == imported.local_id {
+                return false
+            }
+        }
+    }
     for entry, index in plan.entries {
         if !store_import_entry_valid(plan, index, entry) {
             return false
@@ -667,7 +1074,6 @@ store_import_entry_valid :: proc(
     entry: Import_Plan_Entry) -> bool {
     if entry.collection < 0 || entry.collection >= len(plan.collections) ||
         entry.id == {} ||
-        entry.animation_id == {} ||
         entry.sibling_order < 0 ||
         !store_exchange_text_valid(
             entry.name, COLLECTION_EXPORT_NAME_CAPACITY, true) ||
@@ -675,6 +1081,44 @@ store_import_entry_valid :: proc(
             entry.note, COLLECTION_EXPORT_NOTE_CAPACITY, true)) {
         return false
     }
+    if !store_import_entry_kind_valid(plan, entry) {
+        return false
+    }
+    return store_import_entry_parent_valid(plan, index, entry)
+}
+
+// Validate an imported entry kind and its selected recording identity.
+store_import_entry_kind_valid :: proc(
+    plan: ^Collection_Import_Plan, entry: Import_Plan_Entry) -> bool {
+    if entry.kind == .Animation ||
+       (entry.kind == .Group && entry.animation_id != {}) {
+        if entry.animation_id == {} || entry.recording_id != {} {
+            return false
+        }
+    } else if entry.kind == .Recording {
+        if entry.animation_id != {} || entry.recording_id == {} {
+            return false
+        }
+        found := false
+        for imported in plan.recordings {
+            if imported.id == entry.recording_id {
+                found = true
+                break
+            }
+        }
+        if !found {
+            return false
+        }
+    } else {
+        return false
+    }
+    return true
+}
+
+// Validate plan-local parent references and collection adjacency.
+store_import_entry_parent_valid :: proc(
+    plan: ^Collection_Import_Plan, index: int,
+    entry: Import_Plan_Entry) -> bool {
     if entry.parent < -1 {
         return false
     }
@@ -705,6 +1149,48 @@ store_import_insert_plan :: proc(
     store: ^Store, plan: ^Collection_Import_Plan,
     next_order: i64, fail_after_inserts: int) -> sqlite.Error {
     insert_count := 0
+    failure := store_import_insert_recordings(
+        store, plan, &insert_count, fail_after_inserts)
+    if !store_sqlite_error_is_clear(failure) {
+        return failure
+    }
+    return store_import_insert_collections_entries(
+        store, plan, next_order, &insert_count, fail_after_inserts)
+}
+
+// Insert remapped recording definitions and actions in their plan transaction.
+store_import_insert_recordings :: proc(
+    store: ^Store, plan: ^Collection_Import_Plan,
+    insert_count: ^int, fail_after_inserts: int) -> sqlite.Error {
+    for imported in plan.recordings {
+        failure := store_user_recording_insert_collection_definition(
+            store, imported.id, imported.title, len(imported.actions))
+        if !store_error_is_clear(failure) {
+            return failure.sqlite_error
+        }
+        insert_count^ += 1
+        if store_import_injected_failure(insert_count^, fail_after_inserts) {
+            return sqlite.sqlite_make_validation_error(.Step, .Invalid_State)
+        }
+        for action in imported.actions {
+            failure = store_user_recording_insert_action(store, imported.id, action)
+            if !store_error_is_clear(failure) {
+                return failure.sqlite_error
+            }
+            insert_count^ += 1
+            if store_import_injected_failure(insert_count^, fail_after_inserts) {
+                return sqlite.sqlite_make_validation_error(.Step, .Invalid_State)
+            }
+        }
+    }
+    return {}
+}
+
+// Insert plan collections followed by entries and notes in one transaction.
+store_import_insert_collections_entries :: proc(
+    store: ^Store, plan: ^Collection_Import_Plan,
+    next_order: i64, insert_count: ^int,
+    fail_after_inserts: int) -> sqlite.Error {
     for collection, collection_index in plan.collections {
         if next_order > max(i64) - i64(collection_index) {
             return sqlite.sqlite_make_validation_error(.Bind, .Range)
@@ -714,12 +1200,12 @@ store_import_insert_plan :: proc(
         if !store_sqlite_error_is_clear(failure) {
             return failure
         }
-        insert_count += 1
-        if store_import_injected_failure(insert_count, fail_after_inserts) {
+        insert_count^ += 1
+        if store_import_injected_failure(insert_count^, fail_after_inserts) {
             return sqlite.sqlite_make_validation_error(.Step, .Invalid_State)
         }
     }
-    return store_import_insert_entries(store, plan, &insert_count, fail_after_inserts)
+    return store_import_insert_entries(store, plan, insert_count, fail_after_inserts)
 }
 
 // Insert one imported user collection with a caller-provided identity and order.
@@ -781,13 +1267,18 @@ store_import_insert_entry :: proc(
     if value.parent >= 0 {
         parent_id = plan.entries[value.parent].id
     }
+    kind := value.kind
+    if kind == .Group {
+        kind = .Animation
+    }
     entry: collections.Entry = {
         id = value.id,
         collection_id = plan.collections[value.collection].id,
         parent_entry_id = parent_id,
         sibling_order = i64(value.sibling_order),
-        kind = .Animation,
+        kind = kind,
         animation_id = value.animation_id,
+        recording_id = value.recording_id,
         custom_name = name_storage[:len(value.name)],
         custom_name_length = len(value.name),
     }

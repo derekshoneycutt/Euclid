@@ -17,16 +17,6 @@ Exchange_Task_Kind :: enum u8 {
     Commit_Import,
 }
 
-Exchange_Phase :: enum u8 {
-    Idle,
-    Draining_For_Export,
-    Exporting,
-    Parsing,
-    Staged,
-    Draining_For_Commit,
-    Committing,
-}
-
 Exchange_Task_Result_Kind :: enum u8 {
     None,
     Succeeded,
@@ -67,6 +57,8 @@ Exchange_Task_Payload :: struct {
     staged: ^sharing.Staged_Document,
     workspace: sharing.Staging_Workspace,
     plan: ^userdata.Collection_Import_Plan,
+    export_cursor: ^userdata.Collection_Export_Cursor,
+    export_work: rawptr,
     cancel_requested: i32,
     result: Exchange_Task_Result,
 }
@@ -89,7 +81,7 @@ Exchange_Resolved_Entry :: struct {
 
 // Exchange_Runtime owns task payload, staged arena data, and the admission lock.
 Exchange_Runtime :: struct {
-    phase: Exchange_Phase,
+    phase: sharing.Exchange_Phase,
     arena: storage.Arena_Owner,
     payload: Exchange_Task_Payload,
     handle: taskpool.Task_Handle,

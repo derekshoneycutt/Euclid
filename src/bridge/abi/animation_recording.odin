@@ -97,6 +97,50 @@ animation_recording_save :: proc "c" (
     return host.animation_recording_save(state, take_generation, name)
 }
 
+// Copy and queue a Collection-name save destination.
+@(export)
+animation_recording_save_collection_name :: proc "c" (
+    state: ^core.Euclid_General_State,
+    take_generation: u64,
+    title: cstring,
+    collection_name: cstring) -> i32 {
+    if state == nil {
+        return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    context = state^.saved_context
+    return host.animation_recording_save_collection_name(
+        state, take_generation, title, collection_name)
+}
+
+// Copy and queue a pinned-UUID Collection save destination.
+@(export)
+animation_recording_save_collection_uuid :: proc "c" (
+    state: ^core.Euclid_General_State,
+    take_generation: u64,
+    title: cstring,
+    collection_uuid: cstring) -> i32 {
+    if state == nil {
+        return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    context = state^.saved_context
+    return host.animation_recording_save_collection_uuid(
+        state, take_generation, title, collection_uuid)
+}
+
+// Queue exact-name Collection lookup in the existing worker lane.
+@(export)
+animation_recording_collection_lookup :: proc "c" (
+    state: ^core.Euclid_General_State,
+    name: cstring,
+    occurrence: u32) -> i32 {
+    if state == nil {
+        return i32(recording.Journal_Admission_Result.Invalid_Request)
+    }
+    context = state^.saved_context
+    return host.animation_recording_collection_lookup(
+        state, name, occurrence)
+}
+
 // Copy journal status fields to caller-owned storage without exposing live state.
 @(export)
 animation_recording_status :: proc "c" (
@@ -156,6 +200,7 @@ animation_recording_playback_request :: proc "c" (
         name,
         clear_ids)
 }
+
 
 // Copy native playback lifecycle state to caller-owned storage.
 @(export)

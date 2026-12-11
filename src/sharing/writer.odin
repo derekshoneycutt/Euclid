@@ -3,10 +3,14 @@ package sharing
 import syntax "./syntax"
 import uuid "core:encoding/uuid"
 import "core:unicode/utf8"
+import recording "../animation/recording"
 
 Export_Row_Kind :: enum u8 {
     Collection,
     Entry,
+    Recording_Definition,
+    Recording_Action,
+    Recorded_Entry,
 }
 
 // Export_Row is one streamed collection or animation entry.
@@ -21,6 +25,13 @@ Export_Row :: struct {
     has_note: bool,
     notes_on_top: bool,
     entry_count: int,
+    recording_id: uuid.Identifier,
+    recording_title: [SHARING_MAX_NAME_BYTES]u8,
+    recording_title_length: int,
+    recording_action_count: int,
+    recording_action_format_version: u16,
+    recording_action: [recording.RECORDING_ACTION_ENCODED_BYTES]u8,
+    recording_action_present: bool,
 }
 
 // Export_Sink receives complete chunks and owns no document memory.
@@ -51,12 +62,15 @@ Export_Writer :: struct {
     document_entry_count: int,
     finished: bool,
     error: Export_Writer_Error,
+    recording_ids: [16_384]uuid.Identifier,
+    recording_count: int,
 }
 
 // Initialize a non-allocating file writer and emit its schema-1 header.
 export_writer_init :: proc(
     writer: ^Export_Writer, sink: ^Export_Sink,
-    limits := DEFAULT_SHARING_LIMITS) -> Export_Writer_Error {
+    limits := DEFAULT_SHARING_LIMITS,
+    has_recordings := false) -> Export_Writer_Error {
     if writer == nil || limits.document_bytes < 1 ||
         limits.record_bytes < 1 || limits.record_count < 1 ||
         limits.collection_count < 1 || limits.entries_per_collection < 1 ||
@@ -74,7 +88,8 @@ export_writer_init :: proc(
         limits.record_bytes, limits.record_count); rule != .None {
         return export_writer_fail(writer, rule)
     }
-    if rule := export_writer_header(&writer.syntax_writer); rule != .None {
+    if rule := export_writer_header(&writer.syntax_writer, has_recordings);
+       rule != .None {
         return export_writer_fail(writer, rule)
     }
     return .None
@@ -91,6 +106,15 @@ export_writer_row :: proc(
     }
     if row.kind == .Entry {
         return export_writer_entry(writer, row)
+    }
+    if row.kind == .Recording_Definition {
+        return export_writer_recording_definition(writer, row)
+    }
+    if row.kind == .Recording_Action {
+        return export_writer_recording_action(writer, row)
+    }
+    if row.kind == .Recorded_Entry {
+        return export_writer_recorded_entry(writer, row)
     }
     return export_writer_fail(writer, .Invalid_Record)
 }
@@ -117,11 +141,15 @@ export_writer_finish :: proc(writer: ^Export_Writer) -> Export_Writer_Error {
 }
 
 // Emit the versioned schema header and declare the supported hierarchy capability.
-export_writer_header :: proc(writer: ^syntax.Writer) -> Export_Writer_Error {
+export_writer_header :: proc(
+    writer: ^syntax.Writer, has_recordings: bool) -> Export_Writer_Error {
     if rule := syntax.syntax_writer_record_begin(writer); rule != .None {
         return rule
     }
     header_prefix := "{\"format\":\"euclid-collections\",\"framing_version\":1,\"schema_version\":1,\"requires\":[\"entry_hierarchy\"],\"created-on\":"
+    if has_recordings {
+        header_prefix = "{\"format\":\"euclid-collections\",\"framing_version\":1,\"schema_version\":1,\"requires\":[\"entry_hierarchy\",\"animation_recordings\"],\"created-on\":"
+    }
     if rule := syntax.syntax_writer_record_text(writer, header_prefix);
         rule != .None {
         return rule
@@ -226,8 +254,175 @@ export_writer_entry :: proc(
     return .None
 }
 
+// Register and emit one document-local recording definition.
+export_writer_recording_definition :: proc(
+    writer: ^Export_Writer, row: Export_Row) -> Export_Writer_Error {
+    if row.recording_id == {} ||
+       row.recording_title_length < 1 ||
+       row.recording_title_length > len(row.recording_title) ||
+       row.recording_action_count < 0 ||
+       row.recording_action_count > recording.RECORDING_MAX_ACTIONS ||
+       row.recording_action_format_version != recording.RECORDING_FORMAT_VERSION {
+        return export_writer_fail(writer, .Invalid_Record)
+    }
+    title_buffer := row.recording_title
+    title := string(title_buffer[:row.recording_title_length])
+    if !sharing_name_valid(title, writer.limits.name_bytes) {
+        return export_writer_fail(writer, .Invalid_Text)
+    }
+    if writer.recording_count >= len(writer.recording_ids) {
+        return export_writer_fail(writer, .Output_Too_Large)
+    }
+    for previous in 0..<writer.recording_count {
+        if writer.recording_ids[previous] == row.recording_id {
+            return export_writer_fail(writer, .Invalid_Record)
+        }
+    }
+    writer.recording_ids[writer.recording_count] = row.recording_id
+    writer.recording_count += 1
+    scope := export_writer_recording_scope(writer.recording_count)
+    return export_writer_recording_definition_record(writer, row, &scope, title)
+}
+
+// Serialize a validated recording definition into the open document.
+export_writer_recording_definition_record :: proc(
+    writer: ^Export_Writer, row: Export_Row,
+    scope: ^Export_Scope, title: string) -> Export_Writer_Error {
+    if rule := export_writer_begin_record(&writer.syntax_writer); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := export_writer_record_text(
+        &writer.syntax_writer, "{\"type\":\"recording_definition\",\"id\":");
+       rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    scope_copy := scope^
+    if rule := syntax.syntax_writer_json_string(
+        &writer.syntax_writer, export_scope_id(&scope_copy)); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := export_writer_string_member(
+        &writer.syntax_writer, ",\"title\":", title); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := export_writer_recording_definition_metadata(
+        writer, row); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := syntax.syntax_writer_record_bytes(&writer.syntax_writer, {'}'});
+       rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := syntax.syntax_writer_record_end(&writer.syntax_writer);
+       rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    return .None
+}
+
+// Emit format and action-count members for a recording definition.
+export_writer_recording_definition_metadata :: proc(
+    writer: ^Export_Writer, row: Export_Row) -> Export_Writer_Error {
+    prefix := ",\"format_version\":"
+    if rule := export_writer_record_text(&writer.syntax_writer, prefix);
+       rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := syntax.syntax_writer_unsigned(
+        &writer.syntax_writer, int(row.recording_action_format_version));
+       rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := export_writer_record_text(&writer.syntax_writer, ",\"action_count\":");
+       rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := syntax.syntax_writer_unsigned(
+        &writer.syntax_writer, row.recording_action_count); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    return .None
+}
+
+// Emit exactly one 512-byte counted payload block for a recording action.
+export_writer_recording_action :: proc(
+    writer: ^Export_Writer, row: Export_Row) -> Export_Writer_Error {
+    recording_index := export_writer_recording_index(writer, row.recording_id)
+    if recording_index < 1 || !row.recording_action_present ||
+       len(row.recording_action) != recording.RECORDING_ACTION_ENCODED_BYTES {
+        return export_writer_fail(writer, .Invalid_Record)
+    }
+    scope := export_writer_recording_scope(recording_index)
+    prefix: [128]u8
+    prefix_length := export_writer_recording_action_prefix(
+        prefix[:], &scope)
+    if prefix_length == 0 {
+        return export_writer_fail(writer, .Invalid_Record)
+    }
+    action_buffer := row.recording_action
+    rule := syntax.syntax_writer_counted_block(
+        &writer.syntax_writer, string(prefix[:prefix_length]),
+        action_buffer[:])
+    if rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    return .None
+}
+
+// Serialize a placement that references a document-local recording ID.
+export_writer_recorded_entry :: proc(
+    writer: ^Export_Writer, row: Export_Row) -> Export_Writer_Error {
+    name := row.name
+    note := row.note
+    recording_index := export_writer_recording_index(writer, row.recording_id)
+    if recording_index < 1 {
+        return export_writer_fail(writer, .Invalid_Record)
+    }
+    if rule := export_writer_entry_validate_common(
+        writer, row, &name, &note); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if rule := export_writer_entry_position(writer, row.depth); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    writer.entry_count += 1
+    if writer.entry_count > writer.limits.entries_per_collection {
+        return export_writer_fail(writer, .Output_Too_Large)
+    }
+    scope := export_writer_entry_scope(writer.collection_count, writer.entry_count)
+    if rule := export_writer_recorded_entry_record(
+        &writer.syntax_writer, row, &scope, recording_index); rule != .None {
+        return export_writer_fail(writer, rule)
+    }
+    if row.has_note {
+        if rule := export_writer_note(writer, row, &scope); rule != .None {
+            return export_writer_fail(writer, rule)
+        }
+    }
+    writer.scopes[writer.scope_count] = scope
+    writer.scope_count += 1
+    writer.collection_entries_written += 1
+    writer.document_entry_count += 1
+    return .None
+}
+
 // Validate one row against its collection, text, identity, and output limits.
 export_writer_entry_validate :: proc(
+    writer: ^Export_Writer, row: Export_Row,
+    name: ^[SHARING_MAX_NAME_BYTES]u8,
+    note: ^[SHARING_MAX_NOTE_BYTES]u8) -> Export_Writer_Error {
+    if rule := export_writer_entry_validate_common(writer, row, name, note);
+       rule != .None {
+        return rule
+    }
+    if row.animation_id == {} {
+        return .Invalid_Record
+    }
+    return .None
+}
+
+// Validate entry text, hierarchy, and limits shared by built-in and recorded entries.
+export_writer_entry_validate_common :: proc(
     writer: ^Export_Writer, row: Export_Row,
     name: ^[SHARING_MAX_NAME_BYTES]u8,
     note: ^[SHARING_MAX_NOTE_BYTES]u8) -> Export_Writer_Error {
@@ -236,8 +431,7 @@ export_writer_entry_validate :: proc(
         row.name_length < 0 || row.name_length > len(name) ||
         row.note_length < 0 || row.note_length > len(note) ||
         writer.collection_entries_written >= writer.collection_entries_expected ||
-        writer.document_entry_count >= writer.limits.entries_per_document ||
-        row.animation_id == {} {
+        writer.document_entry_count >= writer.limits.entries_per_document {
         return .Invalid_Record
     }
     if row.depth < 0 || row.depth + 1 >= writer.limits.scope_depth {
@@ -303,6 +497,45 @@ export_writer_entry_record :: proc(
         return rule
     }
     if rule := syntax.syntax_writer_record_bytes(writer, {'}'}); rule != .None {
+        return rule
+    }
+    return syntax.syntax_writer_record_end(writer)
+}
+
+// Serialize a recorded entry with a document-local recording reference.
+export_writer_recorded_entry_record :: proc(
+    writer: ^syntax.Writer, row: Export_Row,
+    scope: ^Export_Scope, recording_index: int) -> Export_Writer_Error {
+    name := row.name
+    recording_scope := export_writer_recording_scope(recording_index)
+    if rule := export_writer_begin_record(writer); rule != .None {
+        return rule
+    }
+    if rule := export_writer_record_text(
+        writer, "{\"type\":\"entry\",\"id\":"); rule != .None {
+        return rule
+    }
+    if rule := syntax.syntax_writer_json_string(
+        writer, export_scope_id(scope)); rule != .None {
+        return rule
+    }
+    if rule := export_writer_string_member(
+        writer, ",\"recording_id\":",
+        export_scope_id(&recording_scope)); rule != .None {
+        return rule
+    }
+    if row.name_length > 0 {
+        if rule := export_writer_string_member(
+            writer, ",\"name\":", string(name[:row.name_length]));
+           rule != .None {
+            return rule
+        }
+    }
+    if rule := export_writer_record_text(writer, ",\"begin\":true"); rule != .None {
+        return rule
+    }
+    if rule := syntax.syntax_writer_record_bytes(writer, {'}'});
+       rule != .None {
         return rule
     }
     return syntax.syntax_writer_record_end(writer)
@@ -398,6 +631,42 @@ export_writer_collection_scope :: proc(collection_number: int) -> Export_Scope {
     scope.id[0] = 'c'
     scope.id_length = 1 + export_append_unsigned(scope.id[1:], collection_number)
     return scope
+}
+
+// Construct a document-local recording ID in fixed storage.
+export_writer_recording_scope :: proc(recording_number: int) -> Export_Scope {
+    scope: Export_Scope
+    scope.kind = .Entry
+    scope.id[0] = 'r'
+    scope.id_length = 1 + export_append_unsigned(scope.id[1:], recording_number)
+    return scope
+}
+
+// Resolve a source UUID to its document-local recording position.
+export_writer_recording_index :: proc(
+    writer: ^Export_Writer, recording_id: uuid.Identifier) -> int {
+    for index in 0..<writer.recording_count {
+        if writer.recording_ids[index] == recording_id {
+            return index + 1
+        }
+    }
+    return 0
+}
+
+// Build the JSON prefix shared by all counted recording action blocks.
+export_writer_recording_action_prefix :: proc(
+    destination: []u8, scope: ^Export_Scope) -> int {
+    prefix := "{\"type\":\"recording_action\",\"recording_id\":\""
+    if len(destination) < len(prefix) + scope.id_length + 2 {
+        return 0
+    }
+    copy(destination, transmute([]u8)prefix)
+    offset := len(prefix)
+    copy(destination[offset:], scope.id[:scope.id_length])
+    offset += scope.id_length
+    destination[offset] = '"'
+    offset += 1
+    return offset
 }
 
 // Construct a collection-qualified entry scope ID cN-eN in fixed storage.

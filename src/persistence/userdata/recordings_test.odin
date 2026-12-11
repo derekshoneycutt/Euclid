@@ -2,8 +2,15 @@
 package userdata
 
 import recording "../../animation/recording"
+import collections "../../collections"
 import "core:os"
 import "core:testing"
+import uuid "core:encoding/uuid"
+
+User_Recording_Save_Reopen_Request :: struct {
+    recording_id: uuid.Identifier,
+    actions: [2]recording.Recording_Action,
+}
 
 // Persist a named take and recover its copied actions after reopening the store.
 @(test)
@@ -64,6 +71,382 @@ userdata_recordings_test_expect_saved_point :: proc(
     testing.expect_value(t, actions[0].identities[0], identity)
 }
 
+// Preserve same-title UUID definitions and mixed stock/recorded parent links.
+@(test)
+userdata_recording_collection_definitions_round_trip :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    defer store_close(&store)
+    mutation, failure := collections.make_collection_create_mutation(
+        snapshot, userdata_test_id(91), "Recordings")
+    testing.expect_value(t, failure, collections.Policy_Error.None)
+    testing.expect_value(t, store_commit_user_data(
+        &store, {}, []collections.Mutation{mutation}).outcome,
+        Commit_Outcome.Committed)
+    testing.expect_value(t,
+        store_load_collections(&store, snapshot).kind, Store_Error_Kind.None)
+
+    userdata_recording_test_insert_definitions(t, &store)
+    collection_id := userdata_test_id(91)
+    userdata_recording_test_append_mixed_entries(
+        t, snapshot, collection_id)
+    testing.expect_value(t,
+        store_replace_collections(&store, snapshot).kind, Store_Error_Kind.None)
+    testing.expect_value(t,
+        collections.validate(snapshot), collections.Validation_Error.None)
+
+    testing.expect_value(t, store_close(&store).kind, Store_Error_Kind.None)
+    testing.expect_value(t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    testing.expect_value(t,
+        store_load_collections(&store, snapshot).kind, Store_Error_Kind.None)
+    testing.expect_value(t, snapshot.entry_count, 4)
+    testing.expect_value(t,
+        collections.validate(snapshot), collections.Validation_Error.None)
+}
+
+// Insert two same-title collection definitions and their fixed action payloads.
+userdata_recording_test_insert_definitions :: proc(t: ^testing.T, store: ^Store) {
+    testing.expect(t, store_sqlite_error_is_clear(store_exec(
+        store, "INSERT INTO user_recording "+
+        "(recording_id,title,scope,format_version,action_count) VALUES "+
+        "(X'00000000000000000000000000000041','Same','collection',2,1)")))
+    testing.expect(t, store_sqlite_error_is_clear(store_exec(
+        store, "INSERT INTO user_recording "+
+        "(recording_id,title,scope,format_version,action_count) VALUES "+
+        "(X'00000000000000000000000000000042','Same','collection',2,1)")))
+    testing.expect(t, store_sqlite_error_is_clear(store_exec(
+        store, "INSERT INTO user_recording_action "+
+        "(recording_id,sequence,format_version,payload) VALUES "+
+        "(X'00000000000000000000000000000041',1,2,zeroblob(512))")))
+    testing.expect(t, store_sqlite_error_is_clear(store_exec(
+        store, "INSERT INTO user_recording_action "+
+        "(recording_id,sequence,format_version,payload) VALUES "+
+        "(X'00000000000000000000000000000042',1,2,zeroblob(512))")))
+}
+
+// Add mixed stock and recorded placements through one Collection snapshot.
+userdata_recording_test_append_mixed_entries :: proc(
+    t: ^testing.T,
+    snapshot: ^collections.Set,
+    collection_id: uuid.Identifier) {
+    stock_root := userdata_test_id(201)
+    recording_root := userdata_test_id(202)
+    title := "Same"
+    testing.expect_value(t, collections.append_entry(snapshot, {
+        id = stock_root,
+        collection_id = collection_id,
+        sibling_order = 0,
+        kind = .Animation,
+        animation_id = userdata_test_id(45),
+    }), collections.Policy_Error.None)
+    testing.expect_value(t, collections.append_entry(snapshot, {
+        id = recording_root,
+        collection_id = collection_id,
+        sibling_order = 1,
+        kind = .Recording,
+        recording_id = userdata_test_id(65),
+        canonical_name = transmute([]u8)title,
+        canonical_name_length = 4,
+    }), collections.Policy_Error.None)
+    testing.expect_value(t, collections.append_entry(snapshot, {
+        id = userdata_test_id(203),
+        collection_id = collection_id,
+        parent_entry_id = stock_root,
+        sibling_order = 0,
+        kind = .Recording,
+        recording_id = userdata_test_id(66),
+        canonical_name = transmute([]u8)title,
+        canonical_name_length = 4,
+    }), collections.Policy_Error.None)
+    testing.expect_value(t, collections.append_entry(snapshot, {
+        id = userdata_test_id(204),
+        collection_id = collection_id,
+        parent_entry_id = recording_root,
+        sibling_order = 0,
+        kind = .Animation,
+        animation_id = userdata_test_id(46),
+    }), collections.Policy_Error.None)
+}
+
+// Resolve exact duplicate names in persisted order and pin UUID destinations.
+@(test)
+userdata_recording_collection_lookup_order_occurrence_and_read_only :: proc(
+    t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+    first, _ := collections.make_collection_create_mutation(
+        snapshot, userdata_test_id(91), "Same")
+    second, _ := collections.make_collection_create_mutation(
+        snapshot, userdata_test_id(92), "Same")
+    _ = collections.apply_mutation(snapshot, first)
+    _ = collections.apply_mutation(snapshot, second)
+    snapshot.collections[1].is_read_only = true
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind,
+        Store_Error_Kind.None)
+    defer store_close(&store)
+    testing.expect_value(t, store_replace_collections(
+        &store, snapshot).kind, Store_Error_Kind.None)
+
+    first_lookup := store_user_recording_collection_lookup(&store, "Same", 1)
+    testing.expect(t, first_lookup.found)
+    testing.expect(t, first_lookup.is_read_only)
+    testing.expect_value(t, first_lookup.collection_id, userdata_test_id(91))
+    second_lookup := store_user_recording_collection_lookup(&store, "Same", 2)
+    testing.expect(t, second_lookup.found)
+    testing.expect(t, !second_lookup.is_read_only)
+    testing.expect_value(t, second_lookup.collection_id, userdata_test_id(92))
+    missing := store_user_recording_collection_lookup(&store, "Same", 3)
+    testing.expect_value(t, missing.failure.kind, Store_Error_Kind.Not_Found)
+    invalid := store_user_recording_collection_lookup(&store, "Same", 0)
+    testing.expect_value(t, invalid.failure.kind, Store_Error_Kind.Invalid_Batch)
+}
+
+// Save by UUID and name, reopen, and reject mid-write placement insertion.
+@(test)
+userdata_recording_collection_save_reopens_and_rolls_back :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind,
+        Store_Error_Kind.None)
+    result, actions := userdata_recording_save_test_seed(t, &store, snapshot)
+
+    userdata_recordings_test_write_take(t, &store, 72, 702)
+    named := store_user_recording_collection_save_by_name(
+        &store, 72, "Second take", "Destination")
+    testing.expect_value(t, named.failure.kind, Store_Error_Kind.None)
+    testing.expect(t, named.recording_id != result.recording_id)
+    request: User_Recording_Save_Reopen_Request = {
+        recording_id = named.recording_id,
+        actions = actions,
+    }
+    userdata_recording_save_test_reopen(t, fixture.path, &store, snapshot, request)
+}
+
+// Adding an installed animation must not delete an existing recording placement's note.
+@(test)
+userdata_recording_note_survives_collection_membership_add :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    if !testing.expect(t, fixture.valid) {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind, .None)
+    defer store_close(&store)
+    saved, _ := userdata_recording_save_test_seed(t, &store, snapshot)
+    testing.expect_value(t, store_load_collections(&store, snapshot).kind, .None)
+    identity, policy := collections.placement_identity_for_entry(snapshot, saved.entry_id)
+    testing.expect_value(t, policy, .None)
+    text := "Notes for the saved construction."
+    testing.expect_value(t,
+        store_write_collection_note(&store, identity, text, true).kind, .None)
+
+    add, add_policy := collections.make_collection_animation_add_mutation(
+        snapshot, identity.collection_id, userdata_test_id(92), userdata_test_id(93))
+    testing.expect_value(t, add_policy, .None)
+    testing.expect_value(t, store_commit_user_data(
+        &store, {}, []collections.Mutation{add}).outcome, .Committed)
+
+    userdata_note_test_expect_read(t, &store, identity, text, true)
+}
+
+// Seed one Collection save and verify its initial UUID read.
+userdata_recording_save_test_seed :: proc(
+    t: ^testing.T,
+    store: ^Store,
+    snapshot: ^collections.Set) -> (
+        User_Recording_Collection_Save_Result, [2]recording.Recording_Action) {
+    mutation, policy := collections.make_collection_create_mutation(
+        snapshot, userdata_test_id(91), "Destination")
+    testing.expect_value(t, policy, collections.Policy_Error.None)
+    testing.expect_value(t, store_commit_user_data(
+        store, {}, []collections.Mutation{mutation}).outcome,
+        Commit_Outcome.Committed)
+    userdata_recordings_test_write_take(t, store, 71, 701)
+    result := store_user_recording_collection_save(
+        store, 71, "Saved take", userdata_test_id(91))
+    testing.expect_value(t, result.failure.kind, Store_Error_Kind.None)
+    testing.expect(t, result.recording_id != {})
+    testing.expect(t, result.entry_id != {})
+    actions: [2]recording.Recording_Action
+    read := store_user_recording_read_by_id(store, result.recording_id, actions[:])
+    testing.expect_value(t, read.failure.kind, Store_Error_Kind.None)
+    testing.expect(t, read.found)
+    testing.expect_value(t, actions[0].identities[0], 701)
+    return result, actions
+}
+
+// Reopen a saved destination and verify the durable placement and action load.
+userdata_recording_save_test_reopen :: proc(
+    t: ^testing.T,
+    path: string,
+    store: ^Store,
+    snapshot: ^collections.Set,
+    request: User_Recording_Save_Reopen_Request) {
+    testing.expect_value(t, store_close(store).kind, Store_Error_Kind.None)
+    testing.expect_value(t, store_open(store, path).kind, Store_Error_Kind.None)
+    defer store_close(store)
+    testing.expect_value(t,
+        store_load_collections(store, snapshot).kind, Store_Error_Kind.None)
+    testing.expect_value(t, snapshot.entry_count, 2)
+    for entry in snapshot.entries[:snapshot.entry_count] {
+        if entry.kind == collections.Entry_Kind.Recording &&
+           entry.recording_id == request.recording_id {
+            testing.expect_value(t, entry.canonical_name_length, 11)
+            testing.expect_value(t,
+                string(entry.canonical_name[:entry.canonical_name_length]),
+                "Second take")
+        }
+    }
+    actions := request.actions
+    reopening := store_user_recording_read_by_id(
+        store, request.recording_id, actions[:])
+    testing.expect_value(t, reopening.failure.kind, Store_Error_Kind.None)
+    testing.expect_value(t, actions[0].identities[0], 702)
+}
+
+// A mid-write failure leaves neither definition, actions, nor placement rows.
+@(test)
+userdata_recording_collection_save_mid_write_rolls_back :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    snapshot := new(collections.Set, context.allocator)
+    defer userdata_test_free_collection_set(snapshot)
+    testing.expect(t, collections.initialize(snapshot))
+    mutation, _ := collections.make_collection_create_mutation(
+        snapshot, userdata_test_id(91), "Destination")
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind,
+        Store_Error_Kind.None)
+    defer store_close(&store)
+    testing.expect_value(t, store_commit_user_data(
+        &store, {}, []collections.Mutation{mutation}).outcome,
+        Commit_Outcome.Committed)
+    userdata_recordings_test_write_take(t, &store, 73, 703)
+    trigger := "CREATE TRIGGER reject_collection_recording_placement "+
+        "BEFORE INSERT ON user_collection_entry "+
+        "WHEN NEW.entry_kind = 'recording' "+
+        "BEGIN SELECT RAISE(ABORT, 'recording placement test'); END"
+    testing.expect(t, store_sqlite_error_is_clear(store_exec(
+        &store, trigger)))
+    result := store_user_recording_collection_save(
+        &store, 73, "Rolled back", userdata_test_id(91))
+    testing.expect_value(t, result.failure.kind, Store_Error_Kind.Write)
+    userdata_recording_mid_write_test_expect_empty(t, &store)
+}
+
+// Verify a failed Collection save leaves no durable definition or action rows.
+userdata_recording_mid_write_test_expect_empty :: proc(
+    t: ^testing.T, store: ^Store) {
+    count, count_failure := store_read_integer_query(
+        &store.connection,
+        "SELECT COUNT(*) FROM user_recording WHERE scope='collection'")
+    testing.expect(t, store_sqlite_error_is_clear(count_failure))
+    testing.expect_value(t, count, i64(0))
+    action_count, action_failure := store_read_integer_query(
+        &store.connection,
+        "SELECT COUNT(*) FROM user_recording_action")
+    testing.expect(t, store_sqlite_error_is_clear(action_failure))
+    testing.expect_value(t, action_count, i64(0))
+}
+
+// Reclaim only the last Collection reference and preserve Terminal-only saves.
+@(test)
+userdata_recording_collection_reclaim_after_final_topology :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind,
+        Store_Error_Kind.None)
+    defer store_close(&store)
+    userdata_recording_reclaim_test_seed(t, &store)
+    remaining_after_delete, remaining_failure := store_read_integer_query(
+        &store.connection,
+        "SELECT COUNT(*) FROM user_recording WHERE scope='collection'")
+    testing.expect(t, store_sqlite_error_is_clear(remaining_failure))
+    testing.expect_value(t, remaining_after_delete, i64(0))
+    terminal_count, terminal_failure := store_read_integer_query(
+        &store.connection,
+        "SELECT COUNT(*) FROM user_recording WHERE scope='terminal'")
+    testing.expect(t, store_sqlite_error_is_clear(terminal_failure))
+    testing.expect_value(t, terminal_count, i64(1))
+}
+
+// Seed and reclaim one Collection recording while preserving Terminal storage.
+userdata_recording_reclaim_test_seed :: proc(t: ^testing.T, store: ^Store) {
+    testing.expect(t,
+        store_sqlite_error_is_clear(store_exec(store,
+            "INSERT INTO user_collection "+
+            "(collection_id,system_role,display_name,collection_order,is_read_only) "+
+            "VALUES (X'00000000000000000000000000000091',NULL,'Destination',1,0)")))
+    testing.expect(t,
+        store_sqlite_error_is_clear(store_exec(store,
+            "INSERT INTO user_recording "+
+            "(recording_id,title,scope,format_version,action_count) VALUES "+
+            "(X'00000000000000000000000000000065','Shared','collection',2,1)")))
+    testing.expect(t,
+        store_sqlite_error_is_clear(store_exec(store,
+            "INSERT INTO user_recording_action "+
+            "(recording_id,sequence,format_version,payload) VALUES "+
+            "(X'00000000000000000000000000000065',1,2,zeroblob(512))")))
+    testing.expect(t,
+        store_sqlite_error_is_clear(store_exec(store,
+            "INSERT INTO user_collection_entry "+
+            "(entry_id,collection_id,parent_entry_id,sibling_order,entry_kind," +
+            "animation_id,recording_id,custom_name) VALUES "+
+            "(X'00000000000000000000000000000201',"+
+            "X'00000000000000000000000000000091',NULL,0,'recording',"+
+            "NULL,X'00000000000000000000000000000065',NULL)")))
+    userdata_recordings_test_write_take(t, store, 74, 704)
+    terminal_save := userdata_recordings_test_save_task(8, 74, "Terminal only")
+    testing.expect_value(t,
+        store_recording_journal_task_execute(store, &terminal_save).kind,
+        Store_Error_Kind.None)
+    testing.expect(t,
+        store_sqlite_error_is_clear(store_exec(store,
+            "DELETE FROM user_collection_entry "+
+            "WHERE entry_id=X'00000000000000000000000000000201'")))
+    testing.expect(t, store_sqlite_error_is_clear(
+        store_execute_prepared(&store^.delete_orphan_collection_recordings)))
+}
+
 // Keep names case-sensitive and preserve a previous save if replacement rolls back.
 @(test)
 userdata_recording_save_is_exact_and_transactional :: proc(t: ^testing.T) {
@@ -89,7 +472,7 @@ userdata_recording_save_is_exact_and_transactional :: proc(t: ^testing.T) {
     userdata_recordings_test_write_take(t, &store, 54, 302)
     trigger := "CREATE TRIGGER reject_recording_replacement "+
         "BEFORE INSERT ON user_recording_action "+
-        "WHEN NEW.name = 'Case' BEGIN "+
+        "WHEN NEW.recording_id IS NOT NULL BEGIN "+
         "SELECT RAISE(ABORT, 'recording replacement test'); END"
     testing.expect(t, store_sqlite_error_is_clear(store_exec(&store, trigger)))
     replacement := userdata_recordings_test_save_task(6, 54, "Case")

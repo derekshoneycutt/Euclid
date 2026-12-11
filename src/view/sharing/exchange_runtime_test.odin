@@ -7,6 +7,9 @@ import collections "../../collections"
 import userdata "../../persistence/userdata"
 import taskpool "../../taskpool"
 import viewuserdata "../userdata"
+import sharing "../../sharing"
+import recording "../../animation/recording"
+import crypto "core:crypto"
 import "core:encoding/uuid"
 import "core:fmt"
 import "core:os"
@@ -239,7 +242,7 @@ exchange_runtime_test_expect_failed_commit :: proc(
     testing.expect(t,
         !exchange.collection_edit_locked &&
             !state^.ui_runtime.sharing.collection_edit_locked)
-    testing.expect_value(t, exchange.phase, sharingmodel.Exchange_Phase.Idle)
+    testing.expect_value(t, exchange.phase, sharing.Exchange_Phase.Idle)
     testing.expect_value(t, exchange.payload.result.kind,
         sharingmodel.Exchange_Task_Result_Kind.Persistence_Failed)
     testing.expect(t,
@@ -249,6 +252,55 @@ exchange_runtime_test_expect_failed_commit :: proc(
         userdata.Store_Error_Kind.None)
     testing.expect(t,
         exchange_runtime_test_sets_equal(&fixture.display, &fixture.fresh))
+}
+
+// Reusing one definition remaps once, while a later import gets a fresh recording ID.
+@(test)
+exchange_runtime_remaps_recording_once_per_import :: proc(t: ^testing.T) {
+    context.random_generator = crypto.random_generator()
+    set: collections.Set
+    testing.expect(t, collections.initialize(&set))
+    defer collections.destroy(&set)
+    actions: [1]recording.Recording_Action = {
+        recording.recording_action_wait(1, 0.25),
+    }
+    recordings: [1]sharing.Staged_Recording = {
+        {
+            local_id = "r1",
+            title = "Take",
+            format_version = recording.RECORDING_FORMAT_VERSION,
+            actions = actions[:],
+            staged_action_count = 1,
+            valid = true,
+        },
+    }
+    document: sharing.Staged_Document = {
+        recordings = recordings[:],
+        recording_count = 1,
+        initialized = true,
+    }
+    plan_recordings: [1]userdata.Import_Plan_Recording
+    plan: userdata.Collection_Import_Plan = {
+        recordings = plan_recordings[:],
+    }
+    exchange: sharingmodel.Exchange_Runtime
+    exchange.payload.staged = &document
+    exchange.payload.plan = &plan
+    first := exchange_runtime_remap_recording(&exchange, &set, "r1")
+    repeated := exchange_runtime_remap_recording(&exchange, &set, "r1")
+    testing.expect(t, first != {})
+    testing.expect_value(t, repeated, first)
+    testing.expect_value(t, plan.recordings[0].title, "Take")
+    testing.expect_value(t, len(plan.recordings[0].actions), 1)
+
+    second_recordings: [1]userdata.Import_Plan_Recording
+    second_plan: userdata.Collection_Import_Plan = {
+        recordings = second_recordings[:],
+    }
+    exchange.payload.plan = &second_plan
+    second := exchange_runtime_remap_recording(&exchange, &set, "r1")
+    testing.expect(t, second != {})
+    testing.expect(t, second != first)
 }
 
 // Verify a failed transactional commit preserves the Set and releases its edit lock.
@@ -304,13 +356,13 @@ exchange_runtime_commit_waits_for_pending_save :: proc(t: ^testing.T) {
     exchange.phase = .Draining_For_Commit
     exchange_runtime_service(state, &pool, nil, nil)
     testing.expect_value(t, exchange.phase,
-        sharingmodel.Exchange_Phase.Draining_For_Commit)
+        sharing.Exchange_Phase.Draining_For_Commit)
     testing.expect(t, !exchange.task_active)
     testing.expect(t, !exchange.collection_edit_locked)
     state^.preferences_runtime.settings_pending.count = 0
     state^.ui_runtime.library.collection_note.dirty = true
     exchange_runtime_service(state, &pool, nil, nil)
     testing.expect_value(t, exchange.phase,
-        sharingmodel.Exchange_Phase.Draining_For_Commit)
+        sharing.Exchange_Phase.Draining_For_Commit)
     testing.expect(t, !exchange.collection_edit_locked)
 }

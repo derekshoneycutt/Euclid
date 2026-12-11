@@ -7,7 +7,6 @@ import evidence_session "../../evidence/session"
 import evidence_trace "../../evidence/trace"
 import log "core:log"
 import sync "core:sync"
-import uuid "core:encoding/uuid"
 import preferencesmodel "model"
 import core "../../core"
 import collections "../../collections"
@@ -79,33 +78,70 @@ settings_save_apply_recording_result :: proc(
     task := state^.preferences_runtime.settings_save_payload.recording_task
     succeeded := task_result == .Succeeded &&
         user_data.store_error_is_clear(task.failure)
-    if !recording.journal_complete(
+    destination: recording.Journal_Destination_Result = {
+        uuid_text = task.destination_uuid,
+        uuid_length = task.destination_uuid_length,
+    }
+    if !recording.journal_complete_destination(
         &state^.animation_recording_journal,
-        task.request_id, task.take_generation, succeeded) {
+        task.request_id, task.take_generation, succeeded,
+        &destination) {
         if !recording.journal_is_retiring(
             &state^.animation_recording_journal) {
             log.error("recording_journal_completion_identity_mismatch")
         }
     }
-    if !succeeded {
-        if task.operation == .Save {
-            log.errorf(
-                "recording_journal_save_failed generation=%d request_id=%d error=%d sqlite_operation=%d sqlite_result=%d sqlite_extended=%d sqlite_validation=%d",
-                task.take_generation, task.request_id, int(task.failure.kind),
-                int(task.failure.sqlite_error.operation),
-                int(task.failure.sqlite_error.result),
-                task.failure.sqlite_error.extended_result,
-                int(task.failure.sqlite_error.validation))
-        } else {
-            log.errorf(
-                "recording_journal_write_failed generation=%d request_id=%d error=%d sqlite_operation=%d sqlite_result=%d sqlite_extended=%d sqlite_validation=%d",
-                task.take_generation, task.request_id, int(task.failure.kind),
-                int(task.failure.sqlite_error.operation),
-                int(task.failure.sqlite_error.result),
-                task.failure.sqlite_error.extended_result,
-                int(task.failure.sqlite_error.validation))
-        }
+
+    if succeeded && task.operation == .Save &&
+       task.destination_kind != .Terminal {
+        settings_save_refresh_recording_collection(state)
     }
+    if !succeeded {
+        settings_save_log_recording_failure(&task)
+    }
+}
+
+// Report one joined recording save or write failure with store details.
+settings_save_log_recording_failure :: proc(
+    task: ^user_data.User_Recording_Journal_Task) {
+    if task.operation == .Save {
+        log.errorf(
+            "recording_journal_save_failed generation=%d request_id=%d error=%d sqlite_operation=%d sqlite_result=%d sqlite_extended=%d sqlite_validation=%d",
+            task.take_generation, task.request_id, int(task.failure.kind),
+            int(task.failure.sqlite_error.operation),
+            int(task.failure.sqlite_error.result),
+            task.failure.sqlite_error.extended_result,
+            int(task.failure.sqlite_error.validation))
+        return
+    }
+    log.errorf(
+        "recording_journal_write_failed generation=%d request_id=%d error=%d sqlite_operation=%d sqlite_result=%d sqlite_extended=%d sqlite_validation=%d",
+        task.take_generation, task.request_id, int(task.failure.kind),
+        int(task.failure.sqlite_error.operation),
+        int(task.failure.sqlite_error.result),
+        task.failure.sqlite_error.extended_result,
+        int(task.failure.sqlite_error.validation))
+}
+
+// Reload the committed Collection snapshot and reconcile its Library projection.
+settings_save_refresh_recording_collection :: proc(
+    state: ^core.Euclid_General_State) {
+    if state == nil {
+        return
+    }
+    runtime := &state^.preferences_runtime
+    if runtime^.settings_store == nil {
+        return
+    }
+    failure := user_data.store_load_collections(runtime^.settings_store,
+        &runtime^.collections_state)
+    if !user_data.store_error_is_clear(failure) {
+        log.error("recording_collection_library_refresh_failed")
+        state^.ui_runtime.library.tree.projection.valid = false
+        return
+    }
+    runtime^.collection_revision += 1
+    state^.ui_runtime.library.tree.projection.valid = false
 }
 
 // Run an exercise operation through the existing joined user-store worker lane.
@@ -183,7 +219,9 @@ settings_save_ready :: proc(state: ^core.Euclid_General_State) -> bool {
             runtime^.user_exercise_request)
     if recording.journal_has_pending(&state^.animation_recording_journal) {
         return runtime^.settings_store != nil && !runtime^.settings_save_active &&
-            !sharing.exchange_task_active && !sharing.collection_edit_locked
+            !sharing.exchange_task_active && !sharing.collection_edit_locked &&
+            runtime^.collection_mutation_count == 0 &&
+            runtime^.settings_pending.count == 0
     }
     return runtime^.settings_store != nil && !runtime^.settings_save_active &&
         !sharing.exchange_task_active && !sharing.collection_edit_locked &&
@@ -236,7 +274,7 @@ settings_save_collection_note_load :: proc(
         log.error("collection_note_load_unavailable")
         return false
     }
-    animation_id, eligible := settings_save_collection_note_eligible_animation(
+    placement, eligible := settings_save_collection_note_placement(
         &state^.preferences_runtime.collections_state, identity)
     if !eligible {
         settings_save_collection_note_mark_load_failed(state, identity, generation)
@@ -253,19 +291,21 @@ settings_save_collection_note_load :: proc(
         return false
     }
     settings_save_collection_note_start_read(
-        state, identity, animation_id, generation, request_edit)
+        state, placement, generation, request_edit)
     return true
 }
 
-// Resolve only animation placements owned by a user collection.
-settings_save_collection_note_eligible_animation :: proc(
+// Resolve an installed animation or recording placement owned by a user collection.
+settings_save_collection_note_placement :: proc(
     snapshot: ^collections.Set,
-    identity: collections.Placement_Identity) -> (uuid.Identifier, bool) {
+    identity: collections.Placement_Identity) -> (collections.Placement_View, bool) {
     placement, policy := collections.placement_resolve(snapshot, identity)
     collection_index := collections.find_collection(snapshot, identity.collection_id)
-    eligible := policy == .None && placement.kind == .Animation &&
+    eligible := policy == .None &&
+        ((placement.kind == .Animation && placement.animation_id != {}) ||
+         (placement.kind == .Recording && placement.recording_id != {})) &&
         collection_index >= 0 && snapshot^.collections[collection_index].role == .User
-    return placement.animation_id, eligible
+    return placement, eligible
 }
 
 // Match every placement and generation component before accepting a cached note.
@@ -304,8 +344,7 @@ settings_save_collection_note_load_current :: proc(
 // Initialize one new placement owner and schedule its bounded read.
 settings_save_collection_note_start_read :: proc(
     state: ^core.Euclid_General_State,
-    identity: collections.Placement_Identity,
-    animation_id: uuid.Identifier,
+    placement: collections.Placement_View,
     generation: u64,
     request_edit: bool) {
     note := &state^.ui_runtime.library.collection_note
@@ -315,8 +354,9 @@ settings_save_collection_note_start_read :: proc(
         split_ratio = 0.5
     }
     note^ = {
-        identity = identity,
-        animation_id = animation_id,
+        identity = placement.identity,
+        animation_id = placement.animation_id,
+        recording_id = placement.recording_id,
         generation = generation,
         request_id = request_id,
         split_ratio = split_ratio,
@@ -324,7 +364,7 @@ settings_save_collection_note_start_read :: proc(
         edit_requested = request_edit,
     }
     settings_save_collection_note_schedule_read(
-        state, identity, generation, request_id)
+        state, placement.identity, generation, request_id)
 }
 
 // Publish one identity-qualified read request to the shared save owner.
@@ -606,9 +646,18 @@ settings_save_apply_recording_load_result :: proc(
     state: ^core.Euclid_General_State,
     task_result: taskpool.Task_Result) {
     task := &state^.preferences_runtime.settings_save_payload.recording_load_task
+    if task^.recording_selection_id != {} &&
+       state^.ui_runtime.playback.recording_placement_id !=
+           task^.recording_selection_id {
+        succeeded := false
+        actions := task^.actions[:0]
+        recording.playback_complete_load(&state^.animation_recording_playback,
+            task^.request_id, actions, succeeded)
+        log.warn("recording_library_load_superseded")
+        return
+    }
     succeeded := task_result == .Succeeded &&
-        task^.found &&
-        user_data.store_error_is_clear(task^.failure)
+        task^.found && user_data.store_error_is_clear(task^.failure)
     if task^.action_count < 0 ||
        task^.action_count > recording.RECORDING_MAX_ACTIONS {
         succeeded = false
@@ -618,11 +667,8 @@ settings_save_apply_recording_load_result :: proc(
        task^.action_count <= recording.RECORDING_MAX_ACTIONS {
         actions = task^.actions[:task^.action_count]
     }
-    if !recording.playback_complete_load(
-        &state^.animation_recording_playback,
-        task^.request_id,
-        actions,
-        succeeded) {
+    if !recording.playback_complete_load(&state^.animation_recording_playback,
+        task^.request_id, actions, succeeded) {
         log.error("recording_playback_load_completion_identity_mismatch")
         return
     }
@@ -1022,6 +1068,8 @@ settings_save_recording_load_task :: proc(
     task^.animation_generation = request^.animation_generation
     task^.name_length = request^.name_length
     copy(task^.name[:], request^.name[:])
+    task^.recording_id = request^.recording_id
+    task^.recording_selection_id = request^.recording_selection_id
 }
 
 // Submit one bounded journal request through the shared userdata connection lane.
@@ -1078,6 +1126,8 @@ settings_save_recording_task :: proc(
         operation = .Discard
     case .Save:
         operation = .Save
+    case .Collection_Lookup:
+        operation = .Collection_Lookup
     }
     return {
         request_id = request.request_id,
@@ -1088,6 +1138,12 @@ settings_save_recording_task :: proc(
         action_bytes = request.action_bytes,
         name = request.name,
         name_length = request.name_length,
+        destination_kind = request.destination_kind,
+        collection_name = request.collection_name,
+        collection_name_length = request.collection_name_length,
+        collection_uuid = request.collection_uuid,
+        collection_uuid_length = request.collection_uuid_length,
+        occurrence = request.occurrence,
     }
 }
 

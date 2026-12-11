@@ -5,6 +5,9 @@ import viewgraphics "../terminal/graphics"
 import core "../../core"
 import uilibrary "../ui/library"
 import native "../native"
+import recording "../../animation/recording"
+import shapemodel "../../shapes/model"
+import viewsharing "../sharing"
 
 // Copy display-owned composition into the evidence model at an owner boundary.
 // Presentation effects are copied by their session-owned runtime beforehand.
@@ -43,11 +46,31 @@ observe_display_state :: proc(
         evidence_ring = &state.evidence_ring,
     }
     result := observe.display(&source)
+    compass, has_compass := shapemodel.shape_component_get(
+        &state.shape_world.render_styles, &state.shape_world.registry,
+        state.world_compass.shape)
+    result.construction_compass_visible = has_compass && compass^.visible
     observe_exercise_header_state(state, &result)
     observe_collection_delete_state(state, &result)
+    observe_recording_exchange_state(state, &result)
     viewgraphics.service_observe(
         cast(^viewgraphics.Service)state.terminal_graphics_user_data, &result)
     return result
+}
+
+// Copy recording and exchange progress without exposing owner storage.
+observe_recording_exchange_state :: proc(
+    state: ^core.Euclid_General_State, result: ^observe.Display) {
+    playback := recording.playback_status(&state^.animation_recording_playback)
+    result^.recording_playback_status = int(playback.status)
+    result^.recording_playback_action_count = int(playback.action_count)
+    result^.recording_playback_cursor = int(playback.cursor)
+    exchange := viewsharing.exchange_runtime_get(state)
+    if exchange != nil {
+        result^.exchange_phase = exchange.phase
+        result^.exported_collection_count = exchange.exported_collection_count
+        result^.imported_collection_count = exchange.imported_collection_count
+    }
 }
 
 // Copy exercise-header visibility and retained-scroll assertions into evidence.

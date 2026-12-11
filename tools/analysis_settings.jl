@@ -106,54 +106,6 @@ const DisabledRules = ("JULIA-UNRESOLVED-INTERNAL-IMPORT",)
 const AnimationLoopReason =
     "Animation state-machine loops enumerate every construction step in play order."
 
-# Columns: id, path, procedure, operation, target, minimum, maximum, reason.
-const CustomTestAllocationReviews = [
-    ("test-collection-name-pool-exhaustion", "src/collections/storage_failure_test.odin",
-        "collections_test_exhaust_name_storage", "make", "[]u8", 1, 1,
-        "The caller frees all ballast before restoring backing growth and destroying the Set."),
-    ("test-core-arena-owner-growth-buffer", "src/core/storage/arena_owner_test.odin",
-        "storage_test_arena_owner_reset_releases_growth_blocks", "make", "[]u8", 1, 1,
-        "Arena-backed test payload is invalidated by reset and released by destroy."),
-    ("test-core-arena-owner-destroy-buffer", "src/core/storage/arena_owner_test.odin",
-        "storage_test_arena_owner_destroy_preserves_diagnostics", "make", "[]u8", 1, 1,
-        "Arena-backed test payload is released by the owner destruction under test."),
-    ("test-tlsf-owner-churn-buffers", "src/core/storage/tlsf_owner_test.odin",
-        "storage_test_tlsf_owner_reuses_freed_blocks", "make", "[]u8", 2, 2,
-        "TLSF allocations are freed within each test iteration and the owner is destroyed."),
-    ("test-tlsf-owner-resize-buffer", "src/core/storage/tlsf_owner_test.odin",
-        "storage_test_tlsf_owner_resize_is_failure_atomic", "make", "[]u8", 1, 1,
-        "The resized TLSF allocation is freed before its owner is destroyed."),
-    ("test-tlsf-owner-failed-resize-buffer", "src/core/storage/tlsf_owner_test.odin",
-        "storage_test_tlsf_owner_failed_resize_keeps_old_allocation",
-        "make", "[]u8", 1, 1,
-        "The preserved original TLSF allocation is freed before owner destruction."),
-    ("test-tlsf-owner-growth-recovery-buffer", "src/core/storage/tlsf_owner_test.odin",
-        "storage_test_tlsf_owner_metadata_failure_keeps_committed_pool",
-        "make", "[]u8", 1, 1,
-        "The recovery allocation is freed before the TLSF owner releases its backing."),
-    ("test-evidence-allocation-baseline-buffer",
-        "src/evidence/allocation/allocation_test.odin",
-        "allocation_test_baseline_restoration", "make", "[]byte", 1, 1,
-        "Bounded test allocation is deleted before the tracked domain is destroyed."),
-    ("test-view-font-preparation-arena-pages", "src/view/font/font_test.odin",
-        "view_test_preparation_arena_reuses_committed_pages", "make", "[]u8", 2, 2,
-        "Bounded buffers verify preparation-arena reuse before explicit destruction.")]
-
-"""Build reviewed records for custom-allocator test fixtures."""
-function custom_test_allocation_reviews()
-    return [ReviewedAllocationPolicy(
-        id, path, procedure, :custom, reason;
-        operation=operation,
-        target=target,
-        allocator_source="allocator",
-        certainty=:definite,
-        response=Ignore,
-        minimum_matches=minimum,
-        maximum_matches=maximum)
-        for (id, path, procedure, operation, target, minimum, maximum, reason) in
-            CustomTestAllocationReviews]
-end
-
 """Review exact native-validator allocations retained by the single-request arena."""
 function sqlite_validator_allocation_reviews()
     sites = [
@@ -431,60 +383,90 @@ function add_animation_reviews!(reviews)
     reviews
 end
 
-"""Review failure-test allocator callback signatures required by the Odin ABI."""
-function add_allocator_callback_reviews!(reviews)
-    push!(reviews, ReviewedComplexity(
-        "test-content-scratch-allocator-parameters",
-        "src/view/content/scratch_test.odin",
-        :odin,
-        "content_test_scratch_allocator",
-        :parameters,
-        "The test scratch allocator wrapper preserves Odin's required seven-parameter allocator callback signature.";
-        response=Ignore))
-    push!(reviews, ReviewedComplexity(
-        "test-bounded-builder-allocator-parameters",
-        "src/core/storage/bounded_builder_test.odin",
-        :odin,
-        "bounded_builder_test_allocator_proc",
-        :parameters,
-        "The test allocator implements the required seven-parameter allocator ABI.";
-        response=Ignore))
-    push!(reviews, ReviewedComplexity(
-        "test-shaped-builder-allocator-parameters",
-        "src/dynview/math/storage_test.odin",
-        :odin,
-        "shaped_builder_test_allocator_proc",
-        :parameters,
-        "The test allocator implements the required seven-parameter allocator ABI.";
-        response=Ignore))
-    push!(reviews, ReviewedComplexity(
-        "test-document-store-allocator-parameters",
-        "src/dynview/core/document_store_test.odin",
-        :odin,
-        "document_store_test_allocator_proc",
-        :parameters,
-        "The test allocator implements the required seven-parameter allocator ABI.";
-        response=Ignore))
-    add_tlsf_owner_callback_reviews!(reviews)
+"""Register exact Odin allocator callback exceptions required by native ABI signatures."""
+const OdinAllocatorCallbackRegistry = [
+    (
+        id="test-content-scratch-allocator-parameters",
+        path="src/view/content/scratch_test.odin",
+        procedure="content_test_scratch_allocator",
+        reason="The test scratch allocator wrapper preserves Odin's required seven-parameter allocator callback signature.",
+        channels=(:metric,)),
+    (
+        id="test-bounded-builder-allocator-parameters",
+        path="src/core/storage/bounded_builder_test.odin",
+        procedure="bounded_builder_test_allocator_proc",
+        reason="The test allocator implements the required seven-parameter allocator ABI.",
+        channels=(:metric,)),
+    (
+        id="test-shaped-builder-allocator-parameters",
+        path="src/dynview/math/storage_test.odin",
+        procedure="shaped_builder_test_allocator_proc",
+        reason="The test allocator implements the required seven-parameter allocator ABI.",
+        channels=(:metric,)),
+    (
+        id="test-document-store-allocator-parameters",
+        path="src/dynview/core/document_store_test.odin",
+        procedure="document_store_test_allocator_proc",
+        reason="The test allocator implements the required seven-parameter allocator ABI.",
+        channels=(:metric,)),
+    (
+        id="test-tlsf-owner-allocator-abi-parameters",
+        path="src/core/storage/tlsf_owner_test.odin",
+        procedure="tlsf_owner_test_allocator_proc",
+        reason="The test allocator implements the required seven-parameter allocator ABI.",
+        channels=(:metric,)),
+    (
+        id="tlsf-owner-allocator-abi-parameters",
+        path="src/core/storage/tlsf_owner.odin",
+        procedure="tlsf_owner_allocator_proc",
+        reason="The TLSF owner implements Odin's required seven-parameter allocator callback ABI.",
+        channels=(:metric,)),
+    (
+        id="test-collection-backing-allocator-abi-parameters",
+        path="src/collections/storage_failure_test.odin",
+        procedure="collections_test_reject_backing",
+        reason="The backing allocator implements Odin's required seven-parameter callback ABI.",
+        channels=(:metric,)),
+    (
+        id="test-replay-backing-allocator-abi-parameters",
+        path="src/persistence/userdata/library_storage_test.odin",
+        procedure="userdata_replay_reject_backing",
+        reason="The backing allocator implements Odin's required seven-parameter callback ABI.",
+        channels=(:metric,)),
+    (
+        id="publication-failing-allocator-runtime-callback",
+        path="src/accessibility/publication_test.odin",
+        procedure="publication_fail_allocate",
+        reason="Seven parameters implement the runtime allocator callback ABI for deterministic native publication allocation failure.",
+        channels=(:diagnostic,)),
+    (
+        id="tree-projection-failing-allocator-runtime-callback",
+        path="src/view/ui/tree_favorites_test.odin",
+        procedure="tree_projection_test_failing_allocator",
+        reason="The seven parameters are required by the runtime allocator callback ABI so the test allocator can forward releases exactly.",
+        channels=(:diagnostic,)),
+]
+
+"""Build parameter-count reviews for Odin allocator callbacks."""
+function odin_allocator_callback_complexity_reviews()
+    return [
+        ReviewedComplexity(
+            entry.id, entry.path, :odin, entry.procedure, :parameters,
+            entry.reason; response=Ignore)
+        for entry in OdinAllocatorCallbackRegistry
+        if :metric in entry.channels
+    ]
 end
 
-"""Review the TLSF allocation callbacks against Odin's required allocator ABI."""
-function add_tlsf_owner_callback_reviews!(reviews)
-    for (id, path, name) in (
-        ("test-tlsf-owner-allocator-abi-parameters",
-            "src/core/storage/tlsf_owner_test.odin", "tlsf_owner_test_allocator_proc"),
-        ("tlsf-owner-allocator-abi-parameters",
-            "src/core/storage/tlsf_owner.odin", "tlsf_owner_allocator_proc"),
-        ("test-collection-backing-allocator-abi-parameters",
-            "src/collections/storage_failure_test.odin", "collections_test_reject_backing"),
-        ("test-replay-backing-allocator-abi-parameters",
-            "src/persistence/userdata/library_storage_test.odin", "userdata_replay_reject_backing"))
-        push!(reviews, ReviewedComplexity(
-            id, path, :odin, name, :parameters,
-            "The allocator callback implements Odin's required seven-parameter ABI.";
-            response=Ignore))
-    end
-    return reviews
+"""Build diagnostic reviews for allocator callbacks with native ABI exceptions."""
+function odin_allocator_callback_diagnostic_reviews()
+    return [
+        ReviewedDiagnosticPolicy(
+            entry.id, "ODIN-PARAMETERS-WARN",
+            entry.path, entry.procedure, entry.reason)
+        for entry in OdinAllocatorCallbackRegistry
+        if :diagnostic in entry.channels
+    ]
 end
 
 """Add reviewed metric policies for one animation state-machine module."""
@@ -511,7 +493,14 @@ function animation_loop_reviews()
     reviews = ReviewedComplexity[]
     foreach(path -> add_animation_loop_reviews!(reviews, path), AnimationLoopFiles)
     add_animation_reviews!(reviews)
-    add_allocator_callback_reviews!(reviews)
+    return reviews
+end
+
+"""Return all Euclid-specific function metric policies."""
+function euclid_function_metric_reviews()
+    reviews = animation_loop_reviews()
+    append!(reviews, odin_allocator_callback_complexity_reviews())
+    return reviews
 end
 
 AnalysisSettings(
@@ -552,7 +541,7 @@ AnalysisSettings(
         BaseSettings.function_metrics.odin_lines,
         BaseSettings.function_metrics.julia_cyclomatic,
         BaseSettings.function_metrics.odin_cyclomatic,
-        animation_loop_reviews();
+        euclid_function_metric_reviews();
         odin_line_count_mode=:aggregate_initializers,
         odin_flat_switch_enabled=true,
         odin_flat_switch_max_outside_lines=6),
@@ -678,19 +667,6 @@ AnalysisSettings(
                 minimum_matches=1,
                 maximum_matches=1),
             ReviewedAllocationPolicy(
-                "native-conic-test-scene-batch",
-                "src/bridge/host/native_conic_modifier_test.odin",
-                "native_conic_test_sample",
-                :context,
-                "The test-only batch uses the current allocator and is freed before the helper returns.";
-                operation="new",
-                target="bridge_scene.Scene_Command_Batch",
-                allocator_source="context.allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
                 "asset-archive-read-buffer",
                 "src/files/files.odin",
                 "decode_and_extract_archive_payload",
@@ -725,19 +701,6 @@ AnalysisSettings(
                 operation="allocator-pass",
                 target="deflate.decompress_gzip_from_bytes",
                 allocator_source="context.allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "sharing-reader-test-retained-arena-probe",
-                "src/sharing/reader_test.odin",
-                "sharing_test_parse_retains_caller_arena",
-                :unknown,
-                "The test allocates from the retained caller-owned arena and releases its backing after the assertion.";
-                operation="make",
-                target="[]u8",
-                allocator_source="result.document.allocator",
                 certainty=:definite,
                 response=Ignore,
                 minimum_matches=1,
@@ -956,44 +919,7 @@ AnalysisSettings(
                 response=Ignore,
                 minimum_matches=1,
                 maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-core-arena-owner-partial-init",
-                "src/core/storage/arena_owner_test.odin",
-                "arena_owner_test_init_failure",
-                :arena,
-                "Test reservation is deliberately followed by failure to verify cleanup.";
-                operation="arena_init_growing",
-                target="arena",
-                certainty=:definite,
-                response=Ignore),
-            custom_test_allocation_reviews()...,
             sqlite_validator_allocation_reviews()...,
-            ReviewedAllocationPolicy(
-                "test-evidence-allocation-snapshot-pressure",
-                "src/evidence/allocation/allocation_test.odin",
-                "allocation_test_snapshot_records_pressure",
-                :custom,
-                "Tracked test bytes remain live only through the pressure snapshot and are explicitly deleted before domain destruction.";
-                operation="make",
-                target="[]byte",
-                allocator_source="allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-framebuffer-operation-pixels",
-                "src/view/capture/framebuffer_test.odin",
-                "framebuffer_test_allocate",
-                :custom,
-                "Test capture pixels belong to the fixture allocator and are released by the injected unload operation.";
-                operation="make",
-                target="[]u8",
-                allocator_source="state.allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
             # Display capture pixels share one synchronous transaction arena and are
             # invalidated together by the owner-controlled reset after final release.
             ReviewedAllocationPolicy(
@@ -1643,30 +1569,6 @@ AnalysisSettings(
                 minimum_matches=1,
                 maximum_matches=1),
             ReviewedAllocationPolicy(
-                "test-animation-memory-generation-payload",
-                "src/core/animation/memory_test.odin",
-                "animation_model_test_animation_memory_advances_generation",
-                :custom,
-                "Test payload is invalidated by generation reset and its arena is destroyed by deferred fixture teardown.";
-                operation="make",
-                target="[]u8",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-animation-memory-destroy-payload",
-                "src/core/animation/memory_test.odin",
-                "animation_model_test_animation_memory_destroy_preserves_diagnostics",
-                :custom,
-                "Test payload is released by the explicit destroy whose terminal diagnostics the test verifies.";
-                operation="make",
-                target="[]u8",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
                 "dynview-math-kern-record-cache",
                 "src/dynview/math/shaping_cache.odin",
                 "cache_math_kern_records",
@@ -1903,19 +1805,6 @@ AnalysisSettings(
                 response=Ignore,
                 minimum_matches=1,
                 maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-terminal-alternate-screen-cell-snapshot",
-                "src/terminal/emulator/interpreter_test.odin",
-                "termgrid_test_interpreter_alternate_screen_restores_primary",
-                :temporary,
-                "Test-only exact cell snapshot remains local to one assertion sequence and is reclaimed at temporary-allocator reset.";
-                operation="make",
-                target="[]Cell",
-                allocator_source="context.temp_allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
             # Bridge Animations Allocations ; these use a dedicated arena
             ReviewedAllocationPolicy(
                 "bridge-animation-lookup-arena",
@@ -2027,139 +1916,6 @@ AnalysisSettings(
                 response=Ignore,
                 minimum_matches=1,
                 maximum_matches=1),
-            # Focused Dynview fixtures are reclaimed by their explicit arena owners.
-            ReviewedAllocationPolicy(
-                "test-prose-shaping-complete-cache",
-                "src/dynview/compile/prose_shaping_test.odin",
-                "document_prose_shaping_seals_complete_records",
-                :custom,
-                "Compile-cache fixture storage is reclaimed by deferred arena-owner destruction.";
-                operation="new",
-                target="dynviewmodel.Dynview_Compile_Cache",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-prose-shaping-stale-cache",
-                "src/dynview/compile/prose_shaping_test.odin",
-                "document_prose_shaping_rejects_stale_generation",
-                :custom,
-                "Compile-cache fixture storage is reclaimed by deferred arena-owner destruction.";
-                operation="new",
-                target="dynviewmodel.Dynview_Compile_Cache",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-prose-shaping-runtime",
-                "src/dynview/compile/prose_shaping_test.odin",
-                "document_prose_shaping_measures_semantic_inlines_deterministically",
-                :custom,
-                "Runtime fixture storage is reclaimed by deferred runtime-arena destruction.";
-                operation="new",
-                target="dynviewmodel.Dynview_System",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-document-parse-isolated-results",
-                "src/dynview/core/document_store_test.odin",
-                "document_parse_builds_are_isolated_from_store_state",
-                :temporary,
-                "Both independent parse results are explicitly freed from the temporary allocator.";
-                operation="new",
-                target="Dynview_Parse_Result",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=2,
-                maximum_matches=2),
-            ReviewedAllocationPolicy(
-                "test-document-parse-legacy-result",
-                "src/dynview/core/document_store_test.odin",
-                "document_parse_commit_matches_legacy_intern",
-                :temporary,
-                "The split-path parse result is explicitly freed after comparison with direct interning.";
-                operation="new",
-                target="Dynview_Parse_Result",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-document-parse-negative-result",
-                "src/dynview/core/document_store_test.odin",
-                "document_parse_commit_preserves_negative_cache",
-                :temporary,
-                "The rejected parse result is explicitly freed after negative-cache verification.";
-                operation="new",
-                target="Dynview_Parse_Result",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-document-parse-retired-result",
-                "src/dynview/core/document_store_test.odin",
-                "document_parse_commit_rejects_retired_generation",
-                :temporary,
-                "The stale-generation parse result is explicitly freed after rejection verification.";
-                operation="new",
-                target="Dynview_Parse_Result",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-document-parse-atomic-result",
-                "src/dynview/core/document_store_test.odin",
-                "document_parse_split_path_fails_atomically",
-                :temporary,
-                "The reused failure-path parse result is explicitly freed after transactional checks.";
-                operation="new",
-                target="Dynview_Parse_Result",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-document-parse-dispatch-result",
-                "src/dynview/core/document_store_test.odin",
-                "document_parse_commit_preserves_dispatch_rejection",
-                :temporary,
-                "The unsupported-mode parse result is explicitly freed after rejection verification.";
-                operation="new",
-                target="Dynview_Parse_Result",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-document-layout-runtime",
-                "src/dynview/layout/document_build_test.odin",
-                "document_layout_test_runtime",
-                :custom,
-                "Runtime fixture storage belongs to the caller-provided arena owner.";
-                operation="new",
-                target="dynviewmodel.Dynview_System",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-dynview-prose-font-runtime",
-                "src/view/dynview_test.odin",
-                "dynview_track_prose_fonts_includes_effective_variant",
-                :custom,
-                "Runtime fixture storage is reclaimed by deferred arena-owner destruction.";
-                operation="new",
-                target="dynviewmodel.Dynview_System",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
             # Primary Runtime Allocations -- These are all single allocations made once
             ReviewedAllocationPolicy(
                 "view-runtime-session-general-state",
@@ -2244,16 +2000,6 @@ AnalysisSettings(
                 response=Ignore,
                 minimum_matches=1,
                 maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "view-font-harfbuzz-ownership-test-arena",
-                "src/view/font/font_test.odin",
-                "view_test_harfbuzz_owns_source_and_bounds_output",
-                :arena,
-                "Test-only arena is destroyed before shaping to verify HarfBuzz copied the source bytes.";
-                operation="arena_init_static",
-                target="arena",
-                certainty=:definite,
-                response=Ignore),
             # Font preparation buffers use the dedicated preparation allocator and are
             # released together when preparation is reset or destroyed.
             ReviewedAllocationPolicy(
@@ -2302,32 +2048,6 @@ AnalysisSettings(
                 certainty=:definite,
                 response=Ignore),
             ReviewedAllocationPolicy(
-                "userdata-test-overlong-path-buffer",
-                "src/persistence/userdata/database_test.odin",
-                "userdata_paths_are_durable_bounded_and_absolute",
-                :temporary,
-                "Test-only buffer of DATABASE_PATH_MAX_BYTES + 1 bytes exercises rejection before filesystem access; borrowed synchronously by path validation and reclaimed by the test temporary-allocator reset.";
-                operation="make",
-                target="[]u8",
-                allocator_source="context.temp_allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "userdata-test-prefixed-path-overflow-buffer",
-                "src/persistence/userdata/database_test.odin",
-                "userdata_rejected_paths_leave_no_allocations",
-                :temporary,
-                "Test-only DATABASE_PATH_MAX_BYTES buffer forces overflow after the working-directory prefix is joined; stays outside the allocator under test, is consumed synchronously, and is reclaimed by the test temporary-allocator reset.";
-                operation="make",
-                target="[]u8",
-                allocator_source="context.temp_allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
                 "taskpool-fence-handles",
                 "src/taskpool/taskpool.odin",
                 "task_fence_begin",
@@ -2373,32 +2093,6 @@ AnalysisSettings(
                 operation="make",
                 target="[]Task_Worker_Data",
                 allocator_source="allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "taskpool-test-worker-scratch-buffers",
-                "src/taskpool/taskpool_test.odin",
-                "task_test_allocate_scratch",
-                :temporary,
-                "Test-only worker buffers exercise temporary-arena growth and are reclaimed when the worker task scratch is rewound after each joined task.";
-                operation="make",
-                target="[]u8",
-                allocator_source="context.temp_allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=2,
-                maximum_matches=2),
-            ReviewedAllocationPolicy(
-                "taskpool-test-caller-scratch-buffer",
-                "src/taskpool/taskpool_test.odin",
-                "task_pool_test_helping_preserves_scratch",
-                :temporary,
-                "Test-only caller buffer remains live across owner-helped tasks to verify scratch preservation, then is reclaimed by the test temporary-allocator reset.";
-                operation="make",
-                target="[]u8",
-                allocator_source="context.temp_allocator",
                 certainty=:definite,
                 response=Ignore,
                 minimum_matches=1,
@@ -2812,9 +2506,35 @@ AnalysisSettings(
                 minimum_matches=1,
                 maximum_matches=1),
             ReviewedAllocationPolicy(
+                "sharing-exchange-export-cursor",
+                "src/view/sharing/exchange_memory.odin",
+                "exchange_memory_prepare_export",
+                :custom,
+                "The export cursor owns the stable SQLite read snapshot and is allocated once in the exchange-owned arena; joined completion or cancellation destroys the arena and finalizes the cursor state.";
+                operation="new",
+                target="userdata.Collection_Export_Cursor",
+                allocator_source="allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "sharing-exchange-export-file-work",
+                "src/view/sharing/exchange_memory.odin",
+                "exchange_memory_prepare_export",
+                :custom,
+                "The export file sink and writer state live in the exchange-owned arena for the task lifetime; joined completion or cancellation retires them with the arena.";
+                operation="new",
+                target="Exchange_File_Work_State",
+                allocator_source="allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
                 "sharing-staged-document-collections",
                 "src/sharing/model.odin",
-                "staged_document_init",
+                "staged_document_allocate_fixed",
                 :custom,
                 "The bounded collection table uses the caller's exchange arena during production imports; initialization failure destroys the arena, and cancel or joined completion retires the whole staged document.";
                 operation="make",
@@ -2827,7 +2547,7 @@ AnalysisSettings(
             ReviewedAllocationPolicy(
                 "sharing-staged-document-entries",
                 "src/sharing/model.odin",
-                "staged_document_init",
+                "staged_document_allocate_fixed",
                 :custom,
                 "The bounded entry table uses the caller's exchange arena during production imports; initialization failure destroys the arena, and cancel or joined completion retires the whole staged document.";
                 operation="make",
@@ -2840,11 +2560,37 @@ AnalysisSettings(
             ReviewedAllocationPolicy(
                 "sharing-staged-document-seen-ids",
                 "src/sharing/model.odin",
-                "staged_document_init",
+                "staged_document_allocate_fixed",
                 :custom,
                 "The bounded seen-ID table uses the caller's exchange arena during production imports; initialization failure destroys the arena, and cancel or joined completion retires the whole staged document.";
                 operation="make",
                 target="[]string",
+                allocator_source="allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "sharing-staged-recording-definitions",
+                "src/sharing/model.odin",
+                "staged_document_allocate_recordings",
+                :custom,
+                "The bounded recording-definition table uses the caller's exchange arena during production imports; initialization failure destroys the arena, and cancel or joined completion retires the staged document.";
+                operation="make",
+                target="[]Staged_Recording",
+                allocator_source="allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "sharing-staged-recording-actions",
+                "src/sharing/model.odin",
+                "staged_document_allocate_recordings",
+                :custom,
+                "The bounded decoded-recording action pool uses the caller's exchange arena during production imports; initialization failure destroys the arena, and cancel or joined completion retires the staged document.";
+                operation="make",
+                target="[]recording.Recording_Action",
                 allocator_source="allocator",
                 certainty=:definite,
                 response=Ignore,
@@ -2955,13 +2701,13 @@ AnalysisSettings(
                 minimum_matches=1,
                 maximum_matches=1),
             ReviewedAllocationPolicy(
-                "sharing-exchange-test-arena-probe",
-                "src/view/sharing/exchange_memory_test.odin",
-                "exchange_memory_commit_releases_staged_arena",
+                "sharing-exchange-import-plan-recordings",
+                "src/view/sharing/exchange_runtime.odin",
+                "exchange_runtime_allocate_plan",
                 :custom,
-                "The test-only byte probe uses the exchange arena to verify that bulk destruction reclaims arbitrary arena allocations; the fixture destroys the arena immediately after the assertion.";
+                "The exact-sized recording plan array uses the exchange-owned arena, borrows staged definitions and action slices for the joined persistence task, and is reclaimed with the staged import.";
                 operation="make",
-                target="[]u8",
+                target="[]userdata.Import_Plan_Recording",
                 allocator_source="allocator",
                 certainty=:definite,
                 response=Ignore,
@@ -3032,26 +2778,13 @@ AnalysisSettings(
                 response=Ignore,
                 minimum_matches=1,
                 maximum_matches=1),
-            ReviewedAllocationPolicy(
-                "test-ui-tree-projection-pool-exhaustion",
-                "src/view/ui/tree_favorites_test.odin",
-                "tree_favorites_test_allocate_until_failure",
-                :custom,
-                "The test deliberately consumes the projection's TLSF pool and frees each block before restoring the original backing allocator.";
-                operation="make",
-                target="[]u8",
-                allocator_source="allocator",
-                certainty=:definite,
-                response=Ignore,
-                minimum_matches=1,
-                maximum_matches=1),
             ]),
     ReportSettings(
         BaseSettings.report.color,
         BaseSettings.report.warning_limit,
         BaseSettings.report.report_limit;
         staging_maximum_response=Ignore,
-        reviewed_diagnostics=ReviewedDiagnosticPolicy[
+        reviewed_diagnostics=vcat(ReviewedDiagnosticPolicy[
             ReviewedDiagnosticPolicy(
                 "sqlite-validator-authorizer-native-abi",
                 "ODIN-PARAMETERS-WARN",
@@ -3065,18 +2798,6 @@ AnalysisSettings(
                 "allocator-pass",
                 "The display owner releases its root directly through the allocating display context; the saved Julia callback allocator is not its owner. A tracking-allocator regression test verifies this pairing without caching or relaying an allocator."),
             ReviewedDiagnosticPolicy(
-                "publication-failing-allocator-runtime-callback",
-                "ODIN-PARAMETERS-WARN",
-                "src/accessibility/publication_test.odin",
-                "publication_fail_allocate",
-                "Seven parameters implement the runtime allocator callback ABI for deterministic native publication allocation failure."),
-            ReviewedDiagnosticPolicy(
-                "tree-projection-failing-allocator-runtime-callback",
-                "ODIN-PARAMETERS-WARN",
-                "src/view/ui/tree_favorites_test.odin",
-                "tree_projection_test_failing_allocator",
-                "The seven parameters are required by the runtime allocator callback ABI so the test allocator can forward releases exactly."),
-            ReviewedDiagnosticPolicy(
                 "bridge-standard-julia-callback-wrapper",
                 "ODIN-UNREACHABLE-PROCEDURE",
                 "src/bridge/host/animations.odin",
@@ -3088,7 +2809,7 @@ AnalysisSettings(
                 "src/julia/bridge/common.jl",
                 "HOST_SYMBOL_CACHE",
                 "Platform-dependent host symbol resolution is cached for the process lifetime in this unique bridge boundary."),
-        ],
+        ], odin_allocator_callback_diagnostic_reviews()),
         reviewed_initializer_types=ReviewedInitializerPolicy[]),
     AnalysisExtension[SdlBoundaryExtension()],
     default_duplicate_code_settings(),

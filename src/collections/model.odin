@@ -23,6 +23,7 @@ Role :: enum u8 {
 Entry_Kind :: enum u8 {
     Group,
     Animation,
+    Recording,
 }
 
 Move_Direction :: enum u8 {
@@ -46,6 +47,7 @@ Entry :: struct {
     sibling_order: i64,
     kind: Entry_Kind,
     animation_id: uuid.Identifier,
+    recording_id: uuid.Identifier,
     custom_name: []u8,
     custom_name_length: int,
     canonical_name: []u8,
@@ -62,6 +64,7 @@ Placement_View :: struct {
     identity: Placement_Identity,
     kind: Entry_Kind,
     animation_id: uuid.Identifier,
+    recording_id: uuid.Identifier,
     sibling_order: i64,
     custom_name: []u8,
     custom_name_length: int,
@@ -272,9 +275,7 @@ validate_entry :: proc(set: ^Set, index: int) -> Validation_Error {
     if set.collections[collection_index].role == .Favorites {
         return validate_favorite_entry(set, index)
     }
-    if entry.kind == .Animation &&
-        collection_animation_exists(
-            set, entry.collection_id, entry.animation_id, index) {
+    if collection_entry_has_duplicate_animation(set, entry^, index) {
         return .Duplicate_Collection_Animation
     }
     return .None
@@ -401,6 +402,7 @@ placement_resolve :: proc(
         identity = identity,
         kind = entry.kind,
         animation_id = entry.animation_id,
+        recording_id = entry.recording_id,
         sibling_order = entry.sibling_order,
         custom_name = entry.custom_name,
         custom_name_length = entry.custom_name_length,
@@ -1505,10 +1507,16 @@ move_direction_is_valid :: proc(direction: Move_Direction) -> bool {
 // Enforce the storage shape associated with a placement kind.
 entry_kind_is_valid :: proc(entry: Entry) -> bool {
     if entry.kind == .Animation {
-        return entry.animation_id != (uuid.Identifier{})
+        return entry.animation_id != {} &&
+            entry.recording_id == {}
+    }
+    if entry.kind == .Recording {
+        return entry.recording_id != {} &&
+            entry.animation_id == {}
     }
     if entry.kind == .Group {
-        return entry.animation_id == (uuid.Identifier{})
+        return entry.animation_id == {} &&
+            entry.recording_id == {}
     }
     return false
 }
@@ -1576,4 +1584,11 @@ collection_animation_exists :: proc(
         }
     }
     return false
+}
+
+// Report duplicate stock-animation membership for a placement independently of kind.
+collection_entry_has_duplicate_animation :: proc(
+    set: ^Set, entry: Entry, index: int) -> bool {
+    return entry.kind == .Animation &&
+        collection_animation_exists(set, entry.collection_id, entry.animation_id, index)
 }

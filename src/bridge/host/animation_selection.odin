@@ -54,6 +54,7 @@ request_animation_selection :: proc(
         node^.is_selected = node == selected
     }
     ji^.selected_animation = selected
+    state^.ui_runtime.playback.recording_placement_id = {}
     ancestor := selected^.parent
     for steps := 0; ancestor != nil && steps < ji^.animation_count; steps += 1 {
         ancestor^.is_expanded = true

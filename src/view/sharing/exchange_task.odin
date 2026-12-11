@@ -58,9 +58,13 @@ exchange_task_export :: proc(
         payload.result.kind = .Write_Failed
         return .Failed
     }
-    cursor: userdata.Collection_Export_Cursor
+    if payload.export_cursor == nil {
+        payload.result.kind = .Allocation_Failed
+        return .Failed
+    }
+    cursor := payload.export_cursor
     failure := userdata.store_export_begin(
-        payload.store, payload.selected_ids[:payload.selected_count], &cursor)
+        payload.store, payload.selected_ids[:payload.selected_count], cursor)
     if !userdata.store_error_is_clear(failure) {
         payload.result = {
             kind = .Persistence_Failed,
@@ -68,23 +72,9 @@ exchange_task_export :: proc(
         }
         return .Failed
     }
-    task_result := exchange_task_write_export_rows(&cursor, payload, token)
-    if cursor.in_transaction {
-        end_error := userdata.store_export_end(&cursor)
-        if !userdata.store_error_is_clear(end_error) {
-            if payload.result.kind == .Succeeded ||
-                payload.result.kind == .None {
-                payload.result = {
-                    kind = .Persistence_Failed,
-                    store_error = end_error,
-                }
-            } else {
-                payload.result.store_error.cleanup_error =
-                    end_error.sqlite_error
-            }
-            task_result = .Failed
-        }
-    }
+    task_result := exchange_task_write_export_rows(cursor, payload, token)
+    task_result = exchange_task_finish_export_cursor(
+        cursor, payload, task_result)
     if task_result != .Succeeded {
         exchange_task_remove_temporary(payload)
         return task_result
@@ -92,12 +82,42 @@ exchange_task_export :: proc(
     return .Succeeded
 }
 
+// End the export snapshot and merge commit failure with the joined task result.
+exchange_task_finish_export_cursor :: proc(
+    cursor: ^userdata.Collection_Export_Cursor,
+    payload: ^sharingmodel.Exchange_Task_Payload,
+    task_result: taskpool.Task_Result) -> taskpool.Task_Result {
+    result := task_result
+    if !cursor.in_transaction {
+        return result
+    }
+    end_error := userdata.store_export_end(cursor)
+    if !userdata.store_error_is_clear(end_error) {
+        if payload.result.kind == .Succeeded ||
+           payload.result.kind == .None {
+            payload.result = {
+                kind = .Persistence_Failed,
+                store_error = end_error,
+            }
+        } else {
+            payload.result.store_error.cleanup_error =
+                end_error.sqlite_error
+        }
+        result = .Failed
+    }
+    return result
+}
+
 // Stream each persistence row through the bounded codec sink.
 exchange_task_write_export_rows :: proc(
     cursor: ^userdata.Collection_Export_Cursor,
     payload: ^sharingmodel.Exchange_Task_Payload,
     token: taskpool.Task_Cancellation_Token) -> taskpool.Task_Result {
-    work: Exchange_File_Work_State
+    if payload.export_work == nil {
+        payload.result.kind = .Allocation_Failed
+        return .Failed
+    }
+    work := cast(^Exchange_File_Work_State)payload.export_work
     if !exchange_task_temporary_path(payload, work.temporary_path[:]) {
         payload.result.kind = .Write_Failed
         return .Failed
@@ -116,17 +136,18 @@ exchange_task_write_export_rows :: proc(
     work.sink = {
         buffer = payload.chunk[:],
         flush = exchange_task_flush_file_sink,
-        user = &work.sink_state,
+        user = &work^.sink_state,
     }
-    writer_error := sharing.export_writer_init(&work.writer, &work.sink)
+    writer_error := sharing.export_writer_init(
+        &work^.writer, &work^.sink, has_recordings = cursor.has_recordings)
     if writer_error != .None {
         _ = os.close(file)
         exchange_task_remove_temporary(payload)
         payload.result.kind = .Write_Failed
         return .Failed
     }
-    task_result := exchange_task_write_cursor(&work.writer, cursor, payload, token)
-    return exchange_task_finish_export_file(&work, payload, token, task_result)
+    task_result := exchange_task_write_cursor(&work^.writer, cursor, payload, token)
+    return exchange_task_finish_export_file(work, payload, token, task_result)
 }
 
 // Flush, close, and atomically publish a completed export file.
@@ -235,6 +256,15 @@ exchange_task_convert_export_row :: proc(
     if source.kind == .Entry {
         kind = .Entry
     }
+    if source.kind == .Recording_Definition {
+        kind = .Recording_Definition
+    }
+    if source.kind == .Recording_Action {
+        kind = .Recording_Action
+    }
+    if source.kind == .Recorded_Entry {
+        kind = .Recorded_Entry
+    }
     payload.writer_row = {
         kind = kind,
         animation_id = source.animation_id,
@@ -246,6 +276,13 @@ exchange_task_convert_export_row :: proc(
         has_note = source.has_note,
         notes_on_top = source.notes_on_top,
         entry_count = source.entry_count,
+        recording_id = source.recording_id,
+        recording_title = source.recording_title,
+        recording_title_length = source.recording_title_length,
+        recording_action_count = source.recording_action_count,
+        recording_action_format_version = source.recording_action_format_version,
+        recording_action = source.recording_action,
+        recording_action_present = source.recording_action_present,
     }
     return true
 }

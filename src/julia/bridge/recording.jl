@@ -102,6 +102,8 @@ struct BridgeRecordingResult
     sequence::UInt64
     kind::UInt8
     succeeded::Bool
+    destination_uuid::NTuple{37,UInt8}
+    destination_uuid_length::UInt16
 end
 
 """Snapshot of native saved-playback progress and terminal failure state."""
@@ -172,6 +174,38 @@ function save_recording!(
     state_ptr::Ptr{Cvoid}, generation::UInt64, name::String)
     return @ccall animation_recording_save(
         state_ptr::Ptr{Cvoid}, generation::UInt64, name::Cstring)::Int32
+end
+
+"""Queue a save to the exact first Collection name match."""
+function save_recording_collection_name!(
+    state_ptr::Ptr{Cvoid}, generation::UInt64, title::String,
+    collection_name::String)
+    GC.@preserve title collection_name begin
+        return @ccall animation_recording_save_collection_name(
+            state_ptr::Ptr{Cvoid}, generation::UInt64,
+            title::Cstring, collection_name::Cstring)::Int32
+    end
+end
+
+"""Queue a save to a pinned Collection UUID text."""
+function save_recording_collection_uuid!(
+    state_ptr::Ptr{Cvoid}, generation::UInt64, title::String,
+    collection_uuid::String)
+    GC.@preserve title collection_uuid begin
+        return @ccall animation_recording_save_collection_uuid(
+            state_ptr::Ptr{Cvoid}, generation::UInt64,
+            title::Cstring, collection_uuid::Cstring)::Int32
+    end
+end
+
+"""Queue exact-name Collection occurrence lookup through the worker lane."""
+function collection_lookup!(
+    state_ptr::Ptr{Cvoid}, name::String, occurrence::UInt32)
+    GC.@preserve name begin
+        return @ccall animation_recording_collection_lookup(
+            state_ptr::Ptr{Cvoid}, name::Cstring,
+            occurrence::UInt32)::Int32
+    end
 end
 
 """Read a consistent recording status snapshot without blocking for persistence."""

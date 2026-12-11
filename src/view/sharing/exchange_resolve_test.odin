@@ -127,3 +127,44 @@ exchange_resolve_rejects_empty_after_all_entries_are_missing :: proc(t: ^testing
     testing.expect_value(t, resolved_collections[0].resolved_entry_count, 0)
     testing.expect(t, !resolved_collections[0].importable)
 }
+
+// Staged recorded placements remain eligible even without an installed built-in catalog entry.
+@(test)
+exchange_resolve_keeps_valid_recorded_entries :: proc(t: ^testing.T) {
+    source_entries: [2]sharing.Staged_Entry = {
+        {
+            kind = .Recording,
+            recording_id = "r1",
+            parent = -1,
+        },
+        {
+            kind = .Recording,
+            recording_id = "r1",
+            parent = 0,
+        },
+    }
+    source_collection: sharing.Staged_Collection = {
+        entries = source_entries[:],
+        entry_count = len(source_entries),
+        importable = true,
+    }
+    source_collections: [1]sharing.Staged_Collection = {source_collection}
+    document: sharing.Staged_Document = {
+        collections = source_collections[:],
+        collection_count = 1,
+        entry_total = len(source_entries),
+        initialized = true,
+    }
+    installed: Exchange_Resolve_Test_Installed
+    resolved_collections: [1]sharingmodel.Exchange_Resolved_Collection
+    resolved_entries: [2]sharingmodel.Exchange_Resolved_Entry
+    result, ok := exchange_resolve(
+        &document, exchange_resolve_test_is_installed, &installed,
+        resolved_collections[:], resolved_entries[:])
+    testing.expect(t, ok)
+    testing.expect_value(t, result.entry_count, 2)
+    testing.expect_value(t, result.omitted_entry_count, 0)
+    testing.expect(t, resolved_collections[0].importable)
+    testing.expect_value(t, resolved_entries[0].parent_entry_index, -1)
+    testing.expect_value(t, resolved_entries[1].parent_entry_index, 0)
+}

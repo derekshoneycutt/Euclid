@@ -13,6 +13,9 @@ import ui "../ui"
 import uiaccordion "../ui/layout/accordion"
 import uuid "core:encoding/uuid"
 import log "core:log"
+import viewsharing "../sharing"
+import sharingmodel "../sharing/model"
+import sharing "../../sharing"
 
 // One bounded placement and playback baseline for Favorites acceptance.
 Scenario_Favorites_Memory :: struct {
@@ -188,6 +191,10 @@ scenario_favorites_item :: proc(
 scenario_animation_placement_key :: proc(
     runtime: ^Scenario_Runtime, domain, name: string) -> (uuid.Identifier, bool) {
     state := runtime.state
+    if domain == "recording" {
+        return scenario_recording_placement_key(
+            &state.preferences_runtime.collections_state, name)
+    }
     animation := scenario_find_animation(state.julia_interface, name)
     if animation == nil {
         return {}, false
@@ -204,6 +211,18 @@ scenario_animation_placement_key :: proc(
         identity, failure := collections.collection_animation_identity(
             set, owner, animation.stable_id)
         return identity.entry_id, failure == .None
+    }
+    return {}, false
+}
+
+// Resolve a saved recording placement by its durable canonical title.
+scenario_recording_placement_key :: proc(
+    set: ^collections.Set, name: string) -> (uuid.Identifier, bool) {
+    for entry in set^.entries[:set^.entry_count] {
+        if entry.kind == .Recording &&
+           string(entry.canonical_name[:entry.canonical_name_length]) == name {
+            return entry.id, true
+        }
     }
     return {}, false
 }
@@ -232,6 +251,9 @@ scenario_library_placement :: proc(
     if text == "expand_all" {
         return scenario_favorites_expand_all(runtime)
     }
+    if handled, accepted := scenario_exchange_control(runtime, text); handled {
+        return accepted
+    }
     if text == "scroll_top" {
         return scenario_library_queue_command(runtime, {
             target = uilibrary.tree_semantic_id(),
@@ -250,9 +272,18 @@ scenario_library_placement :: proc(
        handled {
         return accepted
     }
+    if operation == "select_recording" {
+        return scenario_select_recording_placement(runtime, address)
+    }
     if operation == "swap_sample" {
         return scenario_reorder_sample(runtime, address)
     }
+    return scenario_library_addressed_action(runtime, operation, address)
+}
+
+// Dispatch an ordinary Library action only after resolving its published item.
+scenario_library_addressed_action :: proc(
+    runtime: ^Scenario_Runtime, operation, address: string) -> bool {
     item := scenario_favorites_item(runtime, address)
     if item == nil {
         return false
@@ -262,6 +293,79 @@ scenario_library_placement :: proc(
         return accepted
     }
     return scenario_library_item_action(runtime, item, operation)
+}
+
+// Resolve a recording address to its published placement before selecting it.
+scenario_select_recording_placement :: proc(
+    runtime: ^Scenario_Runtime, address: string) -> bool {
+    key, found := scenario_recording_placement_key(
+        &runtime^.state^.preferences_runtime.collections_state, address)
+    if !found {
+        return false
+    }
+    projection := &runtime^.state^.ui_runtime.library.tree.projection
+    index := uilibrary.tree_projection_find(projection, key)
+    if index == uilibrary.TREE_NO_ITEM {
+        return false
+    }
+    return scenario_recording_semantic_select(runtime, projection^.items[index])
+}
+
+// Select an off-screen recording through the ordinary semantic tree owner command.
+scenario_recording_semantic_select :: proc(
+    runtime: ^Scenario_Runtime, item: ^viewmodel.Ui_Tree_Item) -> bool {
+    state := runtime^.state
+    params: uilibrary.Tree_List_Params = {
+        general_state = state,
+        collections = &state^.preferences_runtime.collections_state,
+        ji = state^.julia_interface,
+        ui_runtime = &state^.ui_runtime,
+        scroll_y = &state^.ui_runtime.library.tree.scroll_y,
+        visibility = {
+            search = &state^.ui_runtime.library.search,
+        },
+        reduce_motion =
+            state^.ui_runtime.preferences.values.interface.reduce_motion ||
+            state^.ui_runtime.platform_reduce_motion,
+    }
+    _ = uilibrary.tree_apply_semantic_command(params, item, {
+        target = uilibrary.tree_placement_semantic_id(item),
+        kind = .Select,
+    })
+    return true
+}
+
+// Route debug exchange requests through the normal display-owned exchange service.
+scenario_exchange_control :: proc(
+    runtime: ^Scenario_Runtime, text: string) -> (bool, bool) {
+    operation, argument := scenario_favorites_split(text)
+    if operation == "exchange_export" {
+        address, path := scenario_favorites_split_on(argument, '|')
+        item := scenario_favorites_item(runtime, address)
+        if item == nil || item^.kind != .Collection {
+            return true, false
+        }
+        selected: [1]uuid.Identifier = {item^.key}
+        return true, viewsharing.exchange_runtime_request_export(
+            runtime^.state, selected[:], path) == .Started
+    }
+    if operation == "exchange_import" {
+        return true, viewsharing.exchange_runtime_request_import(
+            runtime^.state, argument) == .Started
+    }
+    if operation == "exchange_confirm" {
+        exchange := viewsharing.exchange_runtime_get(runtime^.state)
+        if exchange == nil || exchange.phase != sharing.Exchange_Phase.Staged {
+            return true, false
+        }
+        selected: [sharingmodel.EXCHANGE_SELECTION_CAPACITY]bool
+        for index in 0..<exchange.resolved_collection_count {
+            selected[index] = true
+        }
+        return true, viewsharing.exchange_runtime_confirm_import(
+            runtime^.state, selected[:exchange.resolved_collection_count]) == .Started
+    }
+    return false, false
 }
 
 // Resolve placement editor and sibling-order actions through their published controls.

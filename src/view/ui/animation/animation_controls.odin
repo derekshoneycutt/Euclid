@@ -23,6 +23,7 @@ import viewpreferences "../../preferences"
 import log "core:log"
 import contentdata "../../../core/content"
 import animationmodel "../../../core/animation"
+import recording "../../../animation/recording"
 import exerciseheader "../../../core/exercise_header"
 import viewtext "../text"
 
@@ -1095,21 +1096,24 @@ apply_animation_control_hit :: proc(
     ui_runtime := &state^.ui_runtime
     if hit.refresh_requested {
         cancel_gif_capture_if_paused_mid_capture(state, ui_runtime)
-        ui_runtime^.playback.construction_paused = false
+    }
+    if hit.refresh_requested || (hit.toggle_pause_requested &&
+        (ui_runtime^.playback.completed || ui_runtime^.playback.completion_requested ||
+         ui_runtime^.playback.completion_initial)) {
+        if !recording.playback_request_recording_restart(
+            &state^.animation_recording_playback,
+            ui_runtime^.playback.recording_placement_id) {
+            state^.julia_interface^.pending_animation_reset = true
+        }
         ui_runtime^.playback.completed = false
         ui_runtime^.playback.completion_requested = false
         ui_runtime^.playback.completion_failed = false
         ui_runtime^.playback.completion_initial = false
-        state^.julia_interface^.pending_animation_reset = true
+    }
+    if hit.refresh_requested {
+        ui_runtime^.playback.construction_paused = false
     }
     if hit.toggle_pause_requested {
-        if ui_runtime^.playback.completed || ui_runtime^.playback.completion_requested ||
-            ui_runtime^.playback.completion_initial {
-            state^.julia_interface^.pending_animation_reset = true
-            ui_runtime^.playback.completed = false
-            ui_runtime^.playback.completion_requested = false
-            ui_runtime^.playback.completion_initial = false
-        }
         ui_runtime^.playback.construction_paused =
             !ui_runtime^.playback.construction_paused
         ui_runtime^.playback.completion_failed = false

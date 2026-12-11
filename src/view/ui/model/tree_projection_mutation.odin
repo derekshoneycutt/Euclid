@@ -328,25 +328,29 @@ ui_tree_projection_commit_mutation :: proc(
     if runtime == nil || set == nil {
         return false
     }
+    recording_id := runtime.playback.recording_placement_id
+    if recording_id != {} && (mutation.kind == .Delete_Collection ||
+       mutation.kind == .Remove_Collection_Animation) &&
+       collections.find_entry(set, recording_id) < 0 {
+        runtime.playback.recording_placement_id = {}
+    }
     projection := &runtime.library.tree.projection
     if !projection.valid {
         if mutation.kind == .Delete_Collection {
             ui_tree_collection_retire_identity(
                 runtime, mutation.collection_id, TREE_COLLECTIONS_ROOT_ID)
             if runtime.library.entry_name.placement.collection_id ==
-                mutation.collection_id {
+               mutation.collection_id {
                 runtime.library.entry_name = {}
             }
             runtime.library.actions = {}
         }
         return true
     }
-    if !projection.mutation_prepared ||
-        projection.prepared_mutation != mutation {
+    if !projection.mutation_prepared || projection.prepared_mutation != mutation {
         return false
     }
-    if !ui_tree_projection_publish_prepared_mutation(
-        runtime, projection, set, mutation) {
+    if !ui_tree_projection_publish_prepared_mutation(runtime, projection, set, mutation) {
         return false
     }
     projection.collections_revision = collections_revision

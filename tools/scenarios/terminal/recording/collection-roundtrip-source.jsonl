@@ -1,0 +1,56 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"select_animation":"Point","as":"point"}
+{"wait_event":"animation_selected","correlation":"point","timeout_ms":10000}
+{"library_placement":"select:collections"}
+{"library_placement":"create_focus:collections"}
+{"key":"enter"}
+{"wait_state":"tree_settled","timeout_ms":10000}
+{"select_animation":"Terminal","as":"terminal"}
+{"wait_event":"animation_selected","correlation":"terminal","timeout_ms":10000}
+{"wait_state":"terminal_ready","timeout_ms":10000}
+{"type":"wait_journal! = () -> begin; deadline=time()+5; while true; s=recording_status(); s.pending_requests==0 && !s.worker_active && break; time()<deadline || error(\"journal timeout\"); sleep(0.01); end; nothing; end; start_recording!()"}
+{"key":"enter"}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"rim=circle!([0.5,0.5,0],0.25); \"circle-admitted\""}
+{"key":"enter"}
+{"wait_terminal_contains":"circle-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"segment=line!([0.2,0.35,0],[0.8,0.35,0];color=:palevioletred1); \"line-admitted\""}
+{"key":"enter"}
+{"wait_terminal_contains":"line-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"end_recording!(); \"recording-ended\""}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-ended","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":10000}
+{"type":"save_recording!(\"Circle and line\";collection=\"New Collection\"); \"recording-collection-save-admitted\""}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-collection-save-admitted","timeout_ms":10000}
+{"wait_state":"terminal_idle","timeout_ms":30000}
+{"type":"deadline=time()+30; while !recording_status().save_completed && time()<deadline; sleep(0.01); end; saved=recording_status(); @assert saved.save_completed && saved.save_succeeded===true; \"recording-collection-save-verified\""}
+{"key":"enter"}
+{"wait_terminal_contains":"recording-collection-save-verified","timeout_ms":40000}
+{"library_placement":"expand_all"}
+{"wait_state":"tree_settled","timeout_ms":10000}
+{"library_placement":"select_recording:Circle and line"}
+{"library_placement":"actions_open:recording:Circle and line"}
+{"wait_state":"tree_settled","timeout_ms":10000}
+{"wait_state":"collection_note_ready","timeout_ms":10000}
+{"library_placement":"notes_activate:recording:Circle and line"}
+{"wait_state":"collection_note_editing","timeout_ms":10000}
+{"library_placement":"note_input_press:recording:Circle and line"}
+{"library_placement":"note_input_release:recording:Circle and line"}
+{"type_collection_note":"\\textbf{Recorded construction}\n\nThe line crosses the circle."}
+{"wait_state":"collection_note_dirty","timeout_ms":10000}
+{"library_placement":"note_order_press:recording:Circle and line"}
+{"library_placement":"note_order_release:recording:Circle and line"}
+{"library_placement":"note_done_press:recording:Circle and line"}
+{"library_placement":"note_done_release:recording:Circle and line"}
+{"wait_state":"collection_note_clean","timeout_ms":20000}
+{"assert_state":"collection_note_order_top"}
+{"wait_state":"dynview_enabled","timeout_ms":10000}
+{"library_placement":"exchange_export:first_collection|.build/recording-roundtrip.euclid"}
+{"wait_state":"exchange_exported","timeout_ms":30000}
+{"wait_event":"recording_playback_completed","timeout_ms":30000}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

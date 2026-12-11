@@ -9,7 +9,7 @@ recording_journal_abi_values_have_stable_layout :: proc(t: ^testing.T) {
     testing.expect_value(t, size_of(Recording_Action_Bridge), 536)
     testing.expect_value(t, size_of(Journal_Admission_Reservation), 24)
     testing.expect_value(t, size_of(Journal_Status), 32)
-    testing.expect_value(t, size_of(Journal_Result), 32)
+    testing.expect_value(t, size_of(Journal_Result), 72)
 }
 
 // Ensure a pending identity reservation prevents close and is safely cancellable.
@@ -253,6 +253,35 @@ recording_journal_retirement_discards_late_generation_results :: proc(
     testing.expect(t, !has_result)
 }
 
+// Retiring a closed, unread take frees the result slots needed by the next session.
+@(test)
+recording_journal_retirement_frees_unread_take_results :: proc(t: ^testing.T) {
+    journal: Journal
+    clear := recording_action_clear(1)
+    testing.expect_value(t, journal_begin_with_clear(&journal, 19, clear), .Accepted)
+    for sequence in 2..=3 {
+        status, _ := journal_append(
+            &journal, 19, recording_journal_test_point(u64(sequence), u64(sequence)))
+        testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    }
+    status, _ := journal_close(&journal, 19)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    for _ in 0..<5 {
+        request, available := journal_peek_request(&journal)
+        testing.expect(t, available)
+        testing.expect(t, journal_mark_submitted(&journal, request.request_id, 19))
+        testing.expect(t, journal_complete(&journal, request.request_id, 19, true))
+    }
+    testing.expect_value(t, journal.result_count, 5)
+    retired, discard := journal_retire_current(&journal)
+    testing.expect_value(t, retired, Journal_Admission_Result.Accepted)
+    testing.expect(t, journal_mark_submitted(&journal, discard, 19))
+    testing.expect(t, journal_complete(&journal, discard, 19, true))
+
+    testing.expect_value(t, journal_begin_with_clear(&journal, 20, clear), .Accepted)
+    testing.expect_value(t, journal.result_count, 0)
+}
+
 // Fail a write visibly and replace later writes with one cleanup request.
 @(test)
 recording_journal_write_failure_blocks_following_actions :: proc(t: ^testing.T) {
@@ -448,6 +477,76 @@ recording_journal_save_completion_is_retryable :: proc(t: ^testing.T) {
     testing.expect_value(t, save_status, Journal_Admission_Result.Accepted)
 }
 
+// Preserve exact Collection name and UUID destinations through journal admission.
+@(test)
+recording_journal_collection_destination_admission :: proc(t: ^testing.T) {
+    journal: Journal
+    status, _ := journal_begin(&journal, 23)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    _, _ = journal_append(&journal, 23, recording_journal_test_point(1, 72))
+    _, _ = journal_close(&journal, 23)
+    prefix_kinds: [3]Journal_Request_Kind = {.Begin, .Append, .Close}
+    journal_test_drain_expected(t, &journal, prefix_kinds[:])
+
+    name_status, name_id := journal_save_collection_name(
+        &journal, 23, "Construction", "New Collection")
+    testing.expect_value(t, name_status, Journal_Admission_Result.Accepted)
+    name_request, available := journal_peek_request(&journal)
+    testing.expect(t, available)
+    testing.expect_value(t, name_request.kind, Journal_Request_Kind.Save)
+    testing.expect_value(t, name_request.destination_kind,
+        Journal_Destination_Kind.Collection_Name)
+    testing.expect_value(t,
+        string(name_request.collection_name[:name_request.collection_name_length]),
+        "New Collection")
+    testing.expect(t, journal_mark_submitted(
+        &journal, name_request.request_id, name_request.take_generation))
+    destination: [37]u8
+    destination_text := "11111111-1111-4111-8111-111111111111"
+    copy(destination[:], transmute([]u8)destination_text)
+    destination_result: Journal_Destination_Result = {
+        uuid_text = destination,
+        uuid_length = u16(len(destination_text)),
+    }
+    testing.expect(t, journal_complete_destination(
+        &journal, name_id, 23, true, &destination_result))
+    result, has_result := journal_take_result(&journal)
+    testing.expect(t, has_result)
+    testing.expect_value(t, result.destination_uuid_length,
+        u16(len(destination_text)))
+
+}
+
+// Admit exact-name occurrence lookup in the same bounded journal worker lane.
+@(test)
+recording_journal_collection_lookup_admission :: proc(t: ^testing.T) {
+    journal: Journal
+    status, lookup_id := journal_collection_lookup(
+        &journal, "Duplicate", 2)
+    testing.expect_value(t, status, Journal_Admission_Result.Accepted)
+    request, available := journal_peek_request(&journal)
+    testing.expect(t, available)
+    testing.expect_value(t, request.kind,
+        Journal_Request_Kind.Collection_Lookup)
+    testing.expect_value(t, request.occurrence, u32(2))
+    testing.expect(t, journal_mark_submitted(
+        &journal, lookup_id, request.take_generation))
+    destination_text := "22222222-2222-4222-8222-222222222222"
+    destination: [37]u8
+    copy(destination[:], transmute([]u8)destination_text)
+    destination_result: Journal_Destination_Result = {
+        uuid_text = destination,
+        uuid_length = u16(len(destination_text)),
+    }
+    testing.expect(t, journal_complete_destination(
+        &journal, lookup_id, 0, true, &destination_result))
+    result, has_result := journal_take_result(&journal)
+    testing.expect(t, has_result)
+    testing.expect_value(t, result.kind,
+        Journal_Request_Kind.Collection_Lookup)
+    testing.expect(t, result.succeeded)
+}
+
 // Preserve all earlier writes and the save before retirement deletes its source.
 @(test)
 recording_journal_retirement_preserves_admitted_save :: proc(t: ^testing.T) {
@@ -476,11 +575,9 @@ recording_journal_retirement_preserves_admitted_save :: proc(t: ^testing.T) {
             &journal, request.request_id, request.take_generation))
         testing.expect(t, journal_complete(
             &journal, request.request_id, request.take_generation, true))
-        if kind != .Discard {
-            _, _ = journal_take_result(&journal)
-        }
     }
     testing.expect_value(t, journal.take_generation, 0)
+    testing.expect_value(t, journal.result_count, 0)
     testing.expect(t, !journal.save_requested)
 }
 

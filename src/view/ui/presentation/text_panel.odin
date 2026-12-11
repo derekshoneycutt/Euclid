@@ -131,11 +131,9 @@ presentation_note_is_current :: proc(state: ^core.Euclid_General_State) -> bool 
         return false
     }
     note := &state^.ui_runtime.library.collection_note
-    animation := state^.julia_interface.current_animation
     return note^.status == .Ready &&
         note^.generation == state^.animation_memory.generation &&
-        animation != nil && animation^.stable_id == note^.animation_id &&
-        note^.identity.entry_id == state^.ui_runtime.library.tree.selected_item_id
+        uilibrary.library_collection_note_matches_selection(state)
 }
 
 // presentation_note_text borrows only the selected placement's animation-owned bytes.

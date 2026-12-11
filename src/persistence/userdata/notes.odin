@@ -121,8 +121,10 @@ store_validate_note_placement :: proc(
     identity: collections.Placement_Identity,
     writing: bool) -> Store_Error {
     placement, policy := collections.placement_resolve(snapshot, identity)
-    if policy != .None || placement.kind != .Animation ||
-        placement.animation_id == {} {
+    if policy != .None ||
+        (placement.kind != .Animation && placement.kind != .Recording) ||
+        (placement.kind == .Animation && placement.animation_id == {}) ||
+        (placement.kind == .Recording && placement.recording_id == {}) {
         return {
             kind = .Invalid_Batch,
         }

@@ -16,6 +16,7 @@ import evidence_trace "../../evidence/trace"
 import math "core:math"
 import log "core:log"
 import sync "core:sync"
+import utf8 "core:unicode/utf8"
 
 RECORDING_PLAYBACK_OPERATION_PREFIX :: u64(1) << 62
 RECORDING_PLAYBACK_SEQUENCE_BITS :: 13
@@ -23,6 +24,8 @@ RECORDING_PLAYBACK_REQUEST_ID_LIMIT :: u64(1) << 49
 RECORDING_PLAYBACK_POINT_RADIUS :: f32(0.35)
 RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z :: f32(1.4)
 RECORDING_PLAYBACK_TRANSFORM_EPS :: f32(1e-6)
+RECORDING_PLAYBACK_CYCLE_HOLD :: f32(1.0)
+
 
 Playback_Start_Result :: enum u8 {
     Started,
@@ -44,6 +47,61 @@ Playback_Transform_Snapshot :: struct {
     valid: bool,
 }
 
+// Resolve the display and native completion flags into one native evaluation request.
+animation_recording_playback_tick_completion_request :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) -> bool {
+    if !playback^.completion_requested &&
+       state^.ui_runtime.playback.completion_requested {
+        return recording.playback_request_completion_locked(playback)
+    }
+    return playback^.completion_requested
+}
+
+// Admit a staged Library recording only after the null lifecycle owner commits.
+animation_recording_playback_admit_staged :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) {
+    if state == nil || playback == nil ||
+       state^.julia_interface == nil ||
+       state^.julia_runtime_service == nil {
+        return
+    }
+    ji := state^.julia_interface
+    if ji^.selected_animation != &ji^.null_animation ||
+       ji^.current_animation != &ji^.null_animation ||
+       animation_lifecycle_work_pending(state) {
+        return
+    }
+    request_id := recording.playback_next_request_id(playback)
+    if request_id == 0 {
+        return
+    }
+    runtime_generation := state^.julia_runtime_service^.runtime_generation
+    if runtime_generation == 0 {
+        runtime_generation = state^.julia_runtime_service^.animation_generation
+    }
+    identity: recording.Playback_Request_Identity = {
+        request_id = request_id,
+        session_generation = 1,
+        runtime_generation = runtime_generation,
+        animation_generation = state^.julia_runtime_service^.animation_generation,
+    }
+    _ = recording.playback_admit_staged_recording_load(
+        playback, identity, state^.ui_runtime.playback.recording_placement_id)
+}
+
+// Keep native Library work attached to its selected placement and committed generation.
+animation_recording_playback_selection_current :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) -> bool {
+    service := state^.julia_runtime_service
+    return state^.ui_runtime.playback.recording_placement_id ==
+        playback^.request.recording_selection_id &&
+        (service == nil || service^.animation_generation ==
+            playback^.request.animation_generation)
+}
+
 // Advance one native playback segment at an owner-controlled fixed-step boundary.
 animation_recording_playback_fixed_step :: proc(
     state: ^appcore.Euclid_General_State, dt: f32, allow_start: bool) {
@@ -52,8 +110,72 @@ animation_recording_playback_fixed_step :: proc(
     }
     context = state^.saved_context
     playback := &state^.animation_recording_playback
+    animation_recording_playback_admit_staged(state, playback)
     sync.mutex_lock(&playback^.mutex)
     defer sync.mutex_unlock(&playback^.mutex)
+    if playback^.staged_recording_id != {} && playback^.cancel_requested &&
+       playback^.status != .Idle && playback^.status != .Cancelled {
+        animation_recording_playback_cancel_on_display(state, playback)
+        return
+    }
+    if playback^.request.recording_id != {} &&
+       !animation_recording_playback_prepare_library_step(
+           state, playback, dt, allow_start) {
+        return
+    }
+    animation_recording_playback_tick_execute(state, playback, dt, allow_start)
+}
+
+// Resolve Library transport before starting or resuming a timed action.
+animation_recording_playback_prepare_library_step :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback, dt: f32, allow_start: bool) -> bool {
+    if playback^.status == .Cancelled {
+        return false
+    }
+    if playback^.cancel_requested ||
+       !animation_recording_playback_selection_current(state, playback) {
+        animation_recording_playback_cancel_on_display(state, playback)
+        return false
+    }
+    if playback^.restart_requested {
+        return animation_recording_playback_restart(state, playback)
+    }
+    if animation_recording_playback_tick_completion_request(state, playback) {
+        animation_recording_playback_evaluate_completed(state, playback)
+        return false
+    }
+    if playback^.status == .Ready {
+        playback^.status = .Playing
+    }
+    if playback^.status == .Completed && !playback^.completed && allow_start {
+        playback^.cycle_hold_elapsed += dt
+        if playback^.cycle_hold_elapsed >= RECORDING_PLAYBACK_CYCLE_HOLD {
+            return animation_recording_playback_restart(state, playback)
+        }
+    }
+    return playback^.status == .Playing
+}
+
+// Retire the old action before starting over from the same immutable recording.
+animation_recording_playback_restart :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) -> bool {
+    if !animation_recording_playback_discard_operation(state, playback) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return false
+    }
+    recording.playback_reset_run_locked(playback)
+    playback^.status = .Playing
+    return true
+}
+
+// Execute ordinary playback after completion, readiness, and cancellation checks.
+animation_recording_playback_tick_execute :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    dt: f32,
+    allow_start: bool) {
     if playback^.status != .Playing {
         return
     }
@@ -76,6 +198,524 @@ animation_recording_playback_fixed_step :: proc(
         playback^.initial_clear_done = true
     }
     animation_recording_playback_advance_action(state, playback, dt)
+}
+
+// Evaluate loaded actions once, skipping time, motion, and transient effects.
+animation_recording_playback_evaluate_completed :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) {
+    ui := &state^.ui_runtime.playback
+    defer {
+        ui^.completion_requested = false
+        ui^.completion_initial = false
+        ui^.completion_failed = playback^.status == .Failed
+        ui^.completed = playback^.completed
+    }
+    if !animation_recording_playback_discard_operation(state, playback) ||
+       shapemodel.shape_world_rewind_animation(&state^.shape_world) != .Ok ||
+       !animation_recording_playback_hide_completed_tools(state) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
+    }
+    playback^.local_identity_count = 0
+    playback^.host_identity_count = 0
+    for playback^.cursor < playback^.action_count {
+        action := playback^.actions[playback^.cursor]
+        playback^.cursor += 1
+        if !animation_recording_playback_apply_completed_action(
+            state, playback, action) {
+            animation_recording_playback_fail(playback, .Invalid_Actions)
+            return
+        }
+        if playback^.status == .Failed {
+            return
+        }
+    }
+    recording.playback_complete_completion_locked(playback)
+}
+
+// Hide persistent construction tools; rewinding only removes animation-owned shapes.
+animation_recording_playback_hide_completed_tools :: proc(
+    state: ^appcore.Euclid_General_State) -> bool {
+    tools := [?]shapemodel.Shape_Entity{
+        state^.world_compass.shape, state^.world_pen.shape,
+        state^.world_cycloid_tool.shape, state^.world_trochoid_tool.shape,
+        state^.world_parabola_tool, state^.world_hyperbola_tool,
+    }
+    for tool in tools {
+        if tool != {} && !animation_recording_playback_set_visibility(
+            state, shapemodel.shape_entity_pack(tool), false) {
+            return false
+        }
+    }
+    return true
+}
+
+// Reveal a constructed figure host before subsequent saved visibility actions.
+animation_recording_playback_publish_completed_host :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64,
+    identity_count: int) -> bool {
+    host := identities[0]
+    if !animation_recording_playback_set_visibility(state, host, true) {
+        return false
+    }
+    animation_recording_playback_register_identities(
+        playback, action, identities, identity_count, host)
+    return true
+}
+
+// Apply one permanent recording action directly to the final world figure.
+animation_recording_playback_apply_completed_action :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    #partial switch action.kind {
+    case .Wait, .Pen_Highlight, .Compass_Highlight:
+        return true
+    case .Clear:
+        return animation_recording_playback_complete_clear(state, playback)
+    case .Hide:
+        return animation_recording_playback_complete_visibility(
+            state, playback, action, false)
+    case .Show:
+        return animation_recording_playback_complete_visibility(
+            state, playback, action, true)
+    case .Point:
+        return animation_recording_playback_complete_point(state, playback, action)
+    case .Line:
+        return animation_recording_playback_complete_line(state, playback, action)
+    case .Circle:
+        return animation_recording_playback_complete_circle(state, playback, action)
+    case .Transform:
+        return animation_recording_playback_complete_transform(
+            state, playback, action)
+    case .Label:
+        return animation_recording_playback_complete_label(state, playback, action)
+    case .Polygon:
+        return animation_recording_playback_complete_polygon(state, playback, action)
+    case .Cycloid, .Trochoid, .Circle_Region, .Parabola, .Hyperbola:
+        return animation_recording_playback_complete_curve(state, playback, action)
+    }
+    return false
+}
+
+// Apply direct translation to one completed transform position.
+animation_recording_playback_translate_transform :: proc(
+    transform: ^shapemodel.Shape_Transform,
+    payload: recording.Recording_Transform_Payload) -> bool {
+    transform^.position += payload.displacement
+    return true
+}
+
+// Apply direct arbitrary-axis rotation to one completed transform position.
+animation_recording_playback_rotate_transform :: proc(
+    transform: ^shapemodel.Shape_Transform,
+    payload: recording.Recording_Transform_Payload) -> bool {
+    axis := payload.axis_b - payload.axis_a
+    axis_length := linalg.length(axis)
+    if axis_length <= 0.000001 {
+        return false
+    }
+    unit_axis := axis / axis_length
+    relative := transform^.position - payload.axis_a
+    c := math.cos(payload.angle)
+    s := math.sin(payload.angle)
+    rotated_relative :=
+        relative * c +
+        linalg.cross(unit_axis, relative) * s +
+        unit_axis * linalg.dot(unit_axis, relative) * (1 - c)
+    transform^.position = payload.axis_a + rotated_relative
+    return true
+}
+
+// Reflect one completed transform position across the directed XY axis.
+animation_recording_playback_reflect_transform :: proc(
+    transform: ^shapemodel.Shape_Transform,
+    payload: recording.Recording_Transform_Payload) -> bool {
+    axis := payload.axis_b - payload.axis_a
+    axis_length := linalg.length(axis)
+    if axis_length <= 0.000001 {
+        return false
+    }
+    unit_axis: geometry.Vector3 = {
+        axis.x / axis_length,
+        axis.y / axis_length,
+        0,
+    }
+    relative := transform^.position - payload.axis_a
+    relative.z = 0
+    c := f32(-1)
+    rotated_relative :=
+        relative * c +
+        unit_axis * linalg.dot(unit_axis, relative) * (1 - c)
+    transform^.position = payload.axis_a + rotated_relative
+    transform^.position.z = math.abs(transform^.position.z)
+    return true
+}
+
+// Clear completed-created geometry without replaying a Clear action's tools.
+animation_recording_playback_complete_clear :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) -> bool {
+    animation_recording_playback_clear_created(state, playback)
+    return true
+}
+
+// Apply completed Hide or Show state to one resolved native host.
+animation_recording_playback_complete_visibility :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action,
+    visible: bool) -> bool {
+    if action.identity_count < 1 {
+        return false
+    }
+    host, found := animation_recording_playback_resolve(
+        playback, action.identities[0])
+    return found && animation_recording_playback_set_visibility(
+        state, host, visible)
+}
+
+// Create a completed cycloid and register its rail identities.
+animation_recording_playback_complete_cycloid :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Cycloid_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        return false
+    }
+    curve, status := shapes.world_create_cycloid(&state^.shape_world, {
+        first = payload.first_position,
+        second = payload.second_position,
+        rolling_radius = payload.rolling_radius,
+        tracer_distance = payload.tracer_distance,
+        tracer_phase = payload.tracer_phase,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.draw_parameter,
+        style = style,
+    })
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(curve.shape)
+    identities[1] = shapemodel.shape_entity_pack(curve.first)
+    identities[2] = shapemodel.shape_entity_pack(curve.second)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 3)
+}
+
+// Create a completed trochoid and register its host identity.
+animation_recording_playback_complete_trochoid :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Trochoid_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        return false
+    }
+    curve, status := shapes.world_create_trochoid(&state^.shape_world, {
+        center = payload.center,
+        mode = shapemodel.Shape_Trochoid_Mode(payload.mode),
+        fixed_radius = payload.fixed_radius,
+        rolling_radius = payload.rolling_radius,
+        tracer_distance = payload.tracer_distance,
+        tracer_phase = payload.tracer_phase,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.draw_parameter,
+        style = style,
+    })
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(curve.shape)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 1)
+}
+
+// Create a completed circle region and register all its identities.
+animation_recording_playback_complete_region :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Circle_Region_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        return false
+    }
+    input := animation_recording_playback_region_input(payload, style)
+    region, status := animation_recording_playback_construct_region(
+        state, payload.kind, input)
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(region.shape)
+    identities[1] = shapemodel.shape_entity_pack(region.first_center)
+    identities[2] = shapemodel.shape_entity_pack(region.second_center)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 3)
+}
+
+// Create a completed parabola and register its host identity.
+animation_recording_playback_complete_parabola :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Parabola_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        return false
+    }
+    host, status := shapes.world_create_parabola(&state^.shape_world, {
+        vertex = payload.vertex,
+        focal_distance = payload.focal_distance,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.draw_parameter,
+        style = style,
+    })
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(host)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 1)
+}
+
+// Create a completed hyperbola and register its host identity.
+animation_recording_playback_complete_hyperbola :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Hyperbola_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid {
+        return false
+    }
+    host, status := shapes.world_create_hyperbola(&state^.shape_world, {
+        branches = shapemodel.Hyperbola_Branches(payload.branches),
+        center = payload.center,
+        semimajor = payload.semimajor,
+        semiminor = payload.semiminor,
+        rotation = payload.rotation,
+        parameter_start = payload.parameter_start,
+        parameter_finish = payload.parameter_finish,
+        draw_parameter = payload.draw_parameter,
+        style = style,
+    })
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(host)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 1)
+}
+
+// Create one completed point and retain its recording-local identity.
+animation_recording_playback_complete_point :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Point_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid || action.identity_count < 1 {
+        return false
+    }
+    point, status := shapes.world_create_point(
+        &state^.shape_world, payload.position, style)
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(point.entity)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 1)
+}
+
+// Create one completed line and retain both endpoint identities.
+animation_recording_playback_complete_line :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Line_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid || action.identity_count < 3 {
+        return false
+    }
+    line, status := shapes.world_create_line(
+        &state^.shape_world, payload.first_position, payload.second_position, style)
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(line.shape)
+    identities[1] = shapemodel.shape_entity_pack(line.first)
+    identities[2] = shapemodel.shape_entity_pack(line.second)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 3)
+}
+
+// Create one completed circle with its original signed sweep.
+animation_recording_playback_complete_circle :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Circle_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid || action.identity_count < 1 {
+        return false
+    }
+    input: shapes.Arc_Input = {
+        center = payload.center,
+        radius = payload.radius,
+        start_theta = payload.start_theta,
+        sweep_theta = payload.sweep_theta,
+        style = style,
+    }
+    kind: shapemodel.Shape_Geometry_Kind = .Filled_Arc if payload.filled else .Arc
+    circle, status := shapes.world_create_arc_kind(&state^.shape_world, input, kind)
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(circle.shape)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 1)
+}
+
+// Create a label from exact saved source and register its native host.
+animation_recording_playback_complete_label :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Label_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    if !valid || !style_valid || payload.source_length > 256 ||
+       action.identity_count < 1 {
+        return false
+    }
+    source := string(payload.source[:payload.source_length])
+    if !utf8.valid_string(source) {
+        return false
+    }
+    label, status := shapes.world_create_label(&state^.shape_world, {
+        source = source,
+        mime = .Text_Plain,
+        position = payload.position,
+        style = style,
+    })
+    if status != .Ok {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    identities[0] = shapemodel.shape_entity_pack(label.entity)
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, 1)
+}
+
+// Create the completed ordered polygon and register all host identities.
+animation_recording_playback_complete_polygon :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Polygon_Payload)
+    style, style_valid := animation_recording_playback_style(action)
+    count := int(action.identity_count) - 1
+    if !valid || !style_valid || count < 3 || count > 5 {
+        return false
+    }
+    identities: [recording.RECORDING_MAX_IDENTITIES_PER_ACTION]u64
+    vertex_entities: [5]shapemodel.Shape_Entity
+    polygon, status := shapes.world_create_polygon_into(
+        &state^.shape_world, payload.vertices[:count], style, vertex_entities[:count])
+    if status != .Ok {
+        return false
+    }
+    identities[0] = shapemodel.shape_entity_pack(polygon.shape)
+    for index in 0..<count {
+        identities[index + 1] =
+            shapemodel.shape_entity_pack(vertex_entities[index])
+    }
+    return animation_recording_playback_publish_completed_host(
+        state, playback, action, identities, count + 1)
+}
+
+// Apply one saved transform directly to fresh native target positions.
+animation_recording_playback_complete_transform :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    payload, valid := action.payload.(recording.Recording_Transform_Payload)
+    if !valid || action.identity_count < 1 {
+        return false
+    }
+    for index in 0..<int(action.identity_count) {
+        runtime_identity, found := animation_recording_playback_resolve(
+            playback, action.identities[index])
+        if !found {
+            return false
+        }
+        entity := shapemodel.shape_entity_unpack(runtime_identity)
+        transform, found_transform := shapemodel.shape_component_get(
+            &state^.shape_world.transforms, &state^.shape_world.registry, entity)
+        if !found_transform {
+            return false
+        }
+        if !animation_recording_playback_complete_transform_kind(
+            transform, payload) {
+            return false
+        }
+    }
+    return true
+}
+
+// Apply one transform kind to one resolved target position.
+animation_recording_playback_complete_transform_kind :: proc(
+    transform: ^shapemodel.Shape_Transform,
+    payload: recording.Recording_Transform_Payload) -> bool {
+    switch payload.kind {
+    case .Translate:
+        return animation_recording_playback_translate_transform(transform, payload)
+    case .Rotate:
+        return animation_recording_playback_rotate_transform(transform, payload)
+    case .Reflect:
+        return animation_recording_playback_reflect_transform(transform, payload)
+    }
+    return false
+}
+
+// Create each permanent curve/conic directly for the completed figure.
+animation_recording_playback_complete_curve :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback,
+    action: recording.Recording_Action) -> bool {
+    #partial switch action.kind {
+    case .Cycloid:
+        return animation_recording_playback_complete_cycloid(state, playback, action)
+    case .Trochoid:
+        return animation_recording_playback_complete_trochoid(state, playback, action)
+    case .Circle_Region:
+        return animation_recording_playback_complete_region(state, playback, action)
+    case .Parabola:
+        return animation_recording_playback_complete_parabola(state, playback, action)
+    case .Hyperbola:
+        return animation_recording_playback_complete_hyperbola(state, playback, action)
+    }
+    return false
 }
 
 // Complete one action or publish the terminal event for a fully drained take.
@@ -236,6 +876,12 @@ animation_recording_playback_clear_initial :: proc(
     for identity in identities {
         _ = animation_recording_playback_set_visibility(state, identity, false)
     }
+    if playback^.request.recording_id != {} {
+        _ = bridge_scene.emit_shape_world_clear_departures(state)
+        if shapemodel.shape_world_rewind_animation(&state^.shape_world) != .Ok {
+            return false
+        }
+    }
     return true
 }
 
@@ -294,13 +940,15 @@ animation_recording_playback_collect_operation :: proc(
     }
     consumed, consume_status := active_operation_consume_native_outcome(
         state, outcome_handle)
+    if consume_status == .Ok {
+        animation_recording_playback_clear_active_operation(playback)
+    }
     if consume_status != .Ok || consumed.state != .Committed {
         log.errorf("recording_playback_operation_failed request_id=%d outcome=%d status=%d",
             playback^.request.request_id, int(consumed.state), int(consume_status))
         animation_recording_playback_fail(playback, .Operation_Failed)
         return
     }
-    animation_recording_playback_clear_active_operation(playback)
     playback^.action_active = false
     animation_recording_playback_record_action(
         state, playback, playback^.current_action)
@@ -416,7 +1064,7 @@ animation_recording_playback_start_line :: proc(
         state, playback, action, predicted, plan)
 }
 
-// Commit a line only after its native recipe reservation is available.
+// Seed a collapsed line so the first visible sample interpolates from the start.
 animation_recording_playback_create_line_and_admit :: proc(
     state: ^appcore.Euclid_General_State,
     playback: ^recording.Playback,
@@ -434,7 +1082,7 @@ animation_recording_playback_create_line_and_admit :: proc(
         return
     }
     line, create_status := shapes.world_create_line(
-        &state^.shape_world, payload.first_position, payload.second_position,
+        &state^.shape_world, payload.first_position, payload.first_position,
         style)
     if create_status != .Ok || line != predicted {
         if create_status == .Ok {
@@ -2149,18 +2797,9 @@ animation_recording_playback_cancel_on_display :: proc(
             log.error("recording_playback_region_reveal_cancel_failed")
         }
     }
-    if playback^.active_execution_generation != 0 {
-        handle: operations.Active_Operation_Handle = {
-            index = playback^.active_execution_index,
-            generation = playback^.active_execution_generation,
-        }
-        _ = active_operation_cancel_on_display(state, handle)
-        outcome: operations.Active_Operation_Outcome_Handle = {
-            index = playback^.active_outcome_index,
-            generation = playback^.active_outcome_generation,
-        }
-        _, _ = active_operation_consume_native_outcome(state, outcome)
-        animation_recording_playback_clear_active_operation(playback)
+    if !animation_recording_playback_discard_operation(state, playback) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
     }
     for identity in playback^.host_identities[:playback^.host_identity_count] {
         _ = animation_recording_playback_set_visibility(state, identity, false)
@@ -2170,6 +2809,33 @@ animation_recording_playback_cancel_on_display :: proc(
     playback^.status = .Cancelled
 }
 
+// Release the native outcome whether the operation is still live or already retired.
+animation_recording_playback_discard_operation :: proc(
+    state: ^appcore.Euclid_General_State,
+    playback: ^recording.Playback) -> bool {
+    if playback^.active_execution_generation == 0 {
+        return true
+    }
+    execution: operations.Active_Operation_Handle = {
+        index = playback^.active_execution_index,
+        generation = playback^.active_execution_generation,
+    }
+    status := active_operation_cancel_on_display(state, execution)
+    if status != .Ok && status != .Invalid_Handle {
+        return false
+    }
+    outcome: operations.Active_Operation_Outcome_Handle = {
+        index = playback^.active_outcome_index,
+        generation = playback^.active_outcome_generation,
+    }
+    _, consumed := active_operation_consume_native_outcome(state, outcome)
+    if consumed != .Ok {
+        return false
+    }
+    animation_recording_playback_clear_active_operation(playback)
+    return true
+}
+
 // Publish one terminal execution failure with an explicit diagnostic.
 animation_recording_playback_fail :: proc(
     playback: ^recording.Playback,
@@ -2177,6 +2843,8 @@ animation_recording_playback_fail :: proc(
     playback^.failure = failure
     playback^.status = .Failed
     playback^.action_active = false
+    playback^.completion_requested = false
+    playback^.restart_requested = false
     log.errorf("recording_playback_failed request_id=%d cursor=%d failure=%d",
         playback^.request.request_id, playback^.cursor, int(failure))
 }

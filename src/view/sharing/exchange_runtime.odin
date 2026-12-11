@@ -8,10 +8,19 @@ import taskpool "../../taskpool"
 import viewpreferences "../preferences"
 import storage "../../core/storage"
 import viewuserdata "../userdata"
+import sharing "../../sharing"
 import "core:encoding/uuid"
 import "core:log"
 import "core:strings"
 import "core:sync"
+
+Exchange_Plan_Entry_Identity :: struct {
+    kind: collections.Entry_Kind,
+    animation_id: uuid.Identifier,
+    recording_id: uuid.Identifier,
+    canonical_name: string,
+    valid: bool,
+}
 
 EXCHANGE_FILE_EXTENSION :: ".euclid"
 
@@ -78,10 +87,14 @@ exchange_runtime_request_export :: proc(
     if exchange.phase != .Idle {
         return .Busy
     }
+    if !exchange_memory_prepare_export(exchange) {
+        exchange.payload = {}
+        return .Failed
+    }
     if !exchange_runtime_copy_export_path(&exchange.payload, path) ||
-        !exchange_runtime_copy_selection(
-            &exchange.payload, &state^.preferences_runtime.collections_state,
-            selected_ids) {
+        !exchange_runtime_copy_selection(&exchange.payload,
+            &state^.preferences_runtime.collections_state, selected_ids) {
+        _ = exchange_memory_destroy(exchange)
         exchange.payload = {}
         return .Invalid_Request
     }
@@ -212,6 +225,7 @@ exchange_runtime_cancel :: proc(
         }
         return true
     }
+
     if exchange.phase == .Staged {
         exchange_runtime_discard_stage(state, exchange)
         return true
@@ -400,15 +414,79 @@ exchange_runtime_allocate_plan :: proc(
         []userdata.Import_Plan_Collection, collection_count, allocator)
     plan_entries, entry_error := make(
         []userdata.Import_Plan_Entry, entry_count, allocator)
-    if plan == nil || collection_error != nil || entry_error != nil {
+    recording_count := exchange_runtime_count_plan_recordings(exchange)
+    plan_recordings, recording_error := make(
+        []userdata.Import_Plan_Recording, recording_count, allocator)
+    if plan == nil || collection_error != nil || entry_error != nil ||
+       recording_error != nil {
         return false
     }
     plan^ = {
         collections = plan_collections,
         entries = plan_entries,
+        recordings = plan_recordings,
     }
     exchange.payload.plan = plan
     return true
+}
+
+// Count distinct valid recording definitions referenced by selected collections.
+exchange_runtime_count_plan_recordings :: proc(
+    exchange: ^sharingmodel.Exchange_Runtime) -> int {
+    document := exchange.payload.staged
+    count := 0
+    for resolved_index in 0..<exchange.resolved_entry_count {
+        resolved := exchange.resolved_entries[resolved_index]
+        collection := exchange.resolved_collections[resolved.collection_index]
+        if !collection.importable ||
+           !exchange.selected_import_collections[resolved.collection_index] {
+            continue
+        }
+        source := document.collections[resolved.collection_index].entries[
+            resolved.source_entry_index]
+        if source.kind != .Recording ||
+           !exchange_runtime_recording_definition_valid(document, source.recording_id) {
+            continue
+        }
+        if !exchange_runtime_recording_seen_before(
+            exchange, document, resolved_index, source.recording_id) {
+            count += 1
+        }
+    }
+    return count
+}
+
+// Return whether a recording-local ID appeared in an earlier selected placement.
+exchange_runtime_recording_seen_before :: proc(
+    exchange: ^sharingmodel.Exchange_Runtime,
+    document: ^sharing.Staged_Document,
+    resolved_index: int, local_id: string) -> bool {
+    for previous_index in 0..<resolved_index {
+        previous := exchange.resolved_entries[previous_index]
+        collection := exchange.resolved_collections[previous.collection_index]
+        if !collection.importable ||
+           !exchange.selected_import_collections[previous.collection_index] {
+            continue
+        }
+        source := document.collections[previous.collection_index].entries[
+            previous.source_entry_index]
+        if source.kind == .Recording &&
+           source.recording_id == local_id {
+            return true
+        }
+    }
+    return false
+}
+
+// Return whether a staged document-local recording definition is valid.
+exchange_runtime_recording_definition_valid :: proc(
+    document: ^sharing.Staged_Document, local_id: string) -> bool {
+    for definition in document.recordings[:document.recording_count] {
+        if definition.local_id == local_id {
+            return definition.valid
+        }
+    }
+    return false
 }
 
 // Populate plan entries in source order and assign new local identities.
@@ -447,6 +525,39 @@ exchange_runtime_fill_plan :: proc(
     return plan_entry_index == len(plan.entries)
 }
 
+// Resolve a staged entry's local plan identity as animation or recording.
+exchange_runtime_resolve_plan_entry_identity :: proc(
+    exchange: ^sharingmodel.Exchange_Runtime,
+    set: ^collections.Set,
+    source: sharing.Staged_Entry) -> Exchange_Plan_Entry_Identity {
+    if source.kind == .Recording {
+        recording_id := exchange_runtime_remap_recording(
+            exchange, set, source.recording_id)
+        if recording_id == {} {
+            return {}
+        }
+        document := exchange.payload.staged
+        definition_title := ""
+        for definition in document.recordings[:document.recording_count] {
+            if definition.local_id == source.recording_id {
+                definition_title = definition.title
+                break
+            }
+        }
+        return {
+            kind = .Recording,
+            recording_id = recording_id,
+            canonical_name = definition_title,
+            valid = true,
+        }
+    }
+    return {
+        kind = .Animation,
+        animation_id = source.animation_id,
+        valid = source.animation_id != {},
+    }
+}
+
 // Append one collection's resolved entries with promoted parent identities.
 exchange_runtime_fill_collection_entries :: proc(
     exchange: ^sharingmodel.Exchange_Runtime, set: ^collections.Set,
@@ -473,11 +584,18 @@ exchange_runtime_fill_collection_entries :: proc(
                 return false
             }
         }
+        identity := exchange_runtime_resolve_plan_entry_identity(exchange, set, source)
+        if !identity.valid {
+            return false
+        }
         plan.entries[plan_entry_index^] = {
             collection = plan_collection,
             parent = parent,
             id = entry_id,
-            animation_id = source.animation_id,
+            kind = identity.kind,
+            animation_id = identity.animation_id,
+            recording_id = identity.recording_id,
+            canonical_name = identity.canonical_name,
             sibling_order = resolved.sibling_order,
             name = source.name,
             note = source.note,
@@ -488,6 +606,49 @@ exchange_runtime_fill_collection_entries :: proc(
         plan_entry_index^ += 1
     }
     return true
+}
+
+// Remap one document-local recording ID once and retain its definition/action slice.
+exchange_runtime_remap_recording :: proc(
+    exchange: ^sharingmodel.Exchange_Runtime,
+    set: ^collections.Set, local_id: string) -> uuid.Identifier {
+    plan := exchange.payload.plan
+    for imported in plan.recordings {
+        if imported.local_id == local_id {
+            return imported.id
+        }
+    }
+    document := exchange.payload.staged
+    definition_index := -1
+    for index in 0..<document.recording_count {
+        if document.recordings[index].local_id == local_id &&
+           document.recordings[index].valid {
+            definition_index = index
+            break
+        }
+    }
+    if definition_index < 0 {
+        return {}
+    }
+    planned_count := 0
+    for imported in plan.recordings {
+        if imported.id != {} {
+            planned_count += 1
+        }
+    }
+    recording_id, ok := exchange_runtime_new_recording_id(set, plan, planned_count)
+    if !ok {
+        return {}
+    }
+    definition := document.recordings[definition_index]
+    plan.recordings[planned_count] = {
+        id = recording_id,
+        local_id = definition.local_id,
+        title = definition.title,
+        format_version = definition.format_version,
+        actions = definition.actions[:definition.staged_action_count],
+    }
+    return recording_id
 }
 
 // Publish committed SQLite topology through the existing display-owned load path.
@@ -559,15 +720,23 @@ exchange_runtime_append_plan_entries :: proc(
             parent_id = plan.entries[imported.parent].id
         }
         name := transmute([]u8)imported.name
+        canonical_name := transmute([]u8)imported.canonical_name
+        kind := imported.kind
+        if kind == .Group {
+            kind = .Animation
+        }
         if collections.append_entry(destination, {
             id = imported.id,
             collection_id = plan.collections[imported.collection].id,
             parent_entry_id = parent_id,
             sibling_order = i64(imported.sibling_order),
-            kind = .Animation,
+            kind = kind,
             animation_id = imported.animation_id,
+            recording_id = imported.recording_id,
             custom_name = name,
             custom_name_length = len(name),
+            canonical_name = canonical_name,
+            canonical_name_length = len(canonical_name),
         }) != .None {
             return false
         }
@@ -793,6 +962,38 @@ exchange_runtime_new_collection_id :: proc(
         duplicate := false
         for previous in plan.collections[:planned_count] {
             duplicate = duplicate || previous.id == candidate
+        }
+        if !duplicate {
+            return candidate, true
+        }
+    }
+    return {}, false
+}
+
+// Generate a recording UUID distinct from persisted placements and planned recordings.
+exchange_runtime_new_recording_id :: proc(
+    set: ^collections.Set, plan: ^userdata.Collection_Import_Plan,
+    planned_count: int) -> (uuid.Identifier, bool) {
+    for _ in 0..<8 {
+        candidate := uuid.generate_v4()
+        if candidate == (uuid.Identifier{}) {
+            continue
+        }
+        duplicate := false
+        for entry in set.entries[:set.entry_count] {
+            if entry.recording_id == candidate {
+                duplicate = true
+                break
+            }
+        }
+        if duplicate {
+            continue
+        }
+        for previous in plan.recordings[:planned_count] {
+            if previous.id == candidate {
+                duplicate = true
+                break
+            }
         }
         if !duplicate {
             return candidate, true

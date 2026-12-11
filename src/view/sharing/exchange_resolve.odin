@@ -45,7 +45,8 @@ exchange_resolve :: proc(
         }
         for source_index in 0..<source.entry_count {
             entry := source.entries[source_index]
-            if !is_installed(entry.animation_id, user_data) {
+            if entry.kind == .Animation &&
+               !is_installed(entry.animation_id, user_data) {
                 resolved.omitted_entry_count += 1
                 result.omitted_entry_count += 1
                 continue
@@ -76,9 +77,10 @@ exchange_resolve_parent :: proc(
     current_parent := parent
     for current_parent >= 0 &&
         current_parent < ctx.source.entry_count {
-        if ctx.is_installed(
-            ctx.source.entries[current_parent].animation_id,
-            ctx.user_data) {
+        parent_entry := ctx.source.entries[current_parent]
+        parent_installed := parent_entry.kind == .Recording ||
+            ctx.is_installed(parent_entry.animation_id, ctx.user_data)
+        if parent_installed {
             for index in 0..<len(ctx.resolved) {
                 if ctx.resolved[index].collection_index ==
                     ctx.collection_index &&

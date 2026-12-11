@@ -2,7 +2,7 @@
 
 > Euclid uses SQLite for two different jobs: a packaged, immutable catalogue
 > that ships with the application, and a separate writable database for durable
-> user settings.
+> user data.
 
 ## Table Of Contents
 
@@ -31,7 +31,7 @@ these as one generic “application database” would obscure those distinct res
 
 | | Packaged content database | User data database |
 | --- | --- | --- |
-| Purpose | Catalogue, localization, search data, and built-in exercises | Durable user preferences, collections, user exercises, and opted-in Terminal history |
+| Purpose | Catalogue, localization, search data, and built-in exercises | Durable user preferences, collections, saved recordings, user exercises, and opted-in Terminal history |
 | Produced or changed by | Julia content declarations and the asset builder | Application startup and user-data operation owners |
 | Runtime access | Read-only connection owned by the content worker | Read and write through the user-data store |
 | Lifetime | Packaged asset and staged/active content generations | User-data file, admitted for the application session |
@@ -144,7 +144,7 @@ erDiagram
     }
     BUILTIN_EXERCISE {
         text exercise_id PK
-        text source_namespace
+        text source_namespace FK
         text animation_id FK
         text reference UK
         text title
@@ -157,7 +157,11 @@ erDiagram
         integer identity_retired
     }
     ANIMATION_SEARCH {
-        integer rowid PK, FK
+        integer rowid PK
+        text display_name
+        text hierarchy_path
+        text aliases
+        text semantic_text
     }
     SEARCH_TERMS {
         text word
@@ -165,17 +169,18 @@ erDiagram
     }
 
     UI_MESSAGE ||--o{ UI_ARGUMENT : declares
-    UI_MESSAGE ||--|{ UI_TRANSLATION : translated_as
+    UI_MESSAGE ||--o{ UI_TRANSLATION : translated_as
     LOCALE ||--o{ UI_TRANSLATION : scopes
     CONTENT_SUBJECT ||--o| CATALOG_NODE : appears_in
-    CATALOG_NODE ||--|{ CATALOG_NAME : localized_as
+    CATALOG_NODE |o--o{ CATALOG_NODE : parents
+    CATALOG_NODE ||--o{ CATALOG_NAME : localized_as
     LOCALE ||--o{ CATALOG_NAME : scopes
-    CONTENT_SUBJECT ||--|{ AVAILABILITY : offers
+    CONTENT_SUBJECT ||--o{ AVAILABILITY : offers
     LOCALE ||--o{ AVAILABILITY : permits
     EDITION ||--o{ AVAILABILITY : identifies
-    CATALOG_NODE ||--|{ SEARCH_PROJECTION : indexes
-    AVAILABILITY ||--o{ SEARCH_PROJECTION : authorizes
-    SEARCH_PROJECTION ||--|| ANIMATION_SEARCH : indexed_as
+    CATALOG_NODE ||--o{ SEARCH_PROJECTION : indexes
+    AVAILABILITY ||--o| SEARCH_PROJECTION : authorizes
+    SEARCH_PROJECTION ||..|| ANIMATION_SEARCH : indexed_by_rowid
     CATALOG_NODE ||--o{ BUILTIN_EXERCISE : exercises
 ```
 
@@ -186,8 +191,12 @@ the catalogue; `SEARCH_PROJECTION` gathers text used for retrieval. Built-in exe
 rows attach bounded plain-text instructions to stable catalogue identities, while
 retired-reference rows reserve renamed or deleted identifiers. Exercise text is read
 on demand by the content worker and is not copied into the materialized catalogue
-generation. `ANIMATION_SEARCH` is an FTS5 index over that projection. `SEARCH_TERMS`
-is the spelling-suggestion vocabulary. SQLite-owned FTS shadow tables are omitted.
+generation. `ANIMATION_SEARCH` is an FTS5 index over that projection, linked by
+rowid rather than by a foreign key. `SEARCH_TERMS` shows the spelling vocabulary's
+word and rank, not the full spellfix interface. The `animation_catalog` and
+`search_metadata` views and virtual-table shadow
+tables are omitted; see the [builder schema](../../../tools/content_builder/sql/schema.sql)
+for their definitions and the full set of constraints.
 
 ### Build-Only Vocabulary
 
@@ -250,8 +259,9 @@ follow the source map below into the query compiler, worker, and coordinator.
 The user database is not the packaged catalogue with writes enabled. It is a separate
 durable file owned by the user-data subsystem. Its schema contains one `user_setting`
 row per known preference, keyed by namespace and key; ordered collection placements
-with an optional per-placement display name; and Terminal history rows when the user
-explicitly opts in.
+with optional names and notes; saved Terminal and Collection recordings; user
+exercises; and Terminal history rows when the user explicitly opts in. This diagram
+covers durable tables; connection-local tables are shown below.
 
 ```mermaid
 erDiagram
@@ -276,6 +286,7 @@ erDiagram
         integer sibling_order
         text entry_kind
         blob animation_id
+        blob recording_id FK
         text custom_name
     }
     USER_COLLECTION_NOTE {
@@ -283,6 +294,23 @@ erDiagram
         blob entry_id PK
         text note_text
         integer notes_on_top
+    }
+    USER_RECORDING {
+        blob recording_id PK
+        text title
+        text scope
+        integer format_version
+        integer action_count
+    }
+    USER_TERMINAL_RECORDING {
+        text name PK
+        blob recording_id FK, UK
+    }
+    USER_RECORDING_ACTION {
+        blob recording_id PK, FK
+        integer sequence PK
+        integer format_version
+        blob payload
     }
     USER_TERMINAL_HISTORY {
         integer entry_id PK
@@ -305,8 +333,17 @@ erDiagram
         integer identity_retired
     }
     USER_COLLECTION ||--o{ USER_COLLECTION_ENTRY : contains
-    USER_COLLECTION_ENTRY ||--o{ USER_COLLECTION_ENTRY : nests
+    USER_COLLECTION_ENTRY |o--o{ USER_COLLECTION_ENTRY : parents
+    USER_COLLECTION_ENTRY ||..o| USER_COLLECTION_NOTE : owns_by_placement
+    USER_RECORDING |o--o{ USER_COLLECTION_ENTRY : placed_as
+    USER_RECORDING ||--o| USER_TERMINAL_RECORDING : named_in_terminal
+    USER_RECORDING ||--o{ USER_RECORDING_ACTION : contains
 ```
+
+The note link is enforced by the store, not by a foreign key. Installed-animation
+IDs resolve through the application catalogue, not through a foreign key across
+database files. See the [user-data SQL](../../../src/persistence/userdata/sql/) for
+the table constraints.
 
 The value type selects which scalar column is populated: booleans and integers use
 `integer_value`; closed application enums use `text_value`. The `src/settings/` catalog
@@ -391,9 +428,10 @@ the entire transaction; it cannot resurrect an owner or partially save an earlie
 
 ### Animation Membership
 
-One animation placement represents membership; there is no separate join table.
-Model validation and a unique partial SQL index enforce one occurrence per destination,
-including placements inside stored groups.
+One placement represents membership; there is no separate join table. A placement
+targets either an installed animation or a saved recording, or represents a group.
+For installed animations, model validation and a partial unique SQL index enforce
+one occurrence per destination, including nested placements.
 
 - **Add:** appends a root placement.
 - **Remove:** captures collection, parent, placement, and target identity.
@@ -407,9 +445,10 @@ migration or reset fallback.
 
 `user_collection_note` stores at most 4096 UTF-8 bytes and the placement's reading
 order, keyed by `(collection_id, entry_id)`. Reads and writes validate the active
-user-owned animation placement on the serialized worker connection. Notes are not
-embedded in the replay `Set`: collection snapshot replacement can temporarily remove
-placements, so orphan notes are deleted only against the final committed topology.
+user-owned installed or recorded animation placement on the serialized worker
+connection. Notes are not embedded in the replay `Set`: snapshot replacement can
+temporarily remove placements, so orphan notes are deleted only against the final
+committed topology.
 An empty note keeps its row and reading-order value durable, but contributes no heading
 or section while reading.
 
@@ -417,6 +456,47 @@ The display owns a single active-generation note buffer. Debounced immutable sna
 join the ordinary Settings save queue; reset/reload and workspace retirement wait for a
 covering commit without blocking the display thread. Shutdown performs the existing
 bounded drain and exits unsuccessfully if the final note revision remains dirty.
+
+### Recorded Animations
+
+The connection-local journal holds the current take separately from durable
+recordings and from command history:
+
+```mermaid
+erDiagram
+    ANIMATION_RECORDING_DEFINITION {
+        integer take_generation PK
+        integer format_version
+        integer next_sequence
+        integer closed
+    }
+    ANIMATION_RECORDING_ACTION {
+        integer take_generation PK, FK
+        integer sequence PK
+        integer format_version
+        blob payload
+    }
+    TERMINAL_HISTORY {
+        integer submission_id PK
+        integer persistent_entry_id "optional durable history link"
+        text source
+        integer mode
+        integer submitted_at_unix_ms
+        integer terminal_generation
+        integer source_revision
+    }
+    ANIMATION_RECORDING_DEFINITION ||--o{ ANIMATION_RECORDING_ACTION : journals
+```
+
+Saving a finalized take copies its ordered actions into durable storage in one
+transaction. A Terminal save replaces the recording under an exact name in
+`user_terminal_recording`. A Collection save creates a recording UUID and a separate
+placement UUID; its notes belong to the placement, not to the underlying recording.
+Collection snapshot cleanup removes unreferenced Collection recordings and their
+actions. The [TEMP journal schema](../../../src/persistence/userdata/sql/recording_journal_schema.sql),
+[durable recording schema](../../../src/persistence/userdata/sql/user_recording_schema.sql),
+and [save/load implementation](../../../src/persistence/userdata/recordings.odin)
+are the entry points for those paths.
 
 ### Replay Ownership
 
@@ -521,6 +601,7 @@ in a case is full-file validation.
 | Known preference identities, defaults, and validation | [`src/settings/`](../../../src/settings/) |
 | User database schema, path, admission, and transactions | [`src/persistence/userdata/`](../../../src/persistence/userdata/) |
 | TEMP/durable history SQL, native rows, or SQLite search adapters | [`history/`](../../../src/persistence/userdata/history/) |
+| Terminal recording journal and durable saves | [`recording_journal.odin`](../../../src/persistence/userdata/recording_journal.odin), [`recordings.odin`](../../../src/persistence/userdata/recordings.odin) |
 | Startup preference loading and overrides | [`launch.odin`](../../../src/app/launch.odin) |
 | Placement-name bounds, rename mutation, and inline draft admission | [`model.odin`](../../../src/collections/model.odin), [`entry_name.odin`](../../../src/view/ui/library/entry_name.odin) |
 | Runtime saves and shutdown drain | [`settings_save.odin`](../../../src/view/preferences/settings_save.odin), [`shutdown.odin`](../../../src/view/shutdown.odin) |

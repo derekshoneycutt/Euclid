@@ -5,6 +5,8 @@ package scenario
 import particlemodel "../../particles/model"
 import uidust "../../particles/ui_dust"
 import settings "../../settings"
+import recording "../../animation/recording"
+import sharing "../../sharing"
 import "../observe"
 import trace "../trace"
 import json "core:encoding/json"
@@ -2815,6 +2817,26 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
         return display.animation_controls_hidden
     case "animation_controls_visible":
         return !display.animation_controls_hidden
+    case "recording_playback_requested":
+        return recording_playback_has_status(display, .Requested)
+    case "recording_playback_loading":
+        return recording_playback_has_status(display, .Loading)
+    case "recording_playback_ready":
+        return recording_playback_has_status(display, .Ready)
+    case "recording_playback_playing":
+        return recording_playback_has_status(display, .Playing)
+    case "recording_playback_completed":
+        return recording_playback_has_status(display, .Completed)
+    case "construction_compass_visible":
+        return display.construction_compass_visible
+    case "construction_compass_hidden":
+        return !display.construction_compass_visible
+    case "exchange_exported":
+        return collection_exchange_completed(display, display.exported_collection_count)
+    case "exchange_import_staged":
+        return collection_exchange_has_phase(display, .Staged)
+    case "exchange_imported":
+        return collection_exchange_completed(display, display.imported_collection_count)
     case "exercise_header_visible":
         return display.exercise_header_visible
     case "exercise_header_hidden":
@@ -2898,6 +2920,24 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
     case:
         return presentation_effects_state_matches(name, display.presentation_effects)
     }
+}
+
+// Match the observed recording status against a typed playback state.
+recording_playback_has_status :: #force_inline proc(
+    display: observe.Display, status: recording.Playback_Status) -> bool {
+    return display.recording_playback_status == int(status)
+}
+
+// Match the observed collection exchange phase against a typed phase.
+collection_exchange_has_phase :: #force_inline proc(
+    display: observe.Display, phase: sharing.Exchange_Phase) -> bool {
+    return display.exchange_phase == phase
+}
+
+// A successful exchange has published a nonzero result and returned to idle.
+collection_exchange_completed :: #force_inline proc(
+    display: observe.Display, collection_count: int) -> bool {
+    return collection_count > 0 && collection_exchange_has_phase(display, .Idle)
 }
 
 // Report whether the observed inspection pose has reached the isometric endpoint.
