@@ -28,6 +28,19 @@ inspection_view_request :: proc(
         &state^.ui_runtime.playback, capture_locked, top)
 }
 
+// Return whether a manual pose request would be admitted, without queueing it.
+inspection_view_request_admissible :: proc(state: ^core.Euclid_General_State) -> bool {
+    if state == nil {
+        return false
+    }
+    capture_locked := capturemodel.inspection_view_change_locked(
+        &state^.png_capture_status, &state^.gif_capture_status)
+    status := viewmodel.inspection_view_control_status(
+        &state^.ui_runtime.inspection_view, &state^.iso_scale,
+        &state^.ui_runtime.playback, capture_locked)
+    return status.visible && status.enabled
+}
+
 // Begin the common pose transition, snapping when reduced motion is effective.
 inspection_view_transition_to :: proc(
     state: ^core.Euclid_General_State, target: f32) {

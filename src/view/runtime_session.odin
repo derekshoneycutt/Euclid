@@ -17,6 +17,7 @@ import evidence_export "../evidence/export"
 import observe "../evidence/observe"
 import evidence_session "../evidence/session"
 import evidence_trace "../evidence/trace"
+import diagnostics "../diagnostics"
 import files "../files"
 import shapes "../shapes"
 import julia "../bridge/host"
@@ -55,6 +56,7 @@ Session_Startup_Inputs :: struct {
     preferences: setting_model.Preferences,
     collections: ^collections.Set,
     user_store: ^user_data.Store,
+    logging_state: ^diagnostics.Logging_State,
 }
 
 Euclid_Runtime_Session :: struct {

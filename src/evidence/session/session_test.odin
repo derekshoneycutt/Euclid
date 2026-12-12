@@ -2,6 +2,7 @@
 package session
 
 import "../trace"
+import live_events "../../debug_mcp/live_events"
 
 import "core:testing"
 
@@ -110,4 +111,76 @@ session_test_optional_pressure_preserves_required_reserve :: proc(t: ^testing.T)
     testing.expect(t, session.required_evidence_complete)
     testing.expect(t, !session_accept_event(session, required))
     testing.expect(t, !session.required_evidence_complete)
+}
+
+// Verify live-only recording leaves cumulative session storage untouched.
+@(test)
+session_test_live_only_recording :: proc(t: ^testing.T) {
+    session := new(Session, context.allocator)
+    defer free(session)
+    testing.expect(t, session_init(session, {
+        enabled = false,
+        output_mode = .Disabled,
+    }))
+    window: live_events.Window
+    live_events.window_init(&window, 101)
+    session_attach_live_window(session, &window, live_events.ALL_LANES)
+    ring: trace.Ring
+    trace.ring_init(&ring, .Display)
+    event: trace.Event = {
+        lane = .Lifecycle,
+        kind = .Runtime_Ready,
+    }
+    testing.expect(t, session_record(session, &ring, event))
+    testing.expect_value(t, session.event_count, 0)
+    testing.expect_value(t, window.count, 0)
+    _ = session_accept_ring(session, &ring)
+    testing.expect_value(t, window.count, 1)
+}
+
+// Verify live and cumulative paths can record the same event independently.
+@(test)
+session_test_live_and_cumulative_recording :: proc(t: ^testing.T) {
+    session := new(Session, context.allocator)
+    defer free(session)
+    testing.expect(t, session_init(session, {
+        enabled = true,
+        output_mode = .Sink,
+        lanes = ALL_LANES,
+    }))
+    window: live_events.Window
+    live_events.window_init(&window, 202)
+    session_attach_live_window(
+        session, &window, live_events.ALL_LANES)
+    ring: trace.Ring
+    trace.ring_init(&ring, .Display)
+    event: trace.Event = {
+        lane = .Presentation,
+        kind = .Dynview_Published,
+    }
+    testing.expect(t, session_record(session, &ring, event))
+    _ = session_accept_ring(session, &ring)
+    testing.expect_value(t, session.event_count, 1)
+    testing.expect_value(t, window.count, 1)
+}
+
+// Verify live producer-drop accounting is stable across repeated handoffs.
+@(test)
+session_test_live_producer_drop_accounting :: proc(t: ^testing.T) {
+    session := new(Session, context.allocator)
+    defer free(session)
+    window: live_events.Window
+    live_events.window_init(&window, 303)
+    session_attach_live_window(session, &window, live_events.ALL_LANES)
+    ring: trace.Ring
+    trace.ring_init(&ring, .Display)
+    ring.pending_drops = 5
+    _ = session_accept_ring(session, &ring)
+    _ = session_accept_ring(session, &ring)
+    testing.expect_value(t, window.producer_drops, u64(5))
+    ring.pending_drops = 0
+    _ = session_accept_ring(session, &ring)
+    ring.pending_drops = 2
+    _ = session_accept_ring(session, &ring)
+    testing.expect_value(t, window.producer_drops, u64(7))
 }

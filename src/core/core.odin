@@ -39,6 +39,9 @@ import recording "../animation/recording"
 // Compile application scenario automation only for repository debug and test builds.
 SCENARIOS_ENABLED :: #config(EUCLID_ENABLE_SCENARIOS, false)
 
+// Compile the debug MCP launch gate alongside scenario automation.
+DEBUG_MCP_ENABLED :: SCENARIOS_ENABLED
+
 // Compile headless harness execution only for the harness executable and tests.
 HARNESS_ENABLED :: #config(EUCLID_ENABLE_HARNESS, false)
 
@@ -171,6 +174,7 @@ Euclid_Run_Settings :: struct {
     do_run: bool,
     do_antialiasing: bool,
     do_vsync: bool,
+    debug_mcp_enabled: bool,
     dust_particle_max: int,
     limit_fps: bool,
     use_simd_batch_projection: bool,

@@ -236,6 +236,34 @@ evidence of native candidate selection or cross-platform certification.
 Large-store, save/reopen, and warmed-reuse coverage starts at the
 [Favorites runner](../../../tools/favorites_scenarios.jl) and owner-local storage tests.
 
+## Debug MCP Testing
+
+`julia tools/make.jl unit odin` includes the [adapter tests](../../../tools/debug_mcp/adapter_test.odin)
+against a local IPC stub. To verify the real adapter and application together, run
+the [headed integration fixture](../../../tools/test/debug_mcp_tests.jl) from a
+graphical session:
+
+```sh
+julia tools/make.jl build --debug
+julia --project=tools/analysis tools/test/debug_mcp_tests.jl
+```
+
+The fixture launches a live Euclid window with `--no-user-db` and checks tool
+round trips, cancellation, PNG capture, reconnect, and orderly shutdown. It is not
+run by `check`. JSONL scenarios provide repeatable application acceptance checks
+with retained evidence, but do not exercise MCP.
+
+For manual testing, start Euclid with:
+
+```sh
+julia tools/make.jl run --debug -- --debug-mcp --no-user-db
+```
+
+Attach an MCP client over stdio to the generated adapter (`.build/debug/euclid_mcp`,
+or `euclid_mcp.exe` in the same directory on Windows). The adapter discovers a single
+live debug endpoint automatically. If multiple instances are open, pass
+`--endpoint=PATH` to the adapter using the path logged by the intended instance.
+
 ## Harness And Semantic Traces
 
 The optional CMake `harness` target runs a deterministic headless runtime case and

@@ -7,6 +7,7 @@ package session
 // snapshot for export and scenario evaluation.
 
 import "../trace"
+import live_events "../../debug_mcp/live_events"
 
 import "core:fmt"
 import "core:os"
@@ -78,6 +79,10 @@ Session :: struct {
     // Final destination and enabled evidence classes.
     output_mode: Output_Mode,
     lanes: Lane_Set,
+
+    // Optional rolling live window independent of cumulative semantic export.
+    live_window: ^live_events.Window,
+    live_lanes: live_events.Lane_Set,
 
     // Sticky correctness-evidence and export outcomes.
     required_evidence_complete: bool,
@@ -198,6 +203,25 @@ session_init :: proc(session: ^Session, config: Config) -> bool {
     return session.run_id_count > 0
 }
 
+// Attach a borrowed rolling live window without changing cumulative policy.
+session_attach_live_window :: proc(
+    session: ^Session,
+    window: ^live_events.Window,
+    lanes: live_events.Lane_Set) {
+    if session == nil {
+        return
+    }
+    session.live_window = window
+    session.live_lanes = lanes
+}
+
+// Attach all canonical lanes to a borrowed live window.
+session_attach_all_live_window :: proc(
+    session: ^Session,
+    window: ^live_events.Window) {
+    session_attach_live_window(session, window, live_events.ALL_LANES)
+}
+
 //   Report whether one lane is enabled for this evidence session.
 //
 // Parameters:
@@ -228,12 +252,16 @@ session_lane_enabled :: proc(session: ^Session, lane: trace.Lane) -> bool {
 //   - The caller must own ring mutation; this procedure performs no synchronization.
 session_record :: proc(
     session: ^Session, ring: ^trace.Ring, event: trace.Event) -> bool {
-    if session == nil || ring == nil ||
-        !session_lane_enabled(session, event.lane) {
+    if session == nil || ring == nil {
+        return true
+    }
+    cumulative := session_lane_enabled(session, event.lane)
+    live := session.live_window != nil && event.lane in session.live_lanes
+    if !cumulative && !live {
         return true
     }
     retained := trace.ring_record(ring, event)
-    if !retained && .Required in event.flags {
+    if !retained && cumulative && .Required in event.flags {
         session.required_evidence_complete = false
     }
     return retained
@@ -289,10 +317,13 @@ session_merge_ring_completeness :: proc(session: ^Session, rings: []^trace.Ring)
 //   - Retained events remain in producer-local order; this does not globally merge.
 //   - Optional events beyond their budget are intentionally omitted.
 session_accept_ring :: proc(session: ^Session, ring: ^trace.Ring) -> int {
-    if session == nil || ring == nil || !session.enabled {
+    if session == nil || ring == nil {
         return 0
     }
-    if !trace.ring_evidence_complete(ring) {
+    if session.live_window != nil {
+        session_accept_live_producer_drops(session, ring)
+    }
+    if session.enabled && !trace.ring_evidence_complete(ring) {
         session.required_evidence_complete = false
     }
     pending: [trace.TRACE_RING_CAPACITY]trace.Event
@@ -301,6 +332,20 @@ session_accept_ring :: proc(session: ^Session, ring: ^trace.Ring) -> int {
         _ = session_accept_event(session, event)
     }
     return drained
+}
+
+// Account newly observed producer drops once across repeated ring handoffs.
+session_accept_live_producer_drops :: proc(
+    session: ^Session, ring: ^trace.Ring) {
+    pending := ring.pending_drops
+    if pending < ring.live_reported_pending_drops {
+        ring.live_reported_pending_drops = 0
+    }
+    if pending > ring.live_reported_pending_drops {
+        window_count := pending - ring.live_reported_pending_drops
+        live_events.window_add_producer_drops(session.live_window, window_count)
+        ring.live_reported_pending_drops = pending
+    }
 }
 
 //   Append one event delivered through an existing synchronized owner handoff.
@@ -317,9 +362,26 @@ session_accept_ring :: proc(session: ^Session, ring: ^trace.Ring) -> int {
 //   - Appends under required-reserve policy or marks required overflow sticky.
 //
 // Notes:
-//   - Lane filtering is not repeated at this synchronized handoff boundary.
+//   - When live capture is attached, apply cumulative policy independently.
 //   - Optional records cannot consume the capacity reserved for required evidence.
 session_accept_event :: proc(session: ^Session, event: trace.Event) -> bool {
+    if session == nil {
+        return true
+    }
+    if session.live_window != nil &&
+        event.lane in session.live_lanes {
+        live_events.window_accept_event(session.live_window, event)
+    }
+    if !session.enabled ||
+        (session.live_window != nil && !session_lane_enabled(session, event.lane)) {
+        return true
+    }
+    return session_accept_cumulative_event(session, event)
+}
+
+// Append one event only to cumulative storage for synchronized ring handoff.
+session_accept_cumulative_event :: proc(
+    session: ^Session, event: trace.Event) -> bool {
     if session == nil || !session.enabled {
         return true
     }

@@ -7,6 +7,7 @@ import files "../files"
 import julia "../bridge/host"
 import evidence_profile "../evidence/profile"
 import evidence_session "../evidence/session"
+import core "../core"
 import fmt "core:fmt"
 import log "core:log"
 import strings "core:strings"
@@ -155,6 +156,13 @@ window_loading_start_content :: proc(owner: ^Window_Session) -> bool {
 // window_loading_finish_content publishes readiness and display-owned presentation resources.
 window_loading_finish_content :: proc(owner: ^Window_Session) -> bool {
     session := &owner^.runtime
+    window_session_attach_debug_mcp(owner)
+    when core.DEBUG_MCP_ENABLED {
+        if owner.debug_mcp != nil {
+            evidence_session.session_attach_all_live_window(
+                &session^.state^.evidence_session, &owner^.debug_mcp.live_window)
+        }
+    }
     julia.mark_julia_runtime_ready(session^.julia_service)
     record_runtime_lifecycle(
         session^.state, .Runtime_Ready, owner^.loading.request_id)
@@ -207,6 +215,7 @@ window_loading_advance :: proc(owner: ^Window_Session) -> bool {
 
 // window_loading_step advances startup and draws at the current admitted size.
 window_loading_step :: proc(owner: ^Window_Session) -> (bool, bool) {
+    window_session_service_debug_mcp(owner)
     if !window_loading_advance(owner) {
         return false, false
     }

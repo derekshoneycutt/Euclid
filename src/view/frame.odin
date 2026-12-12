@@ -57,6 +57,11 @@ import viewmagnifier "magnifier"
 import viewsharing "sharing"
 import sharingmodel "sharing/model"
 import uuid "core:encoding/uuid"
+import viewdebugmcp "debug_mcp"
+
+when !core.DEBUG_MCP_ENABLED {
+    _ :: viewdebugmcp
+}
 
 when !core.SCENARIOS_ENABLED {
     _ :: storage
@@ -80,6 +85,7 @@ Window_Frame_Context :: struct {
     framebuffer_operations: capturemodel.Framebuffer_Capture_Operations,
     display_profile: ^evidence_profile.State,
     presentation_unavailable: bool,
+    debug_mcp: ^viewdebugmcp.Session_Owner,
 }
 
 //   Frame-local values consumed only by observational drawing.
@@ -202,10 +208,17 @@ sync_window_prose_shaping :: proc(state: ^core.Euclid_General_State) {
 }
 
 // Apply accepted scenario UI state before panel geometry and Dynview layout are prepared.
-service_scenario_before_ui :: proc(ctx: Window_Frame_Context) {
+service_scenario_before_ui :: proc(
+    state: ^core.Euclid_General_State,
+    ctx: Window_Frame_Context) {
     when core.SCENARIOS_ENABLED {
         if ctx.scenario_runtime != nil {
             _ = viewscenario.scenario_runtime_apply_pending_ui(ctx.scenario_runtime)
+        }
+    }
+    when core.DEBUG_MCP_ENABLED {
+        if ctx.debug_mcp != nil {
+            viewdebugmcp.apply_pending_viewport(state, ctx.debug_mcp)
         }
     }
 }
@@ -273,7 +286,7 @@ service_sdl_frame_runtime :: proc(
         width = ctx.platform^.metrics.logical_width,
         height = ctx.platform^.metrics.logical_height,
     })
-    service_scenario_before_ui(ctx)
+    service_scenario_before_ui(state, ctx)
 }
 
 // route_ui_keyboard_frame claims semantic keys and returns ordered remaining input.
@@ -679,6 +692,12 @@ finish_sdl_frame_observations :: proc(
         &state^.terminal, sample_time_seconds)
     uiaccessibility.publish_accessibility_controls(
         state^.ui_runtime.semantic_focus, ctx.platform)
+    when core.DEBUG_MCP_ENABLED {
+        if ctx.debug_mcp != nil {
+            viewdebugmcp.owner_publish_snapshot(ctx.debug_mcp, state,
+                ctx.presentation_unavailable, true)
+        }
+    }
     service_scenario_before_present(ctx)
 }
 
@@ -1131,12 +1150,21 @@ present_sdl_geometry_with_capture :: proc(
         !capturemodel.gif_capture_locks_playback_rate(
             state.gif_capture_status.gif_capture_phase,
             state.gif_capture_status.save_gif_requested)
+    when core.DEBUG_MCP_ENABLED {
+        if ctx.debug_mcp != nil {
+            viewdebugmcp.capture_arm_world(
+                ctx.debug_mcp, &ctx.platform.world_capture.requested)
+        }
+    }
     defer native.sdl_world_capture_release(ctx.platform)
     result := native.sdl_platform_present_draw(
         ctx.platform, ctx.draw_runtime, encoder,
         native.to_sdl_color(worldmodel.BACKGROUND_COLOR), magnifier)
     if result == .Presented {
         finish_png_capture_frame(state, ctx)
+        // World targets are released by the deferred call above, so an MCP
+        // capture must read them before this procedure returns.
+        frame_service_mcp_capture(state, ctx, true)
     } else if result == .Failed && state.png_capture_status.phase == .Pending {
         state.png_capture_status.phase = .Error
         log.error("png_capture_frame_failed")
@@ -1144,9 +1172,9 @@ present_sdl_geometry_with_capture :: proc(
     return result
 }
 
-// Fulfill one request at the presented-frame boundary using current physical world bounds.
-finish_png_capture_frame :: proc(
-    state: ^core.Euclid_General_State, ctx: Window_Frame_Context) {
+// Return the physical top-left extent of the world pane in the scene target.
+frame_world_capture_extent :: proc(
+    state: ^core.Euclid_General_State, ctx: Window_Frame_Context) -> (int, int) {
     extents := frame_gif_capture_extents(state, ctx.platform)
     width := max(1,
         int(math.ceil(f64(state.ui_runtime.layout.ui_regions.world_rect.width) *
@@ -1154,9 +1182,31 @@ finish_png_capture_frame :: proc(
     height := max(1,
         int(math.ceil(f64(state.ui_runtime.layout.ui_regions.world_rect.height) *
             f64(extents.render_height) / f64(extents.screen_height))))
+    return width, height
+}
+
+// Fulfill one request at the presented-frame boundary using current physical world bounds.
+finish_png_capture_frame :: proc(
+    state: ^core.Euclid_General_State, ctx: Window_Frame_Context) {
+    width, height := frame_world_capture_extent(state, ctx)
     viewcapture.png_capture_save(&state.png_capture_status,
         capturemodel.gif_capture_view(&state.gif_capture_status),
         width, height, ctx.framebuffer_operations)
+}
+
+// Finish an MCP capture against this presentation attempt; a presented frame is
+// serviced while its operation-scoped world targets still exist.
+frame_service_mcp_capture :: proc(
+    state: ^core.Euclid_General_State,
+    ctx: Window_Frame_Context, presented: bool) {
+    when core.DEBUG_MCP_ENABLED {
+        if ctx.debug_mcp != nil {
+            world_width, world_height := frame_world_capture_extent(state, ctx)
+            viewdebugmcp.capture_after_present(
+                ctx.debug_mcp, state, ctx.framebuffer_operations,
+                !presented, {world_width, world_height})
+        }
+    }
 }
 
 // Run one SDL geometry frame while later visual capabilities remain dormant.
@@ -1172,6 +1222,7 @@ run_sdl_geometry_frame :: proc(
     prepared: Frame_Draw_Preparation
     prepare_sdl_frame(state, ctx, clock, input_frame, &prepared)
     if ctx.presentation_unavailable {
+        frame_service_mcp_capture(state, ctx, false)
         finish_window_frame(state, ctx.display_profile, false)
         return .Unavailable
     }
@@ -1188,6 +1239,8 @@ run_sdl_geometry_frame :: proc(
         viewtelemetry.report_draw_frame_telemetry(state, ctx.draw_runtime)
         run_gif_capture_frame(state, ctx.framebuffer_operations)
         service_scenario_after_present(ctx)
+    } else {
+        frame_service_mcp_capture(state, ctx, false)
     }
     finish_window_frame(state, ctx.display_profile, presented)
     return result

@@ -1058,6 +1058,22 @@ function runtime_sbom_document(
         ])
 end
 
+"""Build the standalone debug MCP stdio adapter without application linkage."""
+function build_debug_mcp_adapter(debug::Bool)
+    debug || return nothing
+    output = joinpath(SCRIPT_DIR, ".build", "debug",
+        Sys.iswindows() ? "euclid_mcp.exe" : "euclid_mcp")
+    mkpath(dirname(output))
+    cmd = Cmd([
+        "odin", "build", "tools/debug_mcp", "-out:$output",
+        "-vet", "-strict-style", "-disallow-do", "-warnings-as-errors",
+    ])
+    result = run_command(cmd; cwd=SCRIPT_DIR, capture_output=true)
+    result.exit_code == 0 || error(
+        "euclid_mcp build failed:\n" * strip(result.stdout * result.stderr))
+    return nothing
+end
+
 """Run the Odin build command and capture its output for the gate."""
 function execute_odin_build(
     julia_linker_flags::String, debug::Bool=false, strict::Bool=false)
@@ -1087,6 +1103,7 @@ function build_odin(
         report_odin_build_failure(build_result)
         error("Build failed.")
     end
+    build_debug_mcp_adapter(debug)
 
     debug && write_debug_environment(native_runtime_dirs())
 

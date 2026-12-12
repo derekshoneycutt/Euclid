@@ -563,6 +563,32 @@ AnalysisSettings(
         ],
         ReviewedAllocationPolicy[
             ReviewedAllocationPolicy(
+                "debug-mcp-adapter-workspace",
+                "tools/debug_mcp/main.odin",
+                "main",
+                :context,
+                "The standalone MCP adapter has one process-lifetime root for fixed stdio, IPC, PNG, and endpoint buffers; JSON decoding uses bounded stack scratch.";
+                operation="new",
+                target="Adapter_Workspace",
+                allocator_source="context.allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "debug-mcp-session-owner",
+                "src/view/debug_mcp/owner.odin",
+                "owner_create",
+                :context,
+                "The MCP session owner is one stable heap root allocated once at window startup; it owns its fixed endpoint and frame slots through orderly teardown.";
+                operation="new",
+                target="Session_Owner",
+                allocator_source="context.allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
                 "userdata-recording-save-action-scratch",
                 "src/persistence/userdata/recordings.odin",
                 "store_user_recording_load_source",

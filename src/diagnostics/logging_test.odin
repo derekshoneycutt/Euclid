@@ -6,6 +6,8 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:thread"
+import runtime "base:runtime"
+import "core:unicode/utf8"
 
 LOGGING_TEST_PATH :: ".build/diagnostics-test.log"
 LOGGING_TEST_PRODUCERS :: 4
@@ -23,6 +25,82 @@ logging_test_disabled_by_default :: proc(t: ^testing.T) {
     testing.expect(t, !state.enabled)
     testing.expect(t, state.file == nil)
     testing.expect(t, state.logger.procedure == nil)
+}
+
+// Verify ring rollover retains only the newest fixed window and reports misses.
+@(test)
+logging_diagnostic_ring_rollover_and_copy :: proc(t: ^testing.T) {
+    state: Logging_State
+    location: runtime.Source_Code_Location = {
+        file_path = "logging_test.odin",
+        line = 42,
+        procedure = "logging_diagnostic_ring_rollover",
+    }
+    for sequence in 1..=DIAGNOSTIC_RING_CAPACITY + 2 {
+        diagnostics_record_append(&state, .Warning, "warning", location)
+    }
+    destination: [DIAGNOSTIC_RING_CAPACITY]Diagnostic_Record
+    copy_result := diagnostics_copy_since(&state, 0, .Warning, destination[:])
+    testing.expect_value(t, copy_result.count, DIAGNOSTIC_RING_CAPACITY)
+    testing.expect_value(t, copy_result.next_sequence, u64(DIAGNOSTIC_RING_CAPACITY + 2))
+    testing.expect_value(t, copy_result.dropped_count, u64(3))
+    testing.expect_value(t, destination[0].sequence, u64(3))
+    testing.expect_value(t, destination[127].sequence,
+        u64(DIAGNOSTIC_RING_CAPACITY + 2))
+}
+
+// Verify diagnostics truncate only on clean UTF-8 boundaries and replace bad bytes.
+@(test)
+logging_diagnostic_ring_utf8_and_filtering :: proc(t: ^testing.T) {
+    state: Logging_State
+    location: runtime.Source_Code_Location = {
+        file_path = "logging_test.odin",
+        line = 77,
+    }
+    euros := strings.repeat("€", 86, context.temp_allocator)
+    diagnostics_record_append(&state, .Error, euros, location)
+    diagnostics_record_append(&state, .Warning, "warning", location)
+    diagnostics_record_append(&state, .Info, "filtered info", location)
+    diagnostics_record_append(&state, .Fatal, "\xc3\x28", location)
+
+    destination: [4]Diagnostic_Record
+    copy_result := diagnostics_copy_since(&state, 0, .Error, destination[:])
+    testing.expect_value(t, copy_result.count, 2)
+
+    copy_result = diagnostics_copy_since(&state, 0, .Warning, destination[:])
+    testing.expect_value(t, copy_result.count, 3)
+    testing.expect_value(t, destination[0].message_length, 255)
+    testing.expect(t, utf8.valid_string(
+        string(destination[0].message[:destination[0].message_length])))
+
+    copy_result = diagnostics_copy_since(&state, 0, .Fatal, destination[:])
+    testing.expect_value(t, copy_result.count, 1)
+    testing.expect(t, utf8.valid_string(
+        string(destination[0].message[:destination[0].message_length])))
+}
+
+// Verify ring-only logging works without an opened diagnostics file.
+@(test)
+logging_diagnostic_ring_only_mode :: proc(t: ^testing.T) {
+    state: Logging_State
+    testing.expect(t, logging_enable_ring_only(&state, .Debug))
+    testing.expect(t, state.enabled)
+    testing.expect(t, state.file == nil)
+    location: runtime.Source_Code_Location = {
+        file_path = "logging_test.odin",
+        line = 93,
+    }
+    synchronized_file_logger_proc(
+        rawptr(&state), .Warning, "ring only warning", {}, location)
+    synchronized_file_logger_proc(
+        rawptr(&state), .Error, "ring only error", {}, location)
+
+    destination: [2]Diagnostic_Record
+    copy_result := diagnostics_copy_since(&state, 0, .Warning, destination[:])
+    testing.expect_value(t, copy_result.count, 2)
+    testing.expect_value(t, copy_result.next_sequence, u64(2))
+    testing.expect_value(t, copy_result.dropped_count, u64(1))
+    logging_stop(&state)
 }
 
 // Emit uniquely delimited records through one inherited synchronized logger.

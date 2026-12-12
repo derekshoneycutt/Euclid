@@ -11,6 +11,11 @@ import log "core:log"
 import viewpresentation "presentation"
 import viewscenario "scenario"
 import capturemodel "capture/model"
+import viewdebugmcp "debug_mcp"
+
+when !core.DEBUG_MCP_ENABLED {
+    _ :: viewdebugmcp
+}
 
 // Display_Loop_Context groups display-lifetime native and service owners.
 Display_Loop_Context :: struct {
@@ -68,7 +73,8 @@ prepare_window_scenario :: proc(
 window_frame_context :: proc(
     display: Display_Loop_Context,
     framebuffer_operations: capturemodel.Framebuffer_Capture_Operations,
-    scenario: Window_Scenario_Preparation = {}) -> Window_Frame_Context {
+    scenario: Window_Scenario_Preparation = {},
+    debug_mcp: ^viewdebugmcp.Session_Owner = nil) -> Window_Frame_Context {
     return {
         platform = display.platform,
         draw_runtime = display.draw_runtime,
@@ -80,6 +86,7 @@ window_frame_context :: proc(
         capture_sink = scenario.capture_sink,
         framebuffer_operations = framebuffer_operations,
         display_profile = display.display_profile,
+        debug_mcp = debug_mcp,
     }
 }
 
