@@ -86,7 +86,7 @@ animation_speed_cycles_without_resuming_and_capture_restores_choice :: proc(
     }
 }
 
-// The rate button has no trailing text reservation and its slash/badges stay in one slot.
+// The rate button keeps the fast-forward glyph and active-rate badge in one slot.
 @(test)
 animation_speed_glyphs_fit_one_transport_slot :: proc(t: ^testing.T) {
     slots := uianimation.animation_control_layout_slots({
@@ -98,40 +98,76 @@ animation_speed_glyphs_fit_one_transport_slot :: proc(t: ^testing.T) {
     testing.expect_value(t, slots.speed.width, slots.pause.width)
     testing.expect_value(t, slots.panel.x + slots.panel.width,
         slots.speed.x + slots.speed.width + theme.ANIMATION_CONTROL_PADDING)
+    for rate in animationmodel.Playback_Rate {
+        animation_speed_test_draw_rate(t, rate)
+    }
+}
+
+// Draw one rate state and verify its icon command and active badge geometry.
+animation_speed_test_draw_rate :: proc(
+    t: ^testing.T, rate: animationmodel.Playback_Rate) {
     vertices: [1024]native.Draw_Vertex
     indices: [2048]u32
-    batches: [1]native.Draw_Batch
-    commands: [1]native.Draw_Command
+    batches: [8]native.Draw_Batch
+    commands: [16]native.Draw_Command
     encoder: native.Draw_Encoder
-    for rate in animationmodel.Playback_Rate {
-        testing.expect(t, native.draw_encoder_begin(&encoder, {
-            vertices = vertices[:],
-            indices = indices[:],
-            batches = batches[:],
-            commands = commands[:],
-            custom = nil,
-        }, {30, 30}, {30, 30}))
-        uianimation.draw_encoded_speed_glyph(&encoder, {
-            x = 3,
-            y = 3,
-            width = 24,
-            height = 24,
-        }, theme.UI_TEXT_COLOR, rate)
-        badge_vertices := 0
-        for vertex in vertices[:encoder.vertex_count] {
-            testing.expect(t, geometry.rectangle_contains({
-                x = 0,
-                y = 0,
-                width = 30,
-                height = 30,
-            }, vertex.position))
-            if vertex.color == theme.UI_COMPONENT_BACKGROUND_COLOR {
-                badge_vertices += 1
-            }
-        }
-        testing.expect_value(t, badge_vertices > 0, rate != .Normal)
-        testing.expect(t, encoder.vertex_count > 0)
+    atlas := animation_speed_test_atlas()
+
+    bounds: geometry.Rectangle = {
+        width = 30,
+        height = 30,
     }
+    if !native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {30, 30}, {30, 30}) {
+        testing.expect(t, false)
+        return
+    }
+    icon_rect: geometry.Rectangle = {
+        x = 3,
+        y = 3,
+        width = 24,
+        height = 24,
+    }
+    uianimation.draw_encoded_speed_glyph(
+        &encoder, atlas, icon_rect, theme.UI_TEXT_COLOR, rate)
+    testing.expect_value(
+        t, encoder.batches[0].pipeline, native.Draw_Pipeline.Textured)
+    testing.expect_value(
+        t, encoder.commands[0].kind, native.Draw_Command_Kind.Batch)
+    animation_speed_test_validate_rate_vertices(
+        t, vertices[:encoder.vertex_count], bounds, rate)
+}
+
+// Provide a non-native atlas handle to inspect encoded speed glyph batches.
+animation_speed_test_atlas :: proc() -> native.Ui_Icon_Atlas {
+    return {
+        texture = {
+            handle = rawptr(uintptr(1)),
+            width = u32(native.UI_ICON_ATLAS_WIDTH),
+            height = u32(native.UI_ICON_ATLAS_HEIGHT),
+        },
+        ready = true,
+    }
+}
+
+// Verify one speed glyph's geometry and whether its active-rate badge is present.
+animation_speed_test_validate_rate_vertices :: proc(
+    t: ^testing.T, vertices: []native.Draw_Vertex,
+    bounds: geometry.Rectangle, rate: animationmodel.Playback_Rate) {
+    badge_vertices := 0
+    for vertex in vertices {
+        testing.expect(t, geometry.rectangle_contains(bounds, vertex.position))
+        if vertex.color == theme.UI_COMPONENT_BACKGROUND_COLOR {
+            badge_vertices += 1
+        }
+    }
+    testing.expect_value(t, badge_vertices > 0, rate != .Normal)
+    testing.expect(t, len(vertices) > 0)
 }
 
 // Disabled speed has honest semantics and ignores a previously addressed activation.

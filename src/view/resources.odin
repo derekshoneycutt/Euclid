@@ -68,7 +68,7 @@ sdl_dust_shader_paths :: proc() -> native.Sdl_Dust_Shader_Paths {
     }
 }
 
-// initialize_sdl_render_resources publishes required font and dust GPU resources.
+// initialize_sdl_render_resources publishes required font, dust, and icon resources.
 initialize_sdl_render_resources :: proc(
     settings: ^core.Euclid_Run_Settings, state: ^core.Euclid_General_State,
     font_owner: ^Sdl_Font_Texture_Context,
@@ -84,7 +84,67 @@ initialize_sdl_render_resources :: proc(
         log.error("display_dust_atlas_start_failed")
         return false
     }
+    if !native.ui_icon_atlas_initialize(
+        platform, draw_runtime, ui_icon_atlas_asset_paths(),
+        &draw_runtime^.ui_icon_atlas) {
+        log.error("display_ui_icon_atlas_start_failed")
+        return false
+    }
     return true
+}
+
+// ui_icon_atlas_asset_paths resolves every packaged Lucide raster tier.
+ui_icon_atlas_asset_paths :: proc() ->
+    [native.UI_ICON_RASTER_TIER_COUNT][native.UI_ICON_COUNT]string {
+    relative_paths: [native.UI_ICON_RASTER_TIER_COUNT][native.UI_ICON_COUNT]string = {
+        {
+            "icons/lucide/1.91.0/png/24/eye.png",
+            "icons/lucide/1.91.0/png/24/eye-off.png",
+            "icons/lucide/1.91.0/png/24/refresh-cw.png",
+            "icons/lucide/1.91.0/png/24/play.png",
+            "icons/lucide/1.91.0/png/24/pause.png",
+            "icons/lucide/1.91.0/png/24/fast-forward.png",
+            "icons/lucide/1.91.0/png/24/skip-forward.png",
+            "icons/lucide/1.91.0/png/24/star.png",
+            "icons/lucide/1.91.0/png/24/star-filled.png",
+            "icons/lucide/1.91.0/png/24/ellipsis-vertical.png",
+            "icons/lucide/1.91.0/png/24/mouse-pointer-2.png",
+        },
+        {
+            "icons/lucide/1.91.0/png/48/eye.png",
+            "icons/lucide/1.91.0/png/48/eye-off.png",
+            "icons/lucide/1.91.0/png/48/refresh-cw.png",
+            "icons/lucide/1.91.0/png/48/play.png",
+            "icons/lucide/1.91.0/png/48/pause.png",
+            "icons/lucide/1.91.0/png/48/fast-forward.png",
+            "icons/lucide/1.91.0/png/48/skip-forward.png",
+            "icons/lucide/1.91.0/png/48/star.png",
+            "icons/lucide/1.91.0/png/48/star-filled.png",
+            "icons/lucide/1.91.0/png/48/ellipsis-vertical.png",
+            "icons/lucide/1.91.0/png/48/mouse-pointer-2.png",
+        },
+        {
+            "icons/lucide/1.91.0/png/eye.png",
+            "icons/lucide/1.91.0/png/eye-off.png",
+            "icons/lucide/1.91.0/png/refresh-cw.png",
+            "icons/lucide/1.91.0/png/play.png",
+            "icons/lucide/1.91.0/png/pause.png",
+            "icons/lucide/1.91.0/png/fast-forward.png",
+            "icons/lucide/1.91.0/png/skip-forward.png",
+            "icons/lucide/1.91.0/png/star.png",
+            "icons/lucide/1.91.0/png/star-filled.png",
+            "icons/lucide/1.91.0/png/ellipsis-vertical.png",
+            "icons/lucide/1.91.0/png/mouse-pointer-2.png",
+        },
+    }
+    paths: [native.UI_ICON_RASTER_TIER_COUNT][native.UI_ICON_COUNT]string
+    for relative_paths_tier, tier in relative_paths {
+        for relative, icon in relative_paths_tier {
+            paths[tier][icon] = files.packaged_asset_path(
+                relative, context.temp_allocator)
+        }
+    }
+    return paths
 }
 
 // Bind one display-local drawing-audio owner to a copied display context.

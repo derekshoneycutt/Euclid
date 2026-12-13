@@ -771,6 +771,19 @@ AnalysisSettings(
                 minimum_matches=1,
                 maximum_matches=1),
             ReviewedAllocationPolicy(
+                "view-ui-icon-atlas-temporary-buffers",
+                "src/view/native/ui_icon_atlas.odin",
+                "ui_icon_atlas_initialize",
+                :temporary,
+                "The fixed atlas assembly buffer is consumed by the synchronous texture upload, while the fixed per-icon decode buffer is overwritten after each tile copy; both are reclaimed at the initialization temporary reset.";
+                operation="make",
+                target="[]u8",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=2,
+                maximum_matches=2),
+            ReviewedAllocationPolicy(
                 "view-terminal-foreground-exclusions",
                 "src/view/terminal/render.odin",
                 "terminal_draw_content",

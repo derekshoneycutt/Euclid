@@ -3584,14 +3584,14 @@ builder_draw_point_marker :: proc(
 // Draw the Builder controls and status inside the presentation panel clip.
 draw_encoded_builder_surface :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Builder_Surface_Preparation) {
+    prepared: Builder_Surface_Preparation, atlas: native.Ui_Icon_Atlas) {
     if !prepared.active {
         return
     }
     _ = native.draw_encoder_push_scissor(encoder, prepared.layout.panel_clip)
     builder_draw_surface_sections(encoder, prepared.layout)
     _ = native.draw_encoder_push_scissor(encoder, prepared.layout.tool_clip)
-    builder_draw_toolbar_controls(state, encoder, prepared)
+    builder_draw_toolbar_controls(state, encoder, prepared, atlas)
     _ = native.draw_encoder_pop_scissor(encoder)
     _ = native.draw_encoder_push_scissor(encoder, prepared.layout.clip)
     builder_draw_contextual_controls(state, encoder, prepared)
@@ -3620,13 +3620,16 @@ builder_draw_surface_sections :: proc(
 // Draw the neutral, Point, Line, and Circle controls with shared hover feedback.
 builder_draw_toolbar_controls :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Builder_Surface_Preparation) {
+    prepared: Builder_Surface_Preparation, atlas: native.Ui_Icon_Atlas) {
     select_active := state^.builder.tool == .None &&
         state^.builder.selection.kind == .None
     builder_draw_toolbar_button(
         encoder, prepared.layout.select_tool, prepared.select_button,
         select_active, prepared.layout.scale)
-    builder_draw_cursor_icon(encoder, prepared.layout.select_tool,
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, .Mouse_Pointer_Two,
+        uiwidgets.icon_button_icon_draw_rect(
+            prepared.layout.select_tool, uiwidgets.ICON_BUTTON_DEFAULT_INSET_SCALE),
         theme.draw_color(encoder, .Text))
     builder_draw_toolbar_button(
         encoder, prepared.layout.tool, prepared.tool_button,
@@ -3725,30 +3728,6 @@ builder_draw_point_icon :: proc(
     }
     radius := min(bounds.width, bounds.height) * 0.16
     _ = native.draw_encoder_circle(encoder, center, radius, color)
-}
-
-// Draw a stemless cursor with a subtle inward notch along its lower edge.
-builder_draw_cursor_icon :: proc(
-    encoder: ^native.Draw_Encoder, bounds: geometry.Rectangle,
-    color: corecolor.Color_RGBA8) {
-    tip: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.28,
-        bounds.y + bounds.height * 0.16,
-    }
-    base: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.34,
-        bounds.y + bounds.height * 0.78,
-    }
-    notch: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.52,
-        bounds.y + bounds.height * 0.61,
-    }
-    shoulder: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.76,
-        bounds.y + bounds.height * 0.52,
-    }
-    _ = native.draw_encoder_triangle(encoder, tip, base, notch, color)
-    _ = native.draw_encoder_triangle(encoder, tip, notch, shoulder, color)
 }
 
 // Draw fixed palette swatches and indicate the active next-point color.

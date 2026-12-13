@@ -1132,10 +1132,12 @@ encode_sdl_ui_geometry :: proc(
         presentation = prepared^.layout_interaction.presentation,
         effects = effects,
         builder = prepared^.controls.builder,
+        ui_icon_atlas = ctx.draw_runtime^.ui_icon_atlas,
     }
     ui.draw_encoded_panel_geometry(state, encoder, &prepared^.controls)
     uianimation.draw_encoded_animation_controls(
-        state, encoder, prepared^.controls.animation_controls)
+        state, encoder, prepared^.controls.animation_controls,
+        ctx.draw_runtime^.ui_icon_atlas)
     uisplitter.draw_encoded_splitters(encoder, prepared^.splitters)
     ui.draw_encoded_panel_text(state, encoder, &prepared^.controls)
     if uiterminal.is_terminal_selected(state) {

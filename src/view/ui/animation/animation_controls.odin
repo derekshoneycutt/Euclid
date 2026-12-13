@@ -1154,122 +1154,6 @@ cancel_gif_capture_if_paused_mid_capture :: proc(
     }
 }
 
-// draw_encoded_refresh_glyph encodes the two-arrow refresh symbol.
-draw_encoded_refresh_glyph :: proc(
-    encoder: ^native.Draw_Encoder, rectangle: geometry.Rectangle,
-    draw_color: color.Color_RGBA8) {
-    center: geometry.Vector2 = {rectangle.x + rectangle.width * 0.5,
-        rectangle.y + rectangle.height * 0.5}
-    radius := min(rectangle.width, rectangle.height) * 0.34
-    starts: [2]f32 = {math.PI / 3.0, math.PI * (4.0 / 3.0)}
-    ends: [2]f32 = {math.PI * (10.0 / 9.0), math.PI * (19.0 / 9.0)}
-    for arc_index in 0..<2 {
-        previous := center +
-            geometry.Vector2{
-                radius * f32(math.cos(f64(starts[arc_index]))),
-                radius * f32(math.sin(f64(starts[arc_index]))),
-            }
-        for segment in 1..=10 {
-            angle := starts[arc_index] +
-                (ends[arc_index] - starts[arc_index]) * f32(segment) / 10
-            current := center + geometry.Vector2{radius * f32(math.cos(f64(angle))),
-                radius * f32(math.sin(f64(angle)))}
-            _ = native.draw_encoder_line(encoder, previous, current, 1.6, draw_color)
-            previous = current
-        }
-        radial: geometry.Vector2 = {f32(math.cos(f64(ends[arc_index]))),
-            f32(math.sin(f64(ends[arc_index])))}
-        tangent: geometry.Vector2 = {-radial.y, radial.x}
-        head_base := previous - tangent * (radius * 0.32)
-        head_wing := radial * (radius * 0.24)
-        _ = native.draw_encoder_line(
-            encoder, head_base + head_wing, previous, 1.6, draw_color)
-        _ = native.draw_encoder_line(
-            encoder, head_base - head_wing, previous, 1.6, draw_color)
-    }
-}
-
-// draw_encoded_control_glyph encodes one refresh, pause, or play symbol.
-draw_encoded_control_glyph :: proc(
-    encoder: ^native.Draw_Encoder, icon: uiwidgets.Icon_Button_Id,
-    rectangle: geometry.Rectangle, draw_color: color.Color_RGBA8,
-    favorite_active := false) {
-    if icon == .Star {
-        draw_encoded_favorite_star(encoder, rectangle, draw_color, favorite_active)
-        return
-    }
-    if icon == .Refresh {
-        draw_encoded_refresh_glyph(encoder, rectangle, draw_color)
-        return
-    }
-    if icon == .Pause {
-        width := max(f32(2), rectangle.width * 0.18)
-        gap := max(f32(2), rectangle.width * 0.14)
-        left := rectangle.x + (rectangle.width - width * 2 - gap) * 0.5
-        top := rectangle.y + rectangle.height * 0.24
-        height := rectangle.height * 0.52
-        _ = native.draw_encoder_rectangle(encoder, {
-            x = left,
-            y = top,
-            width = width,
-            height = height,
-        }, draw_color)
-        _ = native.draw_encoder_rectangle(encoder, {
-            x = left + width + gap,
-            y = top,
-            width = width,
-            height = height,
-        }, draw_color)
-        return
-    }
-    if icon == .Play {
-        _ = native.draw_encoder_triangle(encoder,
-            {rectangle.x + rectangle.width * 0.34, rectangle.y + rectangle.height * 0.24},
-            {rectangle.x + rectangle.width * 0.34, rectangle.y + rectangle.height * 0.76},
-            {rectangle.x + rectangle.width * 0.72, rectangle.y + rectangle.height * 0.5},
-            draw_color)
-    }
-}
-
-// Draw one outlined or filled five-point Favorites star.
-draw_encoded_favorite_star :: proc(
-    encoder: ^native.Draw_Encoder,
-    rectangle: geometry.Rectangle,
-    outline_color: color.Color_RGBA8,
-    active: bool) {
-    center: geometry.Vector2 = {
-        rectangle.x + rectangle.width * 0.5,
-        rectangle.y + rectangle.height * 0.5,
-    }
-    outer_radius := min(rectangle.width, rectangle.height) * 0.38
-    inner_radius := outer_radius * 0.44
-    vertices: [10]geometry.Vector2
-    for index in 0..<len(vertices) {
-        angle := -math.PI * 0.5 + math.PI * f64(index) / 5
-        radius := outer_radius
-        if index % 2 != 0 {
-            radius = inner_radius
-        }
-        vertices[index] = center + geometry.Vector2{
-            radius * f32(math.cos(angle)), radius * f32(math.sin(angle))}
-    }
-    if active {
-        for index in 0..<len(vertices) {
-            next := (index + 1) % len(vertices)
-            _ = native.draw_encoder_triangle(
-                encoder, center, vertices[index], vertices[next],
-                theme.ANIMATION_FAVORITE_COLOR)
-        }
-        return
-    }
-    line_width := max(f32(1), min(rectangle.width, rectangle.height) * 0.055)
-    for index in 0..<len(vertices) {
-        next := (index + 1) % len(vertices)
-        _ = native.draw_encoder_line(
-            encoder, vertices[index], vertices[next], line_width, outline_color)
-    }
-}
-
 // Encode one atomic rounded fill; disjoint fan triangles keep alpha uniform.
 draw_encoded_animation_control_hover :: proc(
     encoder: ^native.Draw_Encoder,
@@ -1322,35 +1206,40 @@ draw_encoded_animation_control_panel :: proc(
         encoder, panel, scale, theme.UI_BORDER_COLOR)
 }
 
-// Encode the prepared overlay with font-independent transport and visibility glyphs.
+// Encode the prepared overlay with packaged transport and visibility glyphs.
 draw_encoded_animation_controls :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Animation_Control_Preparation) {
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
     draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
     if !prepared.visible {
         return
     }
     control_scale := theme.ui_control_size_scale(
         state.ui_runtime.preferences.values.interface.control_size_percent)
-    draw_encoded_animation_eye(encoder, prepared.eye,
+    draw_encoded_animation_eye(encoder, atlas, prepared.eye,
         state.ui_runtime.playback.controls_hidden)
     draw_encoded_animation_inspection_view(state, encoder, prepared)
     if !prepared.overlay_visible {
         return
     }
-    draw_encoded_animation_transport(state, encoder, prepared)
+    draw_encoded_animation_transport(state, encoder, prepared, atlas)
     if prepared.favorite_visible {
         draw_encoded_animation_control_panel(
             encoder, prepared.slots.favorite_panel, control_scale)
         _ = draw_encoded_animation_control_backing(
             encoder, prepared.slots.favorite, prepared.favorite.hovered,
             prepared.favorite.pressed, false)
-        draw_encoded_control_glyph(
-            encoder, .Star, prepared.favorite.icon_drawn_rect,
-            theme.draw_color(encoder, .Text), prepared.favorite_active)
+        favorite_icon := animation_favorite_icon(prepared.favorite_active)
+        favorite_tint := theme.draw_color(encoder, .Text)
+        if prepared.favorite_active {
+            favorite_tint = theme.ANIMATION_FAVORITE_COLOR
+        }
+        _ = native.draw_encoder_ui_icon(
+            encoder, atlas, favorite_icon, prepared.favorite.icon_drawn_rect,
+            favorite_tint)
     }
     if prepared.membership_visible {
-        draw_encoded_membership_control(encoder, prepared)
+        draw_encoded_membership_control(encoder, prepared, atlas)
     }
 }
 
@@ -1389,18 +1278,19 @@ animation_inspection_view_glyph_points :: proc(
         rectangle.y + rectangle.height * 0.5,
     }
     half_width := rectangle.width * 0.28
-    half_height := rectangle.height * 0.28
+    diamond_half_height := rectangle.height * 0.14
+    square_half_height := rectangle.height * 0.28
     diamond: [4]geometry.Vector2 = {
-        {center.x, center.y - half_height},
+        {center.x, center.y - diamond_half_height},
         {center.x + half_width, center.y},
-        {center.x, center.y + half_height},
+        {center.x, center.y + diamond_half_height},
         {center.x - half_width, center.y},
     }
     square: [4]geometry.Vector2 = {
-        {center.x - half_width, center.y - half_height},
-        {center.x + half_width, center.y - half_height},
-        {center.x + half_width, center.y + half_height},
-        {center.x - half_width, center.y + half_height},
+        {center.x - half_width, center.y - square_half_height},
+        {center.x + half_width, center.y - square_half_height},
+        {center.x + half_width, center.y + square_half_height},
+        {center.x - half_width, center.y + square_half_height},
     }
     amount := max(f32(0), min(f32(1), progress))
     result: [4]geometry.Vector2
@@ -1537,30 +1427,32 @@ draw_encoded_exercise_header_close :: proc(
 // Encode the transport panel and its restart, pause and speed controls.
 draw_encoded_animation_transport :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Animation_Control_Preparation) {
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
     draw_encoded_animation_control_panel(
         encoder, prepared.slots.panel,
         theme.ui_control_size_scale(
             state^.ui_runtime.preferences.values.interface.control_size_percent))
     results: [2]uiwidgets.Icon_Button_Result = {prepared.refresh, prepared.pause}
-    icons: [2]uiwidgets.Icon_Button_Id = {.Refresh,
-        state^.ui_runtime.playback.construction_paused ? .Play : .Pause}
+    icons: [2]native.Ui_Icon = {
+        .Refresh_Cw,
+        animation_transport_toggle_icon(state^.ui_runtime.playback.construction_paused),
+    }
     slots: [2]geometry.Rectangle = {prepared.slots.refresh, prepared.slots.pause}
     for index in 0..<2 {
         toggle_active := index == 1 && state^.ui_runtime.playback.construction_paused
         draw_color := draw_encoded_animation_control_backing(
             encoder, slots[index], results[index].hovered,
             results[index].pressed, toggle_active)
-        draw_encoded_control_glyph(
-            encoder, icons[index], results[index].icon_drawn_rect, draw_color)
+        _ = native.draw_encoder_ui_icon(
+            encoder, atlas, icons[index], results[index].icon_drawn_rect, draw_color)
     }
-    draw_encoded_animation_speed(state, encoder, prepared)
+    draw_encoded_animation_speed(state, encoder, prepared, atlas)
 }
 
 // Draw one compact speed button using the same slot size as restart and pause.
 draw_encoded_animation_speed :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Animation_Control_Preparation) {
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
     rect := prepared.slots.speed
     tint := draw_encoded_animation_control_backing(encoder, rect,
         prepared.speed.hovered, prepared.speed.pressed, false)
@@ -1570,48 +1462,31 @@ draw_encoded_animation_speed :: proc(
     rate := capturemodel.gif_capture_playback_rate(state.ui_runtime.playback.rate,
         state.gif_capture_status.gif_capture_phase,
         state.gif_capture_status.save_gif_requested)
-    scale := prepared.slots.speed.width / theme.ANIMATION_CONTROL_BUTTON_SIZE
     if state.ui_runtime.playback.construction_paused {
         draw_encoded_completed_glyph(
-            encoder, prepared.speed.icon_drawn_rect, tint, scale)
+            encoder, atlas, prepared.speed.icon_drawn_rect, tint)
     } else {
         draw_encoded_speed_glyph(
-            encoder, prepared.speed.icon_drawn_rect, tint, rate, scale)
+            encoder, atlas, prepared.speed.icon_drawn_rect, tint, rate)
     }
 }
 
-// Show fast-forward with an end stop while the control means completed form.
+// Show the forward-to-completion glyph while the control offers completion.
 draw_encoded_completed_glyph :: proc(
-    encoder: ^native.Draw_Encoder, rect: geometry.Rectangle,
-    tint: color.Color_RGBA8, scale: f32) {
-    for index in 0..<2 {
-        x := rect.x + rect.width*(0.08 + f32(index)*0.30)
-        _ = native.draw_encoder_triangle(encoder,
-            {x, rect.y + rect.height*0.20}, {x, rect.y + rect.height*0.78},
-            {x + rect.width*0.29, rect.y + rect.height*0.49}, tint)
-    }
-    _ = native.draw_encoder_line(encoder,
-        {rect.x + rect.width*0.85, rect.y + rect.height*0.20},
-        {rect.x + rect.width*0.85, rect.y + rect.height*0.78}, 2*scale, tint)
+    encoder: ^native.Draw_Encoder, atlas: native.Ui_Icon_Atlas,
+    rect: geometry.Rectangle, tint: color.Color_RGBA8) {
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, animation_speed_icon(true), rect, tint)
 }
 
-// Encode crossed-out fast-forward at normal speed, otherwise an inset circular rate badge.
+// Show fast-forward at every rate; active rates add their existing drawn badge.
 draw_encoded_speed_glyph :: proc(
-    encoder: ^native.Draw_Encoder, rect: geometry.Rectangle,
-    tint: color.Color_RGBA8, rate: animationmodel.Playback_Rate,
-    scale := f32(1)) {
-    for index in 0..<2 {
-        x := rect.x + rect.width*(0.12 + f32(index)*0.36)
-        _ = native.draw_encoder_triangle(encoder,
-            {x, rect.y + rect.height*0.20},
-            {x, rect.y + rect.height*0.72},
-            {x + rect.width*0.34, rect.y + rect.height*0.46}, tint)
-    }
-    if rate == .Normal {
-        _ = native.draw_encoder_line(encoder,
-            {rect.x + rect.width*0.18, rect.y + rect.height*0.12},
-            {rect.x + rect.width*0.86, rect.y + rect.height*0.84}, 1.8*scale, tint)
-    } else {
+    encoder: ^native.Draw_Encoder, atlas: native.Ui_Icon_Atlas,
+    rect: geometry.Rectangle, tint: color.Color_RGBA8,
+    rate: animationmodel.Playback_Rate) {
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, animation_speed_icon(false), rect, tint)
+    if rate != .Normal {
         draw_encoded_playback_badge(encoder, rect, tint, rate)
     }
 }
@@ -1641,49 +1516,43 @@ draw_encoded_playback_badge :: proc(
     }
 }
 
-// Encode a borderless eye with a diagonal slash only while controls are hidden.
+// Draw the eye glyph that reflects current visibility and its existing backing.
 draw_encoded_animation_eye :: proc(
-    encoder: ^native.Draw_Encoder,
+    encoder: ^native.Draw_Encoder, atlas: native.Ui_Icon_Atlas,
     result: uiwidgets.Icon_Button_Result, hidden: bool) {
-    scale := result.control_geometry.bounds.width /
-        theme.ANIMATION_CONTROL_BUTTON_SIZE
     tint := draw_encoded_animation_control_backing(encoder,
         result.control_geometry.bounds, result.hovered, result.pressed, false)
-    rect := result.icon_drawn_rect
-    center: geometry.Vector2 = {rect.x + rect.width*0.5, rect.y + rect.height*0.5}
-    for side in 0..<2 {
-        previous: geometry.Vector2 = {rect.x + rect.width*0.12, center.y}
-        for step in 1..=16 {
-            t := f32(step)/16
-            sign := f32(-1) if side == 0 else f32(1)
-            current: geometry.Vector2 = {
-                rect.x + rect.width*(0.12 + 0.76*t),
-                center.y + sign*rect.height*0.25*f32(math.sin(f64(t)*math.PI)),
-            }
-            _ = native.draw_encoder_line(encoder, previous, current, 1.6*scale, tint)
-            previous = current
-        }
-    }
-    _ = native.draw_encoder_circle(encoder, center, rect.width*0.10, tint)
-    if hidden {
-        _ = native.draw_encoder_line(encoder,
-            {rect.x + rect.width*0.16, rect.y + rect.height*0.16},
-            {rect.x + rect.width*0.84, rect.y + rect.height*0.84}, 2*scale, tint)
-    }
+    icon := animation_visibility_icon(hidden)
+    _ = native.draw_encoder_ui_icon(encoder, atlas, icon, result.icon_drawn_rect, tint)
 }
 
-// Draw a vertical ellipsis, preserving the same backing, hit geometry and focus as other controls.
+// animation_visibility_icon selects the visible state indicator for its action.
+animation_visibility_icon :: proc(hidden: bool) -> native.Ui_Icon {
+    return .Eye_Off if hidden else .Eye
+}
+
+// animation_transport_toggle_icon selects the action opposite current playback.
+animation_transport_toggle_icon :: proc(paused: bool) -> native.Ui_Icon {
+    return .Play if paused else .Pause
+}
+
+// animation_speed_icon selects the fast-forward or paused completion action.
+animation_speed_icon :: proc(paused: bool) -> native.Ui_Icon {
+    return .Skip_Forward if paused else .Fast_Forward
+}
+
+// animation_favorite_icon selects the fill state without changing the star path.
+animation_favorite_icon :: proc(active: bool) -> native.Ui_Icon {
+    return .Star_Filled if active else .Star
+}
+
+// Draw the packaged vertical ellipsis while preserving button behavior.
 draw_encoded_membership_control :: proc(
-    encoder: ^native.Draw_Encoder, prepared: Animation_Control_Preparation) {
+    encoder: ^native.Draw_Encoder, prepared: Animation_Control_Preparation,
+    atlas: native.Ui_Icon_Atlas) {
     tint := draw_encoded_animation_control_backing(encoder, prepared.slots.membership,
         prepared.membership.hovered, prepared.membership.pressed, false)
-    rect := prepared.membership.icon_drawn_rect
-    for index in 0..<3 {
-        _ = native.draw_encoder_rectangle(encoder, {
-            x = rect.x + rect.width*0.5 - 1.5,
-            y = rect.y + rect.height*(0.25 + f32(index)*0.25) - 1.5,
-            width = 3,
-            height = 3,
-        }, tint)
-    }
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, .Ellipsis_Vertical,
+        prepared.membership.icon_drawn_rect, tint)
 }

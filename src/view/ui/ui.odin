@@ -25,6 +25,7 @@ Ui_View_Content_Draw :: struct {
     presentation: uipresentation.Presentation_Preparation,
     effects: uipresentation.Presentation_Effects_Draw_Params,
     builder: builderui.Builder_Surface_Preparation,
+    ui_icon_atlas: native.Ui_Icon_Atlas,
 }
 
 // draw_encoded_panel_geometry encodes visible composition backgrounds without text.
@@ -264,7 +265,8 @@ draw_encoded_view_content :: proc(
     }
     _ = native.draw_encoder_push_scissor(encoder, clip)
     if builderui.is_builder_selected(state) {
-        builderui.draw_encoded_builder_surface(state, encoder, content.builder)
+        builderui.draw_encoded_builder_surface(
+            state, encoder, content.builder, content.ui_icon_atlas)
     } else if uiterminal.is_terminal_selected(state) {
         draw_encoded_terminal_content(
             state, encoder, content.terminal, panel, content.effects)
