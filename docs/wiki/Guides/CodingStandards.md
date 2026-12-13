@@ -256,9 +256,12 @@ Before work is complete, run the canonical CMake target:
 cmake --build --preset default --target check
 ```
 
-The target bootstraps configured Julia dependencies and invokes the full Julia driver
-gate. CMake's reserved `test` target and `ctest` run selectable suites; they do not
-replace the canonical complete gate.
+The target bootstraps configured Julia dependencies and invokes the product
+verification gate. This default gate includes the validated build, application tests,
+and repository analysis. Use `julia tools/make.jl test --with-analysis` when changing
+the analysis submodule or its configuration to additionally run analyzer regression
+tests and analyzer self-analysis. CMake's reserved `test` target and `ctest` run
+selectable suites; they do not replace the canonical product gate.
 
 The `vet` target alone is insufficient because it omits tests. Running tests alone is
 insufficient because it omits the build and repository analysis. Do not report the
@@ -284,9 +287,10 @@ report deferred timing claims explicitly.
 | Analysis report | `.build/reports/analysis.md` | No failures and no unexplained new warning. |
 | Documentation structure | Markdown rules and review | Valid headings, links, fences, and line length. |
 
-Run the narrowest relevant test while developing, then run the complete gate
-before delivery. A new warning is work to understand, even when the current
-report classifies it as nonblocking.
+Run the narrowest relevant test while developing, then run the repository gate
+before delivery. Run the `--with-analysis` gate for analyzer-engine changes. A new
+warning is work to understand, even when the current report classifies it as
+nonblocking.
 
 The standalone SQLite validation tool has its own integration target:
 

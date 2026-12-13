@@ -207,8 +207,10 @@ cmake --build --preset default --target wiki
 cmake --build --preset default --target check-wiki
 ```
 
-`check` is the canonical complete verification gate. CMake reserves `test` for
-CTest's selectable suites:
+`check` is the canonical product verification gate. It runs the validated build,
+application tests, and repository analysis. When changing the analysis engine, use
+`julia tools/make.jl test --with-analysis` to additionally run analyzer regression
+tests and analyzer self-analysis. CMake reserves `test` for CTest's selectable suites:
 
 ```bash
 ctest --preset unit
@@ -394,7 +396,7 @@ Commands:
     harness                      Build and run the deterministic headless harness.
     unit [julia|odin] [OPTS]     Run all application tests or one language suite.
     vet [OPTS]                   Build and analyze the repository.
-    test [OPTS]                  Run the complete verification gate.
+    test [OPTS]                  Run the verification gate.
     check [PATH] [OPTS]          Analyze PATH; defaults to the repository.
     stats FILE [OPTS]            Show targeted source statistics.
     evidence COMMAND [ARGS]      Inspect canonical scenario evidence bundles.
@@ -429,6 +431,7 @@ Verification options (forwarded by vet and test):
     --settings=PATH     Load analyzer settings from PATH.
     --report=PATH       Write the compact Markdown analysis report.
     --full-report=PATH  Write the comprehensive Markdown analysis report.
+    --with-analysis     Include analyzer tests and self-analysis (test only).
 
 Targeted statistics examples:
     julia tools/make.jl stats src/view/view.odin

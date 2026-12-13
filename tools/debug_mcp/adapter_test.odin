@@ -80,7 +80,8 @@ adapter_tools_have_all_annotations :: proc(t: ^testing.T) {
         "get_state", "list_animations", "read_events", "read_diagnostics",
         "wait_event", "wait_state", "select_animation", "control_playback",
         "set_viewport", "set_view_content", "search_library",
-        "capture_screenshot",
+        "capture_screenshot", "inspect_builder", "control_builder",
+        "builder_pointer", "control_dust", "inspect_scene", "reload_runtime",
     }
     for name in names {
         testing.expect(t, strings.contains(listed, name))
@@ -299,6 +300,40 @@ adapter_test_receive :: proc(
     request, decoded := protocol.decode_request(frame[:size])
     testing.expect(t, decoded)
     return request
+}
+
+// Verify all six Task 1B builders produce fixed payload fields and reject invalid types.
+@(test)
+adapter_builds_expanded_request_vocabulary :: proc(t: ^testing.T) {
+    cases: []string = {
+        `{"name":"inspect_builder","arguments":{"sections":["summary","lines"],"offset":0,"limit":16}}`,
+        `{"name":"control_builder","arguments":{"action":"set_palette","palette":0}}`,
+        `{"name":"control_builder","arguments":{"action":"set_visibility","visibility":false}}`,
+        `{"name":"builder_pointer","arguments":{"action":"drag","from":{"x":-0.25,"y":0},"to":{"x":1.25,"y":0.5},"steps":32}}`,
+        `{"name":"control_dust","arguments":{"action":"emit","distribution":"disc","count":20000,"x":0.5,"y":0.5,"radius":0.04,"seed":0}}`,
+        `{"name":"inspect_scene","arguments":{"sections":["entities","constraints"],"include_baseline":false,"offset":0,"limit":16}}`,
+        `{"name":"reload_runtime","arguments":{}}`,
+    }
+    for input in cases {
+        request: protocol.Local_Request
+        adapter_test_expect_built(t, input, &request)
+    }
+
+    invalid: []string = {
+        `{"name":"control_builder","arguments":{"action":"set_palette","palette":4}}`,
+        `{"name":"control_builder","arguments":{"action":"set_visibility","visibility":0}}`,
+        `{"name":"builder_pointer","arguments":{"action":"drag","from":{"x":-1,"y":0},"to":{"x":1,"y":1},"steps":4}}`,
+        `{"name":"builder_pointer","arguments":{"action":"drag","from":{"x":0,"y":0},"to":{"x":1,"y":1},"steps":33}}`,
+        `{"name":"control_dust","arguments":{"action":"emit","distribution":"disc","count":0,"x":0.5,"y":0.5,"radius":0.04}}`,
+        `{"name":"control_dust","arguments":{"action":"contact","x":0.5,"y":2}}`,
+        `{"name":"inspect_scene","arguments":{"include_baseline":0}}`,
+        `{"name":"reload_runtime","arguments":{"fault":"x"}}`,
+    }
+    for input in invalid {
+        request: protocol.Local_Request
+        built := build_tool_request(transmute([]u8)input, &request)
+        testing.expect(t, built.status == .Invalid_Params)
+    }
 }
 
 // Verify name filters and present-zero viewport fields reach the wire request.

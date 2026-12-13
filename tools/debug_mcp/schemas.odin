@@ -22,7 +22,7 @@ TOOLS_LIST_SCHEMA :: `{"tools": [
     "limit": {"type": "integer", "minimum": 1, "maximum": 128, "default": 128}}},
  "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
 {"name": "read_events",
- "description": "Read retained live semantic events (2048-event window) oldest first. Frame, shape-cache and Dynview-compile events are summarized as counters, not retained. Pass the returned structuredContent.cursor as cursor to read the next page; missed counts events evicted before the cursor.",
+ "description": "Read retained live semantic events (2048-event window) oldest first. Dust emission commits include requested and emitted counts. Frame, shape-cache and Dynview-compile events are summarized as counters, not retained. Pass the returned structuredContent.cursor as cursor to read the next page; missed counts events evicted before the cursor.",
  "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
     "cursor": {"type": "object", "additionalProperties": false, "properties": {
         "instance_id": {"type": "integer", "minimum": 0},
@@ -99,7 +99,62 @@ TOOLS_LIST_SCHEMA :: `{"tools": [
  "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
     "target": {"type": "string", "enum": @TARGETS@, "default": "window"},
     "max_dimension": {"type": "integer", "minimum": 64, "maximum": 4096, "description": "Downscale so the longer side fits; omit for full size."}}},
- "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}}
+ "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+{"name": "inspect_builder",
+ "description": "Read bounded selected Builder sections without mutating its model.",
+ "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
+    "sections": {"type": "array", "items": {"type": "string", "enum": @BUILDER_SECTIONS@}},
+    "offset": {"type": "integer", "minimum": 0},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 128, "default": 128}}},
+ "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+{"name": "control_builder",
+ "description": "Apply one typed Builder control action through the ordinary Builder UI path.",
+ "inputSchema": {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {
+    "action": {"type": "string", "enum": @BUILDER_CONTROLS@},
+    "mode": {"type": "string", "enum": @BUILDER_MODES@},
+    "tool": {"type": "string", "enum": @BUILDER_TOOLS@},
+    "palette": {"type": "integer", "minimum": 0, "maximum": 3},
+    "brush_size": {"type": "integer", "minimum": 1, "maximum": 20},
+    "visibility": {"type": "boolean"}}},
+ "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+{"name": "builder_pointer",
+ "description": "Send one board-coordinate Builder pointer sample or bounded click and drag. A captured press stays held across requests on the same connection until release or cancellation; disconnect cancels it.",
+ "inputSchema": {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {
+    "action": {"type": "string", "enum": @BUILDER_POINTERS@},
+    "point": {"type": "object", "additionalProperties": false, "required": ["x", "y"], "properties": {
+        "x": {"type": "number", "minimum": -0.25, "maximum": 1.25},
+        "y": {"type": "number", "minimum": -0.25, "maximum": 1.25}}},
+    "from": {"type": "object", "additionalProperties": false, "required": ["x", "y"], "properties": {
+        "x": {"type": "number", "minimum": -0.25, "maximum": 1.25},
+        "y": {"type": "number", "minimum": -0.25, "maximum": 1.25}}},
+    "to": {"type": "object", "additionalProperties": false, "required": ["x", "y"], "properties": {
+        "x": {"type": "number", "minimum": -0.25, "maximum": 1.25},
+        "y": {"type": "number", "minimum": -0.25, "maximum": 1.25}}},
+    "steps": {"type": "integer", "minimum": 1, "maximum": 32, "default": 4}}},
+ "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+{"name": "control_dust",
+ "description": "Emit, contact or kick bounded dust through the particle owner.",
+ "inputSchema": {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {
+    "action": {"type": "string", "enum": @DUST_ACTIONS@},
+    "distribution": {"type": "string", "enum": @DUST_DISTRIBUTIONS@},
+    "count": {"type": "integer", "minimum": 1, "maximum": 1048576},
+    "x": {"type": "number", "minimum": 0, "maximum": 1},
+    "y": {"type": "number", "minimum": 0, "maximum": 1},
+    "radius": {"type": "number", "minimum": 0, "maximum": 1},
+    "seed": {"type": "integer", "minimum": 0}}},
+ "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},
+{"name": "inspect_scene",
+ "description": "Read bounded committed native scene sections and deterministic pages.",
+ "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
+    "sections": {"type": "array", "items": {"type": "string", "enum": @SCENE_SECTIONS@}},
+    "include_baseline": {"type": "boolean", "default": false},
+    "offset": {"type": "integer", "minimum": 0},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 128, "default": 128}}},
+ "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}},
+{"name": "reload_runtime",
+ "description": "Request the ordinary Julia runtime reload transaction.",
+ "inputSchema": {"type": "object", "additionalProperties": false, "properties": {}},
+ "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}}
 ]}`
 
 // Append the compact tools/list result, expanding vocabulary placeholders.
@@ -166,6 +221,22 @@ append_vocabulary :: proc(
         return append_event_kind_names(workspace, written)
     case "CORRELATION_KINDS":
         return append_correlation_kind_names(workspace, written)
+    case "BUILDER_SECTIONS":
+        return append_names(workspace, written, protocol.BUILDER_SECTION_NAMES)
+    case "BUILDER_CONTROLS":
+        return append_names(workspace, written, protocol.BUILDER_CONTROL_ACTION_NAMES)
+    case "BUILDER_MODES":
+        return append_names(workspace, written, protocol.BUILDER_MODE_NAMES)
+    case "BUILDER_TOOLS":
+        return append_names(workspace, written, protocol.BUILDER_MODE_NAMES)
+    case "BUILDER_POINTERS":
+        return append_names(workspace, written, protocol.BUILDER_POINTER_ACTION_NAMES)
+    case "DUST_ACTIONS":
+        return append_names(workspace, written, protocol.DUST_ACTION_NAMES)
+    case "DUST_DISTRIBUTIONS":
+        return append_names(workspace, written, protocol.DUST_DISTRIBUTION_NAMES)
+    case "SCENE_SECTIONS":
+        return append_names(workspace, written, protocol.SCENE_SECTION_NAMES)
     }
     return false
 }

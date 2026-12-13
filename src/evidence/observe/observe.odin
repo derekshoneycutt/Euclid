@@ -78,6 +78,14 @@ Presentation_Effects :: struct {
 // is absent. required_evidence_complete combines session-wide health with the
 // display producer ring's sticky required-evidence state.
 Display :: struct {
+    // Selected Builder lifecycle and bounded work state.
+    builder_selected: bool,
+    builder_active: bool,
+    builder_idle: bool,
+    builder_has_selection: bool,
+    builder_failed: bool,
+    builder_generation: u64,
+
     // Preference intent and joined save evidence; no store or worker pointer escapes.
     settings_preferences: settings.Preferences,
     settings_save_status: preferencesmodel.Settings_Save_Status,

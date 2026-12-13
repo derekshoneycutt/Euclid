@@ -60,6 +60,8 @@ WAIT_STATE_NAMES :: [?]string{
     "presentation_arrival_quick", "presentation_pool_bounded",
     "presentation_surface_primary", "presentation_surface_secondary",
     "presentation_departure_dust", "presentation_departure_particles",
+    "builder_selected", "builder_idle", "builder_active",
+    "builder_has_selection", "builder_failed",
 }
 
 // get_state sections in Local_Request.sections bit order.
@@ -88,6 +90,36 @@ VIEW_CONTENT_MIME_NAMES :: [?]string{"text/latex", "text/plain"}
 // set_viewport inspection views in Viewport_Kind order after None.
 INSPECTION_VIEW_NAMES :: [?]string{"oblique", "top"}
 
+// Builder inspection sections in BUILDER_SECTION_* bit order.
+BUILDER_SECTION_NAMES :: [?]string{
+    "summary", "style", "selection", "fifo", "points", "lines", "circles",
+}
+
+// control_builder actions in Builder_Control_Action order.
+BUILDER_CONTROL_ACTION_NAMES :: [?]string{
+    "select_mode", "arm_tool", "set_palette", "set_brush_size",
+    "set_visibility", "cancel_gesture",
+}
+
+// builder_pointer actions in Builder_Pointer_Action order.
+BUILDER_POINTER_ACTION_NAMES :: [?]string{
+    "hover", "press", "hold", "release", "cancel", "click", "drag",
+}
+
+// Builder tool modes in Builder_Mode order.
+BUILDER_MODE_NAMES :: [?]string{"none", "point", "line", "circle"}
+
+// control_dust actions in Dust_Action order.
+DUST_ACTION_NAMES :: [?]string{"emit", "contact", "kick"}
+
+// Dust distributions in Dust_Distribution order.
+DUST_DISTRIBUTION_NAMES :: [?]string{"point", "disc", "grid"}
+
+// inspect_scene sections in SCENE_SECTION_* bit order.
+SCENE_SECTION_NAMES :: [?]string{
+    "summary", "entities", "labels", "constraints",
+}
+
 #assert(len(PLAYBACK_ACTION_NAMES) == len(Playback_Action))
 #assert(len(SEARCH_ACTION_NAMES) == len(Search_Action))
 #assert(len(CAPTURE_TARGET_NAMES) == len(Capture_Target))
@@ -95,3 +127,10 @@ INSPECTION_VIEW_NAMES :: [?]string{"oblique", "top"}
 #assert(len(VIEW_CONTENT_MIME_NAMES) == len(View_Content_Mime))
 #assert(len(INSPECTION_VIEW_NAMES) + 1 == len(Viewport_Kind))
 #assert(len(STATE_SECTION_NAMES) == 7)
+#assert(len(BUILDER_SECTION_NAMES) == 7)
+#assert(len(BUILDER_CONTROL_ACTION_NAMES) == len(Builder_Control_Action))
+#assert(len(BUILDER_POINTER_ACTION_NAMES) == len(Builder_Pointer_Action))
+#assert(len(BUILDER_MODE_NAMES) == len(Builder_Mode))
+#assert(len(DUST_ACTION_NAMES) == len(Dust_Action))
+#assert(len(DUST_DISTRIBUTION_NAMES) == len(Dust_Distribution))
+#assert(len(SCENE_SECTION_NAMES) == 4)

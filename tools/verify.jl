@@ -47,6 +47,7 @@ struct OutputPolicy
     format::String
     report_path::Union{Nothing, String}
     settings_path::Union{Nothing, String}
+    with_analysis::Bool
 end
 
 mutable struct OptionParseState
@@ -55,14 +56,16 @@ mutable struct OptionParseState
     format::String
     report_path::Union{Nothing, String}
     settings_path::Union{Nothing, String}
+    with_analysis::Bool
 end
 
 """Construct the default mutable state used while parsing verification options."""
-OptionParseState() = OptionParseState(Summary, :auto, "text", nothing, nothing)
+OptionParseState() =
+    OptionParseState(Summary, :auto, "text", nothing, nothing, false)
 
 """Construct an output policy without report or settings overrides."""
 OutputPolicy(verbosity::Verbosity, color::Symbol, format::String) =
-    OutputPolicy(verbosity, color, format, nothing, nothing)
+    OutputPolicy(verbosity, color, format, nothing, nothing, false)
 
 struct PhaseResult
     name::String
@@ -84,6 +87,7 @@ function usage(io::IO=stdout)
     println(io, "  --format=text|json      Select human or complete machine output")
     println(io, "  --settings=PATH         Load Euclid analyzer settings from PATH")
     println(io, "  --report=PATH           Write the comprehensive analysis report")
+    println(io, "  --with-analysis         Include analyzer tests and self-analysis")
 end
 
 """Parse a numeric verbosity value or return its validation error."""
@@ -122,6 +126,8 @@ function parse_option!(state::OptionParseState, argument::String)
     elseif startswith(argument, "--settings=") ||
             startswith(argument, "--report=")
         return parse_path_option!(state, argument)
+    elseif argument == "--with-analysis"
+        state.with_analysis = true
     else
         return "unknown option: $argument"
     end
@@ -137,14 +143,16 @@ function parse_options(arguments::Vector{String})
     end
     return validated_output_policy(
         state.verbosity, state.color, state.format,
-        state.report_path, state.settings_path)
+        state.report_path, state.settings_path, state.with_analysis)
 end
 
 """Validate parsed presentation modes and construct the output policy."""
-function validated_output_policy(verbosity, color, format, report_path, settings_path)
+function validated_output_policy(
+    verbosity, color, format, report_path, settings_path, with_analysis=false)
     color in (:auto, :always, :never) || return "unsupported color mode: $color"
     format in ("text", "json") || return "unsupported format: $format"
-    return OutputPolicy(verbosity, color, format, report_path, settings_path)
+    return OutputPolicy(
+        verbosity, color, format, report_path, settings_path, with_analysis)
 end
 
 """Resolve a requested report path from the repository root."""
@@ -499,10 +507,12 @@ function selected_phase_specs(
     specs = Tuple{String, Function}[]
     if selection in (:tests, :full)
         push!(specs, ("Run application tests", run_application_tests_phase))
+    end
+    if selection in (:tests, :full) && policy.with_analysis
         push!(specs, ("Run analyzer regression tests",
             () -> run_analyzer_test_phase(policy.verbosity == Trace)))
     end
-    if selection == :full
+    if selection == :full && policy.with_analysis
         push!(specs, ("Run analyzer self-analysis",
             () -> run_self_analysis_phase(progress_io !== nothing)))
     end

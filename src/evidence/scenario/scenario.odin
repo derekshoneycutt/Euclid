@@ -2788,7 +2788,9 @@ is_known_state_name :: proc(name: string) -> bool {
         "tree_settled", "collection_delete_ready", "collection_note_ready",
         "collection_note_editing", "collection_note_dirty", "collection_note_clean",
         "collection_note_order_top", "collection_note_order_bottom",
-        "interface_reduced_motion", "presentation_visible", "presentation_hidden":
+        "interface_reduced_motion", "presentation_visible",
+        "presentation_hidden", "builder_selected", "builder_idle", "builder_active",
+        "builder_has_selection", "builder_failed":
         return true
     case:
         return presentation_effects_state_name_known(name)
@@ -2964,6 +2966,16 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
         return display.presentation_visible
     case "presentation_hidden":
         return !display.presentation_visible
+    case "builder_selected":
+        return display.builder_selected
+    case "builder_idle":
+        return display.builder_idle
+    case "builder_active":
+        return display.builder_active
+    case "builder_has_selection":
+        return display.builder_has_selection
+    case "builder_failed":
+        return display.builder_failed
     case:
         return presentation_effects_state_matches(name, display.presentation_effects)
     }

@@ -10,6 +10,7 @@ import input "../../input"
 import native "../../native"
 import projection "../../world/projection"
 import viewmodel "../model"
+import uiwidgets "../widgets"
 import testing "core:testing"
 
 // Create the minimum display state needed to exercise Builder board gestures.
@@ -172,6 +173,44 @@ builder_drag_requires_selection_and_tracks_offset :: proc(t: ^testing.T) {
     testing.expect_value(t, result.command.kind, Builder_Command_Kind.Move_Point)
     testing.expect_value(t, result.command.position, preview)
     testing.expect(t, !state^.builder.drag_active)
+}
+
+// MCP board samples project through the Builder pose and map exact pointer phases.
+@(test)
+builder_mcp_board_pointer_projection :: proc(t: ^testing.T) {
+    state := builder_surface_test_state_create()
+    defer builder_surface_test_state_destroy(state)
+    base := builder_surface_test_frame({10, 10}, {}, {}, {})
+    sample: Builder_Mcp_Pointer_Sample = {
+        active = true,
+        action = .Press,
+        board_position = {0.25, 0.35},
+    }
+    pointer_frame, valid := builder_mcp_pointer_frame(state, base, sample)
+    testing.expect(t, valid)
+    testing.expect(t, pointer_frame.window_focused)
+    testing.expect(t, uiwidgets.input_frame_left_pressed(pointer_frame))
+    testing.expect(t, uiwidgets.input_frame_left_down(pointer_frame))
+    projected, round_trip_valid := projection.cartesian_to_iso_board(
+        {pointer_frame.mouse_position.x, pointer_frame.mouse_position.y},
+        state.iso_scale)
+    testing.expect(t, round_trip_valid)
+    testing.expect(t, projected.x - 0.25 < 0.001)
+    testing.expect(t, projected.y - 0.35 < 0.001)
+
+    sample.action = .Release
+    pointer_frame, valid = builder_mcp_pointer_frame(state, base, sample)
+    testing.expect(t, valid)
+    testing.expect(t, uiwidgets.input_frame_left_released(pointer_frame))
+    testing.expect(t, !uiwidgets.input_frame_left_down(pointer_frame))
+
+    cancel_result: Builder_Surface_Preparation
+    sample.action = .Cancel
+    state.builder.gesture_active = true
+    builder_prepare_mcp_or_board_gesture(
+        state, base, &sample, &cancel_result)
+    testing.expect(t, cancel_result.mcp_pointer_consumed)
+    testing.expect(t, !state.builder.gesture_active)
 }
 
 // Cancellation restores a previous pending preview and never submits a move.

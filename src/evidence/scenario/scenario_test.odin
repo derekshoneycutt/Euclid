@@ -49,6 +49,32 @@ scenario_test_scalar_state_dispatch :: proc(t: ^testing.T) {
     testing.expect(t, !state_matches("unknown_state", display))
 }
 
+// Builder predicates remain false outside Builder and idle permits retained failure.
+@(test)
+scenario_test_builder_state_dispatch :: proc(t: ^testing.T) {
+    display: observe.Display
+    testing.expect(t, !state_matches("builder_selected", display))
+    testing.expect(t, !state_matches("builder_active", display))
+    testing.expect(t, !state_matches("builder_idle", display))
+    testing.expect(t, !state_matches("builder_has_selection", display))
+    testing.expect(t, !state_matches("builder_failed", display))
+
+    display.builder_selected = true
+    display.builder_idle = true
+    testing.expect(t, state_matches("builder_selected", display))
+    testing.expect(t, state_matches("builder_idle", display))
+    testing.expect(t, !state_matches("builder_active", display))
+    display.builder_failed = true
+    testing.expect(t, state_matches("builder_failed", display))
+    testing.expect(t, state_matches("builder_idle", display))
+    display.builder_idle = false
+    display.builder_active = true
+    display.builder_has_selection = true
+    testing.expect(t, state_matches("builder_active", display))
+    testing.expect(t, state_matches("builder_has_selection", display))
+    testing.expect(t, !state_matches("builder_idle", display))
+}
+
 // Armed GIF state remains distinct from an active recording session.
 @(test)
 scenario_test_gif_state_dispatch :: proc(t: ^testing.T) {

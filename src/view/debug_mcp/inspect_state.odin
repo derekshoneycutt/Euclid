@@ -5,6 +5,8 @@ import trace "../../evidence/trace"
 import live_events "../../debug_mcp/live_events"
 import diagnostics "../../diagnostics"
 import observe "../../evidence/observe"
+import allocation "../../evidence/allocation"
+import storage "../../core/storage"
 import "core:fmt"
 
 // Copy the requested bounded state sections into fixed reply text.
@@ -106,6 +108,12 @@ inspect_state_animation :: proc(reply: ^protocol.Local_Reply, display: ^observe.
     inspect_field(reply, "arcs", display.arc_count)
     inspect_field(reply, "constraints", display.constraint_count)
     inspect_field(reply, "recording_playback_status", display.recording_playback_status)
+    inspect_field(reply, "builder_selected", display.builder_selected)
+    inspect_field(reply, "builder_active", display.builder_active)
+    inspect_field(reply, "builder_idle", display.builder_idle)
+    inspect_field(reply, "builder_has_selection", display.builder_has_selection)
+    inspect_field(reply, "builder_failed", display.builder_failed)
+    inspect_u64_append(reply, " builder_generation=", display.builder_generation)
 }
 
 // Append presentation text, inspection pose and capture state.
@@ -174,6 +182,48 @@ inspect_state_memory :: proc(
         "primitive_overflows", published.display.colored_primitive_overflow_count)
     inspect_field(reply, "graphics_cpu_bytes", published.display.graphics_cpu_byte_count)
     inspect_field(reply, "graphics_gpu_bytes", published.display.graphics_gpu_byte_count)
+    inspect_state_arena(reply, "animation", published.arena_animation)
+    inspect_state_arena(reply, "snapshot_slots", published.arena_snapshot_slots)
+    inspect_state_arena(reply, "display_cache", published.arena_display_cache)
+    inspect_state_arena(reply, "sharing_exchange", published.arena_sharing_exchange)
+    inspect_state_ui_tlsf(reply, published.ui_native_memory)
+}
+
+// Append one named arena sample and distinguish unavailable domains from zeros.
+inspect_state_arena :: proc(
+    reply: ^protocol.Local_Reply,
+    name: string,
+    snapshot: allocation.Arena_Snapshot) {
+    if reply.text_length > 0 {
+        inspect_text_append(reply, "\n")
+    }
+    inspect_text_append(reply, "[arena]")
+    inspect_field(reply, "name", name)
+    inspect_bool_append(reply, " available=", snapshot.initialized_count > 0)
+    inspect_field(reply, "initialized", snapshot.initialized_count)
+    inspect_field(reply, "current_used", snapshot.current_used)
+    inspect_field(reply, "current_reserved", snapshot.current_reserved)
+    inspect_field(reply, "current_committed", snapshot.current_committed)
+    inspect_field(reply, "peak_used", snapshot.peak_used)
+    inspect_field(reply, "peak_reserved", snapshot.peak_reserved)
+    inspect_field(reply, "peak_committed", snapshot.peak_committed)
+    inspect_field(reply, "reset_count", snapshot.reset_count)
+}
+
+// Append platform UI TLSF counters and explicitly mark unavailable ownership.
+inspect_state_ui_tlsf :: proc(
+    reply: ^protocol.Local_Reply,
+    diagnostics: storage.Tlsf_Owner_Diagnostics) {
+    inspect_section_begin(reply, "ui_tlsf")
+    inspect_bool_append(reply, " available=", diagnostics.initialized)
+    inspect_field(reply, "current_live_bytes", diagnostics.current_live_bytes)
+    inspect_field(reply, "retained_bytes", diagnostics.retained_bytes)
+    inspect_field(reply, "live_allocations", diagnostics.live_allocation_count)
+    inspect_field(reply, "pools", diagnostics.pool_count)
+    inspect_field(reply, "peak_live_bytes", diagnostics.peak_live_bytes)
+    inspect_field(reply, "peak_allocations", diagnostics.peak_allocation_count)
+    inspect_field(reply, "growth_failures", diagnostics.growth_failure_count)
+    inspect_field(reply, "destroy_count", diagnostics.destroy_count)
 }
 
 // Start one named section line; the first section has no leading newline.

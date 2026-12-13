@@ -5,6 +5,11 @@ import trace "../../src/evidence/trace"
 import live_events "../../src/debug_mcp/live_events"
 import "core:math"
 
+Board_Point :: struct {
+    x: f32,
+    y: f32,
+}
+
 Tool_Build_Status :: enum u8 {
     Built,
     Unknown_Tool,
@@ -89,6 +94,18 @@ dispatch_tool_name :: proc(
         return build_search_library(input, request), true
     case "capture_screenshot":
         return build_capture_screenshot(input, request), true
+    case "inspect_builder":
+        return build_inspect_builder(input, request), true
+    case "control_builder":
+        return build_control_builder(input, request), true
+    case "builder_pointer":
+        return build_builder_pointer(input, request), true
+    case "control_dust":
+        return build_control_dust(input, request), true
+    case "inspect_scene":
+        return build_inspect_scene(input, request), true
+    case "reload_runtime":
+        return build_reload_runtime(input, request), true
     case:
         return "", false
     }
@@ -144,6 +161,18 @@ build_f32 :: proc(input: []u8, key: string) -> (f32, Member_State) {
     }
     value, valid := jsonrpc_extract_f32(input, key)
     if !valid || math.is_nan(value) || math.is_inf(value) || value < 0 {
+        return 0, .Invalid
+    }
+    return value, .Valid
+}
+
+// Parse one optional finite signed number member.
+build_signed_f32 :: proc(input: []u8, key: string) -> (f32, Member_State) {
+    if !jsonrpc_present(input, key) {
+        return 0, .Absent
+    }
+    value, valid := jsonrpc_extract_f32(input, key)
+    if !valid || math.is_nan(value) || math.is_inf(value) {
         return 0, .Invalid
     }
     return value, .Valid
@@ -316,6 +345,17 @@ build_wait_event :: proc(
     if event_state != .Valid || length == 0 {
         return "event is required and must be one of the wait_event schema names"
     }
+    event_name := string(request.state_text[:length])
+    event_known := false
+    for name in protocol.WAIT_EVENT_NAMES {
+        if name == event_name {
+            event_known = true
+            break
+        }
+    }
+    if !event_known {
+        return "event is required and must be one of the wait_event schema names"
+    }
     request.state_text_length = u16(length)
     if message := build_correlation(input, request); len(message) > 0 {
         return message
@@ -394,6 +434,17 @@ build_wait_state :: proc(
     request.kind = .Wait_State
     length, state_state := build_text(input, "state", request.state_text[:])
     if state_state != .Valid || length == 0 {
+        return "state is required and must be one of the wait_state schema names"
+    }
+    state_name := string(request.state_text[:length])
+    state_known := false
+    for name in protocol.WAIT_STATE_NAMES {
+        if name == state_name {
+            state_known = true
+            break
+        }
+    }
+    if !state_known {
         return "state is required and must be one of the wait_state schema names"
     }
     request.state_text_length = u16(length)
@@ -566,6 +617,455 @@ build_search_library :: proc(
         return "query is required for action search"
     }
     request.query_length = u16(length)
+    return ""
+}
+
+// Build a selected Builder inspection page.
+build_inspect_builder :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    request.kind = .Inspect_Builder
+    if jsonrpc_present(input, "sections") &&
+        !jsonrpc_array_strings(input, "sections", request, build_visit_builder_section) {
+        return "sections must be an array of: summary, style, selection, fifo, " +
+            "points, lines, circles"
+    }
+    return build_page_bounds(input, request)
+}
+
+// Add one Builder section to the request mask.
+build_visit_builder_section :: proc(data: rawptr, value: string) -> bool {
+    request := cast(^protocol.Local_Request)data
+    for name, index in protocol.BUILDER_SECTION_NAMES {
+        if name == value {
+            request.builder_sections |= u32(1) << u32(index)
+            return true
+        }
+    }
+    return false
+}
+
+// Build a bounded offset/limit page for one inspection request.
+build_page_bounds :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    offset, offset_state := build_u32(input, "offset", 0, max(u32))
+    if offset_state == .Invalid {
+        return "offset must be a non-negative integer"
+    }
+    request.offset = offset
+    limit, limit_state := build_u32(input, "limit", 1, protocol.MAX_ANIMATION_PAGE)
+    if limit_state == .Invalid {
+        return "limit must be an integer in [1, 128]"
+    }
+    request.limit = limit_state == .Valid ? limit : protocol.MAX_ANIMATION_PAGE
+    return ""
+}
+
+// Route one typed Builder control action through the fixed request fields.
+build_control_builder :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    request.kind = .Control_Builder
+    action_names := protocol.BUILDER_CONTROL_ACTION_NAMES
+    action, action_state := build_choice(input, "action", action_names[:])
+    if action_state != .Valid {
+        return "action is required and must be one of: select_mode, arm_tool, " +
+            "set_palette, set_brush_size, set_visibility, cancel_gesture"
+    }
+    request.builder_control_action = protocol.Builder_Control_Action(action)
+    #partial switch request.builder_control_action {
+    case .Select_Mode:
+        return build_builder_select_mode(input, request)
+    case .Arm_Tool:
+        return build_builder_arm_tool(input, request)
+    case .Set_Palette:
+        return build_builder_palette(input, request)
+    case .Set_Brush_Size:
+        return build_builder_brush_size(input, request)
+    case .Set_Visibility:
+        return build_builder_visibility(input, request)
+    case .Cancel_Gesture:
+        if jsonrpc_present(input, "mode") ||
+            jsonrpc_present(input, "tool") ||
+            jsonrpc_present(input, "palette") ||
+            jsonrpc_present(input, "brush_size") ||
+            jsonrpc_present(input, "visibility") {
+            return "cancel_gesture forbids mode, tool, palette, brush_size and visibility"
+        }
+    }
+    return ""
+}
+
+// Build select-mode fields and reject unrelated Builder controls.
+build_builder_select_mode :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    mode_names := protocol.BUILDER_MODE_NAMES
+    mode, state := build_choice(input, "mode", mode_names[:])
+    if state != .Valid {
+        return "mode is required and must be one of: none, point, line, circle"
+    }
+    request.builder_mode = protocol.Builder_Mode(mode)
+    request.builder_control_fields += {.Mode}
+    if jsonrpc_present(input, "tool") || jsonrpc_present(input, "palette") ||
+        jsonrpc_present(input, "brush_size") || jsonrpc_present(input, "visibility") {
+        return "select_mode forbids tool, palette, brush_size and visibility"
+    }
+    return ""
+}
+
+// Build arm-tool fields and reject unrelated Builder controls.
+build_builder_arm_tool :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    tool_names := protocol.BUILDER_MODE_NAMES
+    tool, state := build_choice(input, "tool", tool_names[:])
+    if state != .Valid || protocol.Builder_Mode(tool) == .None {
+        return "tool is required and must be one of: point, line, circle"
+    }
+    request.builder_tool = protocol.Builder_Mode(tool)
+    request.builder_control_fields += {.Tool}
+    if jsonrpc_present(input, "mode") || jsonrpc_present(input, "palette") ||
+        jsonrpc_present(input, "brush_size") || jsonrpc_present(input, "visibility") {
+        return "arm_tool forbids mode, palette, brush_size and visibility"
+    }
+    return ""
+}
+
+// Build one palette field and reject unrelated Builder controls.
+build_builder_palette :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    palette, state := build_u32(input, "palette", 0, 3)
+    if state != .Valid {
+        return "palette is required and must be an integer in [0, 3]"
+    }
+    request.builder_palette = palette
+    request.builder_control_fields += {.Palette}
+    if jsonrpc_present(input, "mode") || jsonrpc_present(input, "tool") ||
+        jsonrpc_present(input, "brush_size") || jsonrpc_present(input, "visibility") {
+        return "set_palette forbids mode, tool, brush_size and visibility"
+    }
+    return ""
+}
+
+// Build one brush-size field and reject unrelated Builder controls.
+build_builder_brush_size :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    size, state := build_u32(input, "brush_size", 1, 20)
+    if state != .Valid {
+        return "brush_size is required and must be an integer in [1, 20]"
+    }
+    request.builder_brush_size = size
+    request.builder_control_fields += {.Brush_Size}
+    if jsonrpc_present(input, "mode") || jsonrpc_present(input, "tool") ||
+        jsonrpc_present(input, "palette") || jsonrpc_present(input, "visibility") {
+        return "set_brush_size forbids mode, tool, palette and visibility"
+    }
+    return ""
+}
+
+// Build one exact Boolean visibility field and reject unrelated controls.
+build_builder_visibility :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    if !jsonrpc_present(input, "visibility") {
+        return "visibility is required and must be a boolean"
+    }
+    visibility, valid := jsonrpc_extract_bool(input, "visibility")
+    if !valid {
+        return "visibility is required and must be a boolean"
+    }
+    request.builder_visibility = visibility
+    request.builder_control_fields += {.Visibility}
+    if jsonrpc_present(input, "mode") || jsonrpc_present(input, "tool") ||
+        jsonrpc_present(input, "palette") || jsonrpc_present(input, "brush_size") {
+        return "set_visibility forbids mode, tool, palette and brush_size"
+    }
+    return ""
+}
+
+// Build one Builder board-pointer sample or compound gesture.
+build_builder_pointer :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    request.kind = .Builder_Pointer
+    pointer_names := protocol.BUILDER_POINTER_ACTION_NAMES
+    action, action_state := build_choice(input, "action", pointer_names[:])
+    if action_state != .Valid {
+        return "action is required and must be one of: hover, press, hold, " +
+            "release, cancel, click, drag"
+    }
+    request.builder_pointer_action =
+        protocol.Builder_Pointer_Action(action)
+    #partial switch request.builder_pointer_action {
+    case .Cancel:
+        return build_builder_pointer_cancel(input)
+    case .Drag:
+        return build_builder_pointer_drag(input, request)
+    case .Hover, .Press, .Hold, .Release, .Click:
+        return build_builder_pointer_sample(input, request)
+    }
+    return ""
+}
+
+// Build one cancelled gesture with no point payload.
+build_builder_pointer_cancel :: proc(input: []u8) -> string {
+    if jsonrpc_present(input, "point") || jsonrpc_present(input, "from") ||
+        jsonrpc_present(input, "to") || jsonrpc_present(input, "steps") {
+        return "cancel forbids point coordinates and steps"
+    }
+    return ""
+}
+
+// Build one bounded interpolated Builder drag.
+build_builder_pointer_drag :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    from, from_valid := build_board_point(input, "from")
+    to, to_valid := build_board_point(input, "to")
+    if !from_valid || !to_valid {
+        return "drag requires finite board from and to points in [-0.25, 1.25]"
+    }
+    request.pointer_from_x = from.x
+    request.pointer_from_y = from.y
+    request.pointer_to_x = to.x
+    request.pointer_to_y = to.y
+    request.builder_pointer_fields += {.From, .To}
+    steps, state := build_u32(input, "steps", 1, 32)
+    if state == .Invalid {
+        return "steps must be an integer in [1, 32]"
+    }
+    request.pointer_steps = state == .Valid ? steps : 4
+    request.builder_pointer_fields += {.Steps}
+    if jsonrpc_present(input, "point") {
+        return "drag requires from and to, not point"
+    }
+    return ""
+}
+
+// Build one exact Builder board-pointer sample.
+build_builder_pointer_sample :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    point, point_valid := build_board_point(input, "point")
+    if !point_valid &&
+        jsonrpc_present(input, "point") {
+        return "point must be a finite board object {x, y} in [-0.25, 1.25]"
+    }
+    if !point_valid {
+        return "this pointer action requires a point object {x, y}"
+    }
+    request.pointer_from_x = point.x
+    request.pointer_from_y = point.y
+    request.builder_pointer_fields += {.From}
+    if jsonrpc_present(input, "steps") {
+        return "single-sample pointer actions forbid steps"
+    }
+    if jsonrpc_present(input, "from") || jsonrpc_present(input, "to") {
+        return "single-sample pointer actions require point, not from or to"
+    }
+    return ""
+}
+
+// Parse one exact finite board-coordinate point object.
+build_board_point :: proc(input: []u8, key: string) -> (Board_Point, bool) {
+    point: Board_Point
+    object := jsonrpc_object(input, key)
+    if object == nil {
+        return point, false
+    }
+    x, x_state := build_signed_f32(object, "x")
+    y, y_state := build_signed_f32(object, "y")
+    if x_state != .Valid || y_state != .Valid ||
+        math.is_nan(x) || math.is_inf(x) ||
+        math.is_nan(y) || math.is_inf(y) ||
+        x < -0.25 || x > 1.25 || y < -0.25 || y > 1.25 {
+        return point, false
+    }
+    point.x = x
+    point.y = y
+    return point, true
+}
+
+// Submit emit, contact or kick dust work through the particle owner.
+build_control_dust :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    request.kind = .Control_Dust
+    action_names := protocol.DUST_ACTION_NAMES
+    action, action_state := build_choice(input, "action", action_names[:])
+    if action_state != .Valid {
+        return "action is required and must be one of: emit, contact, kick"
+    }
+    request.dust_action = protocol.Dust_Action(action)
+    #partial switch request.dust_action {
+    case .Emit:
+        return build_dust_emit(input, request)
+    case .Contact:
+        return build_dust_contact(input, request)
+    case .Kick:
+        return build_dust_kick(input)
+    }
+    return ""
+}
+
+// Build one deterministic emit request.
+build_dust_emit :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    message := build_dust_emit_shape(input, request)
+    if len(message) > 0 {
+        return message
+    }
+    return build_dust_emit_position_radius_seed(input, request)
+}
+
+// Build dust distribution and count fields.
+build_dust_emit_shape :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    distribution_names := protocol.DUST_DISTRIBUTION_NAMES
+    distribution, state := build_choice(
+        input, "distribution", distribution_names[:])
+    if state != .Valid {
+        return "distribution is required and must be one of: point, disc, grid"
+    }
+    request.dust_distribution = protocol.Dust_Distribution(distribution)
+    request.dust_fields += {.Distribution}
+    count, count_state := build_u32(input, "count", 1, 1024 * 1024)
+    if count_state != .Valid {
+        return "count is required and must be an integer in [1, 1048576]"
+    }
+    request.dust_count = count
+    request.dust_fields += {.Count}
+    return ""
+}
+
+// Build dust position, radius and seed fields.
+build_dust_emit_position_radius_seed :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    position, position_valid := build_dust_position(input)
+    if !position_valid {
+        return "x and y are required finite coordinates in [0, 1]"
+    }
+    request.dust_x = position.x
+    request.dust_y = position.y
+    request.dust_fields += {.Position}
+    radius, radius_state := build_f32(input, "radius")
+    if radius_state == .Invalid ||
+        (radius_state == .Valid &&
+            (math.is_nan(radius) || math.is_inf(radius) ||
+                radius < 0 || radius > 1)) {
+        return "radius must be finite and in [0, 1]"
+    }
+    if radius_state == .Valid {
+        request.dust_radius = radius
+        request.dust_fields += {.Radius}
+    }
+    seed, seed_state := build_u64(input, "seed")
+    if seed_state == .Invalid {
+        return "seed must be a non-negative integer"
+    }
+    request.dust_seed = seed
+    request.dust_fields += {.Seed}
+    return ""
+}
+
+// Build one bounded board contact.
+build_dust_contact :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    position, position_valid := build_dust_position(input)
+    if !position_valid {
+        return "x and y are required finite coordinates in [0, 1]"
+    }
+    request.dust_x = position.x
+    request.dust_y = position.y
+    request.dust_fields += {.Position}
+    if jsonrpc_present(input, "distribution") ||
+        jsonrpc_present(input, "count") ||
+        jsonrpc_present(input, "radius") ||
+        jsonrpc_present(input, "seed") {
+        return "contact forbids distribution, count, radius and seed"
+    }
+    return ""
+}
+
+// Reject payload fields that are not valid for kick.
+build_dust_kick :: proc(input: []u8) -> string {
+    if jsonrpc_present(input, "distribution") ||
+        jsonrpc_present(input, "count") ||
+        jsonrpc_present(input, "x") ||
+        jsonrpc_present(input, "y") ||
+        jsonrpc_present(input, "radius") ||
+        jsonrpc_present(input, "seed") {
+        return "kick forbids distribution, count, coordinates, radius and seed"
+    }
+    return ""
+}
+
+// Parse one exact finite dust x/y coordinate pair.
+build_dust_position :: proc(input: []u8) -> (Board_Point, bool) {
+    position: Board_Point
+    if !jsonrpc_present(input, "x") || !jsonrpc_present(input, "y") {
+        return position, false
+    }
+    x, x_state := build_f32(input, "x")
+    y, y_state := build_f32(input, "y")
+    if x_state != .Valid || y_state != .Valid ||
+        math.is_nan(x) || math.is_inf(x) ||
+        math.is_nan(y) || math.is_inf(y) ||
+        x < 0 || x > 1 || y < 0 || y > 1 {
+        return position, false
+    }
+    position.x = x
+    position.y = y
+    return position, true
+}
+
+// Build a bounded native scene inspection page.
+build_inspect_scene :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    request.kind = .Inspect_Scene
+    if jsonrpc_present(input, "sections") &&
+        !jsonrpc_array_strings(input, "sections", request, build_visit_scene_section) {
+        return "sections must be an array of: summary, entities, labels, constraints"
+    }
+    if jsonrpc_present(input, "include_baseline") {
+        include_baseline, valid := jsonrpc_extract_bool(input, "include_baseline")
+        if !valid {
+            return "include_baseline must be a boolean"
+        }
+        request.include_baseline = include_baseline
+    }
+    return build_page_bounds(input, request)
+}
+
+// Add one native scene section to the request mask.
+build_visit_scene_section :: proc(data: rawptr, value: string) -> bool {
+    request := cast(^protocol.Local_Request)data
+    for name, index in protocol.SCENE_SECTION_NAMES {
+        if name == value {
+            request.scene_sections |= u32(1) << u32(index)
+            return true
+        }
+    }
+    return false
+}
+
+// Build an ordinary runtime reload request.
+build_reload_runtime :: proc(
+    input: []u8,
+    request: ^protocol.Local_Request) -> string {
+    request.kind = .Reload_Runtime
+    if len(input) > 2 {
+        return "reload_runtime does not accept arguments"
+    }
     return ""
 }
 

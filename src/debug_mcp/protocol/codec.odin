@@ -1,6 +1,7 @@
 package debugmcpprotocol
 
 import evidence_trace "../../evidence/trace"
+import "core:math"
 
 WIRE_MAGIC :: [4]u8{'E', 'M', 'C', 'P'}
 WIRE_VERSION :: u16(1)
@@ -209,7 +210,23 @@ encode_request_payload :: proc(dst: []u8, request: Local_Request) -> bool {
         request.state_text_length > 64 ||
         request.kind_count > u16(MAX_EVENT_PAGE) ||
         request.limit > u32(MAX_ANIMATION_PAGE) ||
-        request.max_dimension > 4096 {
+        request.max_dimension > 4096 ||
+        u8(request.kind) > u8(Tool_Request_Kind.Reload_Runtime) ||
+        u8(request.playback_action) > u8(Playback_Action.Show_Completed) ||
+        u8(request.viewport) > u8(Viewport_Kind.Top) ||
+        u8(request.mime) > u8(View_Content_Mime.Text_Plain) ||
+        u8(request.search_action) > u8(Search_Action.Clear) ||
+        u8(request.capture_target) > u8(Capture_Target.World) ||
+        u8(request.min_level) > u8(Diagnostic_Level.Fatal) ||
+        u8(request.builder_control_action) > u8(Builder_Control_Action.Cancel_Gesture) ||
+        u8(request.builder_mode) > u8(Builder_Mode.Circle) ||
+        u8(request.builder_tool) > u8(Builder_Mode.Circle) ||
+        u8(request.builder_pointer_action) > u8(Builder_Pointer_Action.Drag) ||
+        u8(request.dust_action) > u8(Dust_Action.Kick) ||
+        u8(request.dust_distribution) > u8(Dust_Distribution.Grid) {
+        return false
+    }
+    if !request_new_fields_valid(request) {
         return false
     }
     for index in 0..<LOCAL_REQUEST_BYTES {
@@ -218,6 +235,7 @@ encode_request_payload :: proc(dst: []u8, request: Local_Request) -> bool {
     encode_request_identity(dst, request)
     encode_request_inline(dst, request)
     encode_request_tail(dst, request)
+    encode_request_expansion(dst, request)
     return true
 }
 
@@ -273,6 +291,35 @@ encode_request_tail :: proc(dst: []u8, request: Local_Request) {
     dst[1482] = transmute(u8)request.viewport_fields
 }
 
+// Encode additive Builder, dust, and scene fields after the stable request tail.
+encode_request_expansion :: proc(dst: []u8, request: Local_Request) {
+    write_u32(dst[1483:1487], request.builder_sections)
+    write_u32(dst[1487:1491], request.scene_sections)
+    dst[1491] = u8(request.include_baseline)
+    dst[1492] = u8(request.builder_control_action)
+    dst[1493] = transmute(u8)request.builder_control_fields
+    dst[1494] = u8(request.builder_mode)
+    dst[1495] = u8(request.builder_tool)
+    write_u32(dst[1496:1500], request.builder_palette)
+    write_u32(dst[1500:1504], request.builder_brush_size)
+    dst[1504] = u8(request.builder_visibility)
+    dst[1505] = u8(request.builder_pointer_action)
+    dst[1506] = transmute(u8)request.builder_pointer_fields
+    write_f32(dst[1507:1511], request.pointer_from_x)
+    write_f32(dst[1511:1515], request.pointer_from_y)
+    write_f32(dst[1515:1519], request.pointer_to_x)
+    write_f32(dst[1519:1523], request.pointer_to_y)
+    write_u32(dst[1523:1527], request.pointer_steps)
+    dst[1527] = u8(request.dust_action)
+    dst[1528] = transmute(u8)request.dust_fields
+    dst[1529] = u8(request.dust_distribution)
+    write_u32(dst[1530:1534], request.dust_count)
+    write_u64(dst[1534:1542], request.dust_seed)
+    write_f32(dst[1542:1546], request.dust_x)
+    write_f32(dst[1546:1550], request.dust_y)
+    write_f32(dst[1550:1554], request.dust_radius)
+}
+
 // Decode a fixed request payload and reject truncated or oversize values.
 decode_request_payload :: proc(src: []u8, request: ^Local_Request) -> bool {
     if len(src) < LOCAL_REQUEST_BYTES {
@@ -281,7 +328,7 @@ decode_request_payload :: proc(src: []u8, request: ^Local_Request) -> bool {
     request^ = {}
     request.request_id = read_u64(src[0:8])
     kind_value := src[8]
-    if kind_value > u8(Tool_Request_Kind.Capture_Screenshot) {
+    if kind_value > u8(Tool_Request_Kind.Reload_Runtime) {
         return false
     }
     request.kind = Tool_Request_Kind(kind_value)
@@ -302,7 +349,10 @@ decode_request_payload :: proc(src: []u8, request: ^Local_Request) -> bool {
     copy(request.text[:int(request.text_length)],
         src[327:327 + int(request.text_length)])
     decode_request_tail(src, request)
-    return true
+    if !decode_request_expansion(src, request) {
+        return false
+    }
+    return request_new_fields_valid(request^)
 }
 
 // Decode the bounded scalar and enum tail of a fixed request payload.
@@ -360,6 +410,116 @@ decode_request_actions :: proc(src: []u8, request: ^Local_Request) {
     }
     request.max_dimension = read_u32(src[1478:1482])
     request.viewport_fields = transmute(Viewport_Fields)(src[1482] & 0x0f)
+}
+
+// Decode additive Builder, dust, and scene fields from their stable offsets.
+decode_request_expansion :: proc(src: []u8, request: ^Local_Request) -> bool {
+    request.builder_sections = read_u32(src[1483:1487])
+    request.scene_sections = read_u32(src[1487:1491])
+    request.include_baseline = src[1491] != 0
+    if !decode_builder_expansion(src, request) ||
+        !decode_pointer_expansion(src, request) ||
+        !decode_dust_expansion(src, request) {
+        return false
+    }
+    return true
+}
+
+// Decode Builder control values and reject invalid action or mode enums.
+decode_builder_expansion :: proc(
+    src: []u8, request: ^Local_Request) -> bool {
+    control_value := src[1492]
+    mode_value := src[1494]
+    tool_value := src[1495]
+    if control_value > u8(Builder_Control_Action.Cancel_Gesture) ||
+        mode_value > u8(Builder_Mode.Circle) ||
+        tool_value > u8(Builder_Mode.Circle) {
+        return false
+    }
+    request.builder_control_action = Builder_Control_Action(control_value)
+    request.builder_control_fields =
+        transmute(Builder_Control_Fields)(src[1493] & 0x1f)
+    request.builder_mode = Builder_Mode(mode_value)
+    request.builder_tool = Builder_Mode(tool_value)
+    request.builder_palette = read_u32(src[1496:1500])
+    request.builder_brush_size = read_u32(src[1500:1504])
+    request.builder_visibility = src[1504] != 0
+    return true
+}
+
+// Decode one bounded board-pointer payload.
+decode_pointer_expansion :: proc(
+    src: []u8, request: ^Local_Request) -> bool {
+    pointer_value := src[1505]
+    if pointer_value > u8(Builder_Pointer_Action.Drag) {
+        return false
+    }
+    request.builder_pointer_action = Builder_Pointer_Action(pointer_value)
+    request.builder_pointer_fields = transmute(Builder_Pointer_Fields)(src[1506] & 0x07)
+    request.pointer_from_x = read_f32(src[1507:1511])
+    request.pointer_from_y = read_f32(src[1511:1515])
+    request.pointer_to_x = read_f32(src[1515:1519])
+    request.pointer_to_y = read_f32(src[1519:1523])
+    request.pointer_steps = read_u32(src[1523:1527])
+    return true
+}
+
+// Decode one bounded dust payload and reject invalid action enums.
+decode_dust_expansion :: proc(
+    src: []u8, request: ^Local_Request) -> bool {
+    dust_action_value := src[1527]
+    distribution_value := src[1529]
+    if dust_action_value > u8(Dust_Action.Kick) ||
+        distribution_value > u8(Dust_Distribution.Grid) {
+        return false
+    }
+    request.dust_action = Dust_Action(dust_action_value)
+    request.dust_fields = transmute(Dust_Fields)(src[1528] & 0x1f)
+    request.dust_distribution = Dust_Distribution(distribution_value)
+    request.dust_count = read_u32(src[1530:1534])
+    request.dust_seed = read_u64(src[1534:1542])
+    request.dust_x = read_f32(src[1542:1546])
+    request.dust_y = read_f32(src[1546:1550])
+    request.dust_radius = read_f32(src[1550:1554])
+    return true
+}
+
+// Validate additive payload bounds without allocating or changing wire offsets.
+request_new_fields_valid :: proc(request: Local_Request) -> bool {
+    if request.builder_sections & ~u32(127) != 0 ||
+        request.scene_sections & ~u32(15) != 0 ||
+        request.builder_palette > 3 ||
+        (request.builder_brush_size != 0 &&
+            (request.builder_brush_size < 1 || request.builder_brush_size > 20)) ||
+        (request.pointer_steps != 0 &&
+            (request.pointer_steps < 1 || request.pointer_steps > 32)) ||
+        request.dust_count > 1 * 1024 * 1024 {
+        return false
+    }
+    if !finite_f32(request.pointer_from_x) ||
+        !finite_f32(request.pointer_from_y) ||
+        !finite_f32(request.pointer_to_x) ||
+        !finite_f32(request.pointer_to_y) ||
+        !finite_f32(request.dust_x) ||
+        !finite_f32(request.dust_y) ||
+        !finite_f32(request.dust_radius) {
+        return false
+    }
+    if request.pointer_from_x < -0.25 || request.pointer_from_x > 1.25 ||
+        request.pointer_from_y < -0.25 || request.pointer_from_y > 1.25 ||
+        request.pointer_to_x < -0.25 || request.pointer_to_x > 1.25 ||
+        request.pointer_to_y < -0.25 || request.pointer_to_y > 1.25 ||
+        request.dust_x < 0 || request.dust_x > 1 ||
+        request.dust_y < 0 || request.dust_y > 1 ||
+        request.dust_radius < 0 || request.dust_radius > 1 {
+        return false
+    }
+    return true
+}
+
+// Return whether one float is finite and representable in protocol state.
+finite_f32 :: proc(value: f32) -> bool {
+    return !math.is_nan(value) && !math.is_inf(value)
 }
 
 // Encode cursor identity fields in their fixed 16-byte wire layout.
@@ -450,7 +610,7 @@ decode_reply_metadata :: proc(src: []u8, reply: ^Local_Reply) {
     reply^ = {}
     reply.request_id = read_u64(src[0:8])
     tool_value := src[8]
-    if tool_value <= u8(Tool_Request_Kind.Capture_Screenshot) {
+    if tool_value <= u8(Tool_Request_Kind.Reload_Runtime) {
         reply.tool = Tool_Request_Kind(tool_value)
     }
     error_value := src[9]
@@ -473,7 +633,7 @@ decode_reply_metadata :: proc(src: []u8, reply: ^Local_Reply) {
     reply.text_length = read_u32(src[95:99])
     reply.capture_byte_count = read_u32(src[99:103])
     detail_value := src[103]
-    if detail_value <= u8(Error_Detail.Unsupported_Tool) {
+    if detail_value <= u8(Error_Detail.Reload_In_Progress) {
         reply.detail = Error_Detail(detail_value)
     }
 }

@@ -11,6 +11,10 @@ import uisemantics "../ui/semantics"
 import bridgemodel "../../bridge/model"
 import trace "../../evidence/trace"
 import observe "../../evidence/observe"
+import builderui "../ui/builder"
+import storage "../../core/storage"
+import animation_model "../../core/animation"
+import viewsharing "../sharing"
 
 import "core:sync"
 import "core:thread"
@@ -43,6 +47,11 @@ Published_Snapshot :: struct {
     process_total_allocations: i64,
     process_bad_frees: int,
     display: observe.Display,
+    arena_animation: allocation.Arena_Snapshot,
+    arena_snapshot_slots: allocation.Arena_Snapshot,
+    arena_display_cache: allocation.Arena_Snapshot,
+    arena_sharing_exchange: allocation.Arena_Snapshot,
+    ui_native_memory: storage.Tlsf_Owner_Diagnostics,
 }
 
 Active_Wait :: struct {
@@ -61,6 +70,23 @@ Active_Wait :: struct {
     request_id: u64,
     start_frame_count: u64,
     active: bool,
+}
+
+Builder_Pointer_Sample :: struct {
+    active: bool,
+    action: protocol.Builder_Pointer_Action,
+    compound_action: protocol.Builder_Pointer_Action,
+    board_x: f32,
+    board_y: f32,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    steps: u32,
+    step_index: u32,
+    generation: u64,
+    connection_id: u64,
+    request_id: u64,
 }
 
 Session_Owner :: struct {
@@ -90,6 +116,9 @@ Session_Owner :: struct {
     active_capture: Active_Capture,
     retained_capture_path: [512]u8,
     retained_capture_connection: u64,
+    builder_pointer: Builder_Pointer_Sample,
+    builder_held_pointer: Builder_Pointer_Sample,
+    dust_identity_sequence: u64,
 }
 
 // Allocate and initialize one display-owned MCP session owner.
@@ -124,7 +153,8 @@ owner_publish_snapshot :: proc(
     owner: ^Session_Owner,
     state: ^core.Euclid_General_State,
     drawable_unavailable: bool,
-    ready: bool) {
+    ready: bool,
+    ui_native_memory: storage.Tlsf_Owner_Diagnostics = {}) {
     if owner == nil || state == nil {
         return
     }
@@ -143,12 +173,77 @@ owner_publish_snapshot :: proc(
         process_total_allocations = process.total_allocations,
         process_bad_frees = process.bad_frees,
         display = display,
+        arena_animation = owner_arena_animation_snapshot(state),
+        arena_snapshot_slots = owner_arena_snapshot_slots_snapshot(state),
+        arena_display_cache = owner_arena_display_cache_snapshot(state),
+        arena_sharing_exchange = owner_arena_sharing_exchange_snapshot(state),
+        ui_native_memory = ui_native_memory,
     }
     owner_snapshot_animation(&snapshot, state)
     owner_snapshot_focus(&snapshot, state)
     sync.mutex_lock(&owner.mutex)
     owner.published = snapshot
     sync.mutex_unlock(&owner.mutex)
+}
+
+// Aggregate one arena-owner diagnostic into MCP scalar arena evidence.
+owner_add_arena_diagnostics :: proc(
+    snapshot: ^allocation.Arena_Snapshot,
+    diagnostics: storage.Arena_Owner_Diagnostics) {
+    if diagnostics.initialized {
+        snapshot.initialized_count += 1
+    }
+    snapshot.current_used += diagnostics.current_used
+    snapshot.current_reserved += diagnostics.current_reserved
+    snapshot.current_committed += diagnostics.current_committed
+    snapshot.peak_used += diagnostics.peak_used
+    snapshot.peak_reserved += diagnostics.peak_reserved
+    snapshot.peak_committed += diagnostics.peak_committed
+    snapshot.reset_count += diagnostics.reset_count
+}
+
+// Sample the display-owned animation arena at the MCP observation boundary.
+owner_arena_animation_snapshot :: proc(
+    state: ^core.Euclid_General_State) -> allocation.Arena_Snapshot {
+    snapshot: allocation.Arena_Snapshot
+    owner_add_arena_diagnostics(&snapshot,
+        animation_model.animation_memory_diagnostics(&state.animation_memory))
+    return snapshot
+}
+
+// Sample all bounded Julia view snapshot arenas.
+owner_arena_snapshot_slots_snapshot :: proc(
+    state: ^core.Euclid_General_State) -> allocation.Arena_Snapshot {
+    snapshot: allocation.Arena_Snapshot
+    if state.julia_runtime_service == nil {
+        return snapshot
+    }
+    for &slot in state.julia_runtime_service.view_snapshots {
+        owner_add_arena_diagnostics(
+            &snapshot, storage.arena_owner_diagnostics(&slot.arena))
+    }
+    return snapshot
+}
+
+// Sample the display cache arena.
+owner_arena_display_cache_snapshot :: proc(
+    state: ^core.Euclid_General_State) -> allocation.Arena_Snapshot {
+    snapshot: allocation.Arena_Snapshot
+    owner_add_arena_diagnostics(
+        &snapshot, storage.arena_owner_diagnostics(&state.dynview.cache_arena))
+    return snapshot
+}
+
+// Sample the sharing-exchange arena owned by the display runtime.
+owner_arena_sharing_exchange_snapshot :: proc(
+    state: ^core.Euclid_General_State) -> allocation.Arena_Snapshot {
+    snapshot: allocation.Arena_Snapshot
+    arena := viewsharing.exchange_runtime_arena(state)
+    if arena != nil {
+        owner_add_arena_diagnostics(&snapshot, storage.arena_owner_diagnostics(arena))
+        snapshot.initialized_count = max(snapshot.initialized_count, 1)
+    }
+    return snapshot
 }
 
 // Copy active animation identity and PARENT/NAME text into fixed snapshot storage.
@@ -277,7 +372,17 @@ owner_reply_immediate :: proc(
     }
     sync.mutex_lock(&owner.mutex)
     defer sync.mutex_unlock(&owner.mutex)
-    if owner.slot_state != .Pending_Display ||
+    return owner_reply_immediate_locked(owner, request_id, reply)
+}
+
+// Commit a display reply with the session lock already held.
+owner_reply_immediate_locked :: proc(
+    owner: ^Session_Owner, request_id: u64,
+    reply: protocol.Local_Reply) -> bool {
+    slot_accepts_reply := owner.slot_state == .Pending_Display ||
+        (owner.slot_state == .Waiting_Async &&
+            reply.tool == .Builder_Pointer)
+    if !slot_accepts_reply ||
         owner.active_request_id != request_id ||
         owner.connection_id != owner.display_connection_id || owner.cancel_requested {
         return false
@@ -300,6 +405,9 @@ owner_cancel_request :: proc(owner: ^Session_Owner, request_id: u64) {
     if owner.active_request_id == request_id &&
         owner.slot_state != .Idle && owner.slot_state != .Reply_Ready {
         owner.cancel_requested = true
+        if owner.builder_pointer.request_id == request_id {
+            owner.builder_pointer = {}
+        }
         sync.cond_broadcast(&owner.changed)
     }
 }
@@ -315,6 +423,7 @@ owner_disconnect :: proc(owner: ^Session_Owner) {
     owner.slot_state = .Idle
     owner.active_request_id = 0
     owner.cancel_requested = false
+    owner.builder_pointer = {}
     sync.cond_broadcast(&owner.changed)
 }
 
@@ -419,7 +528,8 @@ owner_stamp_reply :: proc(owner: ^Session_Owner, reply: ^protocol.Local_Reply) {
 owner_tool_mutates :: proc(tool: protocol.Tool_Request_Kind) -> bool {
     #partial switch tool {
     case .Select_Animation, .Control_Playback, .Set_Viewport,
-        .Set_View_Content, .Search_Library:
+        .Set_View_Content, .Search_Library, .Control_Builder,
+        .Builder_Pointer, .Control_Dust, .Reload_Runtime:
         return true
     case:
         return false
@@ -431,7 +541,8 @@ owner_dispatch_pending :: proc(
     owner: ^Session_Owner,
     request: protocol.Local_Request) {
     #partial switch request.kind {
-    case .Get_State, .List_Animations, .Read_Events, .Read_Diagnostics:
+    case .Get_State, .List_Animations, .Read_Events, .Read_Diagnostics,
+        .Inspect_Builder, .Inspect_Scene:
         owner_dispatch_inspect(owner, request)
     case .Wait_Event, .Wait_State:
         owner_dispatch_wait(owner, request)
@@ -447,9 +558,33 @@ owner_dispatch_pending :: proc(
         owner_dispatch_library(owner, request)
     case .Capture_Screenshot:
         owner_dispatch_capture(owner, request)
+    case .Control_Builder:
+        owner_dispatch_control_builder(owner, request)
+    case .Builder_Pointer:
+        owner_dispatch_builder_pointer(owner, request)
+    case .Control_Dust:
+        owner_dispatch_control_dust(owner, request)
+    case .Reload_Runtime:
+        owner_dispatch_reload(owner, request)
     case:
         owner_dispatch_invalid(owner, request)
     }
+}
+
+// Dispatch one ordinary runtime reload request.
+owner_dispatch_reload :: proc(
+    owner: ^Session_Owner,
+    request: protocol.Local_Request) {
+    reply: protocol.Local_Reply = {
+        tool = .Reload_Runtime,
+        error = .Unavailable,
+        detail = .Reload_Unavailable,
+    }
+    if owner.state != nil {
+        reply = handle_reload_runtime(owner.state)
+        reply.tool = .Reload_Runtime
+    }
+    _ = owner_reply_immediate(owner, request.request_id, reply)
 }
 
 // Dispatch one read-only inspect request.
@@ -490,6 +625,238 @@ owner_dispatch_playback :: proc(
     }
     reply := handle_control_playback(owner.state, request)
     _ = owner_reply_immediate(owner, request.request_id, reply)
+}
+
+// Dispatch one typed Builder control to the ordinary Builder surface owner.
+owner_dispatch_control_builder :: proc(
+    owner: ^Session_Owner,
+    request: protocol.Local_Request) {
+    if owner.state == nil {
+        reply: protocol.Local_Reply = {
+            tool = .Control_Builder,
+            error = .Unavailable,
+        }
+        _ = owner_reply_immediate(owner, request.request_id, reply)
+        return
+    }
+    reply := handle_control_builder(owner.state, request)
+    _ = owner_reply_immediate(owner, request.request_id, reply)
+}
+
+// Dispatch one board-pointer sample and keep the slot waiting for frame consumption.
+owner_dispatch_builder_pointer :: proc(
+    owner: ^Session_Owner,
+    request: protocol.Local_Request) {
+    if owner.state == nil {
+        reply: protocol.Local_Reply = {
+            tool = .Builder_Pointer,
+            error = .Unavailable,
+        }
+        _ = owner_reply_immediate(owner, request.request_id, reply)
+        return
+    }
+    reply := handle_builder_pointer(owner.state, owner, request)
+    if reply.error != .None {
+        _ = owner_reply_immediate(owner, request.request_id, reply)
+    }
+}
+
+// Dispatch one bounded dust admission through the particle owner.
+owner_dispatch_control_dust :: proc(
+    owner: ^Session_Owner,
+    request: protocol.Local_Request) {
+    if owner.state == nil {
+        reply: protocol.Local_Reply = {
+            tool = .Control_Dust,
+            error = .Unavailable,
+        }
+        _ = owner_reply_immediate(owner, request.request_id, reply)
+        return
+    }
+    reply := handle_control_dust(owner, request)
+    _ = owner_reply_immediate(owner, request.request_id, reply)
+}
+
+// Admit one frame-stepped Builder pointer sample at the display slot boundary.
+owner_admit_builder_pointer :: proc(
+    owner: ^Session_Owner,
+    request: protocol.Local_Request,
+    state: ^core.Euclid_General_State) -> bool {
+    if owner == nil || state == nil {
+        return false
+    }
+    sync.mutex_lock(&owner.mutex)
+    defer sync.mutex_unlock(&owner.mutex)
+    owner_reconcile_builder_hold(owner, state)
+    action := request.builder_pointer_action
+    continues_hold := owner.builder_held_pointer.active &&
+        (action == .Hold || action == .Release)
+    if owner.slot_state != .Pending_Display ||
+        owner.cancel_requested ||
+        owner.builder_pointer.active ||
+        (state.ui_runtime.input.press_owner.active && !continues_hold) {
+        return false
+    }
+    owner.builder_pointer = {
+        active = true,
+        action = request.builder_pointer_action,
+        board_x = request.pointer_from_x,
+        board_y = request.pointer_from_y,
+        compound_action = request.builder_pointer_action,
+        from_x = request.pointer_from_x,
+        from_y = request.pointer_from_y,
+        to_x = request.pointer_to_x,
+        to_y = request.pointer_to_y,
+        steps = request.pointer_steps,
+        step_index = 0,
+        generation = state.builder.generation,
+        connection_id = owner.connection_id,
+        request_id = request.request_id,
+    }
+    owner.slot_state = .Waiting_Async
+    sync.cond_broadcast(&owner.changed)
+    return true
+}
+
+// Prefer the pending request; otherwise keep an acknowledged Builder press down.
+owner_take_builder_pointer :: proc(
+    owner: ^Session_Owner,
+    state: ^core.Euclid_General_State) -> (Builder_Pointer_Sample, bool) {
+    if owner == nil || state == nil {
+        return {}, false
+    }
+    sync.mutex_lock(&owner.mutex)
+    defer sync.mutex_unlock(&owner.mutex)
+    owner_reconcile_builder_hold(owner, state)
+    sample := owner.builder_pointer
+    if !sample.active {
+        held := owner.builder_held_pointer
+        held.request_id = 0
+        held.action = .Hold
+        return held, held.active
+    }
+    if owner.cancel_requested ||
+        sample.connection_id != owner.connection_id ||
+        sample.generation != state.builder.generation ||
+        !builderui.is_builder_selected(state) ||
+        !builderui.builder_typed_controls_admissible(state) {
+        return sample, false
+    }
+    visible := builder_pointer_visible_sample(sample)
+    return visible, true
+}
+
+// Drop only the MCP-owned capture when its connection or Builder context is lost.
+owner_reconcile_builder_hold :: proc(
+    owner: ^Session_Owner, state: ^core.Euclid_General_State) {
+    held := owner.builder_held_pointer
+    if !held.active {
+        return
+    }
+    same_generation := held.generation == state.builder.generation
+    if !same_generation || !builderui.is_builder_selected(state) ||
+        state.ui_runtime.input.press_owner.kind != .Builder_Placement ||
+        !state.ui_runtime.input.press_owner.active {
+        owner.builder_held_pointer = {}
+        return
+    }
+    compound_abandoned := (held.compound_action == .Click ||
+        held.compound_action == .Drag) &&
+        held.request_id != owner.builder_pointer.request_id
+    if held.connection_id != owner.connection_id || compound_abandoned ||
+        !builderui.builder_typed_controls_admissible(state) {
+        builderui.builder_cancel_gesture(state)
+        owner.builder_held_pointer = {}
+    }
+}
+
+// Derive the current visible phase for one fixed compound gesture record.
+builder_pointer_visible_sample :: proc(
+    record: Builder_Pointer_Sample) -> Builder_Pointer_Sample {
+    result := record
+    if record.compound_action == .Click {
+        return builder_pointer_click_sample(record)
+    }
+    if record.compound_action == .Drag {
+        return builder_pointer_drag_sample(record)
+    }
+    return result
+}
+
+// Resolve the press/release pair for one click gesture.
+builder_pointer_click_sample :: proc(
+    record: Builder_Pointer_Sample) -> Builder_Pointer_Sample {
+    result := record
+    result.action = record.step_index == 0 ? .Press : .Release
+    result.board_x = record.from_x
+    result.board_y = record.from_y
+    return result
+}
+
+// Resolve press, interpolated holds and release for one drag gesture.
+builder_pointer_drag_sample :: proc(
+    record: Builder_Pointer_Sample) -> Builder_Pointer_Sample {
+    result := record
+    steps := record.steps
+    if steps == 0 {
+        steps = 4
+    }
+    if record.step_index == 0 {
+        result.action = .Press
+        result.board_x = record.from_x
+        result.board_y = record.from_y
+        return result
+    }
+    if record.step_index <= steps {
+        ratio := f32(record.step_index) / f32(steps)
+        result.action = .Hold
+        result.board_x = record.from_x +
+            (record.to_x - record.from_x) * ratio
+        result.board_y = record.from_y +
+            (record.to_y - record.from_y) * ratio
+        return result
+    }
+    result.action = .Release
+    result.board_x = record.to_x
+    result.board_y = record.to_y
+    return result
+}
+
+// Complete or reject one frame-consumed Builder pointer sample.
+owner_finish_builder_pointer :: proc(
+    owner: ^Session_Owner,
+    sample: Builder_Pointer_Sample,
+    consumed: bool) {
+    if owner == nil || sample.request_id == 0 {
+        return
+    }
+    sync.mutex_lock(&owner.mutex)
+    defer sync.mutex_unlock(&owner.mutex)
+    if consumed && (sample.action == .Press || sample.action == .Hold) &&
+        owner.state.ui_runtime.input.press_owner.kind == .Builder_Placement &&
+        owner.state.ui_runtime.input.press_owner.active {
+        owner.builder_held_pointer = sample
+    } else if consumed && sample.action == .Release {
+        owner.builder_held_pointer = {}
+    }
+    compound := &owner.builder_pointer
+    if compound.request_id != sample.request_id ||
+        compound.connection_id != sample.connection_id {
+        return
+    }
+    reply: protocol.Local_Reply = {
+        tool = .Builder_Pointer,
+    }
+    if !consumed {
+        reply.error = .Invalid_Argument
+        reply.detail = .Builder_Gesture_Invalid
+    } else if (compound.compound_action == .Click ||
+        compound.compound_action == .Drag) && sample.action != .Release {
+        compound.step_index += 1
+        return
+    }
+    owner.builder_pointer = {}
+    _ = owner_reply_immediate_locked(owner, sample.request_id, reply)
 }
 
 // Dispatch one viewport request.

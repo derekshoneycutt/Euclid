@@ -60,8 +60,7 @@ resolve_animation_parent_name :: proc(
     result: Animation_Resolution
     for node := state.julia_interface.animation_head;
         node != nil; node = node.next_in_registry {
-        if node.node_kind == .Animation &&
-            node.name == leaf_text && node.parent != nil &&
+        if node.name == leaf_text && node.parent != nil &&
             node.parent.name == parent_text {
             result.animation = node
             return result
@@ -77,7 +76,7 @@ resolve_animation_leaf :: proc(
     result: Animation_Resolution
     for node := state.julia_interface.animation_head;
         node != nil; node = node.next_in_registry {
-        if node.node_kind != .Animation || node.name != text {
+        if node.name != text {
             continue
         }
         if result.animation == nil {

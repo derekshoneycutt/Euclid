@@ -270,6 +270,54 @@ format_detail_message :: proc(detail: protocol.Error_Detail) -> string {
         return "cursor belongs to another Euclid instance; omit it or use a current cursor"
     case .Unsupported_Tool:
         return "the Euclid endpoint does not support this tool"
+    case .Builder_Unavailable:
+        return "Builder is unavailable"
+    case .Builder_Not_Selected:
+        return "Builder is not the selected animation"
+    case .Builder_Modal:
+        return "Builder cannot accept the request while a modal control is active"
+    case .Builder_Action_Invalid:
+        return "unknown Builder control action"
+    case .Builder_Mode_Invalid:
+        return "unknown Builder mode"
+    case .Builder_Tool_Invalid:
+        return "unknown Builder tool"
+    case .Builder_Palette_Invalid:
+        return "Builder palette must be in [0, 3]"
+    case .Builder_Brush_Size_Invalid:
+        return "Builder brush size must be in [1, 20]"
+    case .Builder_Field_Invalid:
+        return "missing or forbidden Builder control field"
+    case .Builder_Gesture_Invalid:
+        return "Builder gesture is not admissible"
+    case .Pointer_Action_Invalid:
+        return "unknown Builder pointer action"
+    case .Pointer_Coordinates_Invalid:
+        return "Builder board coordinates must be finite and in [-0.25, 1.25]"
+    case .Pointer_Steps_Invalid:
+        return "Builder drag steps must be in [1, 32]"
+    case .Dust_Action_Invalid:
+        return "unknown dust action"
+    case .Dust_Distribution_Invalid:
+        return "unknown dust distribution"
+    case .Dust_Count_Invalid:
+        return "dust count must be positive and within the configured capacity"
+    case .Dust_Coordinates_Invalid:
+        return "dust coordinates must be finite board coordinates in [0, 1]"
+    case .Dust_Radius_Invalid:
+        return "dust radius must be finite and in [0, 1]"
+    case .Dust_Queue_Full:
+        return "the dust request queue is full"
+    case .Scene_Section_Invalid:
+        return "unknown or unsupported scene section"
+    case .Scene_Page_Invalid:
+        return "scene page offset or limit is invalid"
+    case .Reload_Unavailable:
+        return "the Julia runtime is unavailable"
+    case .Reload_Busy:
+        return "the Julia runtime is already loading or stopping"
+    case .Reload_In_Progress:
+        return "a runtime reload is already in progress"
     }
     return ""
 }

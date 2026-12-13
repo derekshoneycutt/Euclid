@@ -53,6 +53,7 @@ Verification options (forwarded by vet and test):
     --settings=PATH     Load analyzer settings from PATH.
     --report=PATH       Write the compact Markdown analysis report.
     --full-report=PATH  Write the comprehensive Markdown analysis report.
+    --with-analysis     Include analyzer tests and self-analysis (test only).
 
 Targeted statistics examples:
     julia tools/make.jl stats src/view/view.odin
@@ -491,7 +492,8 @@ function is_verification_option(arg::String)
         startswith(arg, "--format=") ||
         startswith(arg, "--settings=") ||
         startswith(arg, "--report=") ||
-        startswith(arg, "--full-report=")
+        startswith(arg, "--full-report=") ||
+        arg == "--with-analysis"
 end
 
 """Split build options from application arguments following `--`."""
@@ -523,6 +525,9 @@ function parse_build_command(invocation::DriverInvocation)
     if invocation.action in (:vet, :test)
         all(is_verification_option, invocation.arguments) || error(
             "$(invocation.action) accepts only verification options.")
+        invocation.action == :vet &&
+            "--with-analysis" in invocation.arguments && error(
+                "vet does not include the application gate; use test --with-analysis.")
         return BuildCommand(invocation.action, false, false, invocation.arguments)
     end
     if invocation.action in (:assets, :harness)

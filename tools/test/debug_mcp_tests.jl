@@ -34,9 +34,9 @@ end
 read_rpc(io, id; timeout=10.0) = read_rpc_message(io, id; timeout)["result"]
 
 """Call a named tool through the wire, failing explicitly on a tool error."""
-function call_tool(io, name, args=Dict(); id=name, allow_error=false)
+function call_tool(io, name, args=Dict(); id=name, allow_error=false, timeout=10.0)
     send_rpc(io, "tools/call", Dict("name" => name, "arguments" => args); id)
-    result = read_rpc(io, id)
+    result = read_rpc(io, id; timeout)
     if !allow_error && get(result, "isError", false)
         error("MCP tool $name failed: $result")
     end
@@ -49,7 +49,7 @@ function handshake(io)
     @test read_rpc(io, "init")["protocolVersion"] == "2025-11-25"
     send_rpc(io, "notifications/initialized")
     send_rpc(io, "tools/list"; id="tools")
-    @test length(read_rpc(io, "tools")["tools"]) == 12
+    @test length(read_rpc(io, "tools")["tools"]) == 18
 end
 
 """Run an adapter with explicit or automatic discovery and join it on exit."""
@@ -83,7 +83,7 @@ function check_cancellation(io)
     send_rpc(io, "ping"; id=723)
     @test isempty(read_rpc(io, 723; timeout=2.0))
     send_rpc(io, "tools/list"; id="during-wait")
-    @test length(read_rpc(io, "during-wait"; timeout=2.0)["tools"]) == 12
+    @test length(read_rpc(io, "during-wait"; timeout=2.0)["tools"]) == 18
     send_rpc(io, "tools/call", Dict("name" => "get_state"); id="queued")
     send_rpc(io, "notifications/cancelled", Dict("requestId" => "wait"))
     queued = read_rpc(io, "queued"; timeout=2.0)
@@ -160,6 +160,154 @@ function check_correlated_selection(io)
     @test call_tool(io, "get_state")["structuredContent"]["fixed_step"] > 0
 end
 
+"""Enter Builder and verify placement, preview, and committed drag over MCP."""
+function check_builder_live_loop(io)
+    selected = call_tool(io, "select_animation", Dict("name" => "Builder"))
+    identity = selected["structuredContent"]["correlation"]
+    selected_wait = call_tool(io, "wait_event",
+        Dict("event" => "animation_selected",
+            "correlation_kind" => identity["kind"],
+            "correlation_id" => identity["id"],
+            "generation" => identity["generation"],
+            "timeout_ms" => 3000))
+    @test selected_wait["structuredContent"]["status"] == "matched"
+    builder_wait = call_tool(io, "wait_state",
+        Dict("state" => "builder_idle", "timeout_ms" => 3000))
+    @test builder_wait["structuredContent"]["status"] == "matched"
+    builder_state = reply_text(call_tool(io, "get_state",
+        Dict("sections" => ["animation"])))
+    @test occursin("builder_selected=true", builder_state)
+    origin, destination = (0.25, 0.35), (0.55, 0.35)
+    call_tool(io, "control_builder", Dict("action" => "arm_tool", "tool" => "point"))
+    builder_pointer(io, "click", origin)
+    check_committed_point(io, origin)
+    preview = start_builder_drag(io, origin, destination)
+    @test preview["preview_active"] == "true"
+    @test row_position(preview, "position") ≈ [origin..., 0.0] atol=1e-4
+    @test row_position(preview, "preview_position") ≈ [destination..., 0.0] atol=1e-4
+    call_tool(io, "control_builder", Dict("action" => "cancel_gesture"))
+    check_committed_point(io, origin)
+    preview = start_builder_drag(io, origin, destination)
+    @test preview["preview_active"] == "true"
+    builder_pointer(io, "release", destination)
+    check_committed_point(io, destination)
+end
+
+"""Read exact named rows from a tool's line-oriented result."""
+function inspection_rows(text, section)
+    prefix = "[$section] "
+    return [inspection_fields(chopprefix(line, prefix))
+        for line in split(text, '\n') if startswith(line, prefix)]
+end
+
+"""Parse the scalar fields of one inspection or event row."""
+inspection_fields(line) =
+    Dict(Tuple(split(field, '='; limit=2)) for field in split(line))
+
+"""Read a position from a structured inspection row."""
+row_position(row, prefix) = [parse(Float64, row["$(prefix)_$axis"]) for axis in ("x", "y", "z")]
+
+"""Send one board-coordinate sample (or a full click) to the live Builder."""
+function builder_pointer(io, action, point)
+    call_tool(io, "builder_pointer", Dict("action" => action,
+        "point" => Dict("x" => point[1], "y" => point[2])))
+end
+
+"""Leave a drag open across presented frames and an independent inspection call."""
+function start_builder_drag(io, origin, destination)
+    builder_pointer(io, "press", origin)
+    rendered = call_tool(io, "wait_event", Dict("event" => "frame_presented"))
+    @test rendered["structuredContent"]["status"] == "matched"
+    builder_pointer(io, "hold", destination)
+    return only(inspection_rows(reply_text(call_tool(io, "inspect_builder",
+        Dict("sections" => ["points"]))), "point"))
+end
+
+"""Wait for FIFO retirement, then compare Builder and native scene coordinates."""
+function check_committed_point(io, position)
+    ready = call_tool(io, "wait_state", Dict("state" => "builder_idle", "timeout_ms" => 15000);
+        timeout=17.0)
+    @test ready["structuredContent"]["status"] == "matched"
+    point = only(inspection_rows(reply_text(call_tool(io, "inspect_builder",
+        Dict("sections" => ["points"]))), "point"))
+    @test point["state"] == "ready"
+    @test point["preview_active"] == "false"
+    expected = [position..., 0.0]
+    @test row_position(point, "position") ≈ expected atol=1e-4
+    scene = reply_text(call_tool(io, "inspect_scene", Dict("sections" => ["entities"])))
+    entity = only(filter(row -> row["kind"] == "point", inspection_rows(scene, "entity")))
+    @test row_position(entity, "position") ≈ expected atol=1e-4
+end
+
+"""Exercise dust and verify the correlated worker commit."""
+function check_dust_live_loop(io)
+    result = call_tool(io, "control_dust",
+        Dict("action" => "emit", "distribution" => "disc",
+            "count" => 32, "x" => 0.5, "y" => 0.5, "radius" => 0.04, "seed" => 7))
+    @test !get(result, "isError", false)
+    identity = result["structuredContent"]["correlation"]
+    awaited = call_tool(io, "wait_event",
+        Dict("event" => "dust_emission_committed",
+            "correlation_kind" => identity["kind"],
+            "correlation_id" => identity["id"],
+            "generation" => identity["generation"],
+            "timeout_ms" => 3000))
+    @test awaited["structuredContent"]["status"] == "matched"
+    events = reply_text(call_tool(io, "read_events",
+        Dict("cursor" => result["structuredContent"]["cursor"],
+            "kinds" => ["particle.dust_emission_committed"], "limit" => 8)))
+    sequence = string(awaited["structuredContent"]["cursor"]["sequence"] - 1)
+    committed = only(inspection_fields(line) for line in split(events, '\n')
+        if startswith(line, "sequence=$sequence "))
+    @test committed["kind"] == "particle.dust_emission_committed"
+    @test committed["requested"] == committed["emitted"] == "32"
+end
+
+"""Request an ordinary reload and require its correlated commit or evidence."""
+function check_reload_live_loop(io)
+    result = call_tool(io, "reload_runtime", Dict(); allow_error=true)
+    for _ in 1:100
+        get(result, "isError", false) || break
+        sleep(0.1)
+        result = call_tool(io, "reload_runtime", Dict(); allow_error=true)
+    end
+    @test !get(result, "isError", false)
+    identity = result["structuredContent"]["correlation"]
+    awaited = call_tool(io, "wait_event",
+        Dict("event" => "runtime_reload_committed",
+            "correlation_kind" => identity["kind"],
+            "correlation_id" => identity["id"],
+            "generation" => identity["generation"],
+            "timeout_ms" => 30000); timeout=35.0)
+    @test awaited["structuredContent"]["status"] == "matched"
+end
+
+"""Read native scene pages and named memory fields through the live adapter."""
+function check_scene_and_memory(io)
+    suffix = reply_text(call_tool(io, "inspect_scene",
+        Dict("sections" => ["summary", "entities"],
+            "include_baseline" => false, "offset" => 0, "limit" => 16)))
+    summary = only(inspection_rows(suffix, "summary"))
+    @test summary["include_baseline"] == "false"
+    start = parse(Int, summary["baseline_count"])
+    suffix_rows = inspection_rows(suffix, "entity")
+    @test !isempty(suffix_rows)
+    @test all(row -> parse(Int, row["slot"]) > start, suffix_rows)
+    both = reply_text(call_tool(io, "inspect_scene",
+        Dict("sections" => ["summary", "entities", "labels", "constraints"],
+            "include_baseline" => true, "offset" => 0, "limit" => 128)))
+    @test only(inspection_rows(both, "summary"))["include_baseline"] == "true"
+    both_rows = inspection_rows(both, "entity")
+    @test filter(row -> parse(Int, row["slot"]) > start, both_rows) == suffix_rows
+
+    memory = reply_text(call_tool(io, "get_state",
+        Dict("sections" => ["memory"])))
+    @test occursin("live_allocations=", memory)
+    @test Set(row["name"] for row in inspection_rows(memory, "arena")) ==
+        Set(("animation", "snapshot_slots", "display_cache", "sharing_exchange"))
+    @test only(inspection_rows(memory, "ui_tlsf"))["available"] == "true"
+end
+
 """Exercise the live inspection, mutation, correlation and screenshot workflow."""
 function check_live_tools(io)
     handshake(io)
@@ -170,6 +318,10 @@ function check_live_tools(io)
     @test wait_for_window_wrap(io)
     check_correlated_selection(io)
     check_construction_playback(io)
+    check_reload_live_loop(io)
+    check_builder_live_loop(io)
+    check_dust_live_loop(io)
+    check_scene_and_memory(io)
     call_tool(io, "control_playback", Dict("action" => "pause_simulation"))
     paused = call_tool(io, "wait_state",
         Dict("state" => "simulation_paused", "timeout_ms" => 1000))
@@ -185,6 +337,7 @@ function check_live_tools(io)
     @test first(world["content"])["mimeType"] == "image/png"
     check_cancellation(io)
     call_tool(io, "control_playback", Dict("action" => "resume_simulation"))
+    check_scene_and_memory(io)
     return initial
 end
 
@@ -220,7 +373,7 @@ function check_reconnect(endpoint, initial)
     final = reconnected_summary(endpoint)
     @test summary_field(initial, "process_bad_frees") == 0
     @test occursin("process_bad_frees=0", final)
-    @test occursin("active_animation=", final) && occursin("Circle", final)
+    @test occursin("active_animation=", final)
     fields = ("process_total_allocations", "process_current_bytes")
     stable = false
     for _ in 1:3
@@ -277,7 +430,16 @@ end
 
 """Verify a second explicit adapter retains the first client's application state."""
 function check_explicit_clients(endpoint)
-    initial = with_adapter(check_live_tools, endpoint)
+    initial = with_adapter(endpoint) do io
+        initial = check_live_tools(io)
+        preview = start_builder_drag(io, (0.55, 0.35), (0.70, 0.35))
+        @test preview["preview_active"] == "true"
+        initial
+    end
+    with_adapter(endpoint) do io
+        handshake(io)
+        check_committed_point(io, (0.55, 0.35))
+    end
     check_reconnect(endpoint, initial)
 end
 

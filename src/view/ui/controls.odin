@@ -211,6 +211,7 @@ prepare_ui_controls :: proc(
     state: ^core.Euclid_General_State,
     frame: input.Input_Frame,
     splitters: uisplitter.Splitter_Preparation,
+    mcp_pointer: ^builderui.Builder_Mcp_Pointer_Sample,
     result: ^Ui_Control_Preparation) {
     uioverlay.membership_commands(state)
     uioverlay.membership_commit(state)
@@ -232,7 +233,8 @@ prepare_ui_controls :: proc(
         geometry.Rectangle(result^.accordion.layout.content), result)
     builder_frame := ui_builder_input_frame(
         resolved_frame, state^.ui_runtime.input.interaction_frame.builder)
-    result^.builder = builderui.prepare_builder_surface(state, builder_frame)
+    result^.builder = builderui.prepare_builder_surface(
+        state, builder_frame, mcp_pointer)
     prepare_outgoing_accordion_controls(state, result)
     finish_ui_control_preparation(state, resolved_frame)
 }

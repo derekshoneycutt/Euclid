@@ -253,6 +253,10 @@ inspect_append_event :: proc(
         inspect_u64_append(reply, ":", event.generation)
     }
     inspect_u64_append(reply, " tick=", event.tick)
+    if event.kind == .Dust_Emission_Committed {
+        inspect_u64_append(reply, " requested=", u64(event.payload.counts.first))
+        inspect_u64_append(reply, " emitted=", u64(event.payload.counts.second))
+    }
 }
 
 // Return the MCP min_level spelling for one logger level.

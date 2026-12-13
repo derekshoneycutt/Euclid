@@ -58,6 +58,7 @@ import viewsharing "sharing"
 import sharingmodel "sharing/model"
 import uuid "core:encoding/uuid"
 import viewdebugmcp "debug_mcp"
+import debugmcpprotocol "../debug_mcp/protocol"
 
 when !core.DEBUG_MCP_ENABLED {
     _ :: viewdebugmcp
@@ -104,6 +105,12 @@ Sdl_Frame_Update :: struct {
     input_frame: input.Input_Frame,
     routed_frame: input.Input_Frame,
     ui_geometry: ui.Ui_Geometry_Preparation,
+}
+
+Sdl_Mcp_Builder_Pointer :: struct {
+    pointer: builderui.Builder_Mcp_Pointer_Sample,
+    sample: viewdebugmcp.Builder_Pointer_Sample,
+    request_present: bool,
 }
 
 // Caller-owned overlay buffers outlive every consumer of the returned input frame.
@@ -460,13 +467,84 @@ prepare_sdl_interactive_frame_services :: proc(
             viewscenario.scenario_reorder_drain(ctx.scenario_runtime)
         }
     }
+    mcp_request :=
+        prepare_sdl_mcp_builder_pointer(state, ctx)
     ui.prepare_ui_controls(
         state, update.routed_frame, update.ui_geometry.splitters,
+        mcp_request.pointer.active ? &mcp_request.pointer : nil,
         &prepared^.controls)
+    finish_sdl_mcp_builder_pointer(
+        ctx, mcp_request.sample, mcp_request.request_present,
+        prepared^.controls.builder.mcp_pointer_consumed)
     builder_submit_ui_command(state, prepared^.controls.builder.command)
     builder_submit_ui_placement(state, prepared^.controls.builder.placement)
     uilibrary.library_entry_name_service(state, update.frame_dt)
     uilibrary.library_collection_note_service(state, update.frame_dt)
+}
+
+// Borrow one eligible MCP Builder pointer sample for this display frame.
+prepare_sdl_mcp_builder_pointer :: proc(
+    state: ^core.Euclid_General_State,
+    ctx: Window_Frame_Context) -> Sdl_Mcp_Builder_Pointer {
+    result: Sdl_Mcp_Builder_Pointer
+    when core.DEBUG_MCP_ENABLED {
+        if ctx.debug_mcp == nil {
+            return result
+        }
+        taken: bool
+        result.sample, taken = viewdebugmcp.owner_take_builder_pointer(
+            ctx.debug_mcp, state)
+        if !taken && result.sample.request_id == 0 {
+            return result
+        }
+        if taken {
+            result.pointer.active = true
+            result.pointer.board_position = {
+                result.sample.board_x,
+                result.sample.board_y,
+            }
+            result.pointer.action = builder_mcp_pointer_action(
+                result.sample.action)
+        }
+        result.request_present = result.sample.request_id != 0
+        return result
+    }
+    return result
+}
+
+// Translate the fixed protocol pointer action into the surface-local action.
+builder_mcp_pointer_action :: proc(
+    action: debugmcpprotocol.Builder_Pointer_Action) ->
+        builderui.Builder_Mcp_Pointer_Action {
+    switch action {
+    case .Hover:
+        return .Hover
+    case .Press:
+        return .Press
+    case .Hold:
+        return .Hold
+    case .Release:
+        return .Release
+    case .Cancel:
+        return .Cancel
+    case .Click, .Drag:
+        return .Cancel
+    }
+    return .Cancel
+}
+
+// Publish the frame-consumption outcome back through the MCP reply slot.
+finish_sdl_mcp_builder_pointer :: proc(
+    ctx: Window_Frame_Context,
+    sample: viewdebugmcp.Builder_Pointer_Sample,
+    request_present: bool,
+    consumed: bool) {
+    when core.DEBUG_MCP_ENABLED {
+        if ctx.debug_mcp != nil && request_present {
+            viewdebugmcp.owner_finish_builder_pointer(
+                ctx.debug_mcp, sample, consumed)
+        }
+    }
 }
 
 // Submit a released Builder placement and retain its authoritative admission result.
@@ -695,7 +773,8 @@ finish_sdl_frame_observations :: proc(
     when core.DEBUG_MCP_ENABLED {
         if ctx.debug_mcp != nil {
             viewdebugmcp.owner_publish_snapshot(ctx.debug_mcp, state,
-                ctx.presentation_unavailable, true)
+                ctx.presentation_unavailable, true,
+                storage.tlsf_owner_diagnostics(&ctx.platform^.accessibility.memory))
         }
     }
     service_scenario_before_present(ctx)

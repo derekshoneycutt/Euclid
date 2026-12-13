@@ -15,6 +15,10 @@ handle_inspect_request :: proc(
         return inspect_read_events(owner, request)
     case .Read_Diagnostics:
         return inspect_read_diagnostics(owner, request)
+    case .Inspect_Builder:
+        return inspect_builder(owner, request)
+    case .Inspect_Scene:
+        return inspect_scene(owner, request)
     case:
         return {
             tool = request.kind,

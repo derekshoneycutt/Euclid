@@ -245,6 +245,18 @@ jsonrpc_extract_u32 :: proc(input: []u8, key: string) -> (u32, bool) {
     return u32(value), true
 }
 
+// Parse exactly one JSON boolean, rejecting numbers, strings and null.
+jsonrpc_extract_bool :: proc(input: []u8, key: string) -> (bool, bool) {
+    token := jsonrpc_member(input, key)
+    #partial switch token.kind {
+    case .True:
+        return true, true
+    case .False:
+        return false, true
+    }
+    return false, false
+}
+
 // Parse a signed or fractional JSON number into the viewport wire type.
 jsonrpc_extract_f32 :: proc(input: []u8, key: string) -> (f32, bool) {
     token := jsonrpc_member(input, key)

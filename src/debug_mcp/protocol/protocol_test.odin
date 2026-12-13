@@ -185,3 +185,71 @@ protocol_frames_reject_malformed_and_oversize_input :: proc(t: ^testing.T) {
     _, valid = decode_header(header_buffer[:])
     testing.expect(t, !valid)
 }
+
+// Verify additive request kinds preserve signed coordinates and optional zero values.
+@(test)
+protocol_expansion_round_trips_and_rejects_invalid_wire_values :: proc(t: ^testing.T) {
+    request: Local_Request = {
+        request_id = 501,
+        kind = .Builder_Pointer,
+        builder_sections = BUILDER_SECTION_SUMMARY | BUILDER_SECTION_LINES,
+        scene_sections = SCENE_SECTION_SUMMARY | SCENE_SECTION_CONSTRAINTS,
+        include_baseline = false,
+        builder_control_action = .Set_Palette,
+        builder_control_fields = {.Palette},
+        builder_mode = .Line,
+        builder_tool = .Line,
+        builder_palette = 0,
+        builder_brush_size = 1,
+        builder_visibility = false,
+        builder_pointer_action = .Drag,
+        builder_pointer_fields = {.From, .To, .Steps},
+        pointer_from_x = -0.25,
+        pointer_from_y = 0.0,
+        pointer_to_x = 1.25,
+        pointer_to_y = 0.5,
+        pointer_steps = 32,
+        dust_action = .Emit,
+        dust_fields = {.Distribution, .Count, .Position, .Radius, .Seed},
+        dust_distribution = .Disc,
+        dust_count = 20000,
+        dust_seed = 0,
+        dust_x = 0.5,
+        dust_y = 0.5,
+        dust_radius = 0.04,
+    }
+    buffer: [WIRE_HEADER_BYTES + LOCAL_REQUEST_BYTES]u8
+    written, ok := encode_request(buffer[:], request)
+    testing.expect(t, ok)
+    testing.expect_value(t, written, WIRE_HEADER_BYTES + LOCAL_REQUEST_BYTES)
+    decoded, valid := decode_request(buffer[:])
+    testing.expect(t, valid)
+    testing.expect_value(t, decoded.kind, Tool_Request_Kind.Builder_Pointer)
+    testing.expect_value(t, decoded.pointer_from_x, f32(-0.25))
+    testing.expect_value(t, decoded.pointer_from_y, f32(0))
+    testing.expect_value(t, decoded.pointer_to_x, f32(1.25))
+    testing.expect_value(t, decoded.pointer_steps, u32(32))
+    testing.expect_value(t, decoded.builder_palette, u32(0))
+    testing.expect_value(t, decoded.builder_brush_size, u32(1))
+    testing.expect(t, !decoded.include_baseline)
+    testing.expect(t, !decoded.builder_visibility)
+    testing.expect(t, decoded.dust_count == 20000)
+    testing.expect(t, decoded.dust_seed == 0)
+
+    bad_kind := buffer
+    bad_kind[WIRE_HEADER_BYTES + 1492] = 0xff
+    _, valid = decode_request(bad_kind[:])
+    testing.expect(t, !valid)
+
+    bad_coordinate := buffer
+    write_f32(bad_coordinate[WIRE_HEADER_BYTES + 1507:
+        WIRE_HEADER_BYTES + 1511], 2)
+    _, valid = decode_request(bad_coordinate[:])
+    testing.expect(t, !valid)
+
+    bad_steps := buffer
+    write_u32(bad_steps[WIRE_HEADER_BYTES + 1523:
+        WIRE_HEADER_BYTES + 1527], 33)
+    _, valid = decode_request(bad_steps[:])
+    testing.expect(t, !valid)
+}

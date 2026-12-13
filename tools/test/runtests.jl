@@ -634,6 +634,11 @@ reflection_sha256 = "reflection"
         test_command = parse_build_command(
             parse_driver_invocation(["test", "--verbosity=1"]))
         @test test_command.arguments == ["--verbosity=1"]
+        analysis_command = parse_build_command(
+            parse_driver_invocation(["test", "--with-analysis"]))
+        @test analysis_command.arguments == ["--with-analysis"]
+        @test_throws ErrorException parse_build_command(
+            parse_driver_invocation(["vet", "--with-analysis"]))
         @test_throws ErrorException parse_build_command(
             parse_driver_invocation(["test", "--debug"]))
         @test_throws ErrorException parse_build_command(
@@ -790,6 +795,8 @@ reflection_sha256 = "reflection"
             "--report=analysis.md"]).report_path == "analysis.md"
         @test Verification.parse_options([
             "--settings=custom.jl"]).settings_path == "custom.jl"
+        @test !Verification.parse_options(String[]).with_analysis
+        @test Verification.parse_options(["--with-analysis"]).with_analysis
         @test Verification.parse_options(["--unknown"]) isa String
         @test Verification.parse_options(["--report="]) isa String
         @test Verification.parse_options(["--format=xml"]) isa String
@@ -803,6 +810,25 @@ reflection_sha256 = "reflection"
         @test Verification.resolve_settings_path("custom.jl") ==
             joinpath(Verification.REPOSITORY_ROOT, "custom.jl")
         @test Verification.resolve_settings_path(nothing) === nothing
+    end
+
+    @testset "verification phase selection" begin
+        default = Verification.parse_options(String[])
+        with_analysis = Verification.parse_options(["--with-analysis"])
+        default_names = first.(Verification.selected_phase_specs(
+            :full, default, nothing, nothing, nothing))
+        analysis_names = first.(Verification.selected_phase_specs(
+            :full, with_analysis, nothing, nothing, nothing))
+        @test default_names == [
+            "Run application tests",
+            "Analyze the Euclid repository",
+        ]
+        @test analysis_names == [
+            "Run application tests",
+            "Run analyzer regression tests",
+            "Run analyzer self-analysis",
+            "Analyze the Euclid repository",
+        ]
     end
 
     @testset "analyzer test count marker" begin
