@@ -1674,7 +1674,8 @@ tree_select_item :: proc(params: Tree_List_Params, item: ^viewmodel.Ui_Tree_Item
 tree_request_placement_selection :: proc(
     state: ^core.Euclid_General_State,
     item: ^viewmodel.Ui_Tree_Item,
-    reconcile_actions := false) -> viewmodel.Ui_Inspection_View_Admission {
+    reconcile_actions := false,
+    reveal_in_tree := true) -> viewmodel.Ui_Inspection_View_Admission {
     if state == nil || item == nil {
         return .Rejected
     }
@@ -1689,7 +1690,7 @@ tree_request_placement_selection :: proc(
         return .Apply
     }
     return tree_request_animation_placement_selection(
-        state, item, reconcile_actions)
+        state, item, reconcile_actions, reveal_in_tree)
 }
 
 // Admit a recorded placement and load it by recording UUID through the worker lane.
@@ -1751,7 +1752,8 @@ tree_prepare_recording_selection :: proc(state: ^core.Euclid_General_State) {
 tree_request_animation_placement_selection :: proc(
     state: ^core.Euclid_General_State,
     item: ^viewmodel.Ui_Tree_Item,
-    reconcile_actions: bool) -> viewmodel.Ui_Inspection_View_Admission {
+    reconcile_actions: bool,
+    reveal_in_tree: bool) -> viewmodel.Ui_Inspection_View_Admission {
     if !item^.selectable {
         return .Rejected
     }
@@ -1773,7 +1775,8 @@ tree_request_animation_placement_selection :: proc(
     if immediate && !tree_collection_note_select(state, item^.key) {
         return .Rejected
     }
-    admission := julia.request_animation_selection(state, target, item^.key)
+    admission := julia.request_animation_selection(
+        state, target, item^.key, reveal_in_tree)
     if admission == .Apply {
         tree_commit_placement_selection(state, item, reconcile_actions)
     }
@@ -2304,7 +2307,7 @@ apply_tree_hit :: proc(
     }
     if hit.selected_node != nil {
         admission := tree_request_placement_selection(
-            params.general_state, hit.selected_node)
+            params.general_state, hit.selected_node, false, false)
         if admission == .Apply {
             tree_actions_reconcile(params)
         }

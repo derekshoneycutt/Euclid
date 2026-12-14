@@ -24,12 +24,10 @@
 {"assert_state":"inspection_view_top"}
 {"key":"tab"}
 {"assert_focus":"accordion_library"}
-{"key":"tab"}
+{"key":"right"}
 {"assert_focus":"accordion_save_gif"}
 {"key":"enter"}
 {"wait_state":"accordion_settled","timeout_ms":10000}
-{"key":"tab"}
-{"assert_focus":"accordion_settings"}
 {"key":"tab"}
 {"assert_focus":"sharing_save_png"}
 {"key":"space"}

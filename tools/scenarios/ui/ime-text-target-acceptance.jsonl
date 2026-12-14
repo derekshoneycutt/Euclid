@@ -16,8 +16,6 @@
 {"key":"enter"}
 {"wait_event":"frame_presented","timeout_ms":10000}
 {"key":"tab"}
-{"key":"tab"}
-{"key":"tab"}
 {"assert_focus":"library_search"}
 {"select_animation":"Terminal","as":"terminal-owner"}
 {"wait_event":"animation_selected","correlation":"terminal-owner","timeout_ms":10000}

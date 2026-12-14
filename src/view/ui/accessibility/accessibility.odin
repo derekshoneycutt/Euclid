@@ -181,6 +181,8 @@ accessibility_ordinary_publication_role :: proc(
         return .Slider, true
     case .Accordion_Header:
         return .Accordion_Header, true
+    case .Tab:
+        return .Tab, true
     case .Panel:
         return .Panel, true
     case .Status:

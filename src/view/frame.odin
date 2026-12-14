@@ -1134,11 +1134,7 @@ encode_sdl_ui_geometry :: proc(
         builder = prepared^.controls.builder,
         ui_icon_atlas = ctx.draw_runtime^.ui_icon_atlas,
     }
-    ui.draw_encoded_panel_geometry(state, encoder, &prepared^.controls)
-    uianimation.draw_encoded_animation_controls(
-        state, encoder, prepared^.controls.animation_controls,
-        ctx.draw_runtime^.ui_icon_atlas)
-    uisplitter.draw_encoded_splitters(encoder, prepared^.splitters)
+    encode_sdl_ui_panel_geometry(state, ctx, encoder, prepared)
     ui.draw_encoded_panel_text(state, encoder, &prepared^.controls)
     if uiterminal.is_terminal_selected(state) {
         terminalservice.terminal_graphics_set_draw_encoder(state, encoder)
@@ -1147,11 +1143,28 @@ encode_sdl_ui_geometry :: proc(
     } else {
         ui.draw_encoded_view_content(state, encoder, view_content)
     }
+    ui.draw_encoded_accordion_headers(state, encoder, &prepared^.controls)
     ui.draw_encoded_focus_outline(&state^.ui_runtime, encoder)
     draw_exercise_link_notice(state, encoder)
     uioverlay.draw_encoded_tooltip(state, encoder)
     uioverlay.draw_encoded_context_menu(state, encoder)
     uioverlay.draw_encoded_membership(state, encoder)
+}
+
+// Encode the window's panel geometry and controls in their shared frame order.
+encode_sdl_ui_panel_geometry :: proc(
+    state: ^core.Euclid_General_State, ctx: Window_Frame_Context,
+    encoder: ^native.Draw_Encoder, prepared: ^Frame_Draw_Preparation) {
+    icon_atlas: native.Ui_Icon_Atlas
+    if ctx.draw_runtime != nil {
+        icon_atlas = ctx.draw_runtime^.ui_icon_atlas
+    }
+    ui.draw_encoded_panel_geometry(
+        state, encoder, &prepared^.controls, icon_atlas)
+    uianimation.draw_encoded_animation_controls(
+        state, encoder, prepared^.controls.animation_controls,
+        ctx.draw_runtime^.ui_icon_atlas)
+    uisplitter.draw_encoded_splitters(encoder, prepared^.splitters)
 }
 
 // Keep link failure feedback visible even when the destination has no Terminal output.

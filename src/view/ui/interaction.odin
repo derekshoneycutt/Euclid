@@ -15,6 +15,7 @@ import uisplitter "layout/splitter"
 import uigif "gif"
 import uisharing "sharing"
 import uilibrary "library"
+import theme "theme"
 import builderui "builder"
 
 // Eligible world-overlay controls share one geometry admission fact.
@@ -312,6 +313,19 @@ ui_accordion_input_hover_target :: proc(
 ui_accordion_hover_target :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State, mouse: geometry.Vector2,
     capture_view: capturemodel.Gif_Capture_View) -> viewmodel.Ui_Interaction_Target {
+    sections := uiaccordion.accordion_section_descriptors(
+        runtime^.layout.current_layout_mode, "")
+    scale := theme.ui_control_size_scale(
+        runtime^.preferences.values.interface.control_size_percent)
+    layout := uiaccordion.accordion_layout(
+        runtime^.layout.ui_regions.accordion_rect,
+        sections, runtime^.layout.active_accordion_section, scale)
+    for index in 0..<sections.count {
+        if geometry.rectangle_contains(layout.tabs[index], mouse) {
+            return viewmodel.ui_interaction_target(.Control, .Accordion,
+                uiaccordion.ACCORDION_HEADER_ID_BASE + int(sections.items[index].section))
+        }
+    }
     if ui_accordion_pointer_is_revealed(
         &runtime^.layout, runtime^.layout.active_accordion_section, mouse) {
         target := ui_accordion_input_hover_target(runtime, mouse, capture_view)

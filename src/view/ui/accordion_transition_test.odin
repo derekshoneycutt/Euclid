@@ -6,7 +6,6 @@ import geometry "../../core/geometry"
 import input "../input"
 import core "../../core"
 import testing "core:testing"
-import math "core:math"
 import theme "theme"
 import uiwidgets "widgets"
 import uisemantics "semantics"
@@ -27,19 +26,24 @@ accordion_transition_test_context :: proc(
     }
 }
 
-// accordion_test_height_sum measures the conservation contract across all four sections.
-accordion_test_height_sum :: proc(
-    transition: viewmodel.Ui_Accordion_Transition) -> f32 {
-    total: f32
-    for height in transition.heights {
-        total += height
-    }
-    return total
+// Check one transition frame's pane extent, old-content mask, and reveal edge.
+accordion_transition_frame_test :: proc(
+    t: ^testing.T, layout: uiaccordion.Accordion_Layout,
+    height: f32, milliseconds: f64) {
+    testing.expect_value(t, layout.content.height, height)
+    testing.expect_value(t,
+        layout.contents[int(viewmodel.Ui_Accordion_Section.Library)].height, height)
+    testing.expect_value(t,
+        layout.clips[int(viewmodel.Ui_Accordion_Section.Library)].height, f32(0))
+    incoming := layout.clips[int(viewmodel.Ui_Accordion_Section.Settings)]
+    testing.expect_value(t, incoming.y + incoming.height,
+        layout.content.y + layout.content.height)
+    testing.expect_value(t, incoming.height > 0, milliseconds > 0)
 }
 
-// A single progress curve transfers height while child layout stays full-size.
+// The incoming pane reveals upward over an opaque background hiding old content.
 @(test)
-accordion_transition_conserves_height_and_finishes_at_180_ms :: proc(t: ^testing.T) {
+accordion_transition_reveals_from_bottom_and_finishes_at_180_ms :: proc(t: ^testing.T) {
     transition: viewmodel.Ui_Accordion_Transition
     ctx := accordion_transition_test_context(&transition)
     sections := uiaccordion.accordion_landscape_sections()
@@ -47,37 +51,66 @@ accordion_transition_conserves_height_and_finishes_at_180_ms :: proc(t: ^testing
     height := initial.content.height
     _ = uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
     testing.expect(t, transition.running)
-    previous := height
+    previous := f32(0)
     test_milliseconds: []f64 = {20, 40, 70, 100, 140, 160, 179, 180, 200}
     for milliseconds in test_milliseconds {
         ctx.mouse_input.sample_time_seconds = milliseconds / 1000
         layout := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
         testing.expect_value(t, transition.running, milliseconds < 180)
-        testing.expect(t,
-            math.abs(accordion_test_height_sum(transition) - height) < 0.001)
-        testing.expect(t,
-            transition.heights[int(viewmodel.Ui_Accordion_Section.Library)] <= previous)
-        previous = transition.heights[int(viewmodel.Ui_Accordion_Section.Library)]
-        testing.expect_value(t, layout.content.height, height)
-        testing.expect_value(t,
-            layout.contents[int(viewmodel.Ui_Accordion_Section.Library)].height, height)
-        for index in 0..<sections.count {
-            testing.expect_value(t,
-                layout.headers[index].height, theme.ACCORDION_HEADER_HEIGHT)
-        }
+        testing.expect(t, transition.reveal_fraction >= previous)
+        previous = transition.reveal_fraction
+        accordion_transition_frame_test(t, layout, height, milliseconds)
     }
     testing.expect(t, !transition.running)
-    testing.expect_value(t,
-        transition.heights[int(viewmodel.Ui_Accordion_Section.Settings)], height)
+    testing.expect_value(t, transition.heights[
+        int(viewmodel.Ui_Accordion_Section.Settings)], height)
     endpoint := uiaccordion.accordion_layout(ctx.panel, sections, .Settings)
     testing.expect_value(t,
         transition.contents[int(viewmodel.Ui_Accordion_Section.Settings)],
         geometry.Rectangle(endpoint.content))
 }
 
-// Third and fourth selections preserve current geometry rather than queuing obsolete targets.
+// The incoming title moves with the body edge while bounds and tabs stay fixed.
 @(test)
-accordion_transition_retargets_all_partially_visible_sections :: proc(t: ^testing.T) {
+accordion_transition_moves_header_over_settled_title :: proc(t: ^testing.T) {
+    transition: viewmodel.Ui_Accordion_Transition
+    ctx := accordion_transition_test_context(&transition)
+    sections := uiaccordion.accordion_landscape_sections()
+    initial := uiaccordion.accordion_transition_layout(ctx, sections, .Library)
+    _ = uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    start := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    testing.expect(t, start.show_settled_header)
+    testing.expect_value(t, start.settled_header_section,
+        viewmodel.Ui_Accordion_Section.Library)
+    testing.expect_value(t, start.header.y,
+        start.content.y + start.content.height - start.header.height)
+    testing.expect_value(t, start.tabs, initial.tabs)
+    testing.expect_value(t, start.content, initial.content)
+    testing.expect_value(t, start.clips[
+        int(viewmodel.Ui_Accordion_Section.Settings)].height, f32(0))
+
+    ctx.mouse_input.sample_time_seconds = 0.09
+    middle := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    clip := middle.clips[int(viewmodel.Ui_Accordion_Section.Settings)]
+    testing.expect(t, clip.height > 0 && clip.height < middle.content.height)
+    testing.expect_value(t, middle.header.y + middle.header.height, clip.y)
+    testing.expect_value(t, middle.settled_header_section,
+        viewmodel.Ui_Accordion_Section.Library)
+    testing.expect_value(t, middle.content, initial.content)
+
+    ctx.mouse_input.sample_time_seconds = uiaccordion.ACCORDION_TRANSITION_SECONDS
+    settled := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    testing.expect(t, !settled.show_settled_header)
+    testing.expect_value(t, settled.header.y, settled.settled_header.y)
+    testing.expect_value(t, settled.settled_header_section,
+        viewmodel.Ui_Accordion_Section.Settings)
+    testing.expect_value(t, settled.tabs, initial.tabs)
+    testing.expect_value(t, settled.content, initial.content)
+}
+
+// Rapid switches discard old pane clips rather than retaining partial content.
+@(test)
+accordion_transition_retargets_one_opaque_background :: proc(t: ^testing.T) {
     transition: viewmodel.Ui_Accordion_Transition
     ctx := accordion_transition_test_context(&transition)
     sections := uiaccordion.accordion_portrait_sections("")
@@ -86,23 +119,33 @@ accordion_transition_retargets_all_partially_visible_sections :: proc(t: ^testin
     ctx.mouse_input.sample_time_seconds = 0.03
     before := uiaccordion.accordion_transition_layout(ctx, sections, .Library)
     after := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
-    testing.expect_value(t, before.headers, after.headers)
-    testing.expect_value(t, before.clips, after.clips)
+    testing.expect_value(t, after.settled_header_section,
+        viewmodel.Ui_Accordion_Section.View)
+    testing.expect(t, after.show_settled_header)
+    testing.expect_value(t, after.header.y,
+        after.content.y + after.content.height - after.header.height)
+    testing.expect_value(t, before.tabs, after.tabs)
+    testing.expect_value(t,
+        after.clips[int(viewmodel.Ui_Accordion_Section.Library)].height,
+        f32(0))
+    testing.expect_value(t,
+        after.clips[int(viewmodel.Ui_Accordion_Section.Settings)].height,
+        f32(0))
     ctx.mouse_input.sample_time_seconds = 0.05
     _ = uiaccordion.accordion_transition_layout(ctx, sections, .Save_Gif)
     ctx.mouse_input.sample_time_seconds = 0.07
     _ = uiaccordion.accordion_transition_layout(ctx, sections, .View)
-    testing.expect(t,
-        transition.heights[int(viewmodel.Ui_Accordion_Section.Library)] > 0)
-    testing.expect(t,
-        transition.heights[int(viewmodel.Ui_Accordion_Section.Save_Gif)] > 0)
-    testing.expect(t,
-        transition.heights[int(viewmodel.Ui_Accordion_Section.Settings)] > 0)
+    testing.expect_value(t,
+        transition.heights[int(viewmodel.Ui_Accordion_Section.Library)], f32(0))
+    testing.expect_value(t,
+        transition.heights[int(viewmodel.Ui_Accordion_Section.Settings)], f32(0))
     ctx.mouse_input.sample_time_seconds = 0.07 + uiaccordion.ACCORDION_TRANSITION_SECONDS
     _ = uiaccordion.accordion_transition_layout(ctx, sections, .View)
     testing.expect(t, !transition.running)
+    testing.expect_value(t, transition.settled_section,
+        viewmodel.Ui_Accordion_Section.View)
     testing.expect_value(t, transition.heights[int(viewmodel.Ui_Accordion_Section.View)],
-        accordion_test_height_sum(transition))
+        before.content.height)
 }
 
 // Same-section activation does not reset the clock or prolong an in-flight transition.
@@ -145,7 +188,7 @@ accordion_transition_settles_for_geometry_and_policy_changes :: proc(t: ^testing
     testing.expect(t, !transition.running)
     ctx.panel.height = 0
     _ = uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
-    testing.expect_value(t, accordion_test_height_sum(transition), f32(0))
+    testing.expect_value(t, transition.heights, [4]f32{})
 }
 
 // Either user intent or platform policy disables only interface animation.

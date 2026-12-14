@@ -31,7 +31,7 @@ Ui_View_Content_Draw :: struct {
 // draw_encoded_panel_geometry encodes visible composition backgrounds without text.
 draw_encoded_panel_geometry :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    controls: ^Ui_Control_Preparation) {
+    controls: ^Ui_Control_Preparation, icon_atlas: native.Ui_Icon_Atlas) {
     regions := state^.ui_runtime.layout.ui_regions
     window := state^.ui_runtime.layout.window
     if state^.ui_runtime.layout.current_layout_mode == .Portrait {
@@ -41,7 +41,7 @@ draw_encoded_panel_geometry :: proc(
             width = f32(window.width),
             height = f32(window.height) - regions.world_rect.height,
         }, theme.UI_BACK_COLOR)
-        draw_encoded_accordion_geometry(state, encoder, controls)
+        draw_encoded_accordion_geometry(state, encoder, controls, icon_atlas)
         return
     }
     _ = native.draw_encoder_rectangle(encoder, {
@@ -62,26 +62,34 @@ draw_encoded_panel_geometry :: proc(
     }
     uipresentation.draw_encoded_presentation_geometry(
         state, encoder, regions.text_rect)
-    draw_encoded_accordion_geometry(state, encoder, controls)
+    draw_encoded_accordion_geometry(state, encoder, controls, icon_atlas)
 }
 
 
-// draw_encoded_accordion_content encodes the active section's geometry.
+// draw_encoded_accordion_content masks old pane content before revealing the selection.
 draw_encoded_accordion_content :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     layout: uiaccordion.Accordion_Layout, controls: ^Ui_Control_Preparation) {
-    for index in 0..<controls^.accordion.sections.count {
-        descriptor := controls^.accordion.sections.items[index]
-        section := descriptor.section
-        content := layout.contents[int(section)]
-        clip := layout.clips[int(section)]
-        if clip.width <= 0 || clip.height <= 0 {
-            continue
-        }
-        _ = native.draw_encoder_push_scissor(encoder, clip)
-        draw_encoded_accordion_child(state, encoder, section, content, controls)
-        _ = native.draw_encoder_pop_scissor(encoder)
+    _ = native.draw_encoder_rectangle(
+        encoder, layout.content, theme.UI_COMPONENT_BACKGROUND_COLOR)
+    draw_encoded_accordion_section(
+        state, encoder, layout, layout.selected, controls)
+}
+
+// draw_encoded_accordion_section paints one final-size pane through its current clip.
+draw_encoded_accordion_section :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    layout: uiaccordion.Accordion_Layout,
+    section: viewmodel.Ui_Accordion_Section,
+    controls: ^Ui_Control_Preparation) {
+    clip := layout.clips[int(section)]
+    if clip.width <= 0 || clip.height <= 0 {
+        return
     }
+    _ = native.draw_encoder_push_scissor(encoder, clip)
+    draw_encoded_accordion_child(
+        state, encoder, section, layout.contents[int(section)], controls)
+    _ = native.draw_encoder_pop_scissor(encoder)
 }
 
 // draw_encoded_accordion_child draws one full-size child beneath its reveal clip.
@@ -106,36 +114,76 @@ draw_encoded_accordion_child :: proc(
     }
 }
 
-// draw_encoded_accordion_headers encodes all section headers and disclosures.
-draw_encoded_accordion_headers :: proc(
-    encoder: ^native.Draw_Encoder, sections: uiaccordion.Accordion_Section_Set,
-    layout: uiaccordion.Accordion_Layout, active: viewmodel.Ui_Accordion_Section,
-    scale := f32(1)) {
+// draw_encoded_accordion_tabs encodes selected, hovered, and status tab visuals.
+draw_encoded_accordion_tabs :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    layout: uiaccordion.Accordion_Layout,
+    controls: ^Ui_Control_Preparation,
+    icon_atlas: native.Ui_Icon_Atlas) {
+    sections := controls^.accordion.sections
+    scale := state^.ui_runtime.layout.accordion_transition.scale
     for index in 0..<sections.count {
-        header := layout.headers[index]
-        expanded := sections.items[index].section == active
-        fill := worldmodel.BACKGROUND_COLOR
-        if expanded {
-            fill = theme.UI_COMPONENT_BACKGROUND_COLOR
+        tab := layout.tabs[index]
+        selected := sections.items[index].section == layout.selected
+        _ = native.draw_encoder_rectangle(
+            encoder, tab, theme.UI_COMPONENT_BACKGROUND_COLOR)
+        button := controls^.accordion.tabs[index]
+        if button.hovered && !selected {
+            _ = native.draw_encoder_rectangle(encoder, tab, theme.UI_HOVER_COLOR)
         }
-        _ = native.draw_encoder_rectangle(encoder, geometry.Rectangle(header), fill)
-        _ = native.draw_encoder_rectangle_outline(
-            encoder, geometry.Rectangle(header), scale, theme.UI_BORDER_COLOR)
-        icon_size := min(theme.ACCORDION_DISCLOSURE_SIZE * scale, header.height)
-        icon: geometry.Rectangle = {
-            x = header.x + theme.ACCORDION_HEADER_PADDING * scale,
-            y = header.y + (header.height - icon_size) * 0.5,
-            width = icon_size,
-            height = icon_size,
+        tint := theme.draw_color(encoder, .Text)
+        _ = native.draw_encoder_ui_icon(
+            encoder, icon_atlas,
+            uiaccordion.accordion_tab_icon(sections.items[index].section),
+            button.icon_drawn_rect, tint)
+        if selected {
+            _ = native.draw_encoder_rectangle(encoder, {
+                x = tab.x + 4 * scale,
+                y = tab.y + 4 * scale,
+                width = tab.width - 8 * scale,
+                height = 2 * scale,
+            }, tint)
         }
-        uiwidgets.draw_encoded_disclosure(encoder, geometry.Rectangle(icon), expanded)
+        draw_encoded_accordion_tab_badge(encoder, tab, sections.items[index], scale)
     }
+    draw_encoded_accordion_tab_bar_outline(encoder, layout, sections.count, scale)
+}
+
+// Draw one quiet outline around all tabs without adding dividers between them.
+draw_encoded_accordion_tab_bar_outline :: proc(
+    encoder: ^native.Draw_Encoder, layout: uiaccordion.Accordion_Layout,
+    count: int, scale: f32) {
+    if count <= 0 {
+        return
+    }
+    first := layout.tabs[0]
+    last := layout.tabs[count - 1]
+    tab_bar: geometry.Rectangle = {
+        x = first.x,
+        y = first.y,
+        width = last.x + last.width - first.x,
+        height = first.height,
+    }
+    _ = native.draw_encoder_rectangle_outline(
+        encoder, tab_bar, scale, theme.UI_BORDER_COLOR)
+}
+
+// Draw a tab's fixed status indicator without changing its hit rectangle.
+draw_encoded_accordion_tab_badge :: proc(
+    encoder: ^native.Draw_Encoder, tab: geometry.Rectangle,
+    descriptor: uiaccordion.Accordion_Section_Descriptor, scale: f32) {
+    if !descriptor.error_indicator {
+        return
+    }
+    center, radius := uiaccordion.accordion_tab_badge_geometry(tab, scale)
+    _ = native.draw_encoder_circle(
+        encoder, center, radius, theme.draw_color(encoder, .Error_Text))
 }
 
 // draw_encoded_accordion_geometry encodes panel chrome while labels stay deferred.
 draw_encoded_accordion_geometry :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    controls: ^Ui_Control_Preparation) {
+    controls: ^Ui_Control_Preparation, icon_atlas: native.Ui_Icon_Atlas) {
     runtime := &state^.ui_runtime
     panel := runtime^.layout.ui_regions.accordion_rect
     _ = uiwidgets.surface_shadow_draw(
@@ -147,49 +195,85 @@ draw_encoded_accordion_geometry :: proc(
         theme.ui_control_size_scale(
             runtime^.preferences.values.interface.control_size_percent),
         theme.UI_BORDER_COLOR)
-    sections := controls^.accordion.sections
     layout := controls^.accordion.layout
     draw_encoded_accordion_content(state, encoder, layout, controls)
-    draw_encoded_accordion_headers(
-        encoder, sections, layout, runtime^.layout.active_accordion_section,
-        runtime^.layout.accordion_transition.scale)
+    draw_encoded_accordion_tabs(
+        state, encoder, layout, controls, icon_atlas)
 }
 
 
-// draw_encoded_panel_text emits non-presentation labels for the active UI layout.
+// draw_encoded_panel_text emits text for outgoing and selected panes in paint order.
 draw_encoded_panel_text :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     controls: ^Ui_Control_Preparation) {
-    sections := controls^.accordion.sections
     layout := controls^.accordion.layout
-    scale := theme.ui_control_size_scale(
-        state^.ui_runtime.preferences.values.interface.control_size_percent)
-    for index in 0..<sections.count {
-        header := layout.headers[index]
-        viewtext.draw_encoded_label(&state^.font_cache, encoder,
-            sections.items[index].label,
-            header.x + scale * (theme.ACCORDION_HEADER_PADDING +
-                theme.ACCORDION_DISCLOSURE_SIZE +
-                theme.ACCORDION_HEADER_PADDING),
-            header.y + (header.height - theme.ui_font_size(
-                state^.ui_runtime.preferences.values.interface.text_size_percent)) * 0.5)
-        if sections.items[index].error_indicator {
-            center, radius := uiaccordion.accordion_error_indicator_geometry(header)
-            _ = native.draw_encoder_circle(encoder, center, radius, theme.UI_ERROR_COLOR)
-        }
-    }
-    for index in 0..<sections.count {
-        section := sections.items[index].section
-        clip := layout.clips[int(section)]
-        if clip.width <= 0 || clip.height <= 0 {
-            continue
-        }
-        _ = native.draw_encoder_push_scissor(encoder, clip)
-        draw_encoded_accordion_child_text(state, encoder, section,
-            layout.contents[int(section)], controls)
-        _ = native.draw_encoder_pop_scissor(encoder)
-    }
+    draw_encoded_accordion_section_text(
+        state, encoder, layout, layout.selected, controls)
     draw_encoded_overlay_text(state, encoder)
+}
+
+// Draw the settled title behind the incoming title after portrait content is encoded.
+draw_encoded_accordion_headers :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    controls: ^Ui_Control_Preparation) {
+    layout := controls^.accordion.layout
+    sections := controls^.accordion.sections
+    if layout.show_settled_header {
+        for index in 0..<sections.count {
+            descriptor := sections.items[index]
+            if descriptor.section == layout.settled_header_section {
+                draw_encoded_accordion_header(
+                    state, encoder, layout.settled_header, descriptor.label)
+                break
+            }
+        }
+    }
+    for index in 0..<sections.count {
+        descriptor := sections.items[index]
+        if descriptor.section == layout.selected {
+            draw_encoded_accordion_header(
+                state, encoder, layout.header, descriptor.label)
+            return
+        }
+    }
+}
+
+// Draw one opaque localized title strip with the former accordion panel styling.
+draw_encoded_accordion_header :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    rect: geometry.Rectangle, label: string) {
+    scale := state^.ui_runtime.layout.accordion_transition.scale
+    text_percent := state^.ui_runtime.preferences.values.interface.text_size_percent
+    draw_encoded_accordion_header_surface(encoder, rect, scale)
+    _ = native.draw_encoder_push_scissor(encoder, rect)
+    font_size := theme.ui_font_size(text_percent)
+    viewtext.draw_encoded_label(&state^.font_cache, encoder, label,
+        rect.x + theme.ACCORDION_HEADER_PADDING * scale,
+        rect.y + (rect.height - font_size) * 0.5)
+    _ = native.draw_encoder_pop_scissor(encoder)
+}
+
+// Draw the opaque burgundy surface shared by settled and incoming titles.
+draw_encoded_accordion_header_surface :: proc(
+    encoder: ^native.Draw_Encoder, rect: geometry.Rectangle, scale: f32) {
+    _ = native.draw_encoder_rectangle(encoder, rect, worldmodel.BACKGROUND_COLOR)
+    _ = native.draw_encoder_rectangle_outline(encoder, rect, scale, theme.UI_BORDER_COLOR)
+}
+
+// draw_encoded_accordion_section_text keeps pane text aligned with its geometry clip.
+draw_encoded_accordion_section_text :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    layout: uiaccordion.Accordion_Layout,
+    section: viewmodel.Ui_Accordion_Section,
+    controls: ^Ui_Control_Preparation) {
+    clip := layout.clips[int(section)]
+    if clip.width <= 0 || clip.height <= 0 {
+        return
+    }
+    _ = native.draw_encoder_push_scissor(encoder, clip)
+    draw_encoded_accordion_child_text(
+        state, encoder, section, layout.contents[int(section)], controls)
+    _ = native.draw_encoder_pop_scissor(encoder)
 }
 
 // draw_encoded_accordion_child_text shares the prepared full-size layout with geometry.

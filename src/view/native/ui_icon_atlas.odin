@@ -25,6 +25,10 @@ Ui_Icon :: enum u8 {
     Star_Filled,
     Ellipsis_Vertical,
     Mouse_Pointer_Two,
+    Scroll_Text,
+    Library,
+    Share,
+    Settings,
 }
 
 UI_ICON_COUNT :: len(Ui_Icon)

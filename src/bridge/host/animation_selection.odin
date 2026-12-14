@@ -25,17 +25,14 @@ select_animation_programmatically :: proc(
 request_animation_selection :: proc(
     state: ^core.Euclid_General_State,
     selected: ^bridgemodel.Euclid_Julia_Animation_Interface,
-    placement_id: uuid.Identifier = {}) -> viewmodel.Ui_Inspection_View_Admission {
+    placement_id: uuid.Identifier = {},
+    reveal_in_tree := true) -> viewmodel.Ui_Inspection_View_Admission {
     if state == nil || state^.julia_interface == nil || selected == nil {
         return .Rejected
     }
 
     ji := state^.julia_interface
-    found := false
-    for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
-        found = found || node == selected
-    }
-    if !found {
+    if !animation_selection_is_registered(ji, selected) {
         return .Rejected
     }
 
@@ -50,6 +47,30 @@ request_animation_selection :: proc(
         return admission
     }
 
+    animation_selection_commit(state, ji, selected)
+    if reveal_in_tree {
+        request_animation_tree_reveal(state, selected)
+    }
+    return .Apply
+}
+
+// Confirm a selection target belongs to the currently published registry.
+animation_selection_is_registered :: proc(
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) -> bool {
+    for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
+        if node == selected {
+            return true
+        }
+    }
+    return false
+}
+
+// Commit canonical selection and expand its authored ancestry.
+animation_selection_commit :: proc(
+    state: ^core.Euclid_General_State,
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) {
     for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
         node^.is_selected = node == selected
     }
@@ -60,10 +81,15 @@ request_animation_selection :: proc(
         ancestor^.is_expanded = true
         ancestor = ancestor^.parent
     }
+}
+
+// Request a tree reveal for selections that originate outside visible tree interaction.
+request_animation_tree_reveal :: proc(
+    state: ^core.Euclid_General_State,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface) {
     state^.ui_runtime.library.tree.reveal_pending = true
     state^.ui_runtime.library.tree.reveal_stable_id = selected^.stable_id
     state^.ui_runtime.library.tree.reveal_reason = .Programmatic
-    return .Apply
 }
 
 //   Select the first authored animation as the default selection.

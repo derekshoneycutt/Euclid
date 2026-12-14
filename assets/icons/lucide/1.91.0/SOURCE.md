@@ -9,3 +9,5 @@ The SVG files in `svg/` are the editable sources. PNGs in `png/`, `png/48/`, and
 `rsvg-convert` 2.62.4. SVG stroke color is `currentColor`, and runtime atlas assembly
 replaces decoded RGB with white while preserving alpha for UI tinting. The two star
 states use the same path; `star-filled` sets the source SVG fill to `currentColor`.
+The toolbar navigation uses `scroll-text`, `library`, `share`, and `settings` from
+the same release and export pipeline.

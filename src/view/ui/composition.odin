@@ -2,12 +2,12 @@ package ui
 
 import core "../../core"
 import geometry "../../core/geometry"
-import view_font "../font"
 import input "../input"
 import viewmodel "model"
 import uiterminal "terminal"
 import uipresentation "presentation"
 import uiaccordion "layout/accordion"
+import uioverlay "overlay"
 import uilibrary "library"
 import uisettings "settings"
 import uisplitter "layout/splitter"
@@ -90,9 +90,9 @@ accordion_sections_for_layout :: proc(
         viewmessages.shell_message(state, .Navigation_Sharing),
         viewmessages.shell_message(state, .Navigation_Settings),
     }
-    view_title := title
-    if mode == .Portrait && len(view_title) == 0 {
-        view_title = viewmessages.shell_message(state, .Animation_Default_Title)
+    view_title := viewmessages.shell_message(state, .Navigation_View)
+    if len(view_title) == 0 {
+        view_title = title
     }
     sections := uiaccordion.accordion_section_descriptors(mode, view_title, labels)
     status := state^.ui_runtime.preferences.save_status
@@ -139,7 +139,32 @@ ui_apply_sharing_omission_indicator :: proc(
     }
 }
 
-// Prepare accordion headers and commit one active section before child updates.
+// Publish tooltip offers from prepared tab geometry and shared interaction state.
+accordion_tooltip_offers_publish :: proc(
+    state: ^core.Euclid_General_State,
+    prepared: uiaccordion.Accordion_Preparation) {
+    ui_runtime := &state^.ui_runtime
+    for index in 0..<prepared.sections.count {
+        descriptor := prepared.sections.items[index]
+        id := uiaccordion.accordion_semantic_id(descriptor.section)
+        press_id := uiaccordion.ACCORDION_HEADER_ID_BASE + int(descriptor.section)
+        tab := prepared.tabs[index]
+        if tab.pressed || tab.action.activated {
+            uioverlay.tooltip_dismiss(&ui_runtime^.tooltip, id)
+        }
+        source := uioverlay.tooltip_control_source(
+            &ui_runtime^.input, ui_runtime^.semantic_focus, id, press_id)
+        uioverlay.tooltip_offer(&ui_runtime^.tooltip, {
+            owner = id,
+            source = source,
+            anchor = prepared.layout.tabs[index],
+            prefer_above = true,
+            text = descriptor.label,
+        })
+    }
+}
+
+// Prepare navigation tabs and commit one active section before child updates.
 prepare_accordion_view :: proc(
     state: ^core.Euclid_General_State,
     panel: geometry.Rectangle,
@@ -147,28 +172,26 @@ prepare_accordion_view :: proc(
     ui_runtime := &state^.ui_runtime
     active_before := ui_runtime^.layout.active_accordion_section
     sections := accordion_sections_for_layout(
-        ui_runtime^.layout.current_layout_mode,
-        uilibrary.selected_animation_title(state), state)
+        ui_runtime^.layout.current_layout_mode, "", state)
     prepared := uiaccordion.prepare_accordion(uiaccordion.Accordion_Context{
         panel = geometry.Rectangle(panel),
         mouse_input = mouse_input,
         press_owner = &ui_runtime^.input.press_owner,
         semantic_focus = ui_runtime^.semantic_focus,
         active = ui_runtime^.layout.active_accordion_section,
-        font = view_font.cache_borrow(&state^.font_cache, .Regular),
-        font_resolver = view_font.cache_terminal_resolver(&state^.font_cache),
         transition = &ui_runtime^.layout.accordion_transition,
         reduce_motion = uiaccordion.ui_reduced_motion(
             ui_runtime^.preferences.values.interface.reduce_motion,
             ui_runtime^.platform_reduce_motion),
-        text_size_percent =
-            ui_runtime^.preferences.values.interface.text_size_percent,
         control_size_percent =
             ui_runtime^.preferences.values.interface.control_size_percent,
+        text_size_percent =
+            ui_runtime^.preferences.values.interface.text_size_percent,
     }, sections, &ui_runtime^.layout.active_accordion_section)
     if active_before != ui_runtime^.layout.active_accordion_section {
         commit_accordion_section_change(state, active_before)
     }
+    accordion_tooltip_offers_publish(state, prepared)
     return prepared
 }
 

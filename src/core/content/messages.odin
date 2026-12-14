@@ -198,6 +198,7 @@ Content_Message_Id :: enum u16 {
     Animation_Inspection_View_Returning = 1419,
     Animation_Inspection_View_Capture_Locked = 1420,
     Navigation_Sharing = 1501,
+    Navigation_View = 1500,
     Png_Save = 1502,
     Png_Description = 1503,
     Png_Status_Idle = 1504,
@@ -273,7 +274,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 255
+CONTENT_SHIPPED_MESSAGE_COUNT :: 256
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -1022,6 +1023,10 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1420,
         key = "ui.animation.inspection_view.capture_locked",
+    },
+    {
+        native_id = 1500,
+        key = "ui.navigation.view",
     },
     {
         native_id = 1501,
