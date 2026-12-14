@@ -8,6 +8,7 @@ import native "../native"
 import recording "../../animation/recording"
 import shapemodel "../../shapes/model"
 import viewsharing "../sharing"
+import builderui "../ui/builder"
 
 // Copy display-owned composition into the evidence model at an owner boundary.
 // Presentation effects are copied by their session-owned runtime beforehand.
@@ -46,6 +47,7 @@ observe_display_state :: proc(
         evidence_ring = &state.evidence_ring,
     }
     result := observe.display(&source)
+    observe_builder_state(state, &result)
     compass, has_compass := shapemodel.shape_component_get(
         &state.shape_world.render_styles, &state.shape_world.registry,
         state.world_compass.shape)
@@ -56,6 +58,39 @@ observe_display_state :: proc(
     viewgraphics.service_observe(
         cast(^viewgraphics.Service)state.terminal_graphics_user_data, &result)
     return result
+}
+
+// Copy selected Builder lifecycle facts into the display-owned observation.
+observe_builder_state :: proc(
+    state: ^core.Euclid_General_State,
+    result: ^observe.Display) {
+    if state == nil {
+        return
+    }
+    builder_selected := builderui.is_builder_selected(state)
+    result.builder_selected = builder_selected
+    result.builder_generation = state.builder.generation
+    result.builder_has_selection =
+        builder_selected && state.builder.selection.kind != .None
+    result.builder_failed = builder_selected && state.builder.failed
+    if !builder_selected {
+        return
+    }
+    active_input := state.builder.gesture_active ||
+        state.builder.drag_active ||
+        state.builder.line_endpoint_drag_active ||
+        state.builder.line_drag_active ||
+        state.builder.circle_drag_active ||
+        state.builder.placement_phase != .Idle
+    deferred_control := state.builder.style_draft_color_dirty ||
+        state.builder.style_draft_brush_dirty
+    waiting_selection := state.builder.waiting_point.generation != 0 ||
+        state.builder.waiting_line.generation != 0 ||
+        state.builder.waiting_circle.generation != 0
+    result.builder_active = active_input || deferred_control ||
+        state.builder.job_count > 0 || state.builder.active_operation ||
+        waiting_selection
+    result.builder_idle = !result.builder_active
 }
 
 // Copy recording and exchange progress without exposing owner storage.

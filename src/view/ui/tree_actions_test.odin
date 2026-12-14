@@ -246,6 +246,35 @@ tree_actions_test_click_move :: proc(
     return result
 }
 
+// Verify a visible tree selection does not request a programmatic reveal.
+@(test)
+tree_visible_selection_does_not_request_programmatic_reveal :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    _ = tree_actions_test_fixture(state, &ji, &nodes)
+    target_index := uilibrary.TREE_NO_ITEM
+    projection := &state^.ui_runtime.library.tree.projection
+    for index in 0..<projection^.count {
+        if projection^.items[index].target_animation_id == nodes[0].stable_id {
+            target_index = index
+            break
+        }
+    }
+    testing.expect(t, target_index != uilibrary.TREE_NO_ITEM)
+    if target_index == uilibrary.TREE_NO_ITEM {
+        return
+    }
+
+    state^.ui_runtime.library.tree.reveal_pending = false
+    admission := uilibrary.tree_request_placement_selection(
+        state, projection^.items[target_index], false, false)
+    testing.expect_value(t, admission, .Apply)
+    testing.expect_value(t, ji.selected_animation, &nodes[0])
+    testing.expect(t, !state^.ui_runtime.library.tree.reveal_pending)
+}
+
 // tree_actions_test_open_drawer verifies disclosure geometry and preserved selection.
 tree_actions_test_open_drawer :: proc(
     t: ^testing.T, params: ^uilibrary.Tree_List_Params) ->

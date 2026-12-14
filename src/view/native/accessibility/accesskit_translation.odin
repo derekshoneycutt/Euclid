@@ -143,6 +143,8 @@ accesskit_ordinary_control_role :: proc(
         return .Button, true
     case .Accordion_Header:
         return .Disclosure_Triangle, true
+    case .Tab:
+        return .Button, true
     case .Panel:
         return .Pane, true
     case .Label:

@@ -100,7 +100,7 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Could not show completed figure",
     "Switch to top view", "Return to isometric view",
     "Returning to isometric view", "View locked during capture",
-    "Sharing", "Save PNG", "Save the current animation frame.",
+    "View", "Sharing", "Save PNG", "Save the current animation frame.",
     "Status: Idle", "Status: Saving", "Status: Saved",
     "Could not save PNG.", "Available after GIF saving finishes.", "Saved PNG path",
     "Share Collections", "Export…", "Import…", "Import Selected ({count})",

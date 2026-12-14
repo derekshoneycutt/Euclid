@@ -6,6 +6,8 @@ import evidence_session "../evidence/session"
 import setting_model "../settings"
 import user_data "../persistence/userdata"
 import collections "../collections"
+import protocol "../debug_mcp/protocol"
+import endpoint "../debug_mcp/endpoint"
 import uuid "core:encoding/uuid"
 
 import "core:testing"
@@ -205,6 +207,49 @@ scenario_arguments_configure_debug_automation :: proc(t: ^testing.T) {
     testing.expect_value(t, settings.scenario_input,
         "tools/scenarios/example.jsonl")
     testing.expect_value(t, settings.scenario_artifact_output, ".build/scenario")
+}
+
+// Verify launch tests retain the MCP protocol and endpoint package roots.
+@(test)
+debug_mcp_launch_packages_are_reachable :: proc(t: ^testing.T) {
+    testing.expect(t, protocol.MAX_WIRE_REQUEST_BYTES > 0)
+    testing.expect(t, endpoint.MAX_ENDPOINT_PATH_BYTES > 0)
+}
+
+// Verify the debug MCP launch gate accepts standalone and database-free startup.
+@(test)
+debug_mcp_launch_arguments_configure_standalone_mode :: proc(t: ^testing.T) {
+    testing.expect(t, core.DEBUG_MCP_ENABLED)
+
+    standalone := parse_command_line([]string{"--debug-mcp"})
+    testing.expect(t, standalone.run_settings.debug_mcp_enabled)
+    testing.expect(t, launch_options_valid(standalone.parse_state))
+
+    no_database := parse_command_line([]string{
+        "--debug-mcp",
+        "--no-user-db",
+    })
+    testing.expect(t, no_database.run_settings.debug_mcp_enabled)
+    testing.expect(t, no_database.parse_state.no_user_db)
+    testing.expect(t, launch_options_valid(no_database.parse_state))
+}
+
+// Verify MCP and scenario startup modes are mutually exclusive.
+@(test)
+debug_mcp_launch_rejects_scenario_conflicts :: proc(t: ^testing.T) {
+    testing.expect(t, core.DEBUG_MCP_ENABLED)
+
+    scenario := parse_command_line([]string{
+        "--debug-mcp",
+        "--scenario=tools/scenarios/example.jsonl",
+    })
+    testing.expect(t, !launch_options_valid(scenario.parse_state))
+
+    artifacts := parse_command_line([]string{
+        "--debug-mcp",
+        "--scenario-artifacts=.build/scenario",
+    })
+    testing.expect(t, !launch_options_valid(artifacts.parse_state))
 }
 
 // Verify retained semantic-trace options configure the typed evidence session.

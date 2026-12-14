@@ -2748,6 +2748,55 @@ event_kind :: proc(name: string) -> (trace.Kind, bool) {
     return .Unknown, false
 }
 
+// Resolve one public event name to its typed semantic kind.
+event_kind_from_name :: proc(name: string) -> (trace.Kind, bool) {
+    for entry in EVENT_KINDS {
+        if entry.name == name {
+            return entry.kind, true
+        }
+    }
+    return .Unknown, false
+}
+
+// Return whether one public wait-state name is recognized.
+is_known_state_name :: proc(name: string) -> bool {
+    switch name {
+    case "dynview_enabled", "inspection_view_isometric", "inspection_view_top",
+        "inspection_view_moving", "gif_active", "gif_idle", "gif_armed",
+        "png_saved", "png_saved_twice", "png_idle", "png_available",
+        "png_unavailable", "library_search_idle", "library_search_has_matches",
+        "tooltip_visible", "tooltip_hidden", "construction_paused",
+        "construction_playing", "animation_completed", "animation_completion_failed",
+        "runtime_ready", "runtime_idle", "animation_idle", "simulation_paused",
+        "simulation_running", "animation_paused", "animation_controls_hidden",
+        "animation_controls_visible", "recording_playback_requested",
+        "recording_playback_loading", "recording_playback_ready",
+        "recording_playback_playing", "recording_playback_completed",
+        "construction_compass_visible", "construction_compass_hidden",
+        "exchange_exported", "exchange_import_staged", "exchange_imported",
+        "exercise_header_visible", "exercise_header_hidden",
+        "exercise_header_expanded", "exercise_header_collapsed",
+        "exercise_header_scroll_clamped", "exercise_header_scroll_at_limit",
+        "animation_speed_1x", "animation_speed_2x", "animation_speed_4x",
+        "animation_effective_speed_1x", "animation_effective_speed_2x",
+        "animation_effective_speed_4x", "dust_settled", "dust_active",
+        "dust_airborne", "particle_effects_disabled", "terminal_ready",
+        "terminal_idle", "terminal_interactive", "terminal_continuation",
+        "terminal_completion_ready", "settings_saved", "settings_saving",
+        "settings_unavailable", "settings_failed", "settings_worker_only",
+        "accordion_transitioning", "accordion_settled", "tree_transitioning",
+        "tree_settled", "collection_delete_ready", "collection_note_ready",
+        "collection_note_editing", "collection_note_dirty", "collection_note_clean",
+        "collection_note_order_top", "collection_note_order_bottom",
+        "interface_reduced_motion", "presentation_visible",
+        "presentation_hidden", "builder_selected", "builder_idle", "builder_active",
+        "builder_has_selection", "builder_failed":
+        return true
+    case:
+        return presentation_effects_state_name_known(name)
+    }
+}
+
 //   Evaluate one stable scalar-state predicate.
 //
 // Parameters:
@@ -2917,6 +2966,16 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
         return display.presentation_visible
     case "presentation_hidden":
         return !display.presentation_visible
+    case "builder_selected":
+        return display.builder_selected
+    case "builder_idle":
+        return display.builder_idle
+    case "builder_active":
+        return display.builder_active
+    case "builder_has_selection":
+        return display.builder_has_selection
+    case "builder_failed":
+        return display.builder_failed
     case:
         return presentation_effects_state_matches(name, display.presentation_effects)
     }
@@ -3101,6 +3160,22 @@ particle_effects_retired :: #force_inline proc(display: observe.Display) -> bool
 settings_save_joined :: #force_inline proc(display: observe.Display) -> bool {
     return display.settings_save_status == .Saved &&
         !display.settings_save_active && display.settings_pending_count == 0
+}
+
+// Return whether one public name is a presentation-effects-only state.
+presentation_effects_state_name_known :: proc(name: string) -> bool {
+    switch name {
+    case "presentation_effects_active", "presentation_idle",
+        "presentation_effects_settled", "presentation_dust_active",
+        "presentation_arrival_active", "presentation_arrival_idle",
+        "presentation_arrival_particles", "presentation_arrival_completed",
+        "presentation_arrival_quick", "presentation_pool_bounded",
+        "presentation_surface_primary", "presentation_surface_secondary",
+        "presentation_departure_dust", "presentation_departure_particles":
+        return true
+    case:
+        return false
+    }
 }
 
 // Evaluate pane-local surface, material, and arrival predicates from effects-only observations.

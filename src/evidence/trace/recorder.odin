@@ -24,6 +24,7 @@ Ring :: struct {
 
     // Drops awaiting a synthesized Trace_Gap and sticky correctness-evidence loss.
     pending_drops: u64,
+    live_reported_pending_drops: u64,
     required_evidence_lost: bool,
 }
 

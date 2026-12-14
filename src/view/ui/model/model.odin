@@ -190,6 +190,7 @@ Ui_Node_Role :: enum u8 {
     Checkbox,
     Slider,
     Accordion_Header,
+    Tab,
     Panel,
     Status,
     Tree,
@@ -584,17 +585,19 @@ Library_Search_State :: struct {
     scenario_correlation_generation: u64,
 }
 
-// Ui_Accordion_Transition owns geometry only; content and labels remain frame-borrowed.
+// Ui_Accordion_Transition retains one incoming reveal over an opaque pane background.
 Ui_Accordion_Transition :: struct {
     initialized: bool,
     running: bool,
     panel: geometry.Rectangle,
     section_count: int,
     scale: f32,
+    header_height: f32,
+    settled_section: Ui_Accordion_Section,
     selected: Ui_Accordion_Section,
     start_seconds: f64,
+    reveal_fraction: f32,
     heights: [4]f32,
-    start_heights: [4]f32,
     contents: [4]geometry.Rectangle,
     clips: [4]geometry.Rectangle,
 }

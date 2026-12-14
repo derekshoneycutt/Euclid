@@ -1,5 +1,10 @@
 const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1500), "ui.navigation.view",
+            "View presentation, Terminal, or Builder pane tab.",
+            LocalizedContent.MessageArgument[]),
+        "View"),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1562), "ui.context.open_exercise_builder",
             "Open the exercise using the visual construction tools.",
             LocalizedContent.MessageArgument[]),

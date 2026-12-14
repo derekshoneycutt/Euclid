@@ -64,7 +64,7 @@ shell_message_consumers_use_generation_prose :: proc(t: ^testing.T) {
     portrait := accordion_sections_for_layout(.Portrait, "", state)
     testing.expect_value(t, landscape.items[0].label, "Changed")
     testing.expect_value(t, portrait.items[1].label, "Changed")
-    testing.expect_value(t, portrait.items[0].label, "Animation")
+    testing.expect_value(t, portrait.items[0].label, "View")
     params := uilibrary.library_search_input_params(state, {}, {}, {})
     testing.expect_value(t, params.descriptor.label, "Search animations")
 }

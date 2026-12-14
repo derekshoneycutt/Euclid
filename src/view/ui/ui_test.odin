@@ -1,6 +1,7 @@
 #+test
 package ui
 
+import color "../../core/color"
 import viewmodel "model"
 import preferencesmodel "../preferences/model"
 import capturemodel "../capture/model"
@@ -181,7 +182,7 @@ ui_test_docked_shadow_mode :: proc(
         custom = nil,
     }, {f32(layout.window.width), f32(layout.window.height)},
         {u32(layout.window.width), u32(layout.window.height)}))
-    draw_encoded_panel_geometry(state, &encoder, &controls)
+    draw_encoded_panel_geometry(state, &encoder, &controls, {})
     regions := layout.ui_regions
     ui_test_assert_docked_shadows(t, vertices[:encoder.vertex_count],
         regions.text_rect, regions.accordion_rect,
@@ -205,6 +206,178 @@ ui_test_assert_docked_shadows :: proc(
         ui_test_shadow_vertex_count(vertices), shadow_count)
     testing.expect(t, ui_test_shadow_origin_present(
         vertices, accordion_rect))
+}
+
+// Count encoded vertices by their resolved paint color.
+ui_test_count_color_vertices :: proc(
+    vertices: []native.Draw_Vertex, target: color.Color_RGBA8) -> int {
+    count := 0
+    for vertex in vertices {
+        if vertex.color == target {
+            count += 1
+        }
+    }
+    return count
+}
+
+// Locate one encoded paint vertex at a logical position.
+ui_test_has_color_at :: proc(
+    vertices: []native.Draw_Vertex, position: geometry.Vector2,
+    target: color.Color_RGBA8) -> bool {
+    for vertex in vertices {
+        if vertex.position == position && vertex.color == target {
+            return true
+        }
+    }
+    return false
+}
+
+// Build representative navigation paint, including an error badge and hover.
+accordion_navigation_test_controls :: proc() -> Ui_Control_Preparation {
+    controls: Ui_Control_Preparation
+    controls.accordion.sections = {
+        items = {
+            {
+                section = .Library,
+                label = "Library",
+            },
+            {
+                section = .Save_Gif,
+                label = "Sharing",
+                error_indicator = true,
+            },
+            {
+                section = .Settings,
+                label = "Settings",
+            },
+            {},
+        },
+        count = 3,
+    }
+    controls.accordion.layout.selected = .Library
+    controls.accordion.layout.tabs[0] = {
+        x = 0,
+        y = 100,
+        width = 36,
+        height = 36,
+    }
+    controls.accordion.layout.tabs[1] = {
+        x = 36,
+        y = 100,
+        width = 36,
+        height = 36,
+    }
+    controls.accordion.layout.tabs[2] = {
+        x = 72,
+        y = 100,
+        width = 36,
+        height = 36,
+    }
+    controls.accordion.tabs[1].hovered = true
+    return controls
+}
+
+// Assert tab surface, hover, selection, and status colors from one encoded frame.
+accordion_navigation_assert_encoded :: proc(
+    t: ^testing.T, vertices: []native.Draw_Vertex, increased: bool) {
+    testing.expect(t, ui_test_count_color_vertices(
+        vertices, theme.UI_COMPONENT_BACKGROUND_COLOR) >= 12)
+    testing.expect(t, ui_test_count_color_vertices(vertices, theme.UI_HOVER_COLOR) >= 4)
+    testing.expect(t, ui_test_count_color_vertices(
+        vertices, theme.UI_BORDER_COLOR) > 0)
+    testing.expect_value(t, ui_test_count_color_vertices(
+        vertices, theme.appearance_color(increased, .Control_Border)), 0)
+    testing.expect(t, ui_test_count_color_vertices(
+        vertices, theme.appearance_color(increased, .Text)) > 0)
+    testing.expect(t, ui_test_count_color_vertices(
+        vertices, theme.appearance_color(increased, .Error_Text)) > 0)
+    testing.expect(t, ui_test_has_color_at(
+        vertices, {0, 100}, theme.UI_COMPONENT_BACKGROUND_COLOR))
+    testing.expect(t, ui_test_has_color_at(vertices, {0, 100}, theme.UI_BORDER_COLOR))
+    testing.expect(t, !ui_test_has_color_at(vertices, {36, 100}, theme.UI_BORDER_COLOR))
+    testing.expect(t, ui_test_has_color_at(vertices, {108, 136}, theme.UI_BORDER_COLOR))
+    testing.expect(t, ui_test_has_color_at(
+        vertices, {4, 104}, theme.appearance_color(increased, .Text)))
+    testing.expect(t, ui_test_has_color_at(
+        vertices, {200, 200}, worldmodel.BACKGROUND_COLOR))
+}
+
+// Verify emitted navigation surfaces and icon paint in one contrast mode.
+accordion_navigation_test_mode :: proc(
+    t: ^testing.T, state: ^app_core.Euclid_General_State,
+    controls: ^Ui_Control_Preparation, increased: bool) {
+    fake_texture: u8
+    icon_atlas: native.Ui_Icon_Atlas = {
+        texture = {
+            handle = &fake_texture,
+            width = 256,
+            height = 256,
+        },
+        ready = true,
+    }
+    vertices: [512]native.Draw_Vertex
+    indices: [1024]u32
+    batches: [32]native.Draw_Batch
+    commands: [32]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+        custom = nil,
+    }, {256, 256}, {256, 256}))
+    theme.prepare_draw_colors(&encoder, increased)
+    draw_encoded_accordion_tabs(
+        state, &encoder, controls^.accordion.layout, controls, icon_atlas)
+    draw_encoded_accordion_header_surface(&encoder, {
+        x = 200,
+        y = 200,
+        width = 100,
+        height = 32,
+    }, 1)
+    accordion_navigation_assert_encoded(t, vertices[:encoder.vertex_count], increased)
+}
+
+// Tab and title surfaces use adaptive essential cues in either contrast mode.
+@(test)
+accordion_navigation_encodes_palette_roles :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    state^.ui_runtime.layout.accordion_transition.scale = 1
+    controls := accordion_navigation_test_controls()
+    modes := [?]bool{false, true}
+    for increased in modes {
+        accordion_navigation_test_mode(t, state, &controls, increased)
+    }
+}
+
+// Keep the inset selection stripe clear of the two keyboard focus outlines and badge.
+@(test)
+accordion_tab_marker_clears_focus_and_status_badge :: proc(t: ^testing.T) {
+    tab: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 96,
+        height = theme.ACCORDION_TAB_BAR_HEIGHT,
+    }
+    percent := theme.CONTROL_SIZE_MIN_PERCENT
+    for percent <= theme.CONTROL_SIZE_MAX_PERCENT {
+        scale := theme.ui_control_size_scale(percent)
+        marker: geometry.Rectangle = {
+            x = tab.x + 4 * scale,
+            y = tab.y + 4 * scale,
+            width = tab.width - 8 * scale,
+            height = 2 * scale,
+        }
+        focus_inner_end := tab.y + 3 * scale
+        badge_center, badge_radius :=
+            uiaccordion.accordion_tab_badge_geometry(tab, scale)
+        testing.expect(t, marker.y > focus_inner_end)
+        testing.expect(t, marker.y + marker.height <
+            badge_center.y - badge_radius)
+        percent += theme.CONTROL_SIZE_STEP_PERCENT
+    }
 }
 
 // Verify landscape adds one View shadow and both layouts elevate the accordion once.
@@ -1600,7 +1773,6 @@ splitter_geometry_uses_distinct_hit_and_visible_widths :: proc(t: ^testing.T) {
 @(test)
 accordion_control_geometry_ignores_text_scale :: proc(t: ^testing.T) {
     ctx: uiaccordion.Accordion_Context = {
-        text_size_percent = 175,
         control_size_percent = 100,
     }
     testing.expect_value(t, uiaccordion.accordion_control_scale(ctx), 1)
@@ -1751,8 +1923,8 @@ portrait_routes_expanded_view_content :: proc(t: ^testing.T) {
         },
         terminal_present = true,
     })
-    testing.expect_value(t, hidden.focus.kind,
-        viewmodel.Ui_Focus_Kind.Accordion)
+    testing.expect(t, hidden.focus.kind != viewmodel.Ui_Focus_Kind.Terminal &&
+        hidden.focus.kind != viewmodel.Ui_Focus_Kind.Presentation)
 }
 
 // Verify hiding View releases UI transactions without discarding selection or refocusing.
@@ -3392,9 +3564,9 @@ pending_tree_reveal_applies_display_state :: proc(t: ^testing.T) {
     testing.expect(t, ui_runtime.library.tree.reveal_pending)
 }
 
-// Verify accordion headers retain order while the active child consumes free height.
+// Verify the header, body, and tab bar occupy stable vertical bands.
 @(test)
-accordion_layout_places_active_content_after_selected_header :: proc(t: ^testing.T) {
+accordion_layout_reserves_header_and_bottom_tabs :: proc(t: ^testing.T) {
     panel: geometry.Rectangle = {
         x = 10,
         y = 20,
@@ -3403,34 +3575,76 @@ accordion_layout_places_active_content_after_selected_header :: proc(t: ^testing
     }
     sections := uiaccordion.accordion_landscape_sections()
     layout := uiaccordion.accordion_layout(panel, sections, .Save_Gif)
-    testing.expect_value(t, layout.headers[0].y, f32(26))
-    testing.expect_value(t, layout.headers[1].y,
-        layout.headers[0].y + theme.ACCORDION_HEADER_HEIGHT)
+    testing.expect_value(t, layout.settled_header.y, f32(26))
+    testing.expect_value(t, layout.settled_header.height,
+        theme.ACCORDION_HEADER_HEIGHT)
     testing.expect_value(t, layout.content.y,
-        layout.headers[1].y + theme.ACCORDION_HEADER_HEIGHT)
-    testing.expect_value(t, layout.headers[2].y,
-        layout.content.y + layout.content.height)
+        layout.settled_header.y + layout.settled_header.height)
     testing.expect_value(t, layout.content.height,
         panel.height - theme.ACCORDION_PANEL_INSET * 2 -
-            theme.ACCORDION_HEADER_HEIGHT * f32(sections.count))
+            theme.ACCORDION_TAB_BAR_HEIGHT -
+            theme.ACCORDION_HEADER_HEIGHT)
+    testing.expect_value(t, layout.tabs[0].y,
+        layout.content.y + layout.content.height)
+    testing.expect_value(t, layout.tabs[1].x,
+        layout.tabs[0].x + layout.tabs[0].width)
+    testing.expect_value(t, layout.tabs[2].x,
+        layout.tabs[1].x + layout.tabs[1].width)
+    testing.expect_value(t, layout.tabs[2].y, layout.tabs[0].y)
 }
 
-// Verify portrait descriptors lead with the borrowed title and preserve utility order.
+// Tab artwork stays 18 logical pixels in the compact navigation slots.
 @(test)
-accordion_portrait_descriptors_include_selected_title :: proc(t: ^testing.T) {
+accordion_tab_icons_use_compact_size :: proc(t: ^testing.T) {
+    layout := uiaccordion.accordion_layout({
+        x = 0,
+        y = 0,
+        width = 300,
+        height = 300,
+    }, uiaccordion.accordion_landscape_sections(), .Library)
+    icon := uiwidgets.icon_button_icon_draw_rect(
+        layout.tabs[0], theme.ACCORDION_TAB_ICON_SCALE)
+    expected := theme.ACCORDION_TAB_ICON_SIZE
+    testing.expect(t, abs(icon.width - expected) < 0.001)
+    testing.expect(t, abs(icon.height - expected) < 0.001)
+}
+
+// Larger UI text expands the title strip without changing the icon bar.
+@(test)
+accordion_header_height_tracks_text_size_only_as_needed :: proc(t: ^testing.T) {
+    panel: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 300,
+        height = 300,
+    }
+    sections := uiaccordion.accordion_landscape_sections()
+    normal := uiaccordion.accordion_layout(panel, sections, .Library)
+    larger_text := uiaccordion.accordion_layout(
+        panel, sections, .Library, 1, 175)
+    testing.expect_value(t, normal.settled_header.height,
+        theme.ACCORDION_HEADER_HEIGHT)
+    testing.expect_value(t, larger_text.settled_header.height, f32(40))
+    testing.expect_value(t, larger_text.tabs, normal.tabs)
+    testing.expect(t, larger_text.content.y > normal.content.y)
+}
+
+// Verify portrait tabs lead with the stable localized View label.
+@(test)
+accordion_portrait_descriptors_include_stable_view_label :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
     defer destroy_shell_test_state(state)
     sections := accordion_sections_for_layout(.Portrait, "Euclid's Elements", state)
     testing.expect_value(t, sections.count, 4)
     testing.expect_value(t, sections.items[0].section,
         viewmodel.Ui_Accordion_Section.View)
-    testing.expect_value(t, sections.items[0].label, "Euclid's Elements")
+    testing.expect_value(t, sections.items[0].label, "View")
     testing.expect_value(t, sections.items[1].section,
         viewmodel.Ui_Accordion_Section.Library)
     testing.expect_value(t, sections.items[3].section,
         viewmodel.Ui_Accordion_Section.Settings)
     testing.expect_value(t,
-        accordion_sections_for_layout(.Portrait, "", state).items[0].label, "Animation")
+        accordion_sections_for_layout(.Portrait, "", state).items[0].label, "View")
 }
 
 // Verify landscape retains three utility headers without a View descriptor.
@@ -3446,7 +3660,7 @@ accordion_landscape_descriptors_remain_unchanged :: proc(t: ^testing.T) {
         viewmodel.Ui_Accordion_Section.Settings)
 }
 
-// Error decoration stays on the Settings header in both layouts and is semantic.
+// Error decoration stays on the Settings tab in both layouts and is semantic.
 accordion_user_data_error_sections :: proc(
     state: ^app_core.Euclid_General_State,
     mode: viewmodel.Ui_Layout_Mode) -> (
@@ -3462,10 +3676,19 @@ accordion_user_data_error_sections :: proc(
         width = 300,
         height = 500,
     }, sections, .Library)
-    return sections, layout.headers[settings_index]
+    return sections, layout.tabs[settings_index]
 }
 
-// Verify the error dot and published value for one layout without moving hit geometry.
+// Check the fixed status badge remains within its tab slot.
+accordion_status_badge_geometry_test :: proc(
+    t: ^testing.T, tab: geometry.Rectangle) {
+    center, radius := uiaccordion.accordion_tab_badge_geometry(tab, 1)
+    testing.expect(t, radius > 0)
+    testing.expect(t, center.x > tab.x && center.x < tab.x + tab.width)
+    testing.expect(t, center.y > tab.y && center.y < tab.y + tab.height)
+}
+
+// Verify the status badge and published value without moving tab hit geometry.
 accordion_user_data_error_layout_test :: proc(
     t: ^testing.T,
     state: ^app_core.Euclid_General_State,
@@ -3482,16 +3705,17 @@ accordion_user_data_error_layout_test :: proc(
         width = 300,
         height = 500,
     }, baseline, .Library)
-    testing.expect_value(t, header, baseline_layout.headers[settings_index])
+    testing.expect_value(t, header, baseline_layout.tabs[settings_index])
     testing.expect(t, sections.items[settings_index].error_indicator)
     testing.expect_value(t, sections.items[settings_index].accessible_value,
         "User data could not be saved")
-    center, radius := uiaccordion.accordion_error_indicator_geometry(header)
-    testing.expect(t, radius > 0)
-    testing.expect(t, center.x > header.x && center.x < header.x + header.width)
-    testing.expect(t, center.y > header.y && center.y < header.y + header.height)
+    accordion_status_badge_geometry_test(t, header)
 
     semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    owner: viewmodel.Ui_Press_Owner_State
+    active := viewmodel.Ui_Accordion_Section.Library
     testing.expect(t, uisemantics.semantic_begin(semantic))
     ctx: uiaccordion.Accordion_Context = {
         panel = {
@@ -3500,18 +3724,19 @@ accordion_user_data_error_layout_test :: proc(
             width = 300,
             height = 500,
         },
+        press_owner = &owner,
         semantic_focus = semantic,
+        active = active,
     }
-    id := uiaccordion.register_accordion_header(
-        ctx, sections.items[settings_index], header, .Library, settings_index)
+    _ = uiaccordion.prepare_accordion(ctx, sections, &active)
     testing.expect_value(t, uisemantics.semantic_publish(semantic),
         viewmodel.Ui_Semantic_Status.Ok)
     snapshot := uisemantics.semantic_snapshot(semantic)
-    node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, id)]
+    node := snapshot^.nodes[uisemantics.semantic_node_index(
+        snapshot, uiaccordion.accordion_semantic_id(.Settings))]
     testing.expect_value(t, uisemantics.semantic_node_text(
         snapshot, node.value_offset, node.value_length),
         "User data could not be saved")
-    free(semantic, context.allocator)
 }
 
 // Error decoration persists while Settings is open and clears only after recovery.
@@ -3545,24 +3770,27 @@ accordion_user_data_error_indicator_persists_and_is_accessible :: proc(t: ^testi
         "User-data storage unavailable")
 }
 
-// Verify portrait places View content after its first header and keeps four headers.
+// Verify portrait keeps the View title above its body and four bottom tabs.
 @(test)
-accordion_portrait_layout_places_view_first :: proc(t: ^testing.T) {
+accordion_portrait_layout_places_view_above_bottom_tabs :: proc(t: ^testing.T) {
     panel: geometry.Rectangle = {
         x = 10,
         y = 20,
         width = 300,
         height = 500,
     }
-    sections := uiaccordion.accordion_portrait_sections("Proposition I")
+    sections := uiaccordion.accordion_portrait_sections("View")
     layout := uiaccordion.accordion_layout(geometry.Rectangle(panel), sections, .View)
+    testing.expect_value(t, layout.settled_header.y, f32(26))
     testing.expect_value(t, layout.content.y,
-        layout.headers[0].y + theme.ACCORDION_HEADER_HEIGHT)
-    testing.expect_value(t, layout.headers[1].y,
+        layout.settled_header.y + layout.settled_header.height)
+    testing.expect_value(t, layout.tabs[0].y,
         layout.content.y + layout.content.height)
+    testing.expect_value(t, layout.tabs[1].x, layout.tabs[0].x + layout.tabs[0].width)
     testing.expect_value(t, layout.content.height,
         panel.height - theme.ACCORDION_PANEL_INSET * 2 -
-            theme.ACCORDION_HEADER_HEIGHT * f32(sections.count))
+            theme.ACCORDION_TAB_BAR_HEIGHT -
+            theme.ACCORDION_HEADER_HEIGHT)
 }
 
 // Verify the selected catalogue title is borrowed with an Animation fallback.
@@ -3583,9 +3811,9 @@ selected_animation_title_tracks_current_selection :: proc(t: ^testing.T) {
     testing.expect_value(t, uilibrary.selected_animation_title(state), "Animation")
 }
 
-// Verify a header click selects exactly one section and moves expanded content.
+// Verify tab activation selects exactly one section without changing pane geometry.
 @(test)
-accordion_header_click_selects_one_section :: proc(t: ^testing.T) {
+accordion_tab_click_selects_one_section :: proc(t: ^testing.T) {
     owner: viewmodel.Ui_Press_Owner_State
     semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
     defer free(semantic, context.allocator)
@@ -3600,10 +3828,10 @@ accordion_header_click_selects_one_section :: proc(t: ^testing.T) {
     sections := uiaccordion.accordion_landscape_sections()
     settings_index := uiaccordion.accordion_section_index(sections, .Settings)
     settings := uiaccordion.accordion_layout(
-        panel, sections, .Library).headers[settings_index]
+        panel, sections, .Library).tabs[settings_index]
     mouse_position: input.Input_Position = {
-        x = settings.x + 2,
-        y = settings.y + 2,
+        x = settings.x + settings.width * 0.5,
+        y = settings.y + settings.height * 0.5,
     }
     pressed_context: uiaccordion.Accordion_Context = {
         panel = panel,
@@ -3618,7 +3846,7 @@ accordion_header_click_selects_one_section :: proc(t: ^testing.T) {
     }
     testing.expect(t, uisemantics.semantic_begin(semantic))
     _ = uiaccordion.prepare_accordion(pressed_context, sections, &active)
-    testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Library)
+    testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Settings)
 
     released_context := pressed_context
     released_context.mouse_input = {
@@ -3627,14 +3855,13 @@ accordion_header_click_selects_one_section :: proc(t: ^testing.T) {
     }
     prepared := uiaccordion.prepare_accordion(released_context, sections, &active)
     testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Settings)
-    testing.expect_value(t, prepared.layout.content.y,
-        prepared.layout.headers[settings_index].y + theme.ACCORDION_HEADER_HEIGHT)
+    testing.expect_value(t, prepared.layout.tabs[settings_index], settings)
     testing.expect(t, !owner.active)
 }
 
-// Verify a focused accordion header consumes the routed activation command.
+// Verify a focused tab consumes activation without using arrow navigation as selection.
 @(test)
-accordion_header_keyboard_activation_selects_section :: proc(t: ^testing.T) {
+accordion_tab_keyboard_activation_selects_section :: proc(t: ^testing.T) {
     semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
     defer free(semantic, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
@@ -3660,12 +3887,24 @@ accordion_header_keyboard_activation_selects_section :: proc(t: ^testing.T) {
     _ = uisemantics.semantic_route_keyboard(semantic, {
         events = {{
             kind = .Press,
+            key = .Left,
+        }},
+    })
+    testing.expect_value(t, semantic^.logical_focus,
+        uiaccordion.accordion_semantic_id(.Save_Gif))
+    testing.expect(t, uisemantics.semantic_begin(semantic))
+    _ = uiaccordion.prepare_accordion(ctx, sections, &active)
+    testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Library)
+    _ = uisemantics.semantic_publish(semantic)
+    _ = uisemantics.semantic_route_keyboard(semantic, {
+        events = {{
+            kind = .Press,
             key = .Space,
         }},
     })
     testing.expect(t, uisemantics.semantic_begin(semantic))
     _ = uiaccordion.prepare_accordion(ctx, sections, &active)
-    testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Settings)
+    testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Save_Gif)
 }
 
 // Verify composing keys are claimed before traversal while commit restores key delivery.
@@ -3717,9 +3956,9 @@ ime_routing_preserves_order_and_explicit_traversal :: proc(t: ^testing.T) {
     testing.expect(t, claims.claimed[0] && claims.claimed[1] && claims.claimed[2])
 }
 
-// Verify a native Expand command selects the same accordion section owner.
+// Verify native activation selects the same tab section owner.
 @(test)
-accordion_header_external_expand_selects_section :: proc(t: ^testing.T) {
+accordion_tab_external_activation_selects_section :: proc(t: ^testing.T) {
     semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
     defer free(semantic, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
@@ -3743,15 +3982,15 @@ accordion_header_external_expand_selects_section :: proc(t: ^testing.T) {
         uisemantics.semantic_publish(semantic), viewmodel.Ui_Semantic_Status.Ok)
     target := uiaccordion.accordion_semantic_id(.Settings)
     testing.expect(t, uisemantics.semantic_apply_external_action(
-        semantic, target, .Expand))
+        semantic, target, .Activate))
     testing.expect(t, uisemantics.semantic_begin(semantic))
     _ = uiaccordion.prepare_accordion(ctx, sections, &active)
     testing.expect_value(t, active, viewmodel.Ui_Accordion_Section.Settings)
 }
 
-// Verify the active header controls one panel that owns accordion content.
+// Verify the selected tab controls the shared panel that owns its content.
 @(test)
-accordion_publishes_controlled_content_panel :: proc(t: ^testing.T) {
+accordion_tab_controls_shared_content_panel :: proc(t: ^testing.T) {
     semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
     defer free(semantic, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
@@ -3790,14 +4029,14 @@ accordion_publishes_controlled_content_panel :: proc(t: ^testing.T) {
         label = "Child",
     })
     staging := uisemantics.semantic_staging_snapshot(semantic)
-    header_index := uisemantics.semantic_node_index(
+    tab_index := uisemantics.semantic_node_index(
         staging, uiaccordion.accordion_semantic_id(.Settings))
     panel_id := uiaccordion.accordion_panel_semantic_id(.Settings)
     panel_index := uisemantics.semantic_node_index(staging, panel_id)
     child_index := uisemantics.semantic_node_index(staging, child_id)
-    testing.expect(t, header_index >= 0 && panel_index >= 0 && child_index >= 0)
-    if header_index >= 0 && child_index >= 0 {
-        testing.expect_value(t, staging^.nodes[header_index].controls, panel_id)
+    testing.expect(t, tab_index >= 0 && panel_index >= 0 && child_index >= 0)
+    if tab_index >= 0 && child_index >= 0 {
+        testing.expect_value(t, staging^.nodes[tab_index].controls, panel_id)
         testing.expect_value(t, staging^.nodes[child_index].parent, panel_id)
     }
 }

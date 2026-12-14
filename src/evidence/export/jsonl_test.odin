@@ -8,17 +8,17 @@ import "core:testing"
 // Highlight event names are explicit while preserving the fixed version-one envelope.
 @(test)
 jsonl_test_highlight_event_names :: proc(t: ^testing.T) {
-    testing.expect_value(t, event_kind_name(.Terminal_Live_Highlight_Published),
+    testing.expect_value(t, trace.kind_name(.Terminal_Live_Highlight_Published),
         "terminal.live_highlight_published")
-    testing.expect_value(t, event_kind_name(.Terminal_History_Highlight_Published),
+    testing.expect_value(t, trace.kind_name(.Terminal_History_Highlight_Published),
         "terminal.history_highlight_published")
-    testing.expect_value(t, event_kind_name(.Terminal_Highlight_Discarded),
+    testing.expect_value(t, trace.kind_name(.Terminal_Highlight_Discarded),
         "terminal.highlight_discarded")
-    testing.expect_value(t, event_kind_name(.Terminal_Highlight_Failed),
+    testing.expect_value(t, trace.kind_name(.Terminal_Highlight_Failed),
         "terminal.highlight_failed")
-    testing.expect_value(t, event_kind_name(.Recording_Playback_Action_Completed),
+    testing.expect_value(t, trace.kind_name(.Recording_Playback_Action_Completed),
         "recording.playback_action_completed")
-    testing.expect_value(t, event_kind_name(.Recording_Playback_Completed),
+    testing.expect_value(t, trace.kind_name(.Recording_Playback_Completed),
         "recording.playback_completed")
 }
 

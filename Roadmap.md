@@ -7,8 +7,8 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Full Builder shape and transformation suite
 - Builder recording support
+- Full Builder shape and transformation suite
 - Improved accessibility system : Library, Sharing, Settings
 - Additional accessibility support : Dynview
 - Additional accessibility support : Builder
@@ -284,6 +284,7 @@ Final tasks:
   - [X] JSONL event tracing with runtime, animation, geometry, tool, and particle schemas
   - [X] Deterministic checkpoint snapshots and stable run/step identity
   - [X] Headless harness with stable-UUID scenario selection and Julia assertions
+  - [X] MCP over stdio debug support
   - [ ] Expanded and determinitive scenario definitions
   - [ ] Declarative scenario expectation manifests and semantic regression suite
   - [ ] Running-app end-to-end harness

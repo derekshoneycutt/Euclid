@@ -41,12 +41,24 @@ Launch_Parse_State :: struct {
     no_user_db: bool,
     custom_user_db_requested: bool,
     user_db_filename: string,
+    debug_mcp_requested: bool,
+    scenario_requested: bool,
+    scenario_artifacts_requested: bool,
     invalid_launch_option: bool,
 }
 
 Launch_Configuration :: struct {
     run_settings: core.Euclid_Run_Settings,
     parse_state: Launch_Parse_State,
+}
+
+Launch_View_Inputs :: struct {
+    settings: ^core.Euclid_Run_Settings,
+    preferences: setting_model.Preferences,
+    collection_state: ^collections.Set,
+    store: ^user_data.Store,
+    store_opened: ^bool,
+    logging_state: ^diagnostics.Logging_State,
 }
 
 // Run the app coordinator from argument parsing through store teardown.
@@ -58,6 +70,20 @@ run_application :: proc(
         return 0
     }
     return run_resolved_application(launch, log_level, process_allocations)
+}
+
+// Enable ring-only logging while retaining an explicit file sink if configured.
+launch_enable_mcp_diagnostics :: proc(
+    settings: ^core.Euclid_Run_Settings,
+    logging_state: ^diagnostics.Logging_State,
+    selected_logger: ^log.Logger,
+    log_level: log.Level) {
+    if !settings.debug_mcp_enabled || logging_state.file != nil {
+        return
+    }
+    if diagnostics.logging_enable_ring_only(logging_state, log_level) {
+        selected_logger^ = logging_state.logger
+    }
 }
 
 // Resolve saved settings and explicit overrides before creating the native window.
@@ -82,6 +108,7 @@ run_resolved_application :: proc(
             fmt.eprintln("Unable to open diagnostics: ", settings.diagnostics_path)
         }
     }
+    launch_enable_mcp_diagnostics(&settings, &logging_state, &selected_logger, log_level)
     context.logger = selected_logger
     defer {
         context.logger = log.nil_logger()
@@ -89,7 +116,7 @@ run_resolved_application :: proc(
     }
     fmt.println("Initiating Euclid...")
     log.info("application_start")
-    exit_code := launch_run_session(launch, &settings)
+    exit_code := launch_run_session(launch, &settings, &logging_state)
     free_all(context.temp_allocator)
     log.infof("application_stop exit_code=%d", exit_code)
     fmt.println("Euclid ended")
@@ -99,7 +126,8 @@ run_resolved_application :: proc(
 // Keep the resolved database alive until the view session has shut down.
 launch_run_session :: proc(
     launch: Launch_Configuration,
-    settings: ^core.Euclid_Run_Settings) -> int {
+    settings: ^core.Euclid_Run_Settings,
+    logging_state: ^diagnostics.Logging_State) -> int {
     resolved: setting_model.Preferences
     store: user_data.Store
     store_opened := false
@@ -111,30 +139,33 @@ launch_run_session :: proc(
     if store_opened {
         collection_state = &store.collection_replay_workspace
     }
-    return launch_run_view(
-        settings, resolved, collection_state, &store, &store_opened)
+    inputs: Launch_View_Inputs = {
+        settings = settings,
+        preferences = resolved,
+        collection_state = collection_state,
+        store = &store,
+        store_opened = &store_opened,
+        logging_state = logging_state,
+    }
+    return launch_run_view(inputs)
 }
 
 // Run the view with resolved inputs and close the borrowed store afterward.
-launch_run_view :: proc(
-    settings: ^core.Euclid_Run_Settings,
-    preferences: setting_model.Preferences,
-    collection_state: ^collections.Set,
-    store: ^user_data.Store,
-    store_opened: ^bool) -> int {
-    launch_apply_preferences(settings, preferences)
-    print_startup_settings(settings)
+launch_run_view :: proc(inputs: Launch_View_Inputs) -> int {
+    launch_apply_preferences(inputs.settings, inputs.preferences)
+    print_startup_settings(inputs.settings)
     startup: view.Session_Startup_Inputs = {
-        preferences = preferences,
-        collections = collection_state,
-        user_store = store_opened^ ? store : nil,
+        preferences = inputs.preferences,
+        collections = inputs.collection_state,
+        user_store = inputs.store_opened^ ? inputs.store : nil,
+        logging_state = inputs.logging_state,
     }
-    exit_code := run_desktop_application(settings, &startup)
-    if !store_opened^ {
+    exit_code := run_desktop_application(inputs.settings, &startup)
+    if !inputs.store_opened^ {
         return exit_code
     }
-    close_error := user_data.store_close(store)
-    store_opened^ = false
+    close_error := user_data.store_close(inputs.store)
+    inputs.store_opened^ = false
     if close_error.kind != .None {
         fmt.eprintln("Unable to close settings database: ", close_error.kind)
         return exit_code == 0 ? 1 : exit_code
@@ -147,7 +178,9 @@ launch_options_valid :: proc(state: Launch_Parse_State) -> bool {
     return !state.invalid_launch_option &&
         !(state.no_user_db &&
             (state.persist_requested || state.custom_user_db_requested)) &&
-        !(state.persist_requested && state.invalid_preference)
+        !(state.persist_requested && state.invalid_preference) &&
+        !(state.debug_mcp_requested &&
+            (state.scenario_requested || state.scenario_artifacts_requested))
 }
 
 // Resolve saved values, explicit overrides, and optional transactional persistence.
@@ -751,6 +784,17 @@ print_window_policy_help :: proc() {
     fmt.println("  --layout=auto|landscape|portrait     Set layout policy. (default: auto)")
 }
 
+// Print debug automation options only in builds that compile their CLI gates.
+print_debug_automation_help :: proc() {
+    when core.DEBUG_MCP_ENABLED {
+        fmt.println("  --debug-mcp              Enable the local MCP debug endpoint.")
+    }
+    when core.SCENARIOS_ENABLED {
+        fmt.println("  --scenario=PATH          Run a bounded semantic scenario from JSONL.")
+        fmt.println("  --scenario-artifacts=DIR Write the scenario evidence bundle to DIR.")
+    }
+}
+
 //  Print supported application options and their defaults.
 print_command_line_help :: proc() {
     fmt.println("Usage: ./euclid [options]")
@@ -781,10 +825,7 @@ print_command_line_help :: proc() {
     fmt.println("  --semantic-trace-events=LIST   Limit evidence lanes (lifecycle,domain,transport,presentation,scenario,diagnostic).")
     fmt.println("  --semantic-trace-strict  Fail on required evidence loss or export failure.")
     fmt.println("  --timing-profile=PATH    Alias for --profile=spall:PATH.")
-    when core.SCENARIOS_ENABLED {
-        fmt.println("  --scenario=PATH          Run a bounded semantic scenario from JSONL.")
-        fmt.println("  --scenario-artifacts=DIR Write the scenario evidence bundle to DIR.")
-    }
+    print_debug_automation_help()
     fmt.println("  -h, --help               Show this help text.")
     fmt.println("")
     fmt.println("Short options can be combined, for example: -vasg or -VAFSG")
@@ -815,11 +856,32 @@ parse_launch_control_argument :: proc(arg: string, state: ^Launch_Parse_State) -
     return false
 }
 
+// Parse the debug MCP gate without starting endpoint resources.
+parse_debug_mcp_argument :: proc(
+    arg: string,
+    settings: ^core.Euclid_Run_Settings,
+    state: ^Launch_Parse_State) -> bool {
+    if arg != "--debug-mcp" {
+        return false
+    }
+    when core.DEBUG_MCP_ENABLED {
+        settings.debug_mcp_enabled = true
+        state.debug_mcp_requested = true
+    } else {
+        state.invalid_launch_option = true
+        fmt.println("Invalid or unavailable launch option: --debug-mcp")
+    }
+    return true
+}
+
 //  Parse a single command line argument, updating settings accordingly.
 parse_command_line_param :: proc(
     arg: string,
     settings: ^core.Euclid_Run_Settings,
     state: ^Launch_Parse_State) {
+    if parse_debug_mcp_argument(arg, settings, state) {
+        return
+    }
     if parse_launch_control_argument(arg, state) {
         return
     }
@@ -891,6 +953,12 @@ parse_command_line :: proc(args: []string) -> Launch_Configuration {
     }
     settings.window = state.preference
     state.preference_values.window = state.preference
+    state.debug_mcp_requested = settings.debug_mcp_enabled
+    when core.SCENARIOS_ENABLED {
+        state.scenario_requested = len(settings.scenario_input) > 0
+        state.scenario_artifacts_requested =
+            len(settings.scenario_artifact_output) > 0
+    }
 
     when core.SCENARIOS_ENABLED {
         if len(settings.scenario_input) > 0 {
@@ -903,6 +971,9 @@ parse_command_line :: proc(args: []string) -> Launch_Configuration {
 
     state.invalid_launch_option = state.invalid_launch_option ||
         (state.no_user_db && (state.persist_requested || state.custom_user_db_requested))
+    state.invalid_launch_option = state.invalid_launch_option ||
+        (state.debug_mcp_requested &&
+            (state.scenario_requested || state.scenario_artifacts_requested))
     return {
         run_settings = settings,
         parse_state = state,

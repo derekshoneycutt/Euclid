@@ -168,6 +168,7 @@ Sdl_Draw_Runtime :: struct {
     dust_upload_buffer: ^sdl.GPUTransferBuffer,
     dust_ready: bool,
     dust_atlas: Sampled_Texture,
+    ui_icon_atlas: Ui_Icon_Atlas,
     texture_operations: Texture_Operation_Queue,
     arena: vmem.Arena,
     arena_initialized: bool,
@@ -222,6 +223,7 @@ sdl_draw_runtime_release_gpu :: proc(
     if device == nil {
        return
     }
+    ui_icon_atlas_release(&runtime^.ui_icon_atlas, device)
     if runtime^.dust_atlas.handle != nil {
         sdl.ReleaseGPUTexture(
             device, cast(^sdl.GPUTexture)runtime^.dust_atlas.handle)

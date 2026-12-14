@@ -563,6 +563,32 @@ AnalysisSettings(
         ],
         ReviewedAllocationPolicy[
             ReviewedAllocationPolicy(
+                "debug-mcp-adapter-workspace",
+                "tools/debug_mcp/main.odin",
+                "main",
+                :context,
+                "The standalone MCP adapter has one process-lifetime root for fixed stdio, IPC, PNG, and endpoint buffers; JSON decoding uses bounded stack scratch.";
+                operation="new",
+                target="Adapter_Workspace",
+                allocator_source="context.allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "debug-mcp-session-owner",
+                "src/view/debug_mcp/owner.odin",
+                "owner_create",
+                :context,
+                "The MCP session owner is one stable heap root allocated once at window startup; it owns its fixed endpoint and frame slots through orderly teardown.";
+                operation="new",
+                target="Session_Owner",
+                allocator_source="context.allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=1,
+                maximum_matches=1),
+            ReviewedAllocationPolicy(
                 "userdata-recording-save-action-scratch",
                 "src/persistence/userdata/recordings.odin",
                 "store_user_recording_load_source",
@@ -744,6 +770,19 @@ AnalysisSettings(
                 response=Ignore,
                 minimum_matches=1,
                 maximum_matches=1),
+            ReviewedAllocationPolicy(
+                "view-ui-icon-atlas-temporary-buffers",
+                "src/view/native/ui_icon_atlas.odin",
+                "ui_icon_atlas_initialize",
+                :temporary,
+                "The fixed atlas assembly buffer is consumed by the synchronous texture upload, while the fixed per-icon decode buffer is overwritten after each tile copy; both are reclaimed at the initialization temporary reset.";
+                operation="make",
+                target="[]u8",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore,
+                minimum_matches=2,
+                maximum_matches=2),
             ReviewedAllocationPolicy(
                 "view-terminal-foreground-exclusions",
                 "src/view/terminal/render.odin",

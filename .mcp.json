@@ -1,0 +1,9 @@
+{
+	"mcpServers": {
+		"Euclid-MCP-Tool": {
+			"type": "stdio",
+			"command": "./.build/debug/euclid_mcp",
+			"args": []
+		}
+	}
+}

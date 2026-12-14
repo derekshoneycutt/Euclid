@@ -132,6 +132,7 @@ Builder_Surface_Sections :: struct {
 
 Builder_Surface_Preparation :: struct {
     active: bool,
+    mcp_pointer_consumed: bool,
     layout: Builder_Surface_Layout,
     select_button: uiwidgets.Text_Button_Result,
     tool_button: uiwidgets.Text_Button_Result,
@@ -165,6 +166,20 @@ Builder_Pointer_Gesture_Input :: struct {
     mouse: geometry.Vector2,
     over_board: bool,
     shake_enabled: bool,
+}
+
+Builder_Mcp_Pointer_Action :: enum u8 {
+    Hover,
+    Press,
+    Hold,
+    Release,
+    Cancel,
+}
+
+Builder_Mcp_Pointer_Sample :: struct {
+    active: bool,
+    action: Builder_Mcp_Pointer_Action,
+    board_position: geometry.Vector2,
 }
 
 Builder_Visibility_Button_Input :: struct {
@@ -227,21 +242,33 @@ builder_palette_name :: proc(
     return viewmessages.shell_message(state, id)
 }
 
+// Reconcile inactive Builder selection and report whether the surface may prepare.
+builder_surface_selection_ready :: proc(state: ^core.Euclid_General_State) -> bool {
+    if is_builder_selected(state) {
+        return true
+    }
+    if state == nil {
+        return false
+    }
+    if state^.builder.gesture_active || state^.builder.drag_active ||
+        state^.builder.line_endpoint_drag_active || state^.builder.line_drag_active ||
+        state^.builder.circle_drag_active ||
+        builder_control_press_id(state^.ui_runtime.input.press_owner.id) {
+        builder_release_surface_capture(state)
+    }
+    return false
+}
+
 // Prepare Builder controls, gestures, semantic nodes, and frame-local commands.
 prepare_builder_surface :: proc(
     state: ^core.Euclid_General_State,
-    frame: input.Input_Frame) -> Builder_Surface_Preparation {
+    frame: input.Input_Frame,
+    mcp_pointer: ^Builder_Mcp_Pointer_Sample = nil) -> Builder_Surface_Preparation {
     result: Builder_Surface_Preparation
     if state == nil {
         return result
     }
-    if !is_builder_selected(state) {
-        if state^.builder.gesture_active || state^.builder.drag_active ||
-            state^.builder.line_endpoint_drag_active || state^.builder.line_drag_active ||
-            state^.builder.circle_drag_active ||
-            builder_control_press_id(state^.ui_runtime.input.press_owner.id) {
-            builder_release_surface_capture(state)
-        }
+    if !builder_surface_selection_ready(state) {
         return result
     }
     runtime := &state^.ui_runtime
@@ -263,6 +290,7 @@ prepare_builder_surface :: proc(
     builder_prepare_surface_interactions(
         state, surface_frame, interactive,
         visible && !builder_surface_overlay_active(state), &result)
+    builder_prepare_mcp_or_board_gesture(state, surface_frame, mcp_pointer, &result)
     return result
 }
 
@@ -284,9 +312,88 @@ builder_prepare_surface_interactions :: proc(
     builder_register_surface_semantics(
         state, semantics_visible, result^.layout.panel_clip)
     builder_prepare_surface_controls(state, frame, interactive, result)
-    builder_prepare_board_gesture(state, frame, result)
     result^.tool_active, result^.line_tool_active, result^.circle_tool_active =
         builder^.tool == .Point, builder^.tool == .Line, builder^.tool == .Circle
+}
+
+// Route one MCP board sample only to Builder, preserving ordinary UI pointer input.
+builder_prepare_mcp_or_board_gesture :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame,
+    mcp_pointer: ^Builder_Mcp_Pointer_Sample,
+    result: ^Builder_Surface_Preparation) {
+    if mcp_pointer == nil || !mcp_pointer.active {
+        builder_prepare_board_gesture(state, frame, result)
+        return
+    }
+    if mcp_pointer.action == .Cancel {
+        builder_cancel_gesture(state)
+        result.mcp_pointer_consumed = true
+        return
+    }
+    pointer_frame, valid := builder_mcp_pointer_frame(state, frame, mcp_pointer^)
+    if !valid {
+        return
+    }
+    builder_prepare_board_gesture(state, pointer_frame, result)
+    result.mcp_pointer_consumed = true
+}
+
+// Project a board-space MCP sample through the current Builder pose and shake.
+builder_mcp_pointer_frame :: proc(
+    state: ^core.Euclid_General_State,
+    base: input.Input_Frame,
+    sample: Builder_Mcp_Pointer_Sample) ->
+    (input.Input_Frame, bool) {
+    if math.is_nan(sample.board_position.x) || math.is_inf(sample.board_position.x) ||
+        math.is_nan(sample.board_position.y) || math.is_inf(sample.board_position.y) ||
+        sample.board_position.x < -0.25 ||
+        sample.board_position.x > 1.25 ||
+        sample.board_position.y < -0.25 ||
+        sample.board_position.y > 1.25 {
+        return {}, false
+    }
+    shake_enabled :=
+        state^.gif_capture_status.gif_capture_phase != .Recording &&
+        !viewpresentation.presentation_reduced_motion_enabled(state)
+    scale := state^.iso_scale
+    _ = projection.screenshake_apply_origin(&scale, shake_enabled)
+    result := base
+    result.window_focused = true
+    result.mouse_moved = true
+    projected := projection.iso_to_cartesian(
+        geometry.Vector3{
+            sample.board_position.x,
+            sample.board_position.y,
+            0,
+        },
+        scale)
+    result.mouse_position = {
+        x = projected.x,
+        y = projected.y,
+    }
+    builder_mcp_pointer_apply_phase(&result, sample.action)
+    return result, true
+}
+
+// Apply exact press, hold, release or hover button phases to a synthetic frame.
+builder_mcp_pointer_apply_phase :: proc(
+    frame: ^input.Input_Frame,
+    action: Builder_Mcp_Pointer_Action) {
+    frame.mouse_pressed = {}
+    frame.mouse_released = {}
+    frame.mouse_down = {}
+    switch action {
+    case .Hover:
+    case .Press:
+        frame.mouse_pressed = {.Left}
+        frame.mouse_down = {.Left}
+    case .Hold:
+        frame.mouse_down = {.Left}
+    case .Release:
+        frame.mouse_released = {.Left}
+    case .Cancel:
+    }
 }
 
 // Release Builder captures and gate input behind focus loss or modal overlays.
@@ -1004,6 +1111,102 @@ builder_activate_tool :: proc(
     builder^.style_draft_circle = {}
     builder^.style_draft_color_dirty = false
     builder^.style_draft_brush_dirty = false
+}
+
+// Return whether typed Builder controls may enter the ordinary interactive surface.
+builder_typed_controls_admissible :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    if state == nil || !is_builder_selected(state) ||
+        builder_surface_overlay_active(state) {
+        return false
+    }
+    runtime := &state^.ui_runtime
+    visible := uipresentation.ui_presentation_is_visible(&runtime^.presentation)
+    return visible
+}
+
+// Clear Builder selection through the same neutral-mode path as the surface control.
+builder_apply_typed_select_mode :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    builder := &state^.builder
+    if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
+        result: Builder_Surface_Preparation
+        builder_apply_select_button_activation(state, &result)
+        return true
+    }
+    builder_clear_selection(builder)
+    return true
+}
+
+// Arm exactly one requested tool without toggling it off when already armed.
+builder_apply_typed_arm_tool :: proc(
+    state: ^core.Euclid_General_State,
+    requested: buildermodel.Tool_Mode) -> bool {
+    builder := &state^.builder
+    if builder^.tool == requested {
+        return true
+    }
+    if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
+        action := viewmodel.Ui_Builder_Pending_Action.Arm_Point_Tool
+        if requested == .Line {
+            action = .Arm_Line_Tool
+        } else if requested == .Circle {
+            action = .Arm_Circle_Tool
+        }
+        builder_defer_action(state, action, builder^.selection)
+        return true
+    }
+    builder_activate_tool(builder, requested)
+    return true
+}
+
+// Apply a palette through the same next-point or selection-draft behavior.
+builder_apply_typed_palette :: proc(
+    state: ^core.Euclid_General_State,
+    index: int) -> bool {
+    if index < 0 || index >= BUILDER_PALETTE_BUTTON_COUNT {
+        return false
+    }
+    result: Builder_Command_Request
+    builder_apply_palette_choice(&state^.builder, index, &result)
+    return true
+}
+
+// Apply brush size to the next-point style or selected-style draft.
+builder_apply_typed_brush_size :: proc(
+    state: ^core.Euclid_General_State,
+    size: int) -> bool {
+    if size < 1 || size > 20 {
+        return false
+    }
+    builder := &state^.builder
+    if builder^.selection.kind == .None {
+        builder^.brush_size = f32(size)
+        return true
+    }
+    if !builder_style_draft_matches_selection(builder) {
+        builder_prepare_selection_draft(builder)
+    }
+    builder^.style_draft_brush_size = f32(size)
+    builder^.style_draft_brush_dirty = true
+    return true
+}
+
+// Apply visibility through the existing style-before-visibility request path.
+builder_apply_typed_visibility :: proc(
+    state: ^core.Euclid_General_State,
+    visible: bool) -> bool {
+    builder := &state^.builder
+    if builder^.selection.kind == .None {
+        return false
+    }
+    action, _ := builder_visibility_request(builder^.selection, visible)
+    if builder^.style_draft_color_dirty || builder^.style_draft_brush_dirty {
+        builder_defer_action(state, action, builder^.selection)
+        return true
+    }
+    builder_defer_action(state, action, builder^.selection)
+    return true
 }
 
 // Retain the exact user action until the dirty style draft is admitted.
@@ -3381,14 +3584,14 @@ builder_draw_point_marker :: proc(
 // Draw the Builder controls and status inside the presentation panel clip.
 draw_encoded_builder_surface :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Builder_Surface_Preparation) {
+    prepared: Builder_Surface_Preparation, atlas: native.Ui_Icon_Atlas) {
     if !prepared.active {
         return
     }
     _ = native.draw_encoder_push_scissor(encoder, prepared.layout.panel_clip)
     builder_draw_surface_sections(encoder, prepared.layout)
     _ = native.draw_encoder_push_scissor(encoder, prepared.layout.tool_clip)
-    builder_draw_toolbar_controls(state, encoder, prepared)
+    builder_draw_toolbar_controls(state, encoder, prepared, atlas)
     _ = native.draw_encoder_pop_scissor(encoder)
     _ = native.draw_encoder_push_scissor(encoder, prepared.layout.clip)
     builder_draw_contextual_controls(state, encoder, prepared)
@@ -3417,13 +3620,16 @@ builder_draw_surface_sections :: proc(
 // Draw the neutral, Point, Line, and Circle controls with shared hover feedback.
 builder_draw_toolbar_controls :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Builder_Surface_Preparation) {
+    prepared: Builder_Surface_Preparation, atlas: native.Ui_Icon_Atlas) {
     select_active := state^.builder.tool == .None &&
         state^.builder.selection.kind == .None
     builder_draw_toolbar_button(
         encoder, prepared.layout.select_tool, prepared.select_button,
         select_active, prepared.layout.scale)
-    builder_draw_cursor_icon(encoder, prepared.layout.select_tool,
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, .Mouse_Pointer_Two,
+        uiwidgets.icon_button_icon_draw_rect(
+            prepared.layout.select_tool, uiwidgets.ICON_BUTTON_DEFAULT_INSET_SCALE),
         theme.draw_color(encoder, .Text))
     builder_draw_toolbar_button(
         encoder, prepared.layout.tool, prepared.tool_button,
@@ -3522,30 +3728,6 @@ builder_draw_point_icon :: proc(
     }
     radius := min(bounds.width, bounds.height) * 0.16
     _ = native.draw_encoder_circle(encoder, center, radius, color)
-}
-
-// Draw a stemless cursor with a subtle inward notch along its lower edge.
-builder_draw_cursor_icon :: proc(
-    encoder: ^native.Draw_Encoder, bounds: geometry.Rectangle,
-    color: corecolor.Color_RGBA8) {
-    tip: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.28,
-        bounds.y + bounds.height * 0.16,
-    }
-    base: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.34,
-        bounds.y + bounds.height * 0.78,
-    }
-    notch: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.52,
-        bounds.y + bounds.height * 0.61,
-    }
-    shoulder: geometry.Vector2 = {
-        bounds.x + bounds.width * 0.76,
-        bounds.y + bounds.height * 0.52,
-    }
-    _ = native.draw_encoder_triangle(encoder, tip, base, notch, color)
-    _ = native.draw_encoder_triangle(encoder, tip, notch, shoulder, color)
 }
 
 // Draw fixed palette swatches and indicate the active next-point color.

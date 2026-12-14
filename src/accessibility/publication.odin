@@ -21,6 +21,7 @@ Publication_Role :: enum u8 {
     Checkbox,
     Slider,
     Accordion_Header,
+    Tab,
     Panel,
     Status,
     Search_Input,

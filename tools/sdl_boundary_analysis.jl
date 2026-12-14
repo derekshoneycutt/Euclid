@@ -21,6 +21,8 @@ const SDL_OWNER_POLICIES = SdlOwnerPolicy[
         category="Terminal static and animated image codec", count=2),
     (path="src/view/native/sdl_gif_encoder.odin",
         category="display GIF streaming encoder", count=2),
+    (path="src/view/native/ui_icon_atlas.odin",
+        category="display-owned UI icon atlas", count=2),
     (path="src/view/native/color.odin", category="native color conversion", count=1),
     (path="src/view/native/sdl_audio.odin", category="drawing audio playback", count=1),
     (path="src/view/native/sdl_draw_runtime.odin", category="GPU 2D renderer", count=1),

@@ -89,21 +89,18 @@ startup_outline_create :: proc(
     regions := uiregions.compute_ui_regions(
         layout, f32(metrics.width), f32(metrics.height), vertical, horizontal)
     sections := uiaccordion.accordion_section_descriptors(layout, "")
-    accordion := uiaccordion.accordion_layout(
-        geometry.Rectangle(regions.accordion_rect), sections,
+    accordion := uiaccordion.accordion_layout(regions.accordion_rect, sections,
         layout == .Portrait ? .View : .Library)
-    controls := uianimation.animation_control_layout_slots(
-        geometry.Rectangle(regions.world_rect), false)
+    controls := uianimation.animation_control_layout_slots(regions.world_rect, false)
 
-    startup_outline_append_rect(&outline, geometry.Rectangle(regions.world_rect))
-    startup_outline_append_rect(&outline, geometry.Rectangle(regions.text_rect))
-    startup_outline_append_rect(&outline, geometry.Rectangle(regions.accordion_rect))
+    startup_outline_append_rect(&outline, regions.world_rect)
+    startup_outline_append_rect(&outline, regions.text_rect)
+    startup_outline_append_rect(&outline, regions.accordion_rect)
     for index in 0..<sections.count {
-        startup_outline_append_rect(
-            &outline, geometry.Rectangle(accordion.headers[index]))
+        startup_outline_append_rect(&outline, accordion.tabs[index])
     }
-    startup_outline_append_rect(&outline, geometry.Rectangle(controls.refresh))
-    startup_outline_append_rect(&outline, geometry.Rectangle(controls.pause))
+    startup_outline_append_rect(&outline, controls.refresh)
+    startup_outline_append_rect(&outline, controls.pause)
     return outline
 }
 

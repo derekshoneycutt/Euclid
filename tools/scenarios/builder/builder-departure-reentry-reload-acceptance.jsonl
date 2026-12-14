@@ -3,7 +3,6 @@
 {"wait_event":"animation_selected","correlation":"builder","timeout_ms":10000}
 {"wait_state":"animation_idle","timeout_ms":10000}
 {"builder_pointer":{"x":410,"y":330,"action":"hover"}}
-{"wait_event":"frame_presented","timeout_ms":10000}
 {"builder_pointer":{"x":65,"y":530,"action":"press"}}
 {"builder_pointer":{"x":65,"y":530,"action":"release"}}
 {"builder_pointer":{"x":410,"y":330,"action":"press"}}
@@ -18,7 +17,6 @@
 {"wait_event":"animation_selected","correlation":"builder_again","timeout_ms":10000}
 {"wait_builder":{"generation":3,"point_count":0,"queue_count":0,"selected_point":0,"failed":false,"phase":"idle","status":"ready","tool":"none"},"timeout_ms":10000}
 {"builder_pointer":{"x":510,"y":330,"action":"hover"}}
-{"wait_event":"frame_presented","timeout_ms":10000}
 {"builder_pointer":{"x":65,"y":530,"action":"press"}}
 {"builder_pointer":{"x":65,"y":530,"action":"release"}}
 {"builder_pointer":{"x":510,"y":330,"action":"press"}}

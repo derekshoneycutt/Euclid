@@ -10,6 +10,7 @@ Button_Semantics :: struct {
     focus: ^viewmodel.Ui_Semantic_Focus_State,
     id: viewmodel.Ui_Node_Id,
     parent: viewmodel.Ui_Node_Id,
+    controls: viewmodel.Ui_Node_Id,
     role: viewmodel.Ui_Node_Role,
     states: viewmodel.Ui_Node_State,
     region: viewmodel.Ui_Focus_Region,
@@ -51,6 +52,7 @@ button_publish_semantics :: proc(input: Button_Action_Input) {
     _ = uisemantics.semantic_register_control(semantics.focus, {
         id = semantics.id,
         parent = semantics.parent,
+        controls = semantics.controls,
         role = semantics.role,
         states = semantics.states,
         actions = {.Focus, .Activate},

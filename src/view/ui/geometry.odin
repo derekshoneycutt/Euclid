@@ -102,10 +102,10 @@ prepare_ui_accordion_geometry :: proc(
         reduce_motion = uiaccordion.ui_reduced_motion(
             runtime^.preferences.values.interface.reduce_motion,
             runtime^.platform_reduce_motion),
-        text_size_percent =
-            runtime^.preferences.values.interface.text_size_percent,
         control_size_percent =
             runtime^.preferences.values.interface.control_size_percent,
+        text_size_percent =
+            runtime^.preferences.values.interface.text_size_percent,
     }, sections, runtime^.layout.active_accordion_section)
     if runtime^.layout.current_layout_mode == .Portrait {
         runtime^.layout.ui_regions.text_rect =

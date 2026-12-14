@@ -21,6 +21,9 @@ const HISTORY_SEARCH_ORACLE_SCRIPT = joinpath(
 const ODIN_SOURCE_ROOT = joinpath(REPOSITORY_ROOT, "src")
 const ODIN_TEST_BINARY = joinpath(
     REPOSITORY_ROOT, "bin", Sys.iswindows() ? "euclid_tests.exe" : "euclid_tests")
+const DEBUG_MCP_TEST_BINARY = joinpath(
+    REPOSITORY_ROOT, "bin",
+    Sys.iswindows() ? "debug_mcp_tests.exe" : "debug_mcp_tests")
 const ANSI_RESET = "\e[0m"
 const ANSI_BOLD = "\e[1m"
 const ANSI_BOLD_GREEN = "\e[1;32m"
@@ -285,13 +288,99 @@ function generate_history_search_oracle(path::String)
     return capture_command(command)
 end
 
+"""Run the standalone Odin adapter tests and retain their command diagnostics."""
+function run_debug_mcp_adapter_tests(directory::String, locations)
+    report_path = joinpath(directory, "debug-mcp-tests.json")
+    command = Cmd(Cmd([
+        "odin", "test",
+        joinpath(REPOSITORY_ROOT, "tools", "debug_mcp"),
+        "-all-packages",
+        "-out:$DEBUG_MCP_TEST_BINARY",
+        "-define:ODIN_TEST_JSON_REPORT=$report_path",
+    ]); dir=REPOSITORY_ROOT)
+    result = capture_command(command)
+    report = isfile(report_path) ?
+        JSON.parse(read(report_path, String)) : nothing
+    records = report === nothing ? TestResult[] :
+        odin_test_records(report, locations, result.output)
+    return records, result
+end
+
+"""Merge one application Odin report with optional adapter records."""
+function merge_odin_records(report_path, locations, output,
+    adapter_records::Vector{TestResult}=TestResult[])
+    report = isfile(report_path) ?
+        JSON.parse(read(report_path, String)) : nothing
+    records = report === nothing ? TestResult[] :
+        odin_test_records(report, locations, output)
+    append!(records, adapter_records)
+    return records
+end
+
+"""Discover application and standalone adapter Odin test locations."""
+function discover_all_odin_locations()
+    locations = discover_odin_locations(ODIN_SOURCE_ROOT)
+    adapter_locations = discover_odin_locations(
+        joinpath(REPOSITORY_ROOT, "tools", "debug_mcp"))
+    for (name, location) in adapter_locations
+        locations[name] = location
+    end
+    return locations
+end
+
+"""Execute one prepared Odin suite directory and return its suite result."""
+function execute_odin_suite(directory::String, suite::SuiteDefinition,
+    source_path::String, report_path::String, selection,
+    locations, selected_package, selected_test)
+    oracle_path = joinpath(directory, "history-search-oracle.tsv")
+    oracle_result = generate_history_search_oracle(oracle_path)
+    if oracle_result.exit_code != 0 || !isfile(oracle_path)
+        return SuiteResult(suite.name, suite.language, 0,
+            oracle_result.elapsed_ns, "FAIL", oracle_result.output, TestResult[])
+    end
+    arguments = odin_test_command(native_linker_flags(); source_path,
+        report_path, selected_test=selection)
+    command = addenv(Cmd(Cmd(arguments); dir=REPOSITORY_ROOT),
+        "EUCLID_HISTORY_SEARCH_ORACLE" => oracle_path)
+    runtime_environment = native_runtime_environment()
+    runtime_environment !== nothing &&
+        (command = addenv(command, runtime_environment))
+    result = capture_command(command)
+    return finalize_odin_suite(result, directory, report_path,
+        locations, selected_package, selected_test)
+end
+
+"""Merge Odin reports, optional adapter tests, and final suite status."""
+function finalize_odin_suite(result, directory, report_path,
+    locations, selected_package, selected_test)
+    exit_codes = [result.exit_code]
+    adapter_records = TestResult[]
+    output = result.output
+    if selected_package === nothing && selected_test === nothing
+        adapter_records, adapter_result =
+            run_debug_mcp_adapter_tests(directory, locations)
+        push!(exit_codes, adapter_result.exit_code)
+        if adapter_result.exit_code != 0
+            output = "Standalone adapter tests failed:\n" * adapter_result.output * "\n" *
+                output
+        end
+    end
+    records = merge_odin_records(
+        report_path, locations, result.output, adapter_records)
+    status = odin_suite_status(
+        all(code -> code == 0, exit_codes) ? 0 : 1,
+        length(records))
+    return SuiteResult("odin", "Odin", length(records),
+        result.elapsed_ns, status, output, records)
+end
+
 """Run the Odin suite with optional package and exact-name selection."""
 function run_odin_suite(suite::SuiteDefinition; selected_package=nothing,
     selected_test=nothing)
     source_path = odin_source_path(selected_package)
     source_path === nothing && return SuiteResult(suite.name, suite.language,
         0, 0, "FAIL", "Invalid Odin package path: $selected_package\n", TestResult[])
-    locations = discover_odin_locations(ODIN_SOURCE_ROOT)
+    locations = discover_all_odin_locations()
     selection = odin_selection(
         source_path, selected_package, selected_test, locations)
     selection == "" && return SuiteResult(suite.name, suite.language, 0, 0,
@@ -299,27 +388,8 @@ function run_odin_suite(suite::SuiteDefinition; selected_package=nothing,
     mkpath(dirname(ODIN_TEST_BINARY))
     return mktempdir() do directory
         report_path = joinpath(directory, "odin-tests.json")
-        oracle_path = joinpath(directory, "history-search-oracle.tsv")
-        oracle_result = generate_history_search_oracle(oracle_path)
-        if oracle_result.exit_code != 0 || !isfile(oracle_path)
-            return SuiteResult(suite.name, suite.language, 0,
-                oracle_result.elapsed_ns, "FAIL", oracle_result.output, TestResult[])
-        end
-        arguments = odin_test_command(native_linker_flags(); source_path,
-            report_path, selected_test=selection)
-        command = Cmd(Cmd(arguments); dir=REPOSITORY_ROOT)
-        command = addenv(command, "EUCLID_HISTORY_SEARCH_ORACLE" => oracle_path)
-        runtime_environment = native_runtime_environment()
-        runtime_environment !== nothing &&
-            (command = addenv(command, runtime_environment))
-        result = capture_command(command)
-        report = isfile(report_path) ? JSON.parse(read(report_path, String)) : nothing
-        records = report === nothing ? TestResult[] :
-            odin_test_records(report, locations, result.output)
-        status = odin_suite_status(result.exit_code,
-            report === nothing ? nothing : length(records))
-        return SuiteResult(suite.name, suite.language, length(records),
-            result.elapsed_ns, status, result.output, records)
+        return execute_odin_suite(directory, suite, source_path,
+            report_path, selection, locations, selected_package, selected_test)
     end
 end
 

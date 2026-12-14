@@ -351,7 +351,7 @@ animation_controls_inspection_view_retires_stale_ownership :: proc(t: ^testing.T
     testing.expect_value(t, focus.logical_focus, eye_id)
 }
 
-// The control outline interpolates between the isometric diamond and top-view square.
+// The control outline morphs from a 2:1 isometric board to the top-view square.
 @(test)
 animation_inspection_view_glyph_morphs_between_projection_endpoints :: proc(
     t: ^testing.T) {
@@ -362,15 +362,44 @@ animation_inspection_view_glyph_morphs_between_projection_endpoints :: proc(
         height = 40,
     }
     diamond := uianimation.animation_inspection_view_glyph_points(rectangle, 0)
+    halfway := uianimation.animation_inspection_view_glyph_points(rectangle, 0.5)
     square := uianimation.animation_inspection_view_glyph_points(rectangle, 1)
     testing.expect_value(t, diamond[0].x, f32(30))
     testing.expect_value(t, diamond[0].y,
-        rectangle.y + rectangle.height * 0.5 - rectangle.height * 0.28)
+        rectangle.y + rectangle.height * 0.5 - rectangle.height * 0.14)
+    testing.expect_value(t, diamond[2].y,
+        rectangle.y + rectangle.height * 0.5 + rectangle.height * 0.14)
+    run_to_rise := (diamond[1].x - diamond[3].x) /
+        (diamond[2].y - diamond[0].y)
+    testing.expect(t, run_to_rise > 1.99 && run_to_rise < 2.01)
+    testing.expect_value(t, halfway[0].y,
+        rectangle.y + rectangle.height * 0.5 - rectangle.height * 0.21)
     testing.expect_value(t, square[0].x, f32(18.8))
     testing.expect_value(t, square[0].y,
         rectangle.y + rectangle.height * 0.5 - rectangle.height * 0.28)
     testing.expect_value(t, square[2].x, f32(41.2))
     testing.expect_value(t, square[2].y, f32(51.2))
+}
+
+// Packaged glyph selection follows the visible control state and action.
+@(test)
+animation_control_glyphs_follow_current_state :: proc(t: ^testing.T) {
+    testing.expect_value(
+        t, uianimation.animation_visibility_icon(false), native.Ui_Icon.Eye)
+    testing.expect_value(t,
+        uianimation.animation_visibility_icon(true), native.Ui_Icon.Eye_Off)
+    testing.expect_value(t,
+        uianimation.animation_transport_toggle_icon(false), native.Ui_Icon.Pause)
+    testing.expect_value(t,
+        uianimation.animation_transport_toggle_icon(true), native.Ui_Icon.Play)
+    testing.expect_value(t,
+        uianimation.animation_speed_icon(false), native.Ui_Icon.Fast_Forward)
+    testing.expect_value(t,
+        uianimation.animation_speed_icon(true), native.Ui_Icon.Skip_Forward)
+    testing.expect_value(t,
+        uianimation.animation_favorite_icon(false), native.Ui_Icon.Star)
+    testing.expect_value(t,
+        uianimation.animation_favorite_icon(true), native.Ui_Icon.Star_Filled)
 }
 
 // Favorites publishes bounds and clipping from its right-side box rather than transport.
@@ -485,7 +514,7 @@ animation_controls_test_draw_case :: proc(
         commands = commands[:],
         custom = nil,
     }, {640, 480}, {640, 480}))
-    uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
+    uianimation.draw_encoded_animation_controls(state, &encoder, prepared, {})
     panels := 0
     for vertex in vertices[:encoder.vertex_count] {
         if vertex.color == theme.UI_COMPONENT_BACKGROUND_COLOR {
@@ -556,7 +585,7 @@ animation_controls_shadows_follow_independent_visibility :: proc(t: ^testing.T) 
         custom = nil,
     }, {640, 480}, {640, 480}))
     prepared.visible = false
-    uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
+    uianimation.draw_encoded_animation_controls(state, &encoder, prepared, {})
     testing.expect_value(t, encoder.vertex_count, 0)
 
     prepared = uianimation.prepare_animation_controls(state, {})
@@ -568,7 +597,7 @@ animation_controls_shadows_follow_independent_visibility :: proc(t: ^testing.T) 
         commands = commands[:],
         custom = nil,
     }, {640, 480}, {640, 480}))
-    uianimation.draw_encoded_animation_controls(state, &encoder, prepared)
+    uianimation.draw_encoded_animation_controls(state, &encoder, prepared, {})
     testing.expect_value(t,
         animation_controls_shadow_vertex_count(vertices[:encoder.vertex_count]), 20)
 }

@@ -53,6 +53,7 @@ Verification options (forwarded by vet and test):
     --settings=PATH     Load analyzer settings from PATH.
     --report=PATH       Write the compact Markdown analysis report.
     --full-report=PATH  Write the comprehensive Markdown analysis report.
+    --with-analysis     Include analyzer tests and self-analysis (test only).
 
 Targeted statistics examples:
     julia tools/make.jl stats src/view/view.odin
@@ -491,7 +492,8 @@ function is_verification_option(arg::String)
         startswith(arg, "--format=") ||
         startswith(arg, "--settings=") ||
         startswith(arg, "--report=") ||
-        startswith(arg, "--full-report=")
+        startswith(arg, "--full-report=") ||
+        arg == "--with-analysis"
 end
 
 """Split build options from application arguments following `--`."""
@@ -523,6 +525,9 @@ function parse_build_command(invocation::DriverInvocation)
     if invocation.action in (:vet, :test)
         all(is_verification_option, invocation.arguments) || error(
             "$(invocation.action) accepts only verification options.")
+        invocation.action == :vet &&
+            "--with-analysis" in invocation.arguments && error(
+                "vet does not include the application gate; use test --with-analysis.")
         return BuildCommand(invocation.action, false, false, invocation.arguments)
     end
     if invocation.action in (:assets, :harness)
@@ -1058,6 +1063,22 @@ function runtime_sbom_document(
         ])
 end
 
+"""Build the standalone debug MCP stdio adapter without application linkage."""
+function build_debug_mcp_adapter(debug::Bool)
+    debug || return nothing
+    output = joinpath(SCRIPT_DIR, ".build", "debug",
+        Sys.iswindows() ? "euclid_mcp.exe" : "euclid_mcp")
+    mkpath(dirname(output))
+    cmd = Cmd([
+        "odin", "build", "tools/debug_mcp", "-out:$output",
+        "-vet", "-strict-style", "-disallow-do", "-warnings-as-errors",
+    ])
+    result = run_command(cmd; cwd=SCRIPT_DIR, capture_output=true)
+    result.exit_code == 0 || error(
+        "euclid_mcp build failed:\n" * strip(result.stdout * result.stderr))
+    return nothing
+end
+
 """Run the Odin build command and capture its output for the gate."""
 function execute_odin_build(
     julia_linker_flags::String, debug::Bool=false, strict::Bool=false)
@@ -1087,6 +1108,7 @@ function build_odin(
         report_odin_build_failure(build_result)
         error("Build failed.")
     end
+    build_debug_mcp_adapter(debug)
 
     debug && write_debug_environment(native_runtime_dirs())
 

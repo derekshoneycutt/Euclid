@@ -68,6 +68,25 @@ increased_contrast_ui_state_pairs :: proc(t: ^testing.T) {
     }
 }
 
+// Verify the accordion's real header, tab, hover, selection, and status pairs.
+@(test)
+accordion_navigation_contrast_states :: proc(t: ^testing.T) {
+    modes := [?]bool{false, true}
+    for increased in modes {
+        target := f64(4.5) if !increased else f64(7)
+        charcoal := contrast_rgb(theme.UI_COMPONENT_BACKGROUND_COLOR)
+        hovered := contrast_composite(theme.UI_HOVER_COLOR, charcoal)
+        header := contrast_rgb(worldmodel.BACKGROUND_COLOR)
+        text := theme.appearance_color(increased, .Text)
+        error := theme.appearance_color(increased, .Error_Text)
+        testing.expect(t, contrast_ratio(text, header) >= target)
+        testing.expect(t, contrast_ratio(text, charcoal) >= target)
+        testing.expect(t, contrast_ratio(text, hovered) >= target)
+        testing.expect(t, contrast_ratio(error, charcoal) >= 3)
+        testing.expect(t, contrast_ratio(error, hovered) >= 3)
+    }
+}
+
 // Verify only application-owned Terminal and Dynview roles carry the enhanced text guarantee.
 @(test)
 increased_contrast_presentation_pairs :: proc(t: ^testing.T) {

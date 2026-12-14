@@ -12,6 +12,7 @@ import viewscenario "scenario"
 import terminalservice "terminal/service"
 import viewtelemetry "telemetry"
 import viewmodel "ui/model"
+import viewdebugmcp "debug_mcp"
 import thread "core:thread"
 import log "core:log"
 
@@ -40,10 +41,16 @@ Window_Session :: struct {
     ready: bool,
     failed: bool,
     drawable_unavailable: bool,
+    debug_mcp: ^viewdebugmcp.Session_Owner,
 }
 
 // window_session_begin admits only native resources; slow startup advances in iterations.
 window_session_begin :: proc(owner: ^Window_Session) -> bool {
+    when core.DEBUG_MCP_ENABLED {
+        if owner.settings.debug_mcp_enabled && !window_session_start_debug_mcp(owner) {
+            return false
+        }
+    }
     init_display_profile(&owner^.profile, owner^.settings.profile_path)
     owner^.profile_ready = true
     settings := &owner^.settings
@@ -70,6 +77,21 @@ window_session_begin :: proc(owner: ^Window_Session) -> bool {
     owner^.loading.display = startup.loading_display_create(
         &owner^.platform, &owner^.draw)
     return window_loading_begin(owner)
+}
+
+when core.DEBUG_MCP_ENABLED {
+    // Start the optional endpoint before display startup.
+    window_session_start_debug_mcp :: proc(owner: ^Window_Session) -> bool {
+        owner.debug_mcp = viewdebugmcp.owner_create()
+        if owner.debug_mcp == nil || !viewdebugmcp.owner_start_worker(owner.debug_mcp) {
+            log.error("debug_mcp_owner_start_failed")
+            return false
+        }
+        path := string(
+            owner.debug_mcp.server.path[:int(owner.debug_mcp.server.path_length)])
+        log.infof("debug_mcp_endpoint path=%s", path)
+        return true
+    }
 }
 
 // window_session_admit_render binds stable font/capture owners after content initialization.
@@ -103,7 +125,7 @@ window_session_admit_render :: proc(owner: ^Window_Session) -> bool {
     }
     owner^.font_owner.submit_immediately = false
     owner^.frame = window_frame_context(
-        display, operations, owner^.scenario_preparation)
+        display, operations, owner^.scenario_preparation, owner^.debug_mcp)
     native.sdl_frame_clock_reset(&owner^.clock)
     owner^.ready = true
     log.info("display_runtime_ready")
@@ -150,8 +172,34 @@ window_session_step :: proc(owner: ^Window_Session) -> (running, succeeded: bool
     return window_session_ready_step(owner)
 }
 
+// Service display-pending MCP work once at each loading frame boundary.
+window_session_service_debug_mcp :: proc(owner: ^Window_Session) {
+    when core.DEBUG_MCP_ENABLED {
+        if owner.debug_mcp != nil {
+            viewdebugmcp.owner_service_pending(owner.debug_mcp)
+        }
+    }
+}
+
+// Attach live display state and publish loading snapshot at startup boundary.
+window_session_attach_debug_mcp :: proc(owner: ^Window_Session) {
+    when core.DEBUG_MCP_ENABLED {
+        if owner.debug_mcp != nil && owner.runtime.state != nil {
+            viewdebugmcp.owner_attach_state(
+                owner.debug_mcp, owner.runtime.state, owner.startup_inputs.logging_state)
+            viewdebugmcp.owner_publish_snapshot(
+                owner.debug_mcp, owner.runtime.state, false, false)
+        }
+    }
+}
+
 // window_session_ready_step runs exactly one ordinary frame at admitted extents.
 window_session_ready_step :: proc(owner: ^Window_Session) -> (bool, bool) {
+    when core.DEBUG_MCP_ENABLED {
+        if owner.debug_mcp != nil {
+            viewdebugmcp.owner_service_pending(owner.debug_mcp)
+        }
+    }
     input_frame := inputbackend.sdl_input_callback_frame(
         &owner^.platform, &owner^.runtime.state^.input_runtime, &owner^.events)
     result := run_sdl_geometry_frame(
@@ -177,7 +225,18 @@ window_session_destroy :: proc(owner: ^Window_Session) -> int {
         thread.destroy(owner^.loading.worker)
         owner^.loading.worker = nil
     }
+    when core.DEBUG_MCP_ENABLED {
+        if owner.debug_mcp != nil {
+            viewdebugmcp.owner_stop_worker(owner.debug_mcp)
+        }
+    }
     result := window_session_release_runtime(owner)
+    when core.DEBUG_MCP_ENABLED {
+        if owner.debug_mcp != nil {
+            viewdebugmcp.owner_destroy(owner.debug_mcp)
+            owner.debug_mcp = nil
+        }
+    }
     capturebackend.unbind_sdl_gif_capture(&owner^.gif)
     capturebackend.unbind_sdl_framebuffer_capture(&owner^.framebuffer)
     if owner^.draw_ready {

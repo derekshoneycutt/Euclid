@@ -419,6 +419,15 @@ semantic_tab_anchor_index :: proc(
     index := semantic_node_index(snapshot, focused)
     for index >= 0 {
         node := snapshot^.nodes[index]
+        if node.role == .Tab {
+            for candidate, candidate_index in snapshot^.nodes[:snapshot^.node_count] {
+                if candidate.role == .Tab && candidate.region == node.region &&
+                    .Selected in candidate.states &&
+                    semantic_node_is_tab_stop(candidate) {
+                    return candidate_index
+                }
+            }
+        }
         if semantic_node_is_tab_stop(node) {
             return index
         }
@@ -683,12 +692,76 @@ semantic_activation_command :: proc(
         .Toggle in node.actions {
         return .Toggle
     }
-    if (node.role == .Button || node.role == .Accordion_Header) &&
+    if (node.role == .Button || node.role == .Accordion_Header ||
+        node.role == .Tab) &&
         (event.key == .Enter || event.key == .Space) &&
         .Activate in node.actions {
         return .Activate
     }
     return .None
+}
+
+// semantic_tab_arrow_target_index resolves an adjacent focusable tab with wraparound.
+semantic_tab_arrow_target_index :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    focused: viewmodel.Ui_Semantic_Node,
+    backwards: bool) -> int {
+    candidate := -1
+    edge := -1
+    for node, index in snapshot^.nodes[:snapshot^.node_count] {
+        if node.role != .Tab || node.region != focused.region ||
+            .Focusable not_in node.states || .Visible not_in node.states {
+            continue
+        }
+        if edge < 0 ||
+            (backwards && node.traversal_order > snapshot^.nodes[edge].traversal_order) ||
+            (!backwards && node.traversal_order < snapshot^.nodes[edge].traversal_order) {
+            edge = index
+        }
+        if backwards && node.traversal_order < focused.traversal_order &&
+            (candidate < 0 ||
+                node.traversal_order > snapshot^.nodes[candidate].traversal_order) {
+            candidate = index
+        }
+        if !backwards && node.traversal_order > focused.traversal_order &&
+            (candidate < 0 ||
+                node.traversal_order < snapshot^.nodes[candidate].traversal_order) {
+            candidate = index
+        }
+    }
+    if candidate >= 0 {
+        return candidate
+    }
+    return edge
+}
+
+// semantic_route_tab_arrow_focus moves roving focus without activating a tab.
+semantic_route_tab_arrow_focus :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State,
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    frame: input.Input_Frame,
+    event_index: int,
+    claims: ^input.Input_Event_Claim_State) -> bool {
+    event := frame.events[event_index]
+    focused_index := semantic_node_index(snapshot, state^.logical_focus)
+    if event.kind != .Press || focused_index < 0 ||
+        snapshot^.nodes[focused_index].role != .Tab ||
+        (event.key != .Left && event.key != .Right) ||
+        .Control in event.modifiers || .Alt in event.modifiers ||
+        .Super in event.modifiers {
+        return false
+    }
+    focused := snapshot^.nodes[focused_index]
+    target_index := semantic_tab_arrow_target_index(snapshot, focused, event.key == .Left)
+    if target_index < 0 || !input.input_event_claim(frame, event_index, claims) {
+        return false
+    }
+    target := snapshot^.nodes[target_index]
+    state^.logical_focus = target.id
+    state^.focus_origin = .Keyboard
+    state^.last_region = target.region
+    state^.last_traversal_order = target.traversal_order
+    return true
 }
 
 // semantic_slider_command maps repeatable adjustment keys to bounded owner commands.
@@ -780,7 +853,7 @@ semantic_command_for_event :: proc(
         return .Dismiss, 0
     }
     #partial switch node.role {
-    case .Button, .Accordion_Header, .Menu_Item:
+    case .Button, .Accordion_Header, .Tab, .Menu_Item:
         return semantic_activation_command(node, event), 0
     case .Checkbox:
         return semantic_activation_command(node, event), 0
@@ -838,6 +911,10 @@ semantic_route_focused_command :: proc(
     claims: ^input.Input_Event_Claim_State) {
     focused_index := semantic_node_index(snapshot, state^.logical_focus)
     if focused_index < 0 {
+        return
+    }
+    if semantic_route_tab_arrow_focus(
+        state, snapshot, frame, event_index, claims) {
         return
     }
     kind, amount := semantic_command_for_event(
@@ -934,6 +1011,24 @@ semantic_legacy_focus :: proc(
     }, true
 }
 
+// semantic_hover_control_matches_target matches one direct control focus surface.
+semantic_hover_control_matches_target :: proc(
+    node: viewmodel.Ui_Semantic_Node,
+    target: viewmodel.Ui_Interaction_Target) -> bool {
+    #partial switch target.focus.kind {
+    case .None:
+        return node.id.domain == .Animation_Control &&
+            node.id.local_id == u64(target.id)
+    case .Accordion:
+        return node.region == .Accordion_Headers
+    case .Builder:
+        return node.id.domain == .Builder
+    case .Input_Box:
+        return node.role == .Input
+    }
+    return false
+}
+
 // Check whether one semantic node belongs to the routed top-level hover surface.
 semantic_hover_node_matches_target :: proc(
     node: viewmodel.Ui_Semantic_Node,
@@ -943,14 +1038,7 @@ semantic_hover_node_matches_target :: proc(
         return node.id.domain == .Application &&
             node.id.local_id == u64(target.id)
     case .Control:
-        if target.focus.kind == .None {
-            return node.id.domain == .Animation_Control &&
-                node.id.local_id == u64(target.id)
-        }
-        if target.focus.kind == .Builder {
-            return node.id.domain == .Builder
-        }
-        return target.focus.kind == .Input_Box && node.role == .Input
+        return semantic_hover_control_matches_target(node, target)
     case .Panel_Content:
         #partial switch target.focus.kind {
         case .Accordion:
