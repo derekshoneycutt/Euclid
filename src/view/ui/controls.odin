@@ -61,12 +61,15 @@ prepare_ui_static_interaction :: proc(
         terminal_present = uiterminal.is_terminal_selected(state),
         builder_present = builderui.is_builder_selected(state),
         animation_controls = {
-            favorite = uianimation.animation_favorite_eligible(
-                state^.julia_interface),
-            membership = uianimation.animation_favorite_eligible(
-                state.julia_interface) && uioverlay.membership_available(state),
+            favorite = uianimation.animation_favorite_target(
+                state^.julia_interface) != nil,
+            membership = uianimation.animation_favorite_target(
+                state.julia_interface) != nil && uioverlay.membership_available(state),
             inspection_view =
                 uianimation.animation_inspection_view_status(state).visible,
+            zoom = state^.ui_runtime.preferences.values.interface.enable_zoom &&
+                !state^.ui_runtime.playback.controls_hidden &&
+                state^.gif_capture_status.gif_capture_phase != .Recording,
             exercise_header_visible = header_visible,
             exercise_header = header_layout,
             exercise_header_scroll_dragging =
@@ -124,6 +127,9 @@ ui_animation_control_input_frame :: proc(
             .Screen_Position, .Motion, .Press_Edges, .Release_Edges, .Levels,
         }
         if target.id == uianimation.EXERCISE_HEADER_PANEL_ID {
+            fields += {.Wheel}
+        }
+        if target.id == uianimation.ANIMATION_ZOOM_SLIDER_ID {
             fields += {.Wheel}
         }
         return input.input_frame_filter_pointer(frame, fields)
@@ -336,8 +342,12 @@ ui_accordion_child_owns_capture :: proc(
             runtime^.layout.active_accordion_section == .View
     }
     #partial switch owner.kind {
-    case .List_Item, .Input_Box, .Checkbox, .Slider:
+    case .World_Pan:
+        return false
+    case .List_Item, .Input_Box, .Checkbox:
         return true
+    case .Slider:
+        return owner.id != uianimation.ANIMATION_ZOOM_SLIDER_ID
     case .Text_Button:
         return !uianimation.animation_control_id(owner.id) &&
             (owner.id < uiaccordion.ACCORDION_HEADER_ID_BASE ||

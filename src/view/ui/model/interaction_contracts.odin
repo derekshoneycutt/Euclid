@@ -27,7 +27,8 @@ ui_refresh_surface_interaction :: proc(frame: ^Ui_Interaction_Frame) {
     frame^.builder = {
         keyboard = frame^.effective_focus.kind == .Builder,
         pointer = frame^.pointer_target.focus.kind == .Builder,
-        wheel = frame^.wheel_target.focus.kind == .Builder,
+        wheel = frame^.wheel_target.focus.kind == .Builder &&
+            frame^.wheel_target.kind != .World,
     }
     frame^.presentation = {
         keyboard = frame^.effective_focus.kind == .Presentation,

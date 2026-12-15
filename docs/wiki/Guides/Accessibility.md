@@ -54,7 +54,7 @@ Two independent saved Settings checkboxes control this behavior:
   Turning it off immediately clears world and presentation particles and resolves
   their reveals into readable ink. Capacity and GPU-instancing choices are retained.
   Turning it back on permits future effects without replaying old ones.
-- **Open animations at their completed figure** (`animation.open_completed`, default
+- **Open completed animations** (`animation.open_completed`, default
   off). Applies to subsequent catalog selections, not the current construction or
   Terminal. The initial incomplete geometry/tools are not presented while the
   completed form is prepared. Play starts construction at the remembered speed.

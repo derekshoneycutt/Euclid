@@ -1140,6 +1140,34 @@ ui_test_note_footer_release :: proc(
     runtime^.input.press_owner = {}
 }
 
+// Zoom slider captures stay in the world overlay instead of accordion children.
+@(test)
+ui_zoom_slider_capture_routes_to_world_overlay :: proc(t: ^testing.T) {
+    runtime: viewmodel.Euclid_Ui_Runtime_State
+    runtime.input.press_owner = {
+        active = true,
+        kind = .Slider,
+        id = uianimation.ANIMATION_ZOOM_SLIDER_ID,
+    }
+    target := ui_legacy_control_capture_target(runtime.input.press_owner)
+    testing.expect_value(t, target.kind, viewmodel.Ui_Interaction_Target_Kind.Control)
+    testing.expect_value(t, target.id, uianimation.ANIMATION_ZOOM_SLIDER_ID)
+    testing.expect(t, !ui_accordion_child_owns_capture(&runtime))
+
+    frame: input.Input_Frame = {
+        mouse_position = {
+            x = 25,
+            y = 80,
+        },
+        mouse_wheel_delta = -1,
+    }
+    routed: viewmodel.Ui_Interaction_Frame = {
+        pointer_target = target,
+    }
+    filtered := ui_animation_control_input_frame(frame, routed)
+    testing.expect_value(t, filtered.mouse_wheel_delta, f32(-1))
+}
+
 // Verify pause and Favorites controls route only when the latter is eligible.
 @(test)
 ui_router_declares_animation_control_targets :: proc(t: ^testing.T) {

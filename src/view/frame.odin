@@ -18,6 +18,7 @@ import evidence_profile "../evidence/profile"
 import evidence_session "../evidence/session"
 import log "core:log"
 import worldmodel "world/model"
+import viewzoom "zoom"
 import viewmodel "ui/model"
 import viewcapture "capture"
 import viewmessages "messages"
@@ -356,6 +357,7 @@ prepare_sdl_ui_input :: proc(
         ctx.input_runtime != nil && card(ctx.input_runtime^.mouse_captured) > 0)
     geometry := ui.prepare_ui_geometry(state, input_frame, frame_dt)
     ui.prepare_ui_static_interaction(state, input_frame, geometry.pointer_capture)
+    viewzoom.world_zoom_update_frame(state, frame_dt, input_frame)
     if state^.ui_runtime.context_menu.focus_changed {
         ui.ui_apply_semantic_focus(&state^.ui_runtime,
             input_frame, uiterminal.is_terminal_selected(state))

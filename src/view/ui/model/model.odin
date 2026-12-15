@@ -89,6 +89,7 @@ Ui_Press_Owner_Kind :: enum {
     Splitter,
     Dynview_Selection,
     Builder_Placement,
+    World_Pan,
 }
 
 Ui_Press_Owner_State :: struct {
@@ -1098,6 +1099,26 @@ Ui_Builder_Interaction_State :: struct {
 }
 
 // Euclid_Ui_Runtime_State composes persistent display-owned UI state.
+Ui_World_Zoom_State :: struct {
+    was_enabled: bool,
+    selection_observed: bool,
+    observed_animation_id: uuid.Identifier,
+    observed_node_kind: i32,
+    observed_placement_id: uuid.Identifier,
+    observed_null_selection: bool,
+    pan_gesture_active: bool,
+    pan_started: bool,
+    pan_requires_middle: bool,
+    pan_board_anchor: geometry.Vector2,
+    pan_cursor: geometry.Vector2,
+    pan_shake_enabled: bool,
+    pan_wasd_w: bool,
+    pan_wasd_a: bool,
+    pan_wasd_s: bool,
+    pan_wasd_d: bool,
+    pan_velocity: geometry.Vector2,
+}
+
 Euclid_Ui_Runtime_State :: struct {
     layout: Ui_Layout_State,
     library: Ui_Library_State,
@@ -1110,6 +1131,7 @@ Euclid_Ui_Runtime_State :: struct {
     rendering: Ui_Rendering_Control_State,
     playback: Ui_Playback_Control_State,
     inspection_view: Ui_Inspection_View_State,
+    world_zoom: Ui_World_Zoom_State,
     magnifier: Ui_Magnifier_State,
     platform_reduce_motion: bool,
     platform_increased_contrast: bool,

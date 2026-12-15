@@ -15,12 +15,12 @@ import files "../../files"
 import particles "../../particles"
 import terminalview "../../view/terminal"
 import viewterminalmodel "../../view/terminal/model"
+import capturemodel "../../view/capture/model"
 import c "core:c"
 import uuid "core:encoding/uuid"
 import log "core:log"
 import time "core:time"
 import projection "../../view/world/projection"
-import capturemodel "../../view/capture/model"
 import viewmodel "../../view/ui/model"
 
 Animation_Lifecycle_Transition :: struct {
@@ -28,6 +28,18 @@ Animation_Lifecycle_Transition :: struct {
     reopening_completed: bool,
     terminal_generation: u64,
     header_request_floor: u64,
+}
+
+// world_zoom_lifecycle_ready reports exact full-board return readiness for tick admission.
+world_zoom_lifecycle_ready :: proc(state: ^core.Euclid_General_State) -> bool {
+    scale := &state^.iso_scale
+    if scale^.zoom != 0 || scale^.zoom_transition_active {
+        return false
+    }
+    if !scale^.zoom_focus_initialized {
+        return true
+    }
+    return scale^.zoom_focus.x == 0.5 && scale^.zoom_focus.y == 0.5
 }
 
 //  Perform a single animation frame update for the julia system, including
@@ -653,7 +665,9 @@ animation_lifecycle_update_needed :: proc(state: ^core.Euclid_General_State) -> 
         needed = true
     }
     needed = needed || animation_reload_update_needed(state)
-    return needed && viewmodel.inspection_view_return_ready(
+    gif_ready := !capturemodel.gif_capture_request_will_arm(
+        &state^.gif_capture_status) || world_zoom_lifecycle_ready(state)
+    return needed && gif_ready && viewmodel.inspection_view_return_ready(
         &state^.ui_runtime.inspection_view, &state^.iso_scale)
 }
 

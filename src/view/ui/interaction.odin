@@ -23,6 +23,7 @@ Ui_Animation_Control_Eligibility :: struct {
     favorite: bool,
     membership: bool,
     inspection_view: bool,
+    zoom: bool,
     exercise_header_visible: bool,
     exercise_header: uianimation.Exercise_Header_Layout,
     exercise_header_scroll_dragging: bool,
@@ -100,6 +101,8 @@ ui_capture_kind_target :: proc(
         return viewmodel.ui_interaction_target(.Control, .Presentation, capture.id)
     case .Builder_Placement:
         return viewmodel.ui_interaction_target(.World, .Builder, capture.id)
+    case .World_Pan:
+        return viewmodel.ui_interaction_target(.World, id = capture.id)
     case .Icon_Button:
         return ui_icon_button_capture_target(capture)
     case .Input_Box:
@@ -117,6 +120,10 @@ ui_legacy_control_capture_target :: proc(
     capture: viewmodel.Ui_Press_Owner_State) -> viewmodel.Ui_Interaction_Target {
     if builderui.builder_control_press_id(capture.id) {
         return viewmodel.ui_interaction_target(.Control, .Builder, capture.id)
+    }
+    if capture.kind == .Slider &&
+        capture.id == uianimation.ANIMATION_ZOOM_SLIDER_ID {
+        return viewmodel.ui_interaction_target(.Control, id = capture.id)
     }
     return viewmodel.ui_interaction_target(.Control, .Accordion, capture.id)
 }
@@ -169,6 +176,7 @@ ui_world_hover_target :: proc(
             favorite = controls.favorite,
             membership = controls.membership,
             inspection_view = controls.inspection_view,
+            zoom = controls.zoom,
             hidden = runtime.playback.controls_hidden,
             exercise_header_visible = controls.exercise_header_visible,
             exercise_header = controls.exercise_header,

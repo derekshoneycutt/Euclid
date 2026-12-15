@@ -641,6 +641,97 @@ userdata_round_trips_magnifier_input_lock_preference :: proc(t: ^testing.T) {
     testing.expect_value(t, store_close(&store).kind, Store_Error_Kind.None)
 }
 
+// Persist, reload, and reset the opt-in world zoom preference.
+@(test)
+userdata_round_trips_enable_zoom_preference :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind,
+        Store_Error_Kind.None)
+    preferences := settings.default_preferences()
+    testing.expect_value(t, store_load_settings(&store, &preferences).failure.kind,
+        Store_Error_Kind.None)
+    testing.expect(t, !preferences.interface.enable_zoom)
+
+    changes: settings.Change_Set
+    testing.expect(t, settings.change_set_set(
+        &changes, .Interface_Enable_Zoom, settings.boolean_value(true)))
+    testing.expect_value(t, store_commit_batch(&store, changes).outcome,
+        Commit_Outcome.Committed)
+    preferences = settings.default_preferences()
+    testing.expect_value(t, store_load_settings(&store, &preferences).failure.kind,
+        Store_Error_Kind.None)
+    testing.expect(t, preferences.interface.enable_zoom)
+    testing.expect(t, .Interface_Enable_Zoom in preferences.present)
+
+    reset: settings.Change_Set
+    testing.expect(t, settings.change_set_reset(&reset, .Interface_Enable_Zoom))
+    testing.expect_value(t, store_commit_batch(&store, reset).outcome,
+        Commit_Outcome.Committed)
+    preferences = settings.default_preferences()
+    testing.expect_value(t, store_load_settings(&store, &preferences).failure.kind,
+        Store_Error_Kind.None)
+    testing.expect(t, !preferences.interface.enable_zoom)
+    testing.expect(t, .Interface_Enable_Zoom not_in preferences.present)
+    testing.expect_value(t, store_close(&store).kind, Store_Error_Kind.None)
+}
+
+// Persist, reload, and reset zoom reset-on-animation-change independently.
+@(test)
+userdata_round_trips_reset_zoom_on_animation_change_preference :: proc(
+    t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    userdata_round_trip_reset_zoom_case(t, &store)
+    testing.expect_value(t, store_close(&store).kind, Store_Error_Kind.None)
+}
+
+// Execute one reset zoom preference set/load/reset cycle in a prepared store.
+userdata_round_trip_reset_zoom_case :: proc(
+    t: ^testing.T, store: ^Store) {
+    preferences := settings.default_preferences()
+    testing.expect_value(t, store_load_settings(store, &preferences).failure.kind,
+        Store_Error_Kind.None)
+    testing.expect(t, !preferences.interface.reset_zoom_on_animation_change)
+    changes: settings.Change_Set
+    testing.expect(t,
+        settings.change_set_set(&changes, .Interface_Reset_Zoom_On_Animation_Change,
+            settings.boolean_value(true)))
+    testing.expect_value(t, store_commit_batch(store, changes).outcome,
+        Commit_Outcome.Committed)
+    preferences = settings.default_preferences()
+    testing.expect_value(t, store_load_settings(store, &preferences).failure.kind,
+        Store_Error_Kind.None)
+    testing.expect(t, preferences.interface.reset_zoom_on_animation_change)
+    testing.expect(t,
+        .Interface_Reset_Zoom_On_Animation_Change in preferences.present)
+
+    reset: settings.Change_Set
+    testing.expect(t,
+        settings.change_set_reset(&reset, .Interface_Reset_Zoom_On_Animation_Change))
+    testing.expect_value(t,
+        store_commit_batch(store, reset).outcome, Commit_Outcome.Committed)
+    preferences = settings.default_preferences()
+    testing.expect_value(t, store_load_settings(store, &preferences).failure.kind,
+        Store_Error_Kind.None)
+    testing.expect(t, !preferences.interface.reset_zoom_on_animation_change)
+    testing.expect(t,
+        .Interface_Reset_Zoom_On_Animation_Change not_in preferences.present)
+}
+
 // All motor-access combinations survive loading preferences as after a restart.
 @(test)
 userdata_round_trips_motor_accessibility_preference_matrix :: proc(t: ^testing.T) {

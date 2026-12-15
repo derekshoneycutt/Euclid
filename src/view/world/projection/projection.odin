@@ -32,6 +32,24 @@ Iso_Batch_Projection :: struct {
     scale: worldmodel.Iso_Scale,
 }
 
+// Resolve the perceptual exponential world-zoom gain.
+world_zoom_factor :: proc(zoom: f32) -> f32 {
+    if zoom <= 0 {
+        return 1
+    }
+    z := math.clamp(zoom, f32(0), f32(1))
+    return f32(math.pow(f64(worldmodel.WORLD_ZOOM_MAX_FACTOR), f64(z)))
+}
+
+// Resolve the compatibility center for zero-initialized zoom state.
+world_zoom_effective_focus :: proc(
+    scale: worldmodel.Iso_Scale) -> geometry.Vector2 {
+    if !scale.zoom_focus_initialized {
+        return {0.5, 0.5}
+    }
+    return scale.zoom_focus
+}
+
 //   Report whether the configured build can execute hardware SIMD projection.
 simd_batch_projection_available :: proc() -> bool {
     return USE_SIMD_BATCH_PROJECTION && simd.HAS_HARDWARE_SIMD
@@ -199,20 +217,78 @@ projection_resolve_oriented_rows :: proc(
     }
 }
 
-// Anchor a resolved affine pose at the projected center of the board.
+// Clamp normalized board focus so it tightens smoothly with world zoom.
+clamp_world_zoom_focus :: proc(
+    scale: ^worldmodel.Iso_Scale, focus: geometry.Vector2) -> geometry.Vector2 {
+    if scale == nil {
+        return {0.5, 0.5}
+    }
+    if scale^.zoom <= 0 {
+        scale^.zoom = 0
+        scale^.zoom_focus = {0.5, 0.5}
+        scale^.zoom_focus_initialized = true
+        return scale^.zoom_focus
+    }
+    gain := world_zoom_factor(scale^.zoom)
+    maximum_offset := f32(0.5) *
+        ((gain - 1) /
+            (worldmodel.WORLD_ZOOM_MAX_FACTOR - 1))
+    maximum_offset = math.clamp(
+        maximum_offset, f32(0), f32(0.5))
+    center := f32(0.5)
+    clamped: geometry.Vector2 = {
+        math.clamp(focus.x, f32(0), f32(1)),
+        math.clamp(focus.y, f32(0), f32(1)),
+    }
+    clamped.x = math.clamp(
+        clamped.x, center-maximum_offset, center+maximum_offset)
+    clamped.y = math.clamp(
+        clamped.y, center-maximum_offset, center+maximum_offset)
+    scale^.zoom_focus = clamped
+    scale^.zoom_focus_initialized = true
+    return clamped
+}
+
+// Anchor a resolved affine pose at the projected board focus.
 projection_apply_board_anchor :: proc(scale: ^worldmodel.Iso_Scale) {
     if !scale^.projection_anchor_valid {
         return
     }
-    center := f32(0.5)
+    if scale^.zoom <= 0 {
+        center := f32(0.5)
+        scale^.x_offset = scale^.projection_anchor.x -
+            scale^.screen_x_row.x*center - scale^.screen_x_row.y*center
+        scale^.y_offset = scale^.projection_anchor.y -
+            scale^.screen_y_row.x*center - scale^.screen_y_row.y*center
+        return
+    }
+    focus := world_zoom_effective_focus(scale^)
+    focus = clamp_world_zoom_focus(scale, focus)
+    if scale^.view_progress <= 0 {
+        scale^.x_offset = scale^.projection_anchor.x -
+            (focus.x-focus.y)*scale^.half_scale
+        scale^.y_offset = scale^.projection_anchor.y +
+            (focus.x+focus.y)*scale^.quarter_scale
+        return
+    }
     scale^.x_offset = scale^.projection_anchor.x -
-        scale^.screen_x_row.x*center - scale^.screen_x_row.y*center
+        scale^.screen_x_row.x*focus.x - scale^.screen_x_row.y*focus.y
     scale^.y_offset = scale^.projection_anchor.y -
-        scale^.screen_y_row.x*center - scale^.screen_y_row.y*center
+        scale^.screen_y_row.x*focus.x - scale^.screen_y_row.y*focus.y
 }
 
 // Rebuild cached projection rows and view basis for the current fitted pose.
 recompute_iso_scale_precompute :: proc(scale: ^worldmodel.Iso_Scale) {
+    base_scale := scale^.scale
+    if scale^.viewport_width > 0 && scale^.viewport_height > 0 {
+        width_ratio := max(scale^.viewport_width, f32(1)) /
+            f32(worldmodel.VIEW_WIDTH)
+        height_ratio := max(scale^.viewport_height, f32(1)) /
+            f32(worldmodel.VIEW_HEIGHT)
+        base_scale = f32(worldmodel.ISO_SCALE_VALUE) *
+            min(width_ratio, height_ratio)
+    }
+    scale^.scale = base_scale * world_zoom_factor(scale^.zoom)
     scale^.half_scale = scale^.scale * 0.5
     scale^.quarter_scale = scale^.scale * 0.25
     progress := math.clamp(scale^.view_progress, f32(0), f32(1))
@@ -220,6 +296,7 @@ recompute_iso_scale_precompute :: proc(scale: ^worldmodel.Iso_Scale) {
     scale^.affine_rows_valid = true
     if progress <= 0 {
         projection_resolve_isometric_rows(scale)
+        projection_apply_board_anchor(scale)
         return
     }
     projection_gain := scale^.projection_fit
@@ -249,11 +326,38 @@ set_projection_progress :: proc(scale: ^worldmodel.Iso_Scale, progress: f32) {
         scale^.projection_fit = 1
     }
     scale^.view_progress = math.clamp(progress, f32(0), f32(1))
-    if was_moving_view && scale^.view_progress <= 0 {
+    if was_moving_view && scale^.view_progress <= 0 && scale^.zoom <= 0 {
         scale^.x_offset = scale^.projection_anchor.x
         scale^.y_offset = scale^.projection_anchor.y + scale^.scale*0.25
     }
     recompute_iso_scale_precompute(scale)
+}
+
+// Resolve the unzoomed oriented-pose gain around the board center.
+fit_oriented_projection_gain :: proc(
+    scale: ^worldmodel.Iso_Scale,
+    viewport_width, viewport_height: f32) -> f32 {
+    width_ratio := max(viewport_width, f32(1)) / f32(worldmodel.VIEW_WIDTH)
+    height_ratio := max(viewport_height, f32(1)) / f32(worldmodel.VIEW_HEIGHT)
+    scale^.scale = f32(worldmodel.ISO_SCALE_VALUE) *
+        min(width_ratio, height_ratio)
+    scale^.projection_anchor = {viewport_width*0.5, viewport_height*0.5}
+    scale^.projection_anchor_valid = true
+    scale^.projection_fit = 1
+    recompute_iso_scale_precompute(scale)
+    margin := scale^.board_margin
+    half_extent := 0.5 + margin
+    x_extent := (math.abs(scale^.screen_x_row.x) +
+        math.abs(scale^.screen_x_row.y)) * half_extent
+    y_extent := (math.abs(scale^.screen_y_row.x) +
+        math.abs(scale^.screen_y_row.y)) * half_extent
+    available_x := min(scale^.projection_anchor.x,
+        max(viewport_width - scale^.projection_anchor.x, f32(0)))
+    available_y := min(scale^.projection_anchor.y,
+        max(viewport_height - scale^.projection_anchor.y, f32(0)))
+    fit_x := available_x / max(x_extent, f32(0.0001))
+    fit_y := available_y / max(y_extent, f32(0.0001))
+    return min(f32(1), min(fit_x, fit_y))
 }
 
 // Fit the current pose around the board center without changing its progress.
@@ -261,6 +365,9 @@ fit_iso_scale_to_viewport :: proc(
     scale: ^worldmodel.Iso_Scale, viewport_width, viewport_height: f32,
     board_margin: f32 = 0) {
 
+    scale^.viewport_width = max(viewport_width, f32(1))
+    scale^.viewport_height = max(viewport_height, f32(1))
+    scale^.board_margin = max(board_margin, f32(0))
     width_ratio := max(viewport_width, f32(1)) / f32(worldmodel.VIEW_WIDTH)
     height_ratio := max(viewport_height, f32(1)) / f32(worldmodel.VIEW_HEIGHT)
     scale^.scale = f32(worldmodel.ISO_SCALE_VALUE) * min(width_ratio, height_ratio)
@@ -276,23 +383,104 @@ fit_iso_scale_to_viewport :: proc(
         recompute_iso_scale_precompute(scale)
         return
     }
-    scale^.projection_anchor = {viewport_width*0.5, viewport_height*0.5}
-    scale^.projection_anchor_valid = true
-    scale^.projection_fit = 1
+    zoom := scale^.zoom
+    scale^.zoom = 0
+    scale^.projection_fit = fit_oriented_projection_gain(
+        scale, viewport_width, viewport_height)
+    scale^.zoom = zoom
     recompute_iso_scale_precompute(scale)
-    margin := max(board_margin, f32(0))
-    half_extent := 0.5 + margin
-    x_extent := (math.abs(scale^.screen_x_row.x) +
-        math.abs(scale^.screen_x_row.y)) * half_extent
-    y_extent := (math.abs(scale^.screen_y_row.x) +
-        math.abs(scale^.screen_y_row.y)) * half_extent
-    available_x := min(scale^.projection_anchor.x,
-        max(viewport_width - scale^.projection_anchor.x, f32(0)))
-    available_y := min(scale^.projection_anchor.y,
-        max(viewport_height - scale^.projection_anchor.y, f32(0)))
-    fit_x := available_x / max(x_extent, f32(0.0001))
-    fit_y := available_y / max(y_extent, f32(0.0001))
-    scale^.projection_fit = min(f32(1), min(fit_x, fit_y))
+}
+
+// Remove the live shake contribution before solving a world zoom or pan pose.
+world_screen_unshaken :: proc(
+    screen: geometry.Vector2,
+    scale: worldmodel.Iso_Scale,
+    shake_enabled: bool) -> geometry.Vector2 {
+    if !shake_enabled {
+        return screen
+    }
+    fit := viewport_scale_factor(scale)
+    return {
+        screen.x - scale.screenshake_offset_x*fit,
+        screen.y - scale.screenshake_offset_y*fit,
+    }
+}
+
+// Reapply normalized zoom and focus, refitting only when cached viewport data exists.
+set_world_zoom_and_focus :: proc(
+    scale: ^worldmodel.Iso_Scale,
+    zoom: f32,
+    focus: geometry.Vector2) {
+    scale^.zoom = math.clamp(zoom, f32(0), f32(1))
+    scale^.zoom_focus_initialized = true
+    if scale^.zoom <= 0 {
+        scale^.zoom = 0
+        scale^.zoom_focus = {0.5, 0.5}
+    } else {
+        scale^.zoom_focus = clamp_world_zoom_focus(scale, focus)
+    }
+    if scale^.viewport_width > 0 && scale^.viewport_height > 0 {
+        fit_iso_scale_to_viewport(
+            scale, scale^.viewport_width, scale^.viewport_height, scale^.board_margin)
+        return
+    }
+    recompute_iso_scale_precompute(scale)
+}
+
+// Solve a new focus so an existing board point remains under the cursor.
+zoom_world_at_screen_point :: proc(
+    scale: ^worldmodel.Iso_Scale,
+    target_zoom: f32,
+    cursor: geometry.Vector2,
+    shake_enabled: bool = false) {
+    board_pt, ok := cartesian_to_iso_board(cursor, scale^, shake_enabled)
+    if !ok {
+        return
+    }
+    target := math.clamp(target_zoom, f32(0), f32(1))
+    set_world_zoom_and_focus(scale, target, world_zoom_effective_focus(scale^))
+    if target <= 0 {
+        return
+    }
+    cursor_unshaken := world_screen_unshaken(cursor, scale^, shake_enabled)
+    if !scale^.projection_anchor_valid {
+        return
+    }
+    screen_delta := cursor_unshaken - scale^.projection_anchor
+    board_offset, offset_ok := cartesian_delta_to_iso_board(screen_delta, scale^)
+    if !offset_ok {
+        return
+    }
+    solved: geometry.Vector2 = {
+        board_pt.x-board_offset.x,
+        board_pt.y-board_offset.y,
+    }
+    scale^.zoom_focus = clamp_world_zoom_focus(scale, solved)
+    scale^.zoom_focus_initialized = true
+    recompute_iso_scale_precompute(scale)
+}
+
+// Solve a board-to-screen grab as a pan while preserving the zoom level.
+pan_world_anchor_to_screen_point :: proc(
+    scale: ^worldmodel.Iso_Scale,
+    board_anchor: geometry.Vector2,
+    cursor: geometry.Vector2,
+    shake_enabled: bool = false) {
+    if scale^.zoom <= 0 || !scale^.projection_anchor_valid {
+        return
+    }
+    cursor_unshaken := world_screen_unshaken(cursor, scale^, shake_enabled)
+    screen_delta := cursor_unshaken-scale^.projection_anchor
+    board_offset, ok := cartesian_delta_to_iso_board(screen_delta, scale^)
+    if !ok {
+        return
+    }
+    solved: geometry.Vector2 = {
+        board_anchor.x-board_offset.x,
+        board_anchor.y-board_offset.y,
+    }
+    scale^.zoom_focus = clamp_world_zoom_focus(scale, solved)
+    scale^.zoom_focus_initialized = true
     recompute_iso_scale_precompute(scale)
 }
 

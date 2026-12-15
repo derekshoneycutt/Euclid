@@ -67,6 +67,11 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
         local_id = uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID,
     },
     {
+        name = "animation_zoom",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_ZOOM_SLIDER_ID,
+    },
+    {
         name = "animation_favorite",
         domain = .Animation_Control,
         local_id = uianimation.ANIMATION_FAVORITE_BUTTON_ID,

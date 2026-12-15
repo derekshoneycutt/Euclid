@@ -141,6 +141,10 @@ Content_Message_Id :: enum u16 {
     Settings_Open_Completed = 1250,
     Settings_Particle_Effects_Help = 1251,
     Settings_Open_Completed_Help = 1252,
+    Settings_Enable_Zoom = 1253,
+    Settings_Enable_Zoom_Tooltip = 1254,
+    Settings_Reset_Zoom_On_Animation_Change = 1255,
+    Settings_Reset_Zoom_On_Animation_Change_Tooltip = 1256,
     Gif_Output_Scale = 1301,
     Gif_Capture_Every = 1302,
     Gif_Playback_Timing = 1303,
@@ -197,6 +201,7 @@ Content_Message_Id :: enum u16 {
     Animation_Inspection_View_Isometric = 1418,
     Animation_Inspection_View_Returning = 1419,
     Animation_Inspection_View_Capture_Locked = 1420,
+    Animation_Zoom = 1421,
     Navigation_Sharing = 1501,
     Navigation_View = 1500,
     Png_Save = 1502,
@@ -274,7 +279,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 256
+CONTENT_SHIPPED_MESSAGE_COUNT :: 261
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -801,6 +806,22 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
         key = "ui.settings.open_completed_help",
     },
     {
+        native_id = 1253,
+        key = "ui.settings.enable_zoom",
+    },
+    {
+        native_id = 1254,
+        key = "ui.settings.enable_zoom.tooltip",
+    },
+    {
+        native_id = 1255,
+        key = "ui.settings.reset_zoom_on_animation_change",
+    },
+    {
+        native_id = 1256,
+        key = "ui.settings.reset_zoom_on_animation_change.tooltip",
+    },
+    {
         native_id = 1301,
         key = "ui.gif.output_scale",
     },
@@ -1023,6 +1044,10 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1420,
         key = "ui.animation.inspection_view.capture_locked",
+    },
+    {
+        native_id = 1421,
+        key = "ui.animation.zoom",
     },
     {
         native_id = 1500,

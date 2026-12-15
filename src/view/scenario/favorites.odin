@@ -140,7 +140,7 @@ scenario_favorite_control :: proc(
     runtime: ^Scenario_Runtime,
     operation: string) -> bool {
     state := runtime^.state
-    if !uianimation.animation_favorite_eligible(state^.julia_interface) {
+    if uianimation.animation_favorite_target(state^.julia_interface) == nil {
         return false
     }
     if operation == "leave" {

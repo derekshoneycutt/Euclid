@@ -26,6 +26,8 @@ import animationmodel "../../../core/animation"
 import recording "../../../animation/recording"
 import exerciseheader "../../../core/exercise_header"
 import viewtext "../text"
+import projection "../../world/projection"
+import viewzoom "../../zoom"
 
 ANIMATION_REFRESH_BUTTON_ID :: 2101
 ANIMATION_PAUSE_BUTTON_ID :: 2102
@@ -34,6 +36,7 @@ ANIMATION_MEMBERSHIP_BUTTON_ID :: uioverlay.MEMBERSHIP_CONTROL_ID
 ANIMATION_VISIBILITY_BUTTON_ID :: 2105
 ANIMATION_SPEED_BUTTON_ID :: 2106
 ANIMATION_INSPECTION_VIEW_BUTTON_ID :: 2107
+ANIMATION_ZOOM_SLIDER_ID :: 2111
 
 // Fixed board-relative geometry for the animation controls.
 Animation_Control_Slots :: struct {
@@ -46,6 +49,7 @@ Animation_Control_Slots :: struct {
     eye: geometry.Rectangle,
     inspection_view: geometry.Rectangle,
     speed: geometry.Rectangle,
+    zoom_panel: geometry.Rectangle,
 }
 
 // Prepared interaction state for the world animation controls.
@@ -66,6 +70,8 @@ Animation_Control_Preparation :: struct {
     favorite: uiwidgets.Icon_Button_Result,
     membership_visible: bool,
     membership: uiwidgets.Icon_Button_Result,
+    zoom_visible: bool,
+    zoom: uiwidgets.Vertical_Integer_Slider_Result,
 }
 
 // Prepared board header layout and close-button interaction.
@@ -89,6 +95,7 @@ Animation_Control_Visibility :: struct {
     favorite: bool,
     membership: bool,
     inspection_view: bool,
+    zoom: bool,
     hidden: bool,
     exercise_header_visible: bool,
     exercise_header: Exercise_Header_Layout,
@@ -150,10 +157,22 @@ animation_favorite_target :: proc(
     return animation
 }
 
-// Report whether the current selection can be placed in Favorites.
-animation_favorite_eligible :: #force_inline proc(
-    ji: ^bridgemodel.Euclid_Julia_Interface) -> bool {
-    return animation_favorite_target(ji) != nil
+// Anchor top-right inspection slots from the shared world-control edge metrics.
+animation_layout_corner_slots :: proc(
+    world_rect: geometry.Rectangle, edge_inset, button_size, button_gap: f32,
+    result: ^Animation_Control_Slots) {
+    result^.eye = {
+        x = world_rect.x + world_rect.width - edge_inset - button_size,
+        y = world_rect.y + edge_inset,
+        width = button_size,
+        height = button_size,
+    }
+    result^.inspection_view = {
+        x = result^.eye.x,
+        y = result^.eye.y + button_size + button_gap,
+        width = button_size,
+        height = button_size,
+    }
 }
 
 // Anchor transport controls bottom-left and eligible Favorites bottom-right.
@@ -192,20 +211,16 @@ animation_control_layout_slots :: proc(
         pause = pause,
     }
     result.speed = pause
-    result.speed.x +=
-        button_size + button_gap
-    result.eye = {
-        x = world_rect.x + world_rect.width - edge_inset - button_size,
-        y = world_rect.y + edge_inset,
-        width = button_size,
-        height = button_size,
+    result.speed.x += button_size + button_gap
+    zoom_height := min(140*scale, max(button_size*2, world_rect.height*0.5))
+    result.zoom_panel = {
+        x = panel.x,
+        y = panel.y-button_gap-zoom_height,
+        width = padding*2+button_size,
+        height = zoom_height,
     }
-    result.inspection_view = {
-        x = result.eye.x,
-        y = result.eye.y + button_size + button_gap,
-        width = button_size,
-        height = button_size,
-    }
+    animation_layout_corner_slots(
+        world_rect, edge_inset, button_size, button_gap, &result)
     if favorite_visible {
         animation_collection_layout_slots(
             world_rect, membership_visible, scale, &result)
@@ -290,6 +305,9 @@ animation_control_hit_test_remaining :: proc(
     if visibility.hidden {
         return 0, false
     }
+    if visibility.zoom && geometry.rectangle_contains(slots.zoom_panel, point) {
+        return ANIMATION_ZOOM_SLIDER_ID, true
+    }
     if geometry.rectangle_contains(slots.speed, point) {
         return ANIMATION_SPEED_BUTTON_ID, true
     }
@@ -345,6 +363,7 @@ animation_control_id :: #force_inline proc(id: int) -> bool {
         id == ANIMATION_FAVORITE_BUTTON_ID || id == ANIMATION_MEMBERSHIP_BUTTON_ID ||
         id == ANIMATION_VISIBILITY_BUTTON_ID || id == ANIMATION_SPEED_BUTTON_ID ||
         id == ANIMATION_INSPECTION_VIEW_BUTTON_ID ||
+        id == ANIMATION_ZOOM_SLIDER_ID ||
         id == EXERCISE_HEADER_PANEL_ID ||
         id == EXERCISE_HEADER_CLOSE_BUTTON_ID ||
         id == EXERCISE_HEADER_DISCLOSURE_BUTTON_ID
@@ -885,7 +904,83 @@ exercise_header_register_prompt :: proc(
         })
 }
 
-// Prepare expanded controls and commit their transport and collection actions.
+// Build the fixed vertical track and range contract for the world zoom overlay.
+prepare_animation_zoom_params :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots, mouse_input: input.Input_Frame,
+    locked: bool) -> uiwidgets.Vertical_Integer_Slider_Params {
+    scale := theme.ui_control_size_scale(
+        state^.ui_runtime.preferences.values.interface.control_size_percent)
+    padding := theme.ANIMATION_CONTROL_PADDING*scale
+    track_width := theme.SETTINGS_TRACK_HEIGHT*scale
+    track: geometry.Rectangle = {
+        x = slots.zoom_panel.x+slots.zoom_panel.width*0.5-track_width*0.5,
+        y = slots.zoom_panel.y+padding,
+        width = track_width,
+        height = slots.zoom_panel.height-padding*2,
+    }
+    return {
+        panel = slots.zoom_panel,
+        track = track,
+        mouse_input = mouse_input,
+        press_owner = &state^.ui_runtime.input.press_owner,
+        semantic_focus = state^.ui_runtime.semantic_focus,
+        press_id = ANIMATION_ZOOM_SLIDER_ID,
+        label = viewmessages.shell_message(state, .Animation_Zoom),
+        value = int(state^.iso_scale.zoom*f32(100)),
+        min_value = 0,
+        max_value = 100,
+        drag_step = 1,
+        key_wheel_step = 5,
+        value_suffix = "%",
+        control_size_percent =
+            state^.ui_runtime.preferences.values.interface.control_size_percent,
+        enabled = !locked,
+        semantic_domain = .Animation_Control,
+        semantic_region = .Animation_Overlay,
+        semantic_order = 20,
+    }
+}
+
+// Offer the localized zoom tooltip through the shared overlay tooltip owner.
+offer_animation_zoom_tooltip :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots) {
+    owner := uisemantics.semantic_control_id(
+        .Animation_Control, ANIMATION_ZOOM_SLIDER_ID)
+    uioverlay.tooltip_offer(&state^.ui_runtime.tooltip, {
+        owner = owner,
+        source = uioverlay.tooltip_control_source(
+            &state^.ui_runtime.input, state^.ui_runtime.semantic_focus,
+            owner, ANIMATION_ZOOM_SLIDER_ID),
+        anchor = slots.zoom_panel,
+        prefer_above = true,
+        text = viewmessages.shell_message(state, .Animation_Zoom),
+    })
+}
+
+// Prepare the live zoom slider and commit only admitted normalized changes.
+prepare_animation_zoom_control :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    mouse_input: input.Input_Frame) -> (uiwidgets.Vertical_Integer_Slider_Result, bool) {
+    if !state^.ui_runtime.preferences.values.interface.enable_zoom {
+        return {}, false
+    }
+    locked := capturemodel.inspection_view_change_locked(
+        &state^.png_capture_status, &state^.gif_capture_status)
+    params := prepare_animation_zoom_params(state, slots, mouse_input, locked)
+    result := uiwidgets.prepare_vertical_integer_slider(params, true)
+    if result.changed && !locked {
+        viewzoom.world_zoom_cancel_transition(state)
+        projection.set_world_zoom_and_focus(&state^.iso_scale, f32(result.value)*0.01,
+            projection.world_zoom_effective_focus(state^.iso_scale))
+    }
+    offer_animation_zoom_tooltip(state, slots)
+    return result, true
+}
+
+// Prepare expanded transport, zoom, favorite, and membership control results.
 prepare_animation_overlay :: proc(
     state: ^core.Euclid_General_State, mouse_input: input.Input_Frame,
     favorite_target: ^bridgemodel.Euclid_Julia_Animation_Interface,
@@ -898,6 +993,7 @@ prepare_animation_overlay :: proc(
         state, favorite_target, slots, mouse_input)
     membership := prepare_animation_membership_control(
         state, slots, mouse_input, prepared.membership_visible)
+    zoom, zoom_visible := prepare_animation_zoom_control(state, slots, mouse_input)
     hit: Animation_Control_Hit = {
         refresh_requested = refresh.action.activated,
         toggle_pause_requested = pause.action.activated,
@@ -917,6 +1013,8 @@ prepare_animation_overlay :: proc(
     prepared.favorite_active = favorite_active
     prepared.favorite = favorite
     prepared.membership = membership
+    prepared.zoom = zoom
+    prepared.zoom_visible = zoom_visible
 }
 
 // Toggle overlay visibility without changing playback or collection membership.
@@ -1206,23 +1304,11 @@ draw_encoded_animation_control_panel :: proc(
         encoder, panel, scale, theme.UI_BORDER_COLOR)
 }
 
-// Encode the prepared overlay with packaged transport and visibility glyphs.
-draw_encoded_animation_controls :: proc(
+// Draw favorite and membership slots from an already prepared animation overlay.
+draw_encoded_animation_favorites :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
-    draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
-    if !prepared.visible {
-        return
-    }
-    control_scale := theme.ui_control_size_scale(
-        state.ui_runtime.preferences.values.interface.control_size_percent)
-    draw_encoded_animation_eye(encoder, atlas, prepared.eye,
-        state.ui_runtime.playback.controls_hidden)
-    draw_encoded_animation_inspection_view(state, encoder, prepared)
-    if !prepared.overlay_visible {
-        return
-    }
-    draw_encoded_animation_transport(state, encoder, prepared, atlas)
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas,
+    control_scale: f32) {
     if prepared.favorite_visible {
         draw_encoded_animation_control_panel(
             encoder, prepared.slots.favorite_panel, control_scale)
@@ -1241,6 +1327,37 @@ draw_encoded_animation_controls :: proc(
     if prepared.membership_visible {
         draw_encoded_membership_control(encoder, prepared, atlas)
     }
+}
+
+// Encode the prepared overlay with packaged transport and visibility glyphs.
+draw_encoded_animation_controls :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
+    if !prepared.visible {
+        draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
+        return
+    }
+    control_scale := theme.ui_control_size_scale(
+        state.ui_runtime.preferences.values.interface.control_size_percent)
+    draw_encoded_animation_eye(encoder, atlas, prepared.eye,
+        state.ui_runtime.playback.controls_hidden)
+    draw_encoded_animation_inspection_view(state, encoder, prepared)
+    if !prepared.overlay_visible {
+        draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
+        return
+    }
+    if prepared.zoom_visible {
+        draw_encoded_animation_control_panel(
+            encoder, prepared.slots.zoom_panel, control_scale)
+        locked := capturemodel.inspection_view_change_locked(
+            &state^.png_capture_status, &state^.gif_capture_status)
+        uiwidgets.draw_encoded_vertical_slider(encoder, prepared.zoom, !locked,
+            state^.ui_runtime.preferences.values.interface.control_size_percent)
+    }
+    draw_encoded_animation_transport(state, encoder, prepared, atlas)
+    draw_encoded_animation_favorites(
+        state, encoder, prepared, atlas, control_scale)
+    draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
 }
 
 // Draw the completed-figure view control before any hidden-overlay return.

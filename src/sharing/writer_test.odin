@@ -42,17 +42,21 @@ sharing_writer_test_write :: proc(
         flush = sharing_writer_test_flush,
         user = rawptr(&output),
     }
-    writer: Export_Writer
-    if rule := export_writer_init(&writer, &sink, SHARING_TEST_LIMITS);
+    writer := new(Export_Writer, context.allocator)
+    if writer == nil {
+        return output.length, .Output_Failed
+    }
+    defer free(writer, context.allocator)
+    if rule := export_writer_init(writer, &sink, SHARING_TEST_LIMITS);
        rule != .None {
         return output.length, rule
     }
     for row in rows {
-        if rule := export_writer_row(&writer, row); rule != .None {
+        if rule := export_writer_row(writer, row); rule != .None {
             return output.length, rule
         }
     }
-    if rule := export_writer_finish(&writer); rule != .None {
+    if rule := export_writer_finish(writer); rule != .None {
         return output.length, rule
     }
     return output.length, .None
@@ -159,15 +163,19 @@ sharing_writer_emits_recording_definition_action_and_placement :: proc(
         flush = sharing_writer_test_flush,
         user = rawptr(&output),
     }
-    writer: Export_Writer
+    writer := new(Export_Writer, context.allocator)
+    if writer == nil {
+        testing.expect(t, false)
+        return
+    }
+    defer free(writer, context.allocator)
     testing.expect_value(t,
-        export_writer_init(&writer, &sink, SHARING_TEST_LIMITS, true),
+        export_writer_init(writer, &sink, SHARING_TEST_LIMITS, true),
         Export_Writer_Error.None)
     for row in rows {
-        testing.expect_value(t, export_writer_row(&writer, row),
-            Export_Writer_Error.None)
+        testing.expect_value(t, export_writer_row(writer, row), Export_Writer_Error.None)
     }
-    testing.expect_value(t, export_writer_finish(&writer), Export_Writer_Error.None)
+    testing.expect_value(t, export_writer_finish(writer), Export_Writer_Error.None)
     text := string(destination[:output.length])
     testing.expect(t, strings.contains(text, "\"animation_recordings\""))
     testing.expect(t, strings.contains(text, "\"type\":\"recording_definition\""))

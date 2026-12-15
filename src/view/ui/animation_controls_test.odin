@@ -16,6 +16,7 @@ import theme "theme"
 import uuid "core:encoding/uuid"
 import native "../native"
 import uilibrary "library"
+import projection "../world/projection"
 
 Animation_Favorite_Test_Projection :: struct {
     node: ^viewmodel.Ui_Tree_Item,
@@ -206,7 +207,7 @@ animation_controls_exclude_ineligible_favorite_targets :: proc(t: ^testing.T) {
     testing.expect(t, !hit)
     testing.expect_value(t, id, 0)
     ji.selected_animation = nil
-    testing.expect(t, !uianimation.animation_favorite_eligible(&ji))
+    testing.expect(t, uianimation.animation_favorite_target(&ji) == nil)
 }
 
 // Expose the persistent view action only for a committed, paused completed figure.
@@ -619,6 +620,121 @@ animation_controls_scale_geometry_without_scaling_animation_content :: proc(
         enlarged.refresh.width, theme.ANIMATION_CONTROL_BUTTON_SIZE * 2)
     testing.expect_value(t, enlarged.panel.width, baseline.panel.width * 2)
     testing.expect_value(t, enlarged.favorite.width, baseline.favorite.width * 2)
+}
+
+// Zoom panel sits above the transport strip and owns a stable overlay hit.
+@(test)
+animation_zoom_panel_layout_and_hit_test :: proc(t: ^testing.T) {
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
+    slots := uianimation.animation_control_layout_slots(world, false)
+    testing.expect_value(t, slots.zoom_panel.x, slots.panel.x)
+    testing.expect(t, slots.zoom_panel.y+slots.zoom_panel.height < slots.panel.y)
+    testing.expect(t, slots.zoom_panel.height >= theme.ANIMATION_CONTROL_BUTTON_SIZE*2)
+    point: geometry.Vector2 = {
+        slots.zoom_panel.x+slots.zoom_panel.width*0.5,
+        slots.zoom_panel.y+slots.zoom_panel.height*0.5,
+    }
+    id, hit := uianimation.animation_control_hit_test(
+        world, .Idle, point, {
+            zoom = true,
+        })
+    testing.expect(t, hit)
+    testing.expect_value(t, id, uianimation.ANIMATION_ZOOM_SLIDER_ID)
+}
+
+// Enable zoom prepares and persists a live world zoom value.
+@(test)
+animation_zoom_control_updates_iso_scale :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    state^.ui_runtime.preferences.values.interface.enable_zoom = true
+    projection.fit_iso_scale_to_viewport(&state^.iso_scale, 640, 480)
+    slots := uianimation.animation_control_layout_slots(
+        state^.ui_runtime.layout.ui_regions.world_rect, false)
+    point: geometry.Vector2 = {
+        slots.zoom_panel.x+slots.zoom_panel.width*0.5,
+        slots.zoom_panel.y+theme.ANIMATION_CONTROL_PADDING,
+    }
+    prepared := uianimation.prepare_animation_controls(state, {
+        mouse_position = {
+            x = point.x,
+            y = point.y,
+        },
+        mouse_pressed = {.Left},
+        mouse_down = {.Left},
+    })
+    testing.expect(t, prepared.zoom_visible)
+    testing.expect(t, prepared.zoom.value > 0)
+    testing.expect(t, state^.iso_scale.zoom > 0)
+    _ = uianimation.prepare_animation_controls(state, {
+        mouse_position = {
+            x = point.x,
+            y = point.y,
+        },
+        mouse_released = {.Left},
+    })
+}
+
+// Zoom visibility follows enable, Eye hiding, and GIF recording independently.
+@(test)
+animation_zoom_visibility_gates :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    prepared := uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, !prepared.zoom_visible)
+
+    state^.ui_runtime.preferences.values.interface.enable_zoom = true
+    prepared = uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, prepared.zoom_visible)
+
+    state^.ui_runtime.playback.controls_hidden = true
+    prepared = uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, !prepared.zoom_visible)
+
+    state^.ui_runtime.playback.controls_hidden = false
+    state^.gif_capture_status.gif_capture_phase = .Recording
+    prepared = uianimation.prepare_animation_controls(state, {})
+    testing.expect(t, !prepared.zoom_visible)
+}
+
+// Expanded Exercise Header retains top hit priority over the zoom panel.
+@(test)
+exercise_header_hit_priority_over_zoom_panel :: proc(t: ^testing.T) {
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
+    zoom_slots := uianimation.animation_control_layout_slots(world, false)
+    header := uianimation.exercise_header_layout(world, "Task!", true)
+    header.slots.panel = zoom_slots.zoom_panel
+    point: geometry.Vector2 = {
+        zoom_slots.zoom_panel.x+zoom_slots.zoom_panel.width*0.5,
+        zoom_slots.zoom_panel.y,
+    }
+    id, hit := uianimation.animation_control_hit_test(world, .Idle, point, {
+        zoom = true,
+        exercise_header_visible = true,
+        exercise_header = header,
+    })
+    testing.expect(t, hit)
+    testing.expect_value(t, id, uianimation.EXERCISE_HEADER_PANEL_ID)
 }
 
 // Rounded hover backing stays inside the existing control hit rectangle.

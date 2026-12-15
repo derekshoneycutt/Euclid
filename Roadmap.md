@@ -255,6 +255,7 @@ General features:
   - [X] Mouse/cursor -following magnifier
   - [X] Independent particle-effects switch
   - [X] Open subsequent animations at their completed figure
+  - [X] Zoom-able animation space with scroll/drag
   - [ ] Improved accessibility system : Library, Sharing, Settings
   - [ ] Additional accessibility support : Dynview
   - [ ] Additional accessibility support : Builder

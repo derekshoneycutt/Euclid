@@ -21,7 +21,7 @@ end
 
 const RECORD_CAPACITIES = (
     :locales => 4,
-    :ui_messages => 256,
+    :ui_messages => 261,
     :ui_arguments => 32,
     :translations => 384,
     :subjects => 142,

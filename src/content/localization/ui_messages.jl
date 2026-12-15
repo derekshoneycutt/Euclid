@@ -360,6 +360,30 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "Applies to the next animation you select. Play disperses its completed figure and starts construction at your remembered speed."),
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1253),
+            "ui.settings.enable_zoom",
+            "Opt-in checkbox label for world zoom and board panning.",
+            LocalizedContent.MessageArgument[]),
+        "Enable zoom"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1254),
+            "ui.settings.enable_zoom.tooltip",
+            "Explains the zoom slider and direct board panning controls.",
+            LocalizedContent.MessageArgument[]),
+        "Shows a zoom slider beside the playback controls. Zoomed boards can be moved by grabbing the world or using the mouse wheel."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1255),
+            "ui.settings.reset_zoom_on_animation_change",
+            "Opt-in checkbox label for resetting zoom when the selected animation changes.",
+            LocalizedContent.MessageArgument[]),
+        "Reset zoom on animation change"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1256),
+            "ui.settings.reset_zoom_on_animation_change.tooltip",
+            "Explains that changing animations may reset the world zoom and focus.",
+            LocalizedContent.MessageArgument[]),
+        "Returns world zoom and focus to the full-board view when you select another animation."),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1249),
             "ui.settings.enable_particle_effects",
             "Application-wide particle accessibility switch. Disabling clears dust and makes reveals immediate.",
@@ -370,7 +394,7 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "ui.settings.open_completed",
             "Subsequent selections open completed and held; Play starts the construction.",
             LocalizedContent.MessageArgument[]),
-        "Open animations at their completed figure"),
+        "Open completed animations"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1413), "ui.animation.show_completed",
             "Paused fast-forward action.", LocalizedContent.MessageArgument[]),
@@ -412,6 +436,12 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "Status label while capture prevents inspection-view changes.",
             LocalizedContent.MessageArgument[]),
         "View locked during capture"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1421),
+            "ui.animation.zoom",
+            "Accessible name for the world zoom slider.",
+            LocalizedContent.MessageArgument[]),
+        "World zoom"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1001), "ui.navigation.library",
             "Portrait and landscape accordion header.",

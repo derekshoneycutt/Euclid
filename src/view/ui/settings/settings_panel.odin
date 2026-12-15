@@ -33,6 +33,8 @@ SETTINGS_HOVER_FOCUS_CHECKBOX_ID :: 4010
 SETTINGS_CONTROL_SIZE_SLIDER_ID :: 6107
 SETTINGS_SHOW_MAGNIFIER_CHECKBOX_ID :: 4011
 SETTINGS_MAGNIFIER_INPUT_LOCK_CHECKBOX_ID :: 4012
+SETTINGS_ENABLE_ZOOM_CHECKBOX_ID :: 4015
+SETTINGS_RESET_ZOOM_ON_ANIMATION_CHANGE_CHECKBOX_ID :: 4016
 SETTINGS_EXERCISE_LINK_FIRST_ID :: 6110
 SETTINGS_EXERCISE_LINK_GROUP_ID :: 6113
 SETTINGS_EXERCISE_LINK_CHOICES ::
@@ -64,6 +66,10 @@ Settings_View_Labels :: struct {
     show_magnifier_tooltip: string,
     magnifier_input_lock: string,
     magnifier_input_lock_tooltip: string,
+    enable_zoom: string,
+    enable_zoom_tooltip: string,
+    reset_zoom_on_animation_change: string,
+    reset_zoom_on_animation_change_tooltip: string,
     control_size: string,
     control_size_tooltip: string,
     text_size: string,
@@ -122,6 +128,8 @@ Settings_View_Rows :: struct {
     hover_focus_y: f32,
     show_magnifier_y: f32,
     magnifier_input_lock_y: f32,
+    enable_zoom_y: f32,
+    reset_zoom_on_animation_change_y: f32,
     monochrome_y: f32,
     system_motion_y: f32,
     system_contrast_y: f32,
@@ -170,6 +178,8 @@ Settings_View_Preparation :: struct {
     hover_focus: uiwidgets.Checkbox_Result,
     show_magnifier: uiwidgets.Checkbox_Result,
     magnifier_input_lock: uiwidgets.Checkbox_Result,
+    enable_zoom: uiwidgets.Checkbox_Result,
+    reset_zoom_on_animation_change: uiwidgets.Checkbox_Result,
     persist_history: uiwidgets.Checkbox_Result,
     monochrome: uiwidgets.Checkbox_Result,
     exercise_links: [setting_model.Exercise_Link_Destination]uiwidgets.Text_Button_Result,
@@ -426,6 +436,15 @@ settings_accessibility_labels :: proc(
         viewmessages.shell_message(state, .Settings_Magnifier_Input_Lock)
     labels.magnifier_input_lock_tooltip =
         viewmessages.shell_message(state, .Settings_Magnifier_Input_Lock_Tooltip)
+    labels.enable_zoom =
+        viewmessages.shell_message(state, .Settings_Enable_Zoom)
+    labels.enable_zoom_tooltip =
+        viewmessages.shell_message(state, .Settings_Enable_Zoom_Tooltip)
+    labels.reset_zoom_on_animation_change =
+        viewmessages.shell_message(state, .Settings_Reset_Zoom_On_Animation_Change)
+    labels.reset_zoom_on_animation_change_tooltip =
+        viewmessages.shell_message(
+            state, .Settings_Reset_Zoom_On_Animation_Change_Tooltip)
 }
 
 // Center the destructive label inside the prepared panel button, including its shake.
@@ -507,10 +526,11 @@ draw_encoded_slider_geometry :: proc(
 // Draw every checkbox in one prepared Settings layout.
 draw_encoded_settings_checkboxes :: proc(
     encoder: ^native.Draw_Encoder, prepared: Settings_View_Preparation) {
-    checks: [14]uiwidgets.Checkbox_Result = {
+    checks: [16]uiwidgets.Checkbox_Result = {
         prepared.enable_particle_effects, prepared.open_completed,
         prepared.reduce_motion, prepared.increased_contrast, prepared.hover_focus,
         prepared.show_magnifier, prepared.magnifier_input_lock,
+        prepared.enable_zoom, prepared.reset_zoom_on_animation_change,
         prepared.monochrome, prepared.gpu_dust,
         prepared.fps, prepared.limit, prepared.sound, prepared.simd,
         prepared.persist_history,
@@ -571,7 +591,7 @@ draw_settings_exercise_link_buttons :: proc(
 draw_encoded_settings_check_labels :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     x: f32, rows: Settings_View_Rows, prepared: Settings_View_Preparation) {
-    labels: [14]struct{label: string, y: f32} = {
+    labels: [16]struct{label: string, y: f32} = {
         {
             label = viewmessages.shell_message(state, .Settings_Enable_Particle_Effects),
             y = rows.enable_particle_effects_y,
@@ -599,6 +619,15 @@ draw_encoded_settings_check_labels :: proc(
         {
             label = viewmessages.shell_message(state, .Settings_Magnifier_Input_Lock),
             y = rows.magnifier_input_lock_y,
+        },
+        {
+            label = viewmessages.shell_message(state, .Settings_Enable_Zoom),
+            y = rows.enable_zoom_y,
+        },
+        {
+            label = viewmessages.shell_message(
+                state, .Settings_Reset_Zoom_On_Animation_Change),
+            y = rows.reset_zoom_on_animation_change_y,
         },
         {
             label = viewmessages.shell_message(state, .Settings_Monochrome),
@@ -1418,6 +1447,10 @@ settings_layout_magnifier_accessibility_rows :: proc(
     layout^.cursor.offset += layout^.row_gap
     rows^.magnifier_input_lock_y = rect.y + layout^.cursor.offset
     layout^.cursor.offset += layout^.row_gap
+    rows^.enable_zoom_y = rect.y + layout^.cursor.offset
+    layout^.cursor.offset += layout^.row_gap
+    rows^.reset_zoom_on_animation_change_y = rect.y + layout^.cursor.offset
+    layout^.cursor.offset += layout^.row_gap
     rows^.monochrome_y = rect.y + layout^.cursor.offset
     layout^.cursor.offset += layout^.row_gap
 }
@@ -1538,6 +1571,12 @@ update_settings_controls :: proc(
     settings_offer_magnifier_tooltip(ctx, result.show_magnifier, interactive)
     settings_offer_magnifier_input_lock_tooltip(
         ctx, result.magnifier_input_lock, interactive)
+    settings_offer_checkbox_help(ctx, result.enable_zoom, interactive,
+        SETTINGS_ENABLE_ZOOM_CHECKBOX_ID, ctx.labels.enable_zoom_tooltip)
+    settings_offer_checkbox_help(
+        ctx, result.reset_zoom_on_animation_change, interactive,
+        SETTINGS_RESET_ZOOM_ON_ANIMATION_CHANGE_CHECKBOX_ID,
+        ctx.labels.reset_zoom_on_animation_change_tooltip)
     settings_offer_control_size_tooltip(ctx, result.control_size, interactive)
     settings_prepare_history_delete_control(ctx, rows, interactive, &result)
     return {
@@ -1758,13 +1797,31 @@ prepare_settings_accessibility_controls :: proc(
             enabled = ctx.preferences.interface.show_magnifier,
             order = 7,
         }), ctx.press_owner, interactive)
+    result.enable_zoom = uiwidgets.prepare_checkbox(
+        settings_checkbox_params(ctx, {
+            row_y = rows.enable_zoom_y,
+            id = SETTINGS_ENABLE_ZOOM_CHECKBOX_ID,
+            label = ctx.labels.enable_zoom,
+            checked = ctx.preferences.interface.enable_zoom,
+            enabled = true,
+            order = 8,
+        }), ctx.press_owner, interactive)
+    result.reset_zoom_on_animation_change = uiwidgets.prepare_checkbox(
+        settings_checkbox_params(ctx, {
+            row_y = rows.reset_zoom_on_animation_change_y,
+            id = SETTINGS_RESET_ZOOM_ON_ANIMATION_CHANGE_CHECKBOX_ID,
+            label = ctx.labels.reset_zoom_on_animation_change,
+            checked = ctx.preferences.interface.reset_zoom_on_animation_change,
+            enabled = ctx.preferences.interface.enable_zoom,
+            order = 9,
+        }), ctx.press_owner, interactive)
     result.persist_history = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
         row_y = rows.persist_history_y,
         id = 4008,
         label = ctx.labels.persist_history,
         checked = ctx.preferences.terminal.persist_history,
         enabled = true,
-        order = 9,
+        order = 11,
     }), ctx.press_owner, interactive)
     result.monochrome = uiwidgets.prepare_checkbox(settings_checkbox_params(ctx, {
         row_y = rows.monochrome_y,
@@ -1772,7 +1829,7 @@ prepare_settings_accessibility_controls :: proc(
         label = ctx.labels.monochrome,
         checked = ctx.preferences.animation.monochrome,
         enabled = true,
-        order = 8,
+        order = 10,
     }), ctx.press_owner, interactive)
 }
 
@@ -2087,6 +2144,16 @@ apply_settings_pointer_accessibility_preparation :: proc(
         settings_record_preference_edit(state, .Interface_Magnifier_Input_Lock,
             setting_model.boolean_value(prepared.magnifier_input_lock.checked_out))
     }
+    if prepared.enable_zoom.toggled {
+        settings_record_preference_edit(state, .Interface_Enable_Zoom,
+            setting_model.boolean_value(prepared.enable_zoom.checked_out))
+    }
+    if prepared.reset_zoom_on_animation_change.toggled {
+        settings_record_preference_edit(
+            state, .Interface_Reset_Zoom_On_Animation_Change,
+            setting_model.boolean_value(
+                prepared.reset_zoom_on_animation_change.checked_out))
+    }
 }
 
 // Preserve optional-feature intent while deriving hardware-gated runtime state.
@@ -2190,6 +2257,8 @@ settings_control_edit_preparation :: proc(
         .Rendering_Gpu_Dust_Instancing, .Persist_Terminal_History,
         .Animation_Monochrome, .Interface_Hover_Focus,
         .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+        .Interface_Enable_Zoom,
+        .Interface_Reset_Zoom_On_Animation_Change,
         .Interface_Enable_Particle_Effects, .Animation_Open_Completed:
         return settings_boolean_control_edit_preparation(id, value)
     case:
@@ -2241,6 +2310,16 @@ settings_boolean_control_edit_preparation :: proc(
         }
     case .Interface_Magnifier_Input_Lock:
         prepared.magnifier_input_lock = {
+            toggled = true,
+            checked_out = value.boolean,
+        }
+    case .Interface_Enable_Zoom:
+        prepared.enable_zoom = {
+            toggled = true,
+            checked_out = value.boolean,
+        }
+    case .Interface_Reset_Zoom_On_Animation_Change:
+        prepared.reset_zoom_on_animation_change = {
             toggled = true,
             checked_out = value.boolean,
         }

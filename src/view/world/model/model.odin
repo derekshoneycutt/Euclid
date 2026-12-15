@@ -11,6 +11,10 @@ MAX_TOOL_BRUSH_OCCLUDERS :: 2
 VIEW_WIDTH :: 900
 VIEW_HEIGHT :: 500
 
+WORLD_ZOOM_MAX_FACTOR :: f32(2.5)
+WORLD_ZOOM_TRANSITION_SECONDS :: f32(0.25)
+WORLD_ZOOM_MAX_FRAME_DELTA :: f32(0.05)
+
 // Iso_Scale owns display projection and screen-shake state.
 Iso_Scale :: struct {
     scale: f32,
@@ -34,6 +38,18 @@ Iso_Scale :: struct {
     projection_fit: f32,
     projection_anchor_valid: bool,
     affine_rows_valid: bool,
+    zoom: f32,
+    zoom_focus: geometry.Vector2,
+    zoom_focus_initialized: bool,
+    viewport_width: f32,
+    viewport_height: f32,
+    board_margin: f32,
+    zoom_transition_active: bool,
+    zoom_transition_elapsed: f32,
+    zoom_transition_start_zoom: f32,
+    zoom_transition_target_zoom: f32,
+    zoom_transition_start_focus: geometry.Vector2,
+    zoom_transition_target_focus: geometry.Vector2,
     main_light_dir: geometry.Vector3,
     use_directional_shadow: bool,
     screenshake_trauma: f32,
