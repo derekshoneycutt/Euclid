@@ -191,6 +191,75 @@ accordion_transition_settles_for_geometry_and_policy_changes :: proc(t: ^testing
     testing.expect_value(t, transition.heights, [4]f32{})
 }
 
+// Selection bar slides over 180 ms and redirects from its live mid-slide x.
+@(test)
+accordion_selection_indicator_slides_and_retargets_smoothly :: proc(t: ^testing.T) {
+    transition: viewmodel.Ui_Accordion_Transition
+    ctx := accordion_transition_test_context(&transition)
+    sections := uiaccordion.accordion_landscape_sections()
+    initial := uiaccordion.accordion_transition_layout(ctx, sections, .Library)
+    slot_0 := uiaccordion.accordion_tab_indicator_rect(initial.tabs[0], 1)
+    slot_1 := uiaccordion.accordion_tab_indicator_rect(initial.tabs[1], 1)
+    slot_2 := uiaccordion.accordion_tab_indicator_rect(initial.tabs[2], 1)
+    testing.expect_value(t, initial.selection_indicator, slot_0)
+
+    start := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    testing.expect_value(t, start.selection_indicator, slot_0)
+    ctx.mouse_input.sample_time_seconds = 0.04
+    early := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    ctx.mouse_input.sample_time_seconds = 0.09
+    mid := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    testing.expect(t, early.selection_indicator.x > slot_0.x)
+    testing.expect(t, mid.selection_indicator.x > early.selection_indicator.x)
+    testing.expect(t, mid.selection_indicator.x < slot_2.x)
+
+    retargeted := uiaccordion.accordion_transition_layout(ctx, sections, .Save_Gif)
+    testing.expect_value(t,
+        retargeted.selection_indicator.x, mid.selection_indicator.x)
+    ctx.mouse_input.sample_time_seconds = 0.15
+    toward_mid_tab := uiaccordion.accordion_transition_layout(ctx, sections, .Save_Gif)
+    testing.expect(t, toward_mid_tab.selection_indicator.x < mid.selection_indicator.x)
+    testing.expect(t, toward_mid_tab.selection_indicator.x > slot_1.x)
+    ctx.mouse_input.sample_time_seconds = 0.09 + uiaccordion.ACCORDION_TRANSITION_SECONDS
+    settled := uiaccordion.accordion_transition_layout(ctx, sections, .Save_Gif)
+    testing.expect_value(t, settled.selection_indicator, slot_1)
+}
+
+// Reduced motion, panel resize, and mode switches snap the selection bar immediately.
+@(test)
+accordion_selection_indicator_snaps_on_reduce_motion_and_reflow :: proc(
+    t: ^testing.T) {
+    transition: viewmodel.Ui_Accordion_Transition
+    ctx := accordion_transition_test_context(&transition)
+    sections := uiaccordion.accordion_landscape_sections()
+    _ = uiaccordion.accordion_transition_layout(ctx, sections, .Library)
+    ctx.reduce_motion = true
+    snapped := uiaccordion.accordion_transition_layout(ctx, sections, .Settings)
+    testing.expect(t, !transition.running)
+    testing.expect_value(t, snapped.selection_indicator,
+        uiaccordion.accordion_tab_indicator_rect(snapped.tabs[2], 1))
+
+    ctx.reduce_motion = false
+    ctx.mouse_input.sample_time_seconds = 1.0
+    _ = uiaccordion.accordion_transition_layout(ctx, sections, .Library)
+    ctx.mouse_input.sample_time_seconds = 1.05
+    sliding := uiaccordion.accordion_transition_layout(ctx, sections, .Library)
+    testing.expect(t, sliding.selection_indicator.x >
+        uiaccordion.accordion_tab_indicator_rect(sliding.tabs[0], 1).x)
+    ctx.panel.width += 12
+    resized := uiaccordion.accordion_transition_layout(ctx, sections, .Library)
+    testing.expect(t, !transition.running)
+    testing.expect_value(t, resized.selection_indicator,
+        uiaccordion.accordion_tab_indicator_rect(resized.tabs[0], 1))
+
+    portrait := uiaccordion.accordion_portrait_sections("")
+    mode_switched := uiaccordion.accordion_transition_layout(
+        ctx, portrait, .Save_Gif)
+    testing.expect(t, !transition.running)
+    testing.expect_value(t, mode_switched.selection_indicator,
+        uiaccordion.accordion_tab_indicator_rect(mode_switched.tabs[2], 1))
+}
+
 // Either user intent or platform policy disables only interface animation.
 @(test)
 accordion_reduced_motion_policy_is_an_or :: proc(t: ^testing.T) {

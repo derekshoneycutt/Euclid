@@ -255,24 +255,16 @@ accordion_navigation_test_controls :: proc() -> Ui_Control_Preparation {
         count = 3,
     }
     controls.accordion.layout.selected = .Library
-    controls.accordion.layout.tabs[0] = {
-        x = 0,
-        y = 100,
-        width = 36,
-        height = 36,
+    for index in 0..<3 {
+        controls.accordion.layout.tabs[index] = {
+            x = f32(index * 36),
+            y = 100,
+            width = 36,
+            height = 36,
+        }
     }
-    controls.accordion.layout.tabs[1] = {
-        x = 36,
-        y = 100,
-        width = 36,
-        height = 36,
-    }
-    controls.accordion.layout.tabs[2] = {
-        x = 72,
-        y = 100,
-        width = 36,
-        height = 36,
-    }
+    controls.accordion.layout.selection_indicator =
+        uiaccordion.accordion_tab_indicator_rect(controls.accordion.layout.tabs[0], 1)
     controls.accordion.tabs[1].hovered = true
     return controls
 }
@@ -364,12 +356,7 @@ accordion_tab_marker_clears_focus_and_status_badge :: proc(t: ^testing.T) {
     percent := theme.CONTROL_SIZE_MIN_PERCENT
     for percent <= theme.CONTROL_SIZE_MAX_PERCENT {
         scale := theme.ui_control_size_scale(percent)
-        marker: geometry.Rectangle = {
-            x = tab.x + 4 * scale,
-            y = tab.y + 4 * scale,
-            width = tab.width - 8 * scale,
-            height = 2 * scale,
-        }
+        marker := uiaccordion.accordion_tab_indicator_rect(tab, scale)
         focus_inner_end := tab.y + 3 * scale
         badge_center, badge_radius :=
             uiaccordion.accordion_tab_badge_geometry(tab, scale)
@@ -378,6 +365,60 @@ accordion_tab_marker_clears_focus_and_status_badge :: proc(t: ^testing.T) {
             badge_center.y - badge_radius)
         percent += theme.CONTROL_SIZE_STEP_PERCENT
     }
+}
+
+// Find the last vertex index matching an exact position and color, or -1.
+ui_test_last_vertex_index :: proc(
+    vertices: []native.Draw_Vertex, position: geometry.Vector2,
+    target: color.Color_RGBA8) -> int {
+    found := -1
+    for vertex, index in vertices {
+        if vertex.position == position && vertex.color == target {
+            found = index
+        }
+    }
+    return found
+}
+
+// Ensure a sliding selection indicator paints after neighboring tab hover surfaces.
+@(test)
+accordion_sliding_selection_indicator_draws_over_hovered_neighbor :: proc(
+    t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    state^.ui_runtime.layout.accordion_transition.scale = 1
+    controls := accordion_navigation_test_controls()
+    controls.accordion.layout.selection_indicator.x = 22
+    fake_texture: u8
+    icon_atlas: native.Ui_Icon_Atlas = {
+        texture = {
+            handle = &fake_texture,
+            width = 256,
+            height = 256,
+        },
+        ready = true,
+    }
+    vertices: [512]native.Draw_Vertex
+    indices: [1024]u32
+    batches: [32]native.Draw_Batch
+    commands: [32]native.Draw_Command
+    encoder: native.Draw_Encoder
+    testing.expect(t, native.draw_encoder_begin(&encoder, {
+        vertices = vertices[:],
+        indices = indices[:],
+        batches = batches[:],
+        commands = commands[:],
+    }, {256, 256}, {256, 256}))
+    theme.prepare_draw_colors(&encoder, false)
+    draw_encoded_accordion_tabs(
+        state, &encoder, controls.accordion.layout, &controls, icon_atlas)
+    emitted := vertices[:encoder.vertex_count]
+    hover_index := ui_test_last_vertex_index(
+        emitted, {36, 100}, theme.UI_HOVER_COLOR)
+    indicator_index := ui_test_last_vertex_index(
+        emitted, {50, 104}, theme.appearance_color(false, .Text))
+    testing.expect(t, hover_index >= 0)
+    testing.expect(t, indicator_index > hover_index)
 }
 
 // Verify landscape adds one View shadow and both layouts elevate the accordion once.

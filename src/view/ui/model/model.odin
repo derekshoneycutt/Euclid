@@ -598,6 +598,8 @@ Ui_Accordion_Transition :: struct {
     selected: Ui_Accordion_Section,
     start_seconds: f64,
     reveal_fraction: f32,
+    indicator_start_x: f32,
+    indicator_x: f32,
     heights: [4]f32,
     contents: [4]geometry.Rectangle,
     clips: [4]geometry.Rectangle,

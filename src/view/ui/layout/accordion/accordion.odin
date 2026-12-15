@@ -30,6 +30,7 @@ Accordion_Section_Set :: struct {
 // Geometry for tab slots and the shared pane reveal.
 Accordion_Layout :: struct {
     tabs: [ACCORDION_MAX_SECTION_COUNT]geometry.Rectangle,
+    selection_indicator: geometry.Rectangle,
     header: geometry.Rectangle,
     settled_header: geometry.Rectangle,
     settled_header_section: viewmodel.Ui_Accordion_Section,
@@ -172,33 +173,49 @@ accordion_section_index :: proc(
     return 0
 }
 
+// accordion_tab_indicator_rect places the top selection bar inside one tab slot.
+accordion_tab_indicator_rect :: #force_inline proc(
+    tab: geometry.Rectangle, scale: f32) -> geometry.Rectangle {
+    return {
+        x = tab.x + 4 * scale,
+        y = tab.y + 4 * scale,
+        width = max(f32(0), tab.width - 8 * scale),
+        height = 2 * scale,
+    }
+}
+
+// accordion_indicator_target_x resolves the settled x position of the selection bar.
+accordion_indicator_target_x :: #force_inline proc(
+    panel: geometry.Rectangle, sections: Accordion_Section_Set,
+    selected: viewmodel.Ui_Accordion_Section, scale: f32) -> f32 {
+    inset := theme.ACCORDION_PANEL_INSET * scale
+    inner_x := panel.x + inset
+    inner_width := max(f32(0), panel.width - inset * 2)
+    tab_width := inner_width / f32(max(1, sections.count))
+    selected_index := accordion_section_index(sections, selected)
+    return inner_x + f32(selected_index) * tab_width + 4 * scale
+}
+
 // Place a shared content pane above a fixed row of evenly sized tabs.
 accordion_layout :: proc(
     panel: geometry.Rectangle,
     sections: Accordion_Section_Set,
     active: viewmodel.Ui_Accordion_Section,
     scale := f32(1), text_size_percent := 100) -> Accordion_Layout {
-    header_height := accordion_header_height(
-        panel, scale, text_size_percent)
-    transition: viewmodel.Ui_Accordion_Transition = {
-        initialized = true,
-        panel = panel,
-        section_count = sections.count,
-        scale = scale,
-        header_height = header_height,
-        settled_section = active,
-        selected = active,
-        reveal_fraction = 1,
-    }
-    transition.heights[int(active)] =
-        accordion_body_height(panel, scale, header_height)
+    transition := accordion_transition_settle(
+        panel, sections, active, scale, text_size_percent)
     return accordion_visual_layout(panel, sections, &transition)
 }
 
-// accordion_transition_sample reveals only the selected pane over the opaque background.
+// accordion_transition_sample reveals the selected pane and slides the tab indicator.
 accordion_transition_sample :: proc(
-    transition: ^viewmodel.Ui_Accordion_Transition, now_seconds: f64) {
+    transition: ^viewmodel.Ui_Accordion_Transition,
+    sections: Accordion_Section_Set, now_seconds: f64) {
+    target_x := accordion_indicator_target_x(
+        transition^.panel, sections, transition^.selected, transition^.scale)
     if !transition^.running {
+        transition^.indicator_start_x = target_x
+        transition^.indicator_x = target_x
         return
     }
     transition^.reveal_fraction = interface_motion_ease(
@@ -208,6 +225,8 @@ accordion_transition_sample :: proc(
     transition^.heights = {}
     transition^.heights[int(transition^.selected)] =
         height * transition^.reveal_fraction
+    transition^.indicator_x = transition^.indicator_start_x +
+        (target_x - transition^.indicator_start_x) * transition^.reveal_fraction
     transition^.running =
         now_seconds < transition^.start_seconds + ACCORDION_TRANSITION_SECONDS
     if !transition^.running {
@@ -215,6 +234,8 @@ accordion_transition_sample :: proc(
         transition^.heights[int(transition^.selected)] = height
         transition^.reveal_fraction = 1
         transition^.settled_section = transition^.selected
+        transition^.indicator_start_x = target_x
+        transition^.indicator_x = target_x
     }
 }
 
@@ -253,24 +274,29 @@ ui_reduced_motion :: #force_inline proc(
     return user_reduce_motion || platform_reduce_motion
 }
 
-// accordion_transition_settle assigns the complete selected pane without animation.
+// accordion_transition_settle builds the settled selected pane state without animation.
 accordion_transition_settle :: proc(
-    transition: ^viewmodel.Ui_Accordion_Transition, panel: geometry.Rectangle,
+    panel: geometry.Rectangle, sections: Accordion_Section_Set,
     selected: viewmodel.Ui_Accordion_Section,
-    scale := f32(1), text_size_percent := 100) {
-    header_height := accordion_header_height(
-        panel, scale, text_size_percent)
-    transition^ = {
+    scale := f32(1),
+    text_size_percent := 100) -> viewmodel.Ui_Accordion_Transition {
+    header_height := accordion_header_height(panel, scale, text_size_percent)
+    indicator_x := accordion_indicator_target_x(panel, sections, selected, scale)
+    transition: viewmodel.Ui_Accordion_Transition = {
         initialized = true,
         panel = geometry.Rectangle(panel),
+        section_count = sections.count,
         scale = scale,
         header_height = header_height,
         settled_section = selected,
         selected = selected,
         reveal_fraction = 1,
+        indicator_start_x = indicator_x,
+        indicator_x = indicator_x,
     }
-    transition^.heights[int(selected)] =
+    transition.heights[int(selected)] =
         accordion_body_height(panel, scale, header_height)
+    return transition
 }
 
 // accordion_layout_tabs_and_sections assigns stable slots and shared body clips.
@@ -291,6 +317,11 @@ accordion_layout_tabs_and_sections :: proc(
         result^.contents[section_index] = result^.content
         result^.clips[section_index] = accordion_section_clip(
             result^.content, transition, section)
+    }
+    if sections.count > 0 {
+        indicator := accordion_tab_indicator_rect(result^.tabs[0], transition^.scale)
+        indicator.x = transition^.indicator_x
+        result^.selection_indicator = indicator
     }
     result^.content = result^.contents[int(transition^.selected)]
     for index in 0..<ACCORDION_MAX_SECTION_COUNT {
@@ -380,19 +411,20 @@ accordion_transition_layout :: proc(
         transition^.section_count != sections.count ||
         transition^.scale != scale || transition^.header_height != header_height ||
         ctx.reduce_motion {
-        accordion_transition_settle(
-            transition, ctx.panel, selected, scale, ctx.text_size_percent)
-        transition^.section_count = sections.count
+        transition^ = accordion_transition_settle(
+            ctx.panel, sections, selected, scale, ctx.text_size_percent)
     } else {
         accordion_transition_sample(
-            transition, ctx.mouse_input.sample_time_seconds)
+            transition, sections, ctx.mouse_input.sample_time_seconds)
         if transition^.selected != selected {
+            transition^.indicator_start_x = transition^.indicator_x
             transition^.selected = selected
             transition^.start_seconds = ctx.mouse_input.sample_time_seconds
             transition^.running = true
             transition^.reveal_fraction = 0
         }
-        accordion_transition_sample(transition, ctx.mouse_input.sample_time_seconds)
+        accordion_transition_sample(
+            transition, sections, ctx.mouse_input.sample_time_seconds)
     }
     return accordion_visual_layout(ctx.panel, sections, transition)
 }

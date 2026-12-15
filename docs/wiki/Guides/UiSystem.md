@@ -32,7 +32,8 @@ grew, a single sequence of controls became a more organized UI system:
 - reusable widgets separated common geometry and pointer behavior from panel policy;
 - layout owners began deriving panel and splitter geometry from the current window;
 - routed input and semantic focus replaced ad-hoc control checks in each drawing path;
-- right-side controls became the active sections of an accordion;
+- right-side controls became the sections of an accordion, later replaced by a
+  bottom-tabbed sidebar that retained the `accordion` code naming;
 - presentation text, localized shell labels, transitions, and capture acquired clearer
   ownership boundaries;
 - Terminal became a full interactive surface integrated into View, rather than another
@@ -370,10 +371,10 @@ alongside Library, Sharing, and Settings. The application keeps separate layout 
 for the two modes; changing orientation need not destroy the other mode's split and
 section choice.
 
-The accordion has one logically active section. During an animated transition, an
-outgoing section may remain visible as a clipped render-only tail, but it is not a
-second interactive panel. This is important for focus and input: visual overlap does
-not imply multiple controls own the same frame.
+The tabbed sidebar (`accordion`) has one logically active section. During an animated
+transition, an opaque backdrop hides outgoing body content while the selected pane and
+its header reveal upward over the settled header and the bottom tab bar's selection
+indicator slides; pointer and wheel input are clipped to the revealed region.
 
 Useful layout entry points:
 
