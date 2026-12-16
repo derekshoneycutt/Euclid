@@ -26,6 +26,11 @@ ui_tree_projection_prepare_mutation :: proc(
             mutation.entry_id == collections.FAVORITES_COLLECTION_ID) {
         return .Policy
     }
+    if mutation.kind == .Add_Collection_Recording &&
+        (mutation.entry_id == TREE_COLLECTIONS_ROOT_ID ||
+            mutation.entry_id == collections.FAVORITES_COLLECTION_ID) {
+        return .Policy
+    }
     if !projection.valid {
         return .None
     }
@@ -62,7 +67,11 @@ ui_tree_projection_admit_mutation :: proc(
     case .Add_Collection_Animation:
         return ui_tree_projection_prepare_collection_animation(
             projection, mutation, canonical_name)
+    case .Add_Collection_Recording:
+        return ui_tree_projection_prepare_collection_recording(
+            projection, mutation, canonical_name)
     case .Remove_Favorite, .Remove_Collection_Animation,
+        .Remove_Collection_Recording,
         .Reorder_Siblings, .Set_Entry_Name:
         return ui_tree_projection_admit_placement_edit(projection, mutation)
     case .Set_Collection_Name, .Reorder_Collections, .Delete_Collection:
@@ -80,7 +89,7 @@ ui_tree_projection_admit_placement_edit :: proc(
         if !ui_tree_projection_remove_is_admissible(projection, mutation) {
             return .Policy
         }
-    case .Remove_Collection_Animation:
+    case .Remove_Collection_Animation, .Remove_Collection_Recording:
         if !ui_tree_projection_custom_placement_is_admissible(
             projection, mutation.placement) {
             return .Policy
@@ -94,6 +103,7 @@ ui_tree_projection_admit_placement_edit :: proc(
             return .Policy
         }
     case .Create_Collection, .Add_Favorite, .Add_Collection_Animation,
+        .Add_Collection_Recording,
         .Set_Collection_Name, .Reorder_Collections, .Delete_Collection:
         return .Policy
     }
@@ -164,6 +174,66 @@ ui_tree_projection_prepare_collection_animation :: proc(
         return .Allocation_Failed
     }
     return .None
+}
+
+// Reserve one detached recording placement beneath its live writable collection.
+ui_tree_projection_prepare_collection_recording :: proc(
+    projection: ^Ui_Tree_Projection,
+    mutation: collections.Mutation,
+    canonical_name: string) -> collections.Mutation_Error {
+    if !ui_tree_projection_recording_add_is_admissible(
+        projection, mutation) {
+        return .Policy
+    }
+    if !ui_tree_projection_reserve(projection, projection.count + 1) {
+        return .Allocation_Failed
+    }
+    title := canonical_name
+    if !ui_tree_projection_prepare_recording_node(projection, mutation, title) {
+        ui_tree_projection_abort_mutation(projection)
+        return .Allocation_Failed
+    }
+    return .None
+}
+
+// Validate one recording placement against live collection topology.
+ui_tree_projection_recording_add_is_admissible :: proc(
+    projection: ^Ui_Tree_Projection,
+    mutation: collections.Mutation) -> bool {
+    if mutation.entry_id == {} ||
+        mutation.recording_id == {} ||
+        mutation.placement.entry_id != mutation.entry_id ||
+        mutation.placement.parent_entry_id != {} ||
+        mutation.placement.collection_id == collections.FAVORITES_COLLECTION_ID ||
+        ui_tree_projection_find(projection, mutation.entry_id) != UI_TREE_NO_ITEM {
+        return false
+    }
+    parent := ui_tree_projection_find(
+        projection, mutation.placement.collection_id)
+    return parent != UI_TREE_NO_ITEM &&
+        ui_tree_projection_is_custom_head(projection, parent)
+}
+
+// Allocate and stage one recording placement node.
+ui_tree_projection_prepare_recording_node :: proc(
+    projection: ^Ui_Tree_Projection,
+    mutation: collections.Mutation,
+    title: string) -> bool {
+    allocator := storage.tlsf_owner_allocator(&projection.allocator)
+    placement, placement_ok := ui_tree_projection_make_node({
+        key = mutation.entry_id,
+        target_animation_id = mutation.recording_id,
+        kind = .Placement,
+        parent = UI_TREE_NO_ITEM,
+        first_child = UI_TREE_NO_ITEM,
+        last_child = UI_TREE_NO_ITEM,
+        next_sibling = UI_TREE_NO_ITEM,
+        selectable = true,
+    }, title, allocator)
+    if !placement_ok {
+        return false
+    }
+    return ui_tree_projection_stage_node(projection, placement)
 }
 
 // Prepare a detached Favorites head beneath the permanent Collections root.
@@ -370,11 +440,11 @@ ui_tree_projection_publish_prepared_mutation :: proc(
         committed = ui_tree_projection_publish_head(runtime, mutation)
     case .Add_Favorite:
         committed = ui_tree_projection_commit_add(projection)
-    case .Add_Collection_Animation:
+    case .Add_Collection_Animation, .Add_Collection_Recording:
         committed = ui_tree_projection_commit_custom_add(projection)
     case .Remove_Favorite:
         committed = ui_tree_projection_publish_favorite_removal(runtime, set, mutation)
-    case .Remove_Collection_Animation:
+    case .Remove_Collection_Animation, .Remove_Collection_Recording:
         committed = ui_tree_projection_commit_custom_remove(
             runtime, projection, mutation)
     case .Reorder_Siblings:

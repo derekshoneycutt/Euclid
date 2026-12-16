@@ -8,6 +8,8 @@ import crypto "core:crypto"
 import log "core:log"
 import viewmodel "../model"
 import viewpreferences "../../preferences"
+import viewmessages "../../messages"
+import buildermodel "../../../animation/builder"
 import uilibrary "../library"
 import theme "../theme"
 
@@ -91,12 +93,47 @@ membership_close :: proc(state: ^core.Euclid_General_State, restore: bool) {
     if restore {
         focus.logical_focus = {
             domain = .Animation_Control,
-            local_id = MEMBERSHIP_CONTROL_ID,
+            local_id = u64(uianimation_membership_restore_id(menu)),
         }
         focus.focus_origin = .Keyboard
     } else if focus.logical_focus.domain == .Collection_Membership {
         focus.logical_focus = {}
     }
+}
+
+// Resolve the stable animation-overlay focus target restored by popup Escape.
+uianimation_membership_restore_id :: proc(
+    menu: ^viewmodel.Ui_Collection_Membership_State) -> int {
+    if menu.target_kind == .Builder_Recording {
+        return viewmodel.BUILDER_SAVE_BUTTON_ID
+    }
+    return MEMBERSHIP_CONTROL_ID
+}
+
+// Reset target-only popup fields before publishing a canonical animation selection.
+membership_reset_target :: proc(
+    menu: ^viewmodel.Ui_Collection_Membership_State) {
+    menu.target_kind = .Canonical_Animation
+    menu.recording_id = {}
+    menu.builder_generation = 0
+    menu.take_serial = 0
+}
+
+// Bind a popup to one exact stopped Builder take and its opening geometry.
+membership_configure_builder_target :: proc(
+    menu: ^viewmodel.Ui_Collection_Membership_State,
+    state: ^core.Euclid_General_State,
+    take: ^buildermodel.Finalized_Take,
+    anchor: geometry.Rectangle) {
+    menu.target_kind = .Builder_Recording
+    menu.recording_id = take^.recording_id
+    menu.builder_generation = take^.builder_generation
+    menu.take_serial = take^.serial
+    menu.animation_id = {}
+    menu.generation = 0
+    menu.anchor = anchor
+    menu.viewport = state^.ui_runtime.layout.ui_regions.world_rect
+    menu.window = state^.ui_runtime.layout.window
 }
 
 // Opening captures selection, generation and anchor; no collection data is copied into the popup.
@@ -115,10 +152,11 @@ membership_open :: proc(
         state.ui_runtime.semantic_focus, false)
     menu.serial += 1
     menu.active = true
+    membership_reset_target(menu)
     menu.animation_id = target.stable_id
     menu.generation = state.julia_interface.content_generation
     menu.anchor = anchor
-    menu.viewport = geometry.Rectangle(state.ui_runtime.layout.ui_regions.world_rect)
+    menu.viewport = state.ui_runtime.layout.ui_regions.world_rect
     menu.window = state.ui_runtime.layout.window
     menu.text_size_percent =
         state.ui_runtime.preferences.values.interface.text_size_percent
@@ -137,6 +175,148 @@ membership_open :: proc(
     return true
 }
 
+// Open the membership popup for the exact stopped Builder take.
+membership_open_builder_recording :: proc(
+    state: ^core.Euclid_General_State,
+    anchor: geometry.Rectangle) -> bool {
+    if state == nil {
+        return false
+    }
+    take := &state^.builder.stopped_take
+    if state^.builder.recording_phase != .Stopped ||
+        take^.shape_count == 0 || take^.recording_id == {} ||
+        take^.memory_generation != state^.animation_memory.generation ||
+        len(take^.actions) == 0 {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    has_writable := false
+    for head in set.collections[:set.collection_count] {
+        if head.role == .User && !head.is_read_only {
+            has_writable = true
+            break
+        }
+    }
+    auto_collection_id: uuid.Identifier
+    if !has_writable {
+        created_id, created := membership_auto_create_builder_collection(state)
+        if !created {
+            return false
+        }
+        auto_collection_id = created_id
+    }
+    if !membership_order(state) {
+        return false
+    }
+    return membership_initialize_builder_popup(
+        state, take, anchor, auto_collection_id, has_writable)
+}
+
+// Initialize one exact stopped-take popup without copying collection data.
+membership_initialize_builder_popup :: proc(
+    state: ^core.Euclid_General_State,
+    take: ^buildermodel.Finalized_Take,
+    anchor: geometry.Rectangle,
+    auto_collection_id: uuid.Identifier,
+    has_writable: bool) -> bool {
+    menu := &state^.ui_runtime.membership
+    context_menu_close(&state^.ui_runtime.context_menu,
+        state.ui_runtime.semantic_focus, false)
+    menu.serial += 1
+    menu.active = true
+    membership_configure_builder_target(menu, state, take, anchor)
+    menu.text_size_percent =
+        state^.ui_runtime.preferences.values.interface.text_size_percent
+    menu.control_size_percent =
+        state^.ui_runtime.preferences.values.interface.control_size_percent
+    scale := theme.ui_control_size_scale(menu.control_size_percent)
+    menu.row_height = membership_row_height(
+        menu.text_size_percent, menu.control_size_percent)
+    menu.header_height = menu.row_height + MEMBERSHIP_PADDING * scale
+    menu.scroll_y, menu.drag_offset = 0, 0
+    if has_writable {
+        menu.focused =
+            state^.preferences_runtime.collections_state.collections[menu.order[0]].id
+    } else {
+        menu.focused = auto_collection_id
+    }
+    menu.pending_valid, menu.dragging = false, false
+    membership_place(state)
+    membership_set_initial_focus(state, menu.focused)
+    return true
+}
+
+// Create New Collection and New Animation recording placement when none exist.
+membership_auto_create_builder_collection :: proc(
+    state: ^core.Euclid_General_State) -> (uuid.Identifier, bool) {
+    set := &state^.preferences_runtime.collections_state
+    collection_id, collection_ok := membership_new_id(set)
+    if !collection_ok {
+        return {}, false
+    }
+    entry_id, entry_ok := membership_new_id(set)
+    if !entry_ok {
+        return {}, false
+    }
+    take := &state^.builder.stopped_take
+    if !membership_auto_create_head(state, set, collection_id) ||
+       !membership_auto_create_recording(state, set, collection_id, entry_id, take^) {
+        membership_auto_create_rollback(state, set, collection_id)
+        return {}, false
+    }
+    return collection_id, true
+}
+
+// Create the localized New Collection head as one display-owned mutation.
+membership_auto_create_head :: proc(
+    state: ^core.Euclid_General_State,
+    set: ^collections.Set,
+    collection_id: uuid.Identifier) -> bool {
+    name := viewmessages.shell_message(state, .Library_New_Collection)
+    mutation, failure := collections.make_collection_create_mutation(
+        set, collection_id, name)
+    if failure != .None {
+        return false
+    }
+    return viewpreferences.settings_save_collection_mutation(state, mutation, name) ==
+        .None
+}
+
+// Add the exact stopped take beneath the newly created Collection.
+membership_auto_create_recording :: proc(
+    state: ^core.Euclid_General_State,
+    set: ^collections.Set,
+    collection_id, entry_id: uuid.Identifier,
+    take: buildermodel.Finalized_Take) -> bool {
+    name := viewmessages.shell_message(state, .Library_New_Animation)
+    mutation, failure := collections.make_collection_recording_add_mutation(
+        set, collection_id, entry_id, take.recording_id, name)
+    if failure != .None {
+        log.errorf("builder_recording_auto_collection_add_mutation_failed policy=%v",
+            failure)
+        return false
+    }
+    result := viewpreferences.settings_save_collection_recording_add(
+        state, mutation, take, name)
+    if result != .None {
+        log.errorf("builder_recording_auto_collection_add_failed error=%v", result)
+        return false
+    }
+    return true
+}
+
+// Remove a partially admitted auto-created Collection after recording failure.
+membership_auto_create_rollback :: proc(
+    state: ^core.Euclid_General_State,
+    set: ^collections.Set,
+    collection_id: uuid.Identifier) {
+    mutation, failure := collections.make_collection_delete_mutation(
+        set, collection_id)
+    if failure == .None {
+        _ = viewpreferences.settings_save_collection_mutation(state, mutation)
+    }
+}
+
 // Focus the initial collection row without changing the caller's focus origin.
 membership_set_initial_focus :: proc(
     state: ^core.Euclid_General_State, id: uuid.Identifier) {
@@ -148,6 +328,9 @@ membership_set_initial_focus :: proc(
 // Anchor loss, recording, target changes and generation replacement invalidate opening intent.
 membership_valid :: proc(state: ^core.Euclid_General_State) -> bool {
     menu := &state.ui_runtime.membership
+    if menu.target_kind == .Builder_Recording {
+        return membership_builder_recording_valid(state)
+    }
     if state.julia_interface == nil {
         return false
     }
@@ -163,9 +346,45 @@ membership_valid :: proc(state: ^core.Euclid_General_State) -> bool {
             state.ui_runtime.preferences.values.interface.control_size_percent &&
         collections.find_collection(
             &state.preferences_runtime.collections_state, menu.focused) >= 0 &&
-        menu.viewport == geometry.Rectangle(
-            state.ui_runtime.layout.ui_regions.world_rect) &&
+        menu.viewport == state.ui_runtime.layout.ui_regions.world_rect &&
         membership_available(state)
+}
+
+// Builder recordings remain valid until Stop/Refresh/navigation invalidates the take.
+membership_builder_recording_valid :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    menu := &state.ui_runtime.membership
+    runtime := &state^.builder
+    builder_selected := state^.julia_interface != nil &&
+        state^.julia_interface.selected_animation != nil &&
+        state^.julia_interface.selected_animation.node_kind == .Builder
+    return builder_selected &&
+        buildermodel_builder_recording_popup_valid(
+        runtime, menu.recording_id, menu.builder_generation,
+        menu.take_serial) &&
+        state.gif_capture_status.gif_capture_phase != .Recording &&
+        menu.window == state.ui_runtime.layout.window &&
+        menu.text_size_percent ==
+            state.ui_runtime.preferences.values.interface.text_size_percent &&
+        menu.control_size_percent ==
+            state.ui_runtime.preferences.values.interface.control_size_percent &&
+        collections.find_collection(
+            &state.preferences_runtime.collections_state, menu.focused) >= 0 &&
+        menu.viewport == state.ui_runtime.layout.ui_regions.world_rect &&
+        membership_available(state)
+}
+
+// Match one Builder popup to the exact stopped take identity.
+buildermodel_builder_recording_popup_valid :: proc(
+    runtime: ^buildermodel.Runtime,
+    recording_id: uuid.Identifier,
+    builder_generation, take_serial: u64) -> bool {
+    return runtime.recording_phase == .Stopped &&
+        runtime.stopped_take.recording_id == recording_id &&
+        runtime.stopped_take.builder_generation == builder_generation &&
+        runtime.stopped_take.serial == take_serial &&
+        runtime.stopped_take.shape_count > 0 &&
+        len(runtime.stopped_take.actions) > 0
 }
 
 // Bound the header and scroll viewport to the current world pane.
@@ -207,10 +426,28 @@ membership_request :: proc(state: ^core.Euclid_General_State, id: uuid.Identifie
         log.warn("collection_membership_pending_action_rejected")
         return
     }
+    if menu.target_kind == .Builder_Recording {
+        membership_recording_request(state, id)
+        return
+    }
     identity, policy := collections.collection_animation_identity(
         &state.preferences_runtime.collections_state, id, menu.animation_id)
     if policy != .None && policy != .Not_In_Collection {
         log.warnf("collection_membership_query_rejected policy=%v", policy)
+        return
+    }
+    menu.pending, menu.pending_placement = id, identity
+    menu.pending_checked, menu.pending_valid = policy == .None, true
+}
+
+// Capture exact Builder recording membership for one collection checkbox.
+membership_recording_request :: proc(
+    state: ^core.Euclid_General_State, id: uuid.Identifier) {
+    menu := &state^.ui_runtime.membership
+    identity, policy := collections.collection_recording_identity(
+        &state^.preferences_runtime.collections_state, id, menu.recording_id)
+    if policy != .None && policy != .Not_In_Collection {
+        log.warnf("builder_recording_membership_query_rejected policy=%v", policy)
         return
     }
     menu.pending, menu.pending_placement = id, identity
@@ -244,6 +481,9 @@ membership_pending_mutation :: proc(
     set := &state.preferences_runtime.collections_state
     mutation: collections.Mutation
     failure: collections.Policy_Error
+    if menu.target_kind == .Builder_Recording {
+        return membership_pending_recording_mutation(state)
+    }
     if menu.pending_checked {
         if !uilibrary.library_entry_name_flush(state, menu.pending_placement.entry_id) {
             log.warn("collection_membership_name_flush_rejected")
@@ -267,6 +507,40 @@ membership_pending_mutation :: proc(
     return mutation, true
 }
 
+// Build one exact add/remove mutation for a Builder recording checkbox.
+membership_pending_recording_mutation :: proc(
+    state: ^core.Euclid_General_State) -> (collections.Mutation, bool) {
+    menu := &state^.ui_runtime.membership
+    set := &state^.preferences_runtime.collections_state
+    if menu.pending_checked {
+        if !uilibrary.library_entry_name_flush(
+            state, menu.pending_placement.entry_id) {
+            log.warn("builder_recording_name_flush_rejected")
+            return {}, false
+        }
+        mutation, failure := collections.make_collection_recording_remove_mutation(
+            set, menu.pending_placement)
+        if failure != .None {
+            log.warnf("builder_recording_membership_rejected policy=%v", failure)
+            return {}, false
+        }
+        return mutation, true
+    }
+    id, ok := membership_new_id(set)
+    if !ok {
+        log.error("builder_recording_identity_failed")
+        return {}, false
+    }
+    mutation, failure := collections.make_collection_recording_add_mutation(
+        set, menu.pending, id, menu.recording_id,
+        viewmessages.shell_message(state, .Library_New_Animation))
+    if failure != .None {
+        log.warnf("builder_recording_membership_rejected policy=%v", failure)
+        return {}, false
+    }
+    return mutation, true
+}
+
 // Apply accepted membership before Library borrows projection rows for this frame.
 membership_commit :: proc(state: ^core.Euclid_General_State) {
     menu := &state.ui_runtime.membership
@@ -280,6 +554,22 @@ membership_commit :: proc(state: ^core.Euclid_General_State) {
     }
     mutation, ok := membership_pending_mutation(state)
     if !ok {
+        return
+    }
+    canonical_name := ""
+    if menu.target_kind == .Builder_Recording {
+        canonical_name = viewmessages.shell_message(state, .Library_New_Animation)
+        result: collections.Mutation_Error
+        if mutation.kind == .Add_Collection_Recording {
+            result = viewpreferences.settings_save_collection_recording_add(
+                state, mutation, state^.builder.stopped_take, canonical_name)
+        } else {
+            result = viewpreferences.settings_save_collection_mutation(
+                state, mutation, canonical_name)
+        }
+        if result != .None {
+            log.errorf("builder_recording_membership_rejected error=%v", result)
+        }
         return
     }
     result := viewpreferences.settings_save_collection_mutation(

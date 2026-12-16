@@ -167,6 +167,65 @@ tree_custom_placement_local_membership_preserves_survivors :: proc(t: ^testing.T
     testing.expect_value(t, projection.items[second_head], second_node)
 }
 
+// Admit and publish one named recording placement in the test collection.
+tree_recording_test_add :: proc(
+    t: ^testing.T,
+    fixture: ^Tree_Custom_Placement_Fixture,
+    entry_id, recording_id: uuid.Identifier) {
+    mutation, failure := collections.make_collection_recording_add_mutation(
+        fixture.set, fixture.first_collection, entry_id, recording_id, "New Animation")
+    testing.expect_value(t, failure, collections.Policy_Error.None)
+    tree_custom_placement_apply(t, fixture, mutation, "New Animation")
+}
+
+// Resolve and remove one recording placement by its exact placement identity.
+tree_recording_test_remove :: proc(
+    t: ^testing.T,
+    fixture: ^Tree_Custom_Placement_Fixture,
+    entry_id: uuid.Identifier) {
+    identity, identity_error :=
+        collections.placement_identity_for_entry(fixture.set, entry_id)
+    testing.expect_value(t, identity_error, collections.Policy_Error.None)
+    remove, remove_error :=
+        collections.make_collection_recording_remove_mutation(fixture.set, identity)
+    testing.expect_value(t, remove_error, collections.Policy_Error.None)
+    tree_custom_placement_apply(t, fixture, remove)
+}
+
+// Recording placements project with recording targets and exact canonical titles.
+@(test)
+tree_recording_placement_projection_preserves_validity :: proc(t: ^testing.T) {
+    fixture: Tree_Custom_Placement_Fixture
+    tree_custom_placement_fixture(t, &fixture)
+    defer tree_custom_placement_destroy(&fixture)
+    params := tree_custom_placement_params(&fixture)
+    testing.expect(t, uilibrary.tree_projection_prepare(params))
+    projection := &fixture.runtime.library.tree.projection
+    first_entry: uuid.Identifier = {}
+    second_entry: uuid.Identifier = {}
+    recording_id: uuid.Identifier = {}
+    second_recording: uuid.Identifier = {}
+    first_entry[0], second_entry[0], recording_id[0], second_recording[0] = 81, 82, 91, 92
+
+    tree_recording_test_add(t, &fixture, first_entry, recording_id)
+    tree_recording_test_add(t, &fixture, second_entry, second_recording)
+    first := uilibrary.tree_projection_find(projection, first_entry)
+    second := uilibrary.tree_projection_find(projection, second_entry)
+    testing.expect(t,
+        first != viewmodel.UI_TREE_NO_ITEM && second != viewmodel.UI_TREE_NO_ITEM)
+    testing.expect_value(t, projection.items[first].target_animation_id,
+        recording_id)
+    testing.expect_value(t,
+        string(projection.items[first].canonical_name[
+            :projection.items[first].canonical_name_length]),
+        "New Animation")
+    tree_recording_test_remove(t, &fixture, first_entry)
+    testing.expect_value(t,
+        uilibrary.tree_projection_find(projection, first_entry),
+        viewmodel.UI_TREE_NO_ITEM)
+    testing.expect(t, projection.valid)
+}
+
 // Custom aliases and sibling order remain independent, including unavailable targets.
 @(test)
 tree_custom_placement_aliases_and_moves_are_collection_qualified :: proc(

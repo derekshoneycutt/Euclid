@@ -48,6 +48,10 @@ READ_COLLECTION_ROOT_NEXT_ORDER_SQL :: #load(
     "sql/read_collection_root_next_order.sql", string)
 DELETE_ORPHAN_COLLECTION_RECORDINGS_SQL :: #load(
     "sql/delete_orphan_collection_recordings.sql", string)
+USER_COLLECTION_RECORDING_UPSERT_SQL :: #load(
+    "sql/user_collection_recording_upsert.sql", string)
+USER_RECORDING_ACTION_UPSERT_SQL :: #load(
+    "sql/user_recording_action_upsert.sql", string)
 
 // Prepare only the known-key statements needed by admitted stores.
 store_prepare_statements :: proc(
@@ -135,7 +139,13 @@ store_prepare_user_recording_read_statements :: proc(
             return failure
         }
     }
-    return {}
+    failure := store_prepare_statement(store, &store^.user_collection_recording_upsert,
+        USER_COLLECTION_RECORDING_UPSERT_SQL)
+    if !store_error_is_clear(failure) {
+        return failure
+    }
+    return store_prepare_statement(store, &store^.user_recording_action_upsert,
+        USER_RECORDING_ACTION_UPSERT_SQL)
 }
 
 // Prepare transactional saved-recording replacement statements on writable stores.

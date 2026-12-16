@@ -27,6 +27,8 @@ Ui_Animation_Control_Eligibility :: struct {
     exercise_header_visible: bool,
     exercise_header: uianimation.Exercise_Header_Layout,
     exercise_header_scroll_dragging: bool,
+    builder_present: bool,
+    builder_save_visible: bool,
 }
 
 // Inputs needed to resolve one immutable device frame against current UI geometry.
@@ -180,6 +182,8 @@ ui_world_hover_target :: proc(
             hidden = runtime.playback.controls_hidden,
             exercise_header_visible = controls.exercise_header_visible,
             exercise_header = controls.exercise_header,
+            builder_present = controls.builder_present,
+            builder_save_visible = controls.builder_save_visible,
         },
         runtime^.preferences.values.interface.control_size_percent)
     if over_control {

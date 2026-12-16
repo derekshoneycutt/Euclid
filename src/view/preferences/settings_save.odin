@@ -14,6 +14,8 @@ import viewmodel "../ui/model"
 import viewuserdata "../userdata"
 import animation_model "../../core/animation"
 import recording "../../animation/recording"
+import buildermodel "../../animation/builder"
+import uuid "core:encoding/uuid"
 
 SETTINGS_SAVE_MAX_ATTEMPTS :: 3
 SETTINGS_SAVE_RETRY_DELAY_FRAMES :: 60
@@ -26,8 +28,9 @@ settings_save_worker :: proc(
     task^.worker_thread_id = sync.current_thread_id()
     switch task^.kind {
     case .User_Data_Batch:
-        task^.result = user_data.store_commit_user_data(
-            task^.store, task^.changes, task^.mutations[:task^.mutation_count])
+        task^.result = user_data.store_commit_user_data_with_recording_saves(
+            task^.store, task^.changes, task^.mutations[:task^.mutation_count],
+            task^.recording_save_refs[:task^.recording_save_count])
     case .Collection_Note_Read:
         task^.note_read_result, task^.note_failure =
             user_data.store_read_collection_note(
@@ -158,6 +161,7 @@ settings_save_has_pending :: proc(
     runtime: ^preferencesmodel.Settings_Save_Runtime) -> bool {
     return runtime^.settings_pending.count > 0 ||
         runtime^.collection_mutation_count > 0 ||
+        runtime^.recording_save_count > 0 ||
         runtime^.note_request_kind != .None ||
         runtime^.user_exercise_request_state == .Pending
 }
@@ -504,6 +508,18 @@ settings_save_collection_mutation :: proc(
     state: ^core.Euclid_General_State,
     mutation: collections.Mutation,
     canonical_name: string = "") -> collections.Mutation_Error {
+    if mutation.kind == .Add_Collection_Recording {
+        return settings_save_collection_recording_add(
+            state, mutation, state^.builder.stopped_take, canonical_name)
+    }
+    return settings_save_collection_mutation_impl(state, mutation, canonical_name)
+}
+
+// Admit and publish one ordinary collection mutation through the existing owner.
+settings_save_collection_mutation_impl :: proc(
+    state: ^core.Euclid_General_State,
+    mutation: collections.Mutation,
+    canonical_name: string) -> collections.Mutation_Error {
     if state == nil {
         return .Invalid_Entry
     }
@@ -534,6 +550,80 @@ settings_save_collection_mutation :: proc(
     }
     settings_save_publish_collection_mutation(state, mutation)
     return .None
+}
+
+// Stage a stopped Builder take as a read-only animation-memory borrow and replay mutation.
+settings_save_recording_save_inputs_valid :: proc(
+    state: ^core.Euclid_General_State,
+    stopped_take: buildermodel.Finalized_Take,
+    title: string) -> bool {
+    return state != nil &&
+        stopped_take.memory_generation == state^.animation_memory.generation &&
+        len(stopped_take.actions) > 0 &&
+        stopped_take.recording_id != {} &&
+        len(title) > 0 &&
+        len(title) <= recording.RECORDING_NAME_MAX_BYTES &&
+        recording.recording_name_is_valid(title)
+}
+
+// Stage a stopped Builder take as a read-only animation-memory borrow and replay mutation.
+settings_save_collection_recording_add :: proc(
+    state: ^core.Euclid_General_State,
+    mutation: collections.Mutation,
+    stopped_take: buildermodel.Finalized_Take,
+    title: string) -> collections.Mutation_Error {
+    if !settings_save_recording_save_inputs_valid(state, stopped_take, title) {
+        return .Invalid_Entry
+    }
+    runtime := &state^.preferences_runtime
+    if runtime^.settings_store == nil {
+        return settings_save_collection_mutation_impl(state, mutation, title)
+    }
+    slot, available := settings_save_recording_save_slot(
+        runtime, stopped_take.recording_id)
+    if !available {
+        return .Capacity
+    }
+    mutation_error := settings_save_collection_mutation_impl(state, mutation, title)
+    if mutation_error != .None {
+        return mutation_error
+    }
+    if slot == runtime^.recording_save_count {
+        runtime^.recording_save_count += 1
+    }
+    settings_save_recording_save_stage(runtime, slot, stopped_take, title)
+    return .None
+}
+
+// Find an existing ref or admit the first free save slot.
+settings_save_recording_save_slot :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime,
+    recording_id: uuid.Identifier) -> (int, bool) {
+    for index in 0..<runtime^.recording_save_count {
+        if runtime^.recording_save_refs[index].recording_id == recording_id {
+            return index, true
+        }
+    }
+    if runtime^.recording_save_count >= preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+        return 0, false
+    }
+    return runtime^.recording_save_count, true
+}
+
+// Copy one stopped take into a bounded save-ref slot.
+settings_save_recording_save_stage :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime,
+    slot: int,
+    stopped_take: buildermodel.Finalized_Take,
+    title: string) {
+    ref := &runtime^.recording_save_refs[slot]
+    ref^ = {}
+    ref^.recording_id = stopped_take.recording_id
+    ref^.memory_generation = stopped_take.memory_generation
+    ref^.required_through_revision = runtime^.user_data_revision
+    ref^.title_length = u16(len(title))
+    copy(ref^.title[:len(title)], transmute([]u8)title)
+    ref^.actions = stopped_take.actions
 }
 
 // Identify collection operations that remove the currently borrowed note placement.
@@ -607,6 +697,48 @@ settings_save_requeue_mutations :: proc(state: ^core.Euclid_General_State) {
         runtime^.collection_mutations[index] = failed.mutations[index]
     }
     runtime^.collection_mutation_count += failed.mutation_count
+}
+
+// Retire save refs covered by the immutable committed user-data revision.
+settings_save_retire_recording_save_refs :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime) {
+    committed_revision := runtime^.settings_save_payload.user_data_revision
+    write_index := 0
+    for index in 0..<runtime^.recording_save_count {
+        ref := runtime^.recording_save_refs[index]
+        if ref.required_through_revision > committed_revision {
+            if write_index != index {
+                runtime^.recording_save_refs[write_index] = ref
+            }
+            write_index += 1
+        }
+    }
+    for index in write_index..<runtime^.recording_save_count {
+        runtime^.recording_save_refs[index] = {}
+    }
+    runtime^.recording_save_count = write_index
+}
+
+// Requeue failed save refs ahead of refs staged during the worker transaction.
+settings_save_requeue_recording_save_refs :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime) {
+    failed := &runtime^.settings_save_payload
+    pending_count := runtime^.recording_save_count
+    for index := pending_count; index > 0; index -= 1 {
+        offset := index + failed.recording_save_count - 1
+        if offset < preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+            runtime^.recording_save_refs[offset] = runtime^.recording_save_refs[index - 1]
+        }
+    }
+    for index in 0..<failed.recording_save_count {
+        if index < preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+            runtime^.recording_save_refs[index] = failed.recording_save_refs[index]
+        }
+    }
+    runtime^.recording_save_count += failed.recording_save_count
+    if runtime^.recording_save_count > preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+        runtime^.recording_save_count = preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY
+    }
 }
 
 // Poll and join a completed save before its fixed payload can be reused.
@@ -863,6 +995,7 @@ settings_save_note_owner_matches :: proc(
 settings_save_apply_committed_result :: proc(
     state: ^core.Euclid_General_State,
     runtime: ^preferencesmodel.Settings_Save_Runtime) {
+    settings_save_retire_recording_save_refs(runtime)
     settings_save_resolve_failure(runtime)
     if runtime^.user_data_failure_unresolved || runtime^.note_failure_unresolved {
         state^.ui_runtime.preferences.save_status = .Failed
@@ -878,6 +1011,7 @@ settings_save_apply_failed_result :: proc(
     runtime: ^preferencesmodel.Settings_Save_Runtime) {
     settings_save_requeue(state, runtime^.settings_save_payload.changes)
     settings_save_requeue_mutations(state)
+    settings_save_requeue_recording_save_refs(runtime)
     failure := runtime^.settings_save_payload.result.failure
     settings_save_remember_failure(
         runtime, runtime^.settings_save_payload.user_data_revision, failure)
@@ -1208,25 +1342,30 @@ settings_save_submit :: proc(
 settings_save_prepare_payload :: proc(state: ^core.Euclid_General_State) -> bool {
     runtime := &state^.preferences_runtime
     if runtime^.user_exercise_request_state == .Pending {
-        runtime^.settings_save_payload = {
-            kind = .User_Exercise,
-            store = runtime^.settings_store,
-            user_exercise = runtime^.user_exercise_request,
-            user_data_revision = runtime^.user_data_revision,
-            owner_thread_id = sync.current_thread_id(),
-        }
+        payload := &runtime^.settings_save_payload
+        payload^ = {}
+        payload^.kind = .User_Exercise
+        payload^.store = runtime^.settings_store
+        payload^.user_exercise = runtime^.user_exercise_request
+        payload^.user_data_revision = runtime^.user_data_revision
+        payload^.owner_thread_id = sync.current_thread_id()
         return true
     }
     if runtime^.note_request_kind == .None {
-        runtime^.settings_save_payload = {
-            kind = .User_Data_Batch,
-            store = runtime^.settings_store,
-            changes = runtime^.settings_pending,
-            mutations = runtime^.collection_mutations,
-            mutation_count = runtime^.collection_mutation_count,
-            user_data_revision = runtime^.user_data_revision,
-            owner_thread_id = sync.current_thread_id(),
+        payload := &runtime^.settings_save_payload
+        payload^ = {}
+        payload^.kind = .User_Data_Batch
+        payload^.store = runtime^.settings_store
+        payload^.changes = runtime^.settings_pending
+        payload^.mutations = runtime^.collection_mutations
+        payload^.mutation_count = runtime^.collection_mutation_count
+        payload^.recording_save_count = runtime^.recording_save_count
+        for index in 0..<runtime^.recording_save_count {
+            payload^.recording_save_refs[index] =
+                runtime^.recording_save_refs[index]
         }
+        payload^.user_data_revision = runtime^.user_data_revision
+        payload^.owner_thread_id = sync.current_thread_id()
         return true
     }
     return settings_save_prepare_note_payload(state)

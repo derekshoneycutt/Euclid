@@ -6,6 +6,8 @@ import core "../../core"
 import bridgemodel "../../bridge/model"
 import buildermodel "../../animation/builder"
 import viewmodel "../ui/model"
+import animation_model "../../core/animation"
+import juliahost "../../bridge/host"
 
 import "core:testing"
 
@@ -37,6 +39,7 @@ control_builder_typed_controls_round_trip :: proc(t: ^testing.T) {
         builder_control_fields = {.Tool},
         builder_tool = .Line,
     }
+
     reply := handle_control_builder(state, arm)
     testing.expect_value(t, reply.error, protocol.Error_Code.None)
     testing.expect_value(t, state.builder.tool, buildermodel.Tool_Mode.Line)
@@ -61,6 +64,40 @@ control_builder_typed_controls_round_trip :: proc(t: ^testing.T) {
     reply = handle_control_builder(state, brush)
     testing.expect_value(t, reply.error, protocol.Error_Code.None)
     testing.expect_value(t, state.builder.brush_size, f32(20))
+}
+
+// Verify MCP recording start and stop dispatch through the Builder lifecycle.
+@(test)
+control_builder_recording_lifecycle_round_trip :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    interface := control_builder_fixture(state)
+    defer free(interface.selected_animation)
+    defer free(interface)
+    testing.expect(t, animation_model.animation_memory_init(
+        &state.animation_memory))
+    defer animation_model.animation_memory_destroy(&state.animation_memory)
+    testing.expect_value(t, animation_model.animation_memory_begin_generation(
+        &state.animation_memory, 51),
+        animation_model.Animation_Memory_Status.Ok)
+    testing.expect_value(t, juliahost.builder_begin(state),
+        juliahost.Builder_Status.Ok)
+
+    start: protocol.Local_Request = {
+        builder_control_action = .Start_Recording,
+    }
+    reply := handle_control_builder(state, start)
+    testing.expect_value(t, reply.error, protocol.Error_Code.None)
+    testing.expect_value(t, state.builder.recording_phase,
+        buildermodel.Recording_Phase.Recording)
+
+    stop: protocol.Local_Request = {
+        builder_control_action = .Stop_Recording,
+    }
+    reply = handle_control_builder(state, stop)
+    testing.expect_value(t, reply.error, protocol.Error_Code.None)
+    testing.expect_value(t, state.builder.recording_phase,
+        buildermodel.Recording_Phase.Idle)
 }
 
 // Dirty style drafts defer navigation and cancellation remains a local gesture action.

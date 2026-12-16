@@ -271,6 +271,10 @@ Content_Message_Id :: enum u16 {
     Settings_Exercise_Links_Builder = 1566,
     Settings_Exercise_Links_Terminal = 1567,
     Exercise_Link_Open_Failed = 1568,
+    Builder_Record_Start = 1569,
+    Builder_Record_Stop = 1570,
+    Builder_Record_Save = 1571,
+    Library_New_Animation = 1572,
 }
 
 // One native ID/key identity shared by admission and runtime lookup.
@@ -279,7 +283,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 261
+CONTENT_SHIPPED_MESSAGE_COUNT :: 265
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -1324,6 +1328,22 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1568,
         key = "ui.exercise_link.open_failed",
+    },
+    {
+        native_id = 1569,
+        key = "ui.builder.record.start",
+    },
+    {
+        native_id = 1570,
+        key = "ui.builder.record.stop",
+    },
+    {
+        native_id = 1571,
+        key = "ui.builder.record.save",
+    },
+    {
+        native_id = 1572,
+        key = "ui.library.new_animation",
     },
 }
 

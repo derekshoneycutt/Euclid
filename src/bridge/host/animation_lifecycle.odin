@@ -22,6 +22,7 @@ import log "core:log"
 import time "core:time"
 import projection "../../view/world/projection"
 import viewmodel "../../view/ui/model"
+import buildermodel "../../animation/builder"
 
 Animation_Lifecycle_Transition :: struct {
     selecting: bool,
@@ -768,10 +769,9 @@ record_animation_loaded :: proc(
     })
 }
 
-//   Retire animation-owned native state into the generation about to initiate.
-reset_animation_switch_state :: proc(state: ^core.Euclid_General_State) -> bool {
-    audio.set_drawing_activity(&state^.chalk_audio, false)
-    target_generation := current_animation_generation(state) + 1
+// Close Terminal-owned native state before an animation switch rewinds the world.
+reset_animation_switch_terminal :: proc(
+    state: ^core.Euclid_General_State) -> bool {
     if state^.terminal.initialized && state^.julia_runtime_service != nil {
         _ = send_terminal_ingress(
             state^.julia_runtime_service, protocol.Terminal_Session_Closed{
@@ -784,9 +784,18 @@ reset_animation_switch_state :: proc(state: ^core.Euclid_General_State) -> bool 
     }
     if state^.terminal_graphics_release != nil &&
        state^.simulation_executor != nil {
-        state^.terminal_graphics_release(
-            state^.terminal_graphics_user_data,
+        state^.terminal_graphics_release(state^.terminal_graphics_user_data,
             &state^.simulation_executor^.pool)
+    }
+    return true
+}
+
+//   Retire animation-owned native state into the generation about to initiate.
+reset_animation_switch_state :: proc(state: ^core.Euclid_General_State) -> bool {
+    audio.set_drawing_activity(&state^.chalk_audio, false)
+    target_generation := current_animation_generation(state) + 1
+    if !reset_animation_switch_terminal(state) {
+        return false
     }
     terminalview.terminal_destroy(&state^.terminal,
         animation_model.animation_memory_allocator(&state^.animation_memory))
@@ -797,12 +806,23 @@ reset_animation_switch_state :: proc(state: ^core.Euclid_General_State) -> bool 
     if shapemodel.shape_world_rewind_animation(&state^.shape_world) != .Ok {
         return false
     }
-    if bridge_animation.animation_storage_begin_generation(
-        &state^.animation_memory, &state^.animation_values,
-        &state^.dynview_documents, target_generation) != .Ok {
+    buildermodel.builder_take_detach_memory(&state^.builder)
+    reset_builder_recording_save_refs(state)
+    if bridge_animation.animation_storage_begin_generation(&state^.animation_memory,
+        &state^.animation_values, &state^.dynview_documents, target_generation) != .Ok {
         return false
     }
     bridge_scene.hide_pen(state)
     bridge_scene.hide_compass(state)
     return true
+}
+
+// Detach display save refs before the shared animation arena reset.
+reset_builder_recording_save_refs :: proc(
+    state: ^core.Euclid_General_State) {
+    runtime_save := &state^.preferences_runtime
+    runtime_save.recording_save_count = 0
+    for &ref in runtime_save.recording_save_refs {
+        ref = {}
+    }
 }

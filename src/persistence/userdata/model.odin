@@ -96,6 +96,8 @@ Store :: struct {
     user_recording_action_rows: sqlite.Statement,
     user_terminal_recording_insert: sqlite.Statement,
     user_collection_recording_insert: sqlite.Statement,
+    user_collection_recording_upsert: sqlite.Statement,
+    user_recording_action_upsert: sqlite.Statement,
     user_recording_by_id: sqlite.Statement,
     user_recording_action_rows_by_id: sqlite.Statement,
     read_collection_by_name: sqlite.Statement,

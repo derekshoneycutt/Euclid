@@ -6,10 +6,63 @@ import collections "../../collections"
 import "core:os"
 import "core:testing"
 import uuid "core:encoding/uuid"
+import buildermodel "../../animation/builder"
 
 User_Recording_Save_Reopen_Request :: struct {
     recording_id: uuid.Identifier,
     actions: [2]recording.Recording_Action,
+}
+
+// Commit compact Builder save refs in the same user-data transaction.
+@(test)
+userdata_builder_recording_save_ref_commits_actions :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    store: Store
+    testing.expect_value(t,
+        store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    defer store_close(&store)
+    actions: [2]buildermodel.Compact_Recorded_Action = {
+        {
+            kind = recording.Action_Kind.Clear,
+        },
+        {
+            kind = recording.Action_Kind.Point,
+            identity_count = 1,
+            identities = {1, 0, 0},
+            first_position = {0.25, 0.35, 0},
+            duration = 5.5,
+            brush = 5,
+            color_packed = 0xff123456,
+        },
+    }
+    recording_id: uuid.Identifier = {
+        0x81, 0, 0, 0, 0, 0, 0x40,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+    }
+    ref: buildermodel.Builder_Recording_Save_Ref = {
+        recording_id = recording_id,
+        memory_generation = 7,
+        required_through_revision = 9,
+        title_length = u16(len("Builder Take")),
+        actions = actions[:],
+    }
+    title := "Builder Take"
+    copy(ref.title[:len(title)], transmute([]u8)title)
+    result := store_commit_user_data_with_recording_saves(
+        &store, {}, []collections.Mutation{},
+        []buildermodel.Builder_Recording_Save_Ref{ref})
+    testing.expect_value(t, result.outcome, Commit_Outcome.Committed)
+    read_actions: [2]recording.Recording_Action
+    read := store_user_recording_read_by_id(&store, recording_id, read_actions[:])
+    testing.expect(t, store_error_is_clear(read.failure))
+    testing.expect_value(t, read.action_count, 2)
+    testing.expect_value(t, read_actions[0].kind, recording.Action_Kind.Clear)
+    testing.expect_value(t, read_actions[1].kind, recording.Action_Kind.Point)
 }
 
 // Persist a named take and recover its copied actions after reopening the store.

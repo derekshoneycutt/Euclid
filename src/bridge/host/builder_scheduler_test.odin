@@ -10,6 +10,8 @@ import particles "../../particles"
 import modifier "../../animation"
 import shapes "../../shapes"
 import shapemodel "../../shapes/model"
+import animation_model "../../core/animation"
+import recording "../../animation/recording"
 import math "core:math"
 import testing "core:testing"
 import log "core:log"
@@ -17,6 +19,10 @@ import log "core:log"
 // Keep a real pen and live formation generation in the frozen test baseline.
 builder_test_state_create :: proc(t: ^testing.T) -> ^core.Euclid_General_State {
     state := active_operation_test_state()
+    testing.expect(t, animation_model.animation_memory_init(&state^.animation_memory))
+    testing.expect_value(t,
+        animation_model.animation_memory_begin_generation(&state^.animation_memory, 1),
+        animation_model.Animation_Memory_Status.Ok)
     particles.formation_reset_generation(&state^.particle_system, 4)
     pen, status := shapes.world_create_pen(&state^.shape_world, {
         joint1 = {0.25, 0.3, 1.4},
@@ -41,8 +47,88 @@ builder_test_state_destroy :: proc(state: ^core.Euclid_General_State) {
     if state^.builder.generation != 0 {
         _ = builder_restart(state)
     }
+    animation_model.animation_memory_destroy(&state^.animation_memory)
     active_operation_test_destroy(state)
 }
+
+// Verify Builder recording allocates only after an explicit take start.
+@(test)
+builder_recording_no_allocation_without_start :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    before := animation_model.animation_memory_diagnostics(&state^.animation_memory)
+    result := builder_enqueue_point(state, {0.25, 0.3, 0}, {12, 34, 56, 255}, 0.08)
+    testing.expect_value(t, result.status, Builder_Status.Ok)
+    after := animation_model.animation_memory_diagnostics(&state^.animation_memory)
+    testing.expect_value(t, after.current_used, before.current_used)
+}
+
+// Verify Start is clean-slate and begins recording in the active memory generation.
+@(test)
+builder_start_recording_cancels_existing_shapes :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    point := builder_test_enqueue_point(t, state)
+    testing.expect(t, point.generation != 0)
+    testing.expect_value(t,
+        animation_model.animation_memory_begin_generation(&state^.animation_memory, 41),
+        animation_model.Animation_Memory_Status.Ok)
+    testing.expect_value(t, builder_start_recording(state), Builder_Status.Ok)
+    testing.expect_value(t, state^.builder.recording_phase,
+        buildermodel.Recording_Phase.Recording)
+    testing.expect_value(t, state^.builder.point_count, 0)
+    testing.expect_value(t, state^.builder.job_count, 0)
+    testing.expect_value(t, state^.builder.next_take_serial, u64(1))
+}
+
+// Verify Refresh cancels mid-stroke work and resets recording without a memory reset.
+@(test)
+builder_refresh_mid_stroke_resets_recording :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    testing.expect_value(t,
+        animation_model.animation_memory_begin_generation(&state^.animation_memory, 42),
+        animation_model.Animation_Memory_Status.Ok)
+    testing.expect_value(t, builder_start_recording(state), Builder_Status.Ok)
+    circle := builder_enqueue_circle(state, {0.5, 0.5, 0}, {0.7, 0.5, 0},
+        {12, 34, 56, 255}, 0.08)
+    testing.expect_value(t, circle.status, Builder_Status.Ok)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, state^.builder.active_operation)
+    memory_generation := state^.animation_memory.generation
+    sealed_bytes := state^.builder.recording_sealed_bytes
+    testing.expect_value(t,
+        builder_reset_all_and_recording(state), Builder_Status.Ok)
+    testing.expect_value(t, state^.builder.recording_phase,
+        buildermodel.Recording_Phase.Idle)
+    testing.expect(t, !state^.builder.active_operation)
+    testing.expect_value(t, state^.animation_memory.generation, memory_generation)
+    testing.expect_value(t,
+        state^.builder.recording_sealed_bytes, sealed_bytes)
+}
+
+// Verify Stop seals a circle construction that is still native .Constructing.
+@(test)
+builder_stop_mid_circle_seals_playable_slice :: proc(t: ^testing.T) {
+    state := builder_test_state_create(t)
+    defer builder_test_state_destroy(state)
+    testing.expect_value(t,
+        animation_model.animation_memory_begin_generation(&state^.animation_memory, 43),
+        animation_model.Animation_Memory_Status.Ok)
+    testing.expect_value(t, builder_start_recording(state), Builder_Status.Ok)
+    circle := builder_enqueue_circle(state, {0.5, 0.5, 0}, {0.7, 0.5, 0},
+        {12, 34, 56, 255}, 0.08)
+    testing.expect_value(t, circle.status, Builder_Status.Ok)
+    testing.expect_value(t, builder_fixed_step(state, true), Builder_Status.Ok)
+    testing.expect(t, state^.builder.active_operation)
+    testing.expect_value(t, builder_stop_recording(state), Builder_Status.Ok)
+    testing.expect_value(t, state^.builder.recording_phase,
+        buildermodel.Recording_Phase.Stopped)
+    testing.expect(t, len(state^.builder.stopped_take.actions) >= 2)
+    testing.expect_value(t, state^.builder.stopped_take.actions[1].kind,
+        recording.Action_Kind.Circle)
+}
+
 
 // Enqueue one point with stable test style and placement.
 builder_test_enqueue_point :: proc(

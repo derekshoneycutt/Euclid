@@ -11,3 +11,5 @@ replaces decoded RGB with white while preserving alpha for UI tinting. The two s
 states use the same path; `star-filled` sets the source SVG fill to `currentColor`.
 The toolbar navigation uses `scroll-text`, `library`, `share`, and `settings` from
 the same release and export pipeline.
+The Builder recording controls use `video`, `video-off`, and `save` from the same
+release and export pipeline.

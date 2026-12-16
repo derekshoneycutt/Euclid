@@ -1265,6 +1265,15 @@ scenario_issue_builder_control :: proc(
         !builderui.is_builder_selected(runtime.state) {
         return false
     }
+    switch request.control {
+    case .Start_Recording:
+        return julia.builder_start_recording(runtime.state) == julia.Builder_Status.Ok
+    case .Stop_Recording:
+        return julia.builder_stop_recording(runtime.state) == julia.Builder_Status.Ok
+    case .Tool, .Line_Tool, .Circle_Tool, .Select,
+        .Palette0, .Palette1, .Palette2, .Palette3,
+        .Brush, .Hide, .Show, .Surface:
+    }
     control_id := scenario_builder_control_id(request.control)
     action, numeric_value := scenario_builder_focus_action(request.action)
     accepted := uisemantics.semantic_apply_external_action(
@@ -1290,6 +1299,7 @@ scenario_builder_control_id :: proc(
         control_id = builderui.BUILDER_LINE_TOOL_BUTTON_ID
     case .Circle_Tool:
         control_id = builderui.BUILDER_CIRCLE_TOOL_BUTTON_ID
+    case .Start_Recording, .Stop_Recording:
     case .Select:
         control_id = builderui.BUILDER_SELECT_BUTTON_ID
     case .Palette0, .Palette1, .Palette2, .Palette3:
@@ -1360,7 +1370,33 @@ scenario_builder_optional_observations_match :: proc(
     expected: scenario.Builder_Observation) -> bool {
     return scenario_builder_optional_counts_match(builder, expected) &&
         scenario_builder_optional_placement_match(builder, expected) &&
-        scenario_builder_optional_details_match(builder, expected)
+        scenario_builder_optional_details_match(builder, expected) &&
+        scenario_builder_optional_recording_match(builder, expected)
+}
+
+// Compare optional recording lifecycle and sealed-take observations.
+scenario_builder_optional_recording_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    if expected.recording_phase_present &&
+        int(builder^.recording_phase) != int(expected.recording_phase) {
+        return false
+    }
+    if expected.take_step_count_present &&
+        builder^.take_steps.count != expected.take_step_count {
+        return false
+    }
+    if expected.recorded_shape_count_present &&
+        int(builder^.stopped_take.shape_count) != expected.recorded_shape_count {
+        return false
+    }
+    if expected.save_available_present &&
+        (builder^.recording_phase == .Stopped &&
+            builder^.stopped_take.shape_count > 0 &&
+            len(builder^.stopped_take.actions) > 0) != expected.save_available {
+        return false
+    }
+    return true
 }
 
 // Compare optional line count and selection identities.

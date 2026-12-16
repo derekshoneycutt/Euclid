@@ -177,6 +177,7 @@ function check_builder_live_loop(io)
     builder_state = reply_text(call_tool(io, "get_state",
         Dict("sections" => ["animation"])))
     @test occursin("builder_selected=true", builder_state)
+    builder_mcp_start_recording(io)
     origin, destination = (0.25, 0.35), (0.55, 0.35)
     call_tool(io, "control_builder", Dict("action" => "arm_tool", "tool" => "point"))
     builder_pointer(io, "click", origin)
@@ -191,6 +192,28 @@ function check_builder_live_loop(io)
     @test preview["preview_active"] == "true"
     builder_pointer(io, "release", destination)
     check_committed_point(io, destination)
+    builder_mcp_stop_recording(io)
+end
+
+"""Start a Builder take and verify recording summary fields."""
+function builder_mcp_start_recording(io)
+    call_tool(io, "control_builder",
+        Dict("action" => "start_recording"))
+    recording_summary = reply_text(call_tool(io, "inspect_builder",
+        Dict("sections" => ["summary"])))
+    @test occursin("recording_phase=recording", recording_summary)
+    @test occursin("take_step_count=0", recording_summary)
+end
+
+"""Stop a Builder take and verify the sealed summary fields."""
+function builder_mcp_stop_recording(io)
+    call_tool(io, "control_builder",
+        Dict("action" => "stop_recording"))
+    recording_summary = reply_text(call_tool(io, "inspect_builder",
+        Dict("sections" => ["summary"])))
+    @test occursin("recording_phase=stopped", recording_summary)
+    @test occursin("recorded_shape_count=1", recording_summary)
+    @test occursin("save_available=true", recording_summary)
 end
 
 """Read exact named rows from a tool's line-oriented result."""

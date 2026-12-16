@@ -153,7 +153,8 @@ function run_scenario(binary::String, name::String)
     artifacts = fresh_artifact_path(name)
     if name in ("presentation-surface-dust-acceptance",
         "presentation-surface-motion-acceptance",
-        "terminal-recording-reentry-acceptance")
+        "terminal-recording-reentry-acceptance",
+        "builder-recording-collections-acceptance")
         arguments = ["--user-db=$(joinpath(artifacts, "user.sqlite3"))"]
     end
     if name == "terminal-recording-reentry-acceptance"

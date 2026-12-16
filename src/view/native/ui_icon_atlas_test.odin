@@ -110,3 +110,90 @@ ui_icon_atlas_decodes_eye_png :: proc(t: ^testing.T) {
         delete(encoded, context.allocator)
     }
 }
+
+// Verify every Lucide raster tier decodes at all three fixed sizes.
+@(test)
+ui_icon_atlas_decodes_all_tier_pngs :: proc(t: ^testing.T) {
+    paths: [UI_ICON_RASTER_TIER_COUNT][UI_ICON_COUNT]string = {
+        {
+            "assets/icons/lucide/1.91.0/png/24/eye.png",
+            "assets/icons/lucide/1.91.0/png/24/eye-off.png",
+            "assets/icons/lucide/1.91.0/png/24/refresh-cw.png",
+            "assets/icons/lucide/1.91.0/png/24/play.png",
+            "assets/icons/lucide/1.91.0/png/24/pause.png",
+            "assets/icons/lucide/1.91.0/png/24/fast-forward.png",
+            "assets/icons/lucide/1.91.0/png/24/skip-forward.png",
+            "assets/icons/lucide/1.91.0/png/24/star.png",
+            "assets/icons/lucide/1.91.0/png/24/star-filled.png",
+            "assets/icons/lucide/1.91.0/png/24/ellipsis-vertical.png",
+            "assets/icons/lucide/1.91.0/png/24/mouse-pointer-2.png",
+            "assets/icons/lucide/1.91.0/png/24/scroll-text.png",
+            "assets/icons/lucide/1.91.0/png/24/library.png",
+            "assets/icons/lucide/1.91.0/png/24/share.png",
+            "assets/icons/lucide/1.91.0/png/24/settings.png",
+            "assets/icons/lucide/1.91.0/png/24/video.png",
+            "assets/icons/lucide/1.91.0/png/24/video-off.png",
+            "assets/icons/lucide/1.91.0/png/24/save.png",
+        },
+        {
+            "assets/icons/lucide/1.91.0/png/48/eye.png",
+            "assets/icons/lucide/1.91.0/png/48/eye-off.png",
+            "assets/icons/lucide/1.91.0/png/48/refresh-cw.png",
+            "assets/icons/lucide/1.91.0/png/48/play.png",
+            "assets/icons/lucide/1.91.0/png/48/pause.png",
+            "assets/icons/lucide/1.91.0/png/48/fast-forward.png",
+            "assets/icons/lucide/1.91.0/png/48/skip-forward.png",
+            "assets/icons/lucide/1.91.0/png/48/star.png",
+            "assets/icons/lucide/1.91.0/png/48/star-filled.png",
+            "assets/icons/lucide/1.91.0/png/48/ellipsis-vertical.png",
+            "assets/icons/lucide/1.91.0/png/48/mouse-pointer-2.png",
+            "assets/icons/lucide/1.91.0/png/48/scroll-text.png",
+            "assets/icons/lucide/1.91.0/png/48/library.png",
+            "assets/icons/lucide/1.91.0/png/48/share.png",
+            "assets/icons/lucide/1.91.0/png/48/settings.png",
+            "assets/icons/lucide/1.91.0/png/48/video.png",
+            "assets/icons/lucide/1.91.0/png/48/video-off.png",
+            "assets/icons/lucide/1.91.0/png/48/save.png",
+        },
+        {
+            "assets/icons/lucide/1.91.0/png/eye.png",
+            "assets/icons/lucide/1.91.0/png/eye-off.png",
+            "assets/icons/lucide/1.91.0/png/refresh-cw.png",
+            "assets/icons/lucide/1.91.0/png/play.png",
+            "assets/icons/lucide/1.91.0/png/pause.png",
+            "assets/icons/lucide/1.91.0/png/fast-forward.png",
+            "assets/icons/lucide/1.91.0/png/skip-forward.png",
+            "assets/icons/lucide/1.91.0/png/star.png",
+            "assets/icons/lucide/1.91.0/png/star-filled.png",
+            "assets/icons/lucide/1.91.0/png/ellipsis-vertical.png",
+            "assets/icons/lucide/1.91.0/png/mouse-pointer-2.png",
+            "assets/icons/lucide/1.91.0/png/scroll-text.png",
+            "assets/icons/lucide/1.91.0/png/library.png",
+            "assets/icons/lucide/1.91.0/png/share.png",
+            "assets/icons/lucide/1.91.0/png/settings.png",
+            "assets/icons/lucide/1.91.0/png/video.png",
+            "assets/icons/lucide/1.91.0/png/video-off.png",
+            "assets/icons/lucide/1.91.0/png/save.png",
+        },
+    }
+    pixels, pixel_error := make([]u8, UI_ICON_RASTER_BYTE_COUNT, context.allocator)
+    testing.expect(t, pixel_error == nil)
+    if pixel_error != nil {
+        return
+    }
+    defer delete(pixels, context.allocator)
+    for tier in Ui_Icon_Raster_Tier {
+        raster_size := ui_icon_raster_size(tier)
+        for icon in Ui_Icon {
+            encoded, read_error := os.read_entire_file(
+                paths[int(tier)][int(icon)], context.allocator)
+            testing.expect(t, read_error == nil)
+            if read_error != nil {
+                continue
+            }
+            testing.expect(t, ui_icon_atlas_decode_png(
+                encoded, pixels, raster_size))
+            delete(encoded, context.allocator)
+        }
+    }
+}

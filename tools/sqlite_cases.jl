@@ -220,7 +220,18 @@ end
 
 """Exercise UUID-keyed Collection recording definition and action statements."""
 function euclid_sqlite_collection_recording_steps(recording_id, payload)
+    upsert_recording_id = SQLiteBlob(fill(UInt8(0x53), 16))
     return SQLiteValidationStep[
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_collection_recording_upsert.sql";
+            bindings=euclid_sqlite_bindings(
+                upsert_recording_id, SQLiteText("Builder Take"),
+                SQLiteInteger(2), SQLiteInteger(1))),
+        euclid_sqlite_file_step(
+            "src/persistence/userdata/sql/user_recording_action_upsert.sql";
+            bindings=euclid_sqlite_bindings(
+                upsert_recording_id, SQLiteInteger(1),
+                SQLiteInteger(2), payload)),
         euclid_sqlite_file_step(
             "src/persistence/userdata/sql/user_collection_recording_insert.sql";
             bindings=euclid_sqlite_bindings(

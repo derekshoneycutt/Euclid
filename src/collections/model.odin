@@ -106,6 +106,7 @@ Validation_Error :: enum u8 {
     Cycle,
     Duplicate_Favorite_Animation,
     Duplicate_Collection_Animation,
+    Duplicate_Collection_Recording,
 }
 
 Policy_Error :: enum u8 {
@@ -142,6 +143,8 @@ Mutation_Kind :: enum u8 {
     Delete_Collection,
     Add_Collection_Animation,
     Remove_Collection_Animation,
+    Add_Collection_Recording,
+    Remove_Collection_Recording,
 }
 
 // One immutable collection operation retaining placement identity across retry.
@@ -150,6 +153,7 @@ Mutation :: struct {
     placement: Placement_Identity,
     entry_id: uuid.Identifier,
     animation_id: uuid.Identifier,
+    recording_id: uuid.Identifier,
     sibling_entry_id: uuid.Identifier,
     direction: Move_Direction,
     custom_name: [ENTRY_NAME_MAX_BYTES]u8,
@@ -631,6 +635,10 @@ apply_mutation :: proc(set: ^Set, mutation: Mutation) -> Mutation_Error {
         return apply_collection_animation_add_mutation(set, mutation)
     case .Remove_Collection_Animation:
         return apply_collection_animation_remove_mutation(set, mutation)
+    case .Add_Collection_Recording:
+        return apply_collection_recording_add_mutation(set, mutation)
+    case .Remove_Collection_Recording:
+        return apply_collection_recording_remove_mutation(set, mutation)
     }
     return .Invalid_Kind
 }
@@ -1592,3 +1600,18 @@ collection_entry_has_duplicate_animation :: proc(
     return entry.kind == .Animation &&
         collection_animation_exists(set, entry.collection_id, entry.animation_id, index)
 }
+
+// Check whole-collection recording membership independently of placement parentage.
+collection_recording_exists :: proc(
+    set: ^Set, collection_id, recording_id: uuid.Identifier,
+    except_index: int) -> bool {
+    for index in 0..<set.entry_count {
+        entry := set.entries[index]
+        if index != except_index && entry.collection_id == collection_id &&
+            entry.kind == .Recording && entry.recording_id == recording_id {
+            return true
+        }
+    }
+    return false
+}
+

@@ -4,6 +4,7 @@ import protocol "../../debug_mcp/protocol"
 import core "../../core"
 import buildermodel "../../animation/builder"
 import builderui "../ui/builder"
+import julia "../../bridge/host"
 
 // Admit one typed Builder control at the display-owner boundary.
 handle_control_builder :: proc(
@@ -22,7 +23,15 @@ handle_control_builder :: proc(
         reply.detail = .Builder_Modal
         return reply
     }
-    switch request.builder_control_action {
+    return builder_control_dispatch(state, request, reply)
+}
+
+// Dispatch one validated Builder control to its focused action handler.
+builder_control_dispatch :: proc(
+    state: ^core.Euclid_General_State,
+    request: protocol.Local_Request,
+    reply: protocol.Local_Reply) -> protocol.Local_Reply {
+    #partial switch request.builder_control_action {
     case .Select_Mode:
         return handle_builder_select_mode(state, request, reply)
     case .Arm_Tool:
@@ -34,11 +43,49 @@ handle_control_builder :: proc(
     case .Set_Visibility:
         return handle_builder_visibility(state, request, reply)
     case .Cancel_Gesture:
-        builderui.builder_cancel_gesture(state)
-        return reply
+        return handle_builder_cancel_gesture(state, reply)
+    case .Start_Recording:
+        return handle_builder_start_recording(state, reply)
+    case .Stop_Recording:
+        return handle_builder_stop_recording(state, reply)
     }
-    reply.error = .Invalid_Argument
-    reply.detail = .Builder_Action_Invalid
+    result := reply
+    result.error = .Invalid_Argument
+    result.detail = .Builder_Action_Invalid
+    return result
+}
+
+// Cancel the active Builder gesture without mutating a recording take.
+handle_builder_cancel_gesture :: proc(
+    state: ^core.Euclid_General_State,
+    reply: protocol.Local_Reply) -> protocol.Local_Reply {
+    builderui.builder_cancel_gesture(state)
+    return reply
+}
+
+// Dispatch Start Recording through the Builder lifecycle owner.
+handle_builder_start_recording :: proc(
+    state: ^core.Euclid_General_State,
+    reply: protocol.Local_Reply) -> protocol.Local_Reply {
+    if julia.builder_start_recording(state) != julia.Builder_Status.Ok {
+        result := reply
+        result.error = .Invalid_Argument
+        result.detail = .Builder_Action_Invalid
+        return result
+    }
+    return reply
+}
+
+// Dispatch Stop Recording through the Builder lifecycle owner.
+handle_builder_stop_recording :: proc(
+    state: ^core.Euclid_General_State,
+    reply: protocol.Local_Reply) -> protocol.Local_Reply {
+    if julia.builder_stop_recording(state) != julia.Builder_Status.Ok {
+        result := reply
+        result.error = .Invalid_Argument
+        result.detail = .Builder_Action_Invalid
+        return result
+    }
     return reply
 }
 

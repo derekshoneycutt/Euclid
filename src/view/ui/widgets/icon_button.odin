@@ -18,6 +18,9 @@ Icon_Button_Id :: enum {
     Books,
     Copy,
     Star,
+    Video,
+    Video_Off,
+    Save,
     None,
 }
 

@@ -1010,7 +1010,7 @@ builder_prepare_palette_buttons :: proc(
             semantics = builder_button_semantics(runtime, {
                 id = id,
                 label = label,
-                order = u32(index + 2),
+                order = u32(index + 5),
                 clip = result^.layout.clip,
                 interactive = interactive,
                 selected = builder_palette_is_selected(builder, index),
@@ -1511,7 +1511,7 @@ builder_brush_slider_params :: proc(
         font = viewfont.cache_borrow(&state^.font_cache, .Regular),
         font_resolver = viewfont.cache_terminal_resolver(&state^.font_cache),
         semantic_domain = domain,
-        semantic_order = 6,
+        semantic_order = 9,
     }
 }
 
@@ -1587,13 +1587,13 @@ builder_prepare_visibility_button :: proc(
     id := BUILDER_HIDE_BUTTON_ID
     bounds := request.layout.hide
     message := contentdata.Content_Message_Id.Builder_Hide
-    order := u32(7)
+    order := u32(10)
     enabled := request.selected_visible
     if request.show {
         id = BUILDER_SHOW_BUTTON_ID
         bounds = request.layout.show
         message = .Builder_Show
-        order = 8
+        order = 11
         enabled = !request.selected_visible
     }
     label := viewmessages.shell_message(state, message)

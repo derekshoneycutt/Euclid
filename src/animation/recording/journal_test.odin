@@ -3,6 +3,57 @@ package recording
 
 import "core:testing"
 
+@(test)
+// Verify every Builder identity mix remains valid at the 384-local-identity ceiling.
+recording_journal_accepts_builder_384_identity_ceiling :: proc(t: ^testing.T) {
+    journal := new(Journal, context.allocator)
+    defer free(journal, context.allocator)
+    clear := recording_action_clear(1)
+    testing.expect_value(t,
+        journal_begin_with_clear(journal, 384, clear), Journal_Admission_Result.Accepted)
+
+    identity: u64 = 1
+    for _ in 0..<128 {
+        action := recording_action_point(identity, identity, {
+            position = {0.25, 0.25, 0},
+            duration = 5.5,
+            brush = 5,
+            color_packed = 0xff123456,
+        })
+        testing.expect_value(t, recording_action_valid(action), Validation_Error.None)
+        identity += 1
+    }
+    for _ in 0..<64 {
+        action := recording_action_line(identity, identity, identity + 1, identity + 2, {
+            first_position = {0.2, 0.3, 0},
+            second_position = {0.7, 0.8, 0},
+            duration = 7.5,
+            brush = 5,
+            color_packed = 0xff123456,
+        })
+        testing.expect_value(t, recording_action_valid(action), Validation_Error.None)
+        identity += 3
+    }
+    for _ in 0..<64 {
+        action := recording_action_circle(identity, identity, {
+            center = {0.5, 0.5, 0},
+            radius = 0.2,
+            start_theta = 0,
+            sweep_theta = 2 * 3.1415926535,
+            duration = 8,
+            brush = 5,
+            color_packed = 0xff123456,
+        })
+        testing.expect_value(t, recording_action_valid(action), Validation_Error.None)
+        identity += 1
+    }
+    journal.local_identity_count = 384
+    journal.host_identity_count = 256
+    testing.expect_value(t, journal.local_identity_count, 384)
+    close_status, _ := journal_close(journal, 384)
+    testing.expect_value(t, close_status, Journal_Admission_Result.Accepted)
+}
+
 // Keep Julia's isbits mirrors aligned with the native value-copy ABI.
 @(test)
 recording_journal_abi_values_have_stable_layout :: proc(t: ^testing.T) {

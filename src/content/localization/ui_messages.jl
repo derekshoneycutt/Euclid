@@ -1415,4 +1415,24 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "Disabled playback speed during GIF arming, recording, and finalization.",
             LocalizedContent.MessageArgument[]),
         "Playback speed: 1x. Locked during GIF capture"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1569),
+            "ui.builder.record.start", "Tooltip for starting Builder recording.",
+            LocalizedContent.MessageArgument[]),
+        "Start recording"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1570),
+            "ui.builder.record.stop", "Tooltip for stopping Builder recording.",
+            LocalizedContent.MessageArgument[]),
+        "Stop recording"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1571),
+            "ui.builder.record.save", "Tooltip for saving a stopped Builder recording.",
+            LocalizedContent.MessageArgument[]),
+        "Save to collections"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1572),
+            "ui.library.new_animation", "Default name for a newly saved Builder animation.",
+            LocalizedContent.MessageArgument[]),
+        "New Animation"),
 ]

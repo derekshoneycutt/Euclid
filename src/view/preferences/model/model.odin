@@ -4,6 +4,7 @@ import settings "../../../settings"
 import user_data "../../../persistence/userdata"
 import taskpool "../../../taskpool"
 import collections "../../../collections"
+import buildermodel "../../../animation/builder"
 
 Settings_Save_Task_Kind :: enum u8 {
     User_Data_Batch,
@@ -26,6 +27,8 @@ User_Exercise_Request_Outcome :: enum u8 {
     Busy,
     Unavailable,
 }
+
+BUILDER_RECORDING_SAVE_CAPACITY :: 4
 
 // Settings_Save_Status is the shared user-data durability state of local edits.
 Settings_Save_Status :: enum u8 {
@@ -56,6 +59,9 @@ Settings_Save_Task_Payload :: struct {
     user_exercise: user_data.User_Exercise_Task,
     recording_task: user_data.User_Recording_Journal_Task,
     recording_load_task: user_data.User_Recording_Load_Task,
+    recording_save_refs:
+        [BUILDER_RECORDING_SAVE_CAPACITY]buildermodel.Builder_Recording_Save_Ref,
+    recording_save_count: int,
     result: user_data.Commit_Result,
     owner_thread_id: int,
     worker_thread_id: int,
@@ -87,6 +93,9 @@ Settings_Save_Runtime :: struct {
     settings_failure_count: int,
     settings_retry_frames: int,
     settings_save_payload: Settings_Save_Task_Payload,
+    recording_save_refs:
+        [BUILDER_RECORDING_SAVE_CAPACITY]buildermodel.Builder_Recording_Save_Ref,
+    recording_save_count: int,
     settings_save_handle: taskpool.Task_Handle,
     settings_save_active: bool,
     settings_save_commit_count: u64,

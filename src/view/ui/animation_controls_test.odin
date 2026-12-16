@@ -6,6 +6,7 @@ import bridgemodel "../../bridge/model"
 import collections "../../collections"
 import userdata "../../persistence/userdata"
 import geometry "../../core/geometry"
+import color "../../core/color"
 import app_core "../../core"
 import exerciseheader "../../core/exercise_header"
 import testing "core:testing"
@@ -17,11 +18,135 @@ import uuid "core:encoding/uuid"
 import native "../native"
 import uilibrary "library"
 import projection "../world/projection"
+import buildermodel "../../animation/builder"
+import animation_model "../../core/animation"
+import juliahost "../../bridge/host"
 
 Animation_Favorite_Test_Projection :: struct {
     node: ^viewmodel.Ui_Tree_Item,
     build_count: u64,
     selected_key: uuid.Identifier,
+}
+
+// Verify the Builder right-bottom recording controls right-align in 1- and 2-slot modes.
+@(test)
+builder_recording_overlay_layout_and_hit_test :: proc(t: ^testing.T) {
+    world: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
+
+    slots := uianimation.animation_control_layout_slots(world, false)
+    uianimation.animation_builder_layout_slots(world, false, 1, &slots)
+    testing.expect(t,
+        slots.builder_record.x + slots.builder_record.width ==
+            slots.builder_panel.x + slots.builder_panel.width -
+                theme.ANIMATION_CONTROL_PADDING)
+    testing.expect_value(t, slots.builder_save, geometry.Rectangle{})
+
+    uianimation.animation_builder_layout_slots(world, true, 1, &slots)
+    testing.expect(t, slots.builder_save.x > slots.builder_record.x)
+    testing.expect(t,
+        slots.builder_save.x + slots.builder_save.width ==
+            slots.builder_panel.x + slots.builder_panel.width -
+                theme.ANIMATION_CONTROL_PADDING)
+
+    id, hit := uianimation.animation_control_hit_test(
+        world, .Idle, {slots.builder_record.x + 1, slots.builder_record.y + 1}, {
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    testing.expect(t, hit)
+    testing.expect_value(t, id, uianimation.BUILDER_RECORD_BUTTON_ID)
+    id, hit = uianimation.animation_control_hit_test(
+        world, .Idle, {slots.builder_save.x + 1, slots.builder_save.y + 1}, {
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    testing.expect(t, hit)
+    testing.expect_value(t, id, uianimation.BUILDER_SAVE_BUTTON_ID)
+    id, hit = uianimation.animation_control_hit_test(
+        world, .Idle, {
+            slots.builder_panel.x + 1,
+            slots.builder_panel.y + 1,
+        }, {
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    testing.expect(t, hit)
+    testing.expect_value(t, id, uianimation.BUILDER_RECORD_BUTTON_ID)
+}
+
+// Verify the recording active tint uses the documented pale-violet-red color.
+@(test)
+builder_recording_active_palette :: proc(t: ^testing.T) {
+    testing.expect_value(t, theme.BUILDER_RECORDING_ACTIVE_COLOR, {255, 130, 171, 255})
+}
+
+// Verify Builder Record and Save have stable semantic scenario focus names.
+@(test)
+builder_recording_focus_names :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    animation.node_kind = .Builder
+    ji.selected_animation = &animation
+    state^.builder.recording_phase = .Stopped
+    state^.builder.stopped_take.shape_count = 1
+
+    focus := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(focus, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(focus)
+    state^.ui_runtime.semantic_focus = focus
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    testing.expect_value(t, uisemantics.semantic_publish(focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+
+    focus^.logical_focus = uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.BUILDER_RECORD_BUTTON_ID)
+    testing.expect(t, semantic_focus_matches_name(focus, "builder_record"))
+    focus^.logical_focus = uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.BUILDER_SAVE_BUTTON_ID)
+    testing.expect(t, semantic_focus_matches_name(focus, "builder_save"))
+}
+
+// Verify Builder Refresh resets recording to Idle and a stopped take is hidden.
+@(test)
+builder_recording_refresh_and_empty_save :: proc(t: ^testing.T) {
+    ji: bridgemodel.Euclid_Julia_Interface
+    animation: bridgemodel.Euclid_Julia_Animation_Interface
+    state, store := animation_controls_test_state(t, &ji, &animation)
+    defer {
+        free(store, context.allocator)
+        destroy_shell_test_state(state)
+    }
+    animation.node_kind = .Builder
+    ji.selected_animation = &animation
+    testing.expect(t,
+        animation_model.animation_memory_init(&state^.animation_memory))
+    defer animation_model.animation_memory_destroy(&state^.animation_memory)
+    testing.expect_value(t,
+        animation_model.animation_memory_begin_generation(&state^.animation_memory, 1),
+        animation_model.Animation_Memory_Status.Ok)
+    testing.expect_value(t, juliahost.builder_begin(state), juliahost.Builder_Status.Ok)
+    testing.expect_value(t,
+        juliahost.builder_start_recording(state), juliahost.Builder_Status.Ok)
+    testing.expect_value(t,
+        state^.builder.recording_phase, buildermodel.Recording_Phase.Recording)
+
+    uianimation.apply_animation_control_hit(state, {
+        refresh_requested = true,
+    })
+    testing.expect_value(t,
+        state^.builder.recording_phase, buildermodel.Recording_Phase.Idle)
+    testing.expect_value(t, len(state^.builder.stopped_take.actions), 0)
 }
 
 // Build one selected animation with a live collection store for control tests.

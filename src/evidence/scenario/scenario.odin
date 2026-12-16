@@ -299,6 +299,8 @@ Builder_Control :: enum u8 {
     Tool,
     Line_Tool,
     Circle_Tool,
+    Start_Recording,
+    Stop_Recording,
     Select,
     Palette0,
     Palette1,
@@ -342,6 +344,12 @@ Builder_Placement_Phase :: enum u8 {
     Hover,
     Held,
     Waiting,
+}
+
+Builder_Recording_Phase :: enum u8 {
+    Idle,
+    Recording,
+    Stopped,
 }
 
 Builder_Placement_Status :: enum u8 {
@@ -432,6 +440,14 @@ Builder_Observation :: struct {
     status: Builder_Placement_Status,
     tool_present: bool,
     tool: Builder_Tool_Mode,
+    recording_phase_present: bool,
+    recording_phase: Builder_Recording_Phase,
+    take_step_count_present: bool,
+    take_step_count: int,
+    recorded_shape_count_present: bool,
+    recorded_shape_count: int,
+    save_available_present: bool,
+    save_available: bool,
     point_present: bool,
     point: Builder_Point_Observation,
     line_present: bool,
@@ -743,6 +759,10 @@ Raw_Builder_Observation :: struct {
     phase: string,
     status: string,
     tool: string,
+    recording_phase: string,
+    take_step_count: i64,
+    recorded_shape_count: i64,
+    save_available: bool,
     point: Raw_Builder_Point_Observation,
     line: Raw_Builder_Line_Observation,
     circle: Raw_Builder_Circle_Observation,
@@ -1185,6 +1205,10 @@ scenario_builder_control :: proc(name: string) -> (Builder_Control, bool) {
         return .Line_Tool, true
     case "circle_tool":
         return .Circle_Tool, true
+    case "start_recording":
+        return .Start_Recording, true
+    case "stop_recording":
+        return .Stop_Recording, true
     case "select":
         return .Select, true
     case "palette_0":
@@ -1523,7 +1547,7 @@ scenario_builder_circle_geometry :: proc(
 
 // Validate required fields and optional point/line observation fields.
 scenario_builder_observation_fields_valid :: proc(payload: json.Object) -> bool {
-    if len(payload) < 5 || len(payload) > 17 {
+    if len(payload) < 5 || len(payload) > 21 {
         return false
     }
     required := [?]string{
@@ -1541,7 +1565,9 @@ scenario_builder_observation_fields_valid :: proc(payload: json.Object) -> bool 
             field != "phase" && field != "status" && field != "tool" &&
             field != "line_count" && field != "selected_line" && field != "line" &&
             field != "circle_count" && field != "selected_circle" &&
-            field != "circle" && field != "circle_preview" {
+            field != "circle" && field != "circle_preview" &&
+            field != "recording_phase" && field != "take_step_count" &&
+            field != "recorded_shape_count" && field != "save_available" {
             return false
         }
     }
@@ -1603,6 +1629,20 @@ scenario_builder_line_positions_valid :: proc(values: []f32) -> bool {
 }
 
 // Resolve optional phase, status, and tool fields into one observation.
+scenario_builder_recording_phase :: proc(
+    name: string) -> (Builder_Recording_Phase, bool) {
+    switch name {
+    case "idle":
+        return .Idle, true
+    case "recording":
+        return .Recording, true
+    case "stopped":
+        return .Stopped, true
+    }
+    return {}, false
+}
+
+// Resolve optional phase, status, and tool fields into one observation.
 scenario_builder_observation_optional_fields :: proc(
     payload: json.Object, raw: Raw_Builder_Observation,
     observation: ^Builder_Observation) -> bool {
@@ -1627,6 +1667,42 @@ scenario_builder_observation_optional_fields :: proc(
         if !observation^.tool_present {
             return false
         }
+    }
+    return scenario_builder_observation_recording_fields(payload, raw, observation)
+}
+
+// Copy optional recording lifecycle fields into one Builder observation.
+scenario_builder_observation_recording_fields :: proc(
+    payload: json.Object,
+    raw: Raw_Builder_Observation,
+    observation: ^Builder_Observation) -> bool {
+    if _, found := payload["recording_phase"]; found {
+        phase, valid := scenario_builder_recording_phase(raw.recording_phase)
+        if !valid {
+            return false
+        }
+        observation^.recording_phase = phase
+        observation^.recording_phase_present = true
+    }
+    if _, found := payload["take_step_count"]; found {
+        if raw.take_step_count < 0 ||
+            raw.take_step_count > recording.RECORDING_MAX_ACTIONS {
+            return false
+        }
+        observation^.take_step_count = int(raw.take_step_count)
+        observation^.take_step_count_present = true
+    }
+    if _, found := payload["recorded_shape_count"]; found {
+        if raw.recorded_shape_count < 0 ||
+            raw.recorded_shape_count > 256 {
+            return false
+        }
+        observation^.recorded_shape_count = int(raw.recorded_shape_count)
+        observation^.recorded_shape_count_present = true
+    }
+    if _, found := payload["save_available"]; found {
+        observation^.save_available = raw.save_available
+        observation^.save_available_present = true
     }
     return true
 }
@@ -2790,7 +2866,9 @@ is_known_state_name :: proc(name: string) -> bool {
         "collection_note_order_top", "collection_note_order_bottom",
         "interface_reduced_motion", "presentation_visible",
         "presentation_hidden", "builder_selected", "builder_idle", "builder_active",
-        "builder_has_selection", "builder_failed":
+        "builder_has_selection", "builder_failed",
+        "builder_recording_idle", "builder_recording_active",
+        "builder_recording_stopped":
         return true
     case:
         return presentation_effects_state_name_known(name)
@@ -2976,9 +3054,30 @@ state_matches :: proc(name: string, display: observe.Display) -> bool {
         return display.builder_has_selection
     case "builder_failed":
         return display.builder_failed
+    case "builder_recording_idle":
+        return builder_recording_idle(display)
+    case "builder_recording_active":
+        return builder_recording_active(display)
+    case "builder_recording_stopped":
+        return builder_recording_stopped(display)
     case:
         return presentation_effects_state_matches(name, display.presentation_effects)
     }
+}
+
+// Match the idle Builder recording phase.
+builder_recording_idle :: #force_inline proc(display: observe.Display) -> bool {
+    return display.builder_recording_phase == 0
+}
+
+// Match the active Builder recording phase.
+builder_recording_active :: #force_inline proc(display: observe.Display) -> bool {
+    return display.builder_recording_phase == 1
+}
+
+// Match the stopped Builder recording phase.
+builder_recording_stopped :: #force_inline proc(display: observe.Display) -> bool {
+    return display.builder_recording_phase == 2
 }
 
 // Match the observed recording status against a typed playback state.

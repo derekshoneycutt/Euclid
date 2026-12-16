@@ -77,6 +77,16 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
         local_id = uianimation.ANIMATION_FAVORITE_BUTTON_ID,
     },
     {
+        name = "builder_record",
+        domain = .Animation_Control,
+        local_id = uianimation.BUILDER_RECORD_BUTTON_ID,
+    },
+    {
+        name = "builder_save",
+        domain = .Animation_Control,
+        local_id = uianimation.BUILDER_SAVE_BUTTON_ID,
+    },
+    {
         name = "accordion_view",
         domain = .Accordion,
         local_id = u64(viewmodel.Ui_Accordion_Section.View) + 1,

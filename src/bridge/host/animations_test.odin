@@ -11,6 +11,7 @@ import contentdata "../../core/content"
 import "../../core"
 import "../../shapes"
 import content "../../view/content"
+import buildermodel "../../animation/builder"
 
 import "core:encoding/uuid"
 import "core:strings"
@@ -396,13 +397,28 @@ animation_retirement_emits_before_world_rewind :: proc(t: ^testing.T) {
     if found {
         style^.visible = true
     }
-
+    state^.builder.recording_memory_generation = 44
+    state^.builder.recording_sealed_bytes = 56
+    state^.builder.take_steps.count = 1
+    state^.builder.recording_phase = .Recording
     testing.expect(t, reset_animation_switch_state(state))
 
     testing.expect(t, particles^.low_particles.alive[0])
+    animation_test_assert_builder_recording_detached(t, state)
     testing.expect_value(t, world.registry.entity_count, u32(0))
     testing.expect_value(t, world.transforms.count, u16(0))
     testing.expect(t, !shapemodel.shape_registry_resolves(&world.registry, line.shape))
+}
+
+// Verify animation switching clears every Builder recording borrower.
+animation_test_assert_builder_recording_detached :: proc(
+    t: ^testing.T,
+    state: ^core.Euclid_General_State) {
+    testing.expect_value(t, state^.builder.recording_memory_generation, u64(0))
+    testing.expect_value(t, state^.builder.recording_sealed_bytes, 0)
+    testing.expect_value(t, state^.builder.take_steps.count, 0)
+    testing.expect_value(t, state^.builder.recording_phase,
+        buildermodel.Recording_Phase.Idle)
 }
 
 // Verify restart retains the header while committed navigation invalidates it.

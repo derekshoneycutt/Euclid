@@ -9,7 +9,12 @@ import geometry "../../core/geometry"
 import operations "../../animation/operations"
 import shapes "../../shapes"
 import shapemodel "../../shapes/model"
+import particles "../../particles"
+import collections "../../collections"
+import storage "../../core/storage"
 import math "core:math"
+import crypto "core:crypto"
+import uuid "core:encoding/uuid"
 import "core:log"
 
 BUILDER_POINT_DURATION :: f32(5.5)
@@ -106,6 +111,150 @@ builder_begin :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
         placement_status = .Ready,
     }
     return .Ok
+}
+
+// Start a clean-slate Builder take and record only successfully admitted shapes.
+builder_start_recording :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
+    if state == nil {
+        return .Invalid_Argument
+    }
+    restart_status := builder_restart(state)
+    if restart_status != .Ok {
+        return restart_status
+    }
+    runtime := &state^.builder
+    runtime.stopped_take = {}
+    begin_status := buildermodel.builder_take_begin(runtime, &state^.animation_memory)
+    if begin_status != .Ok {
+        return .Native_Failure
+    }
+    if runtime.next_take_serial == max(u64) {
+        buildermodel.builder_take_detach_memory(runtime)
+        return .Invalid_State
+    }
+    runtime.next_take_serial += 1
+    particles.reset_particles(&state^.particle_system)
+    return .Ok
+}
+
+// Seal the live Builder take or report that it cannot be stopped or sealed.
+builder_stop_recording :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
+    if state == nil {
+        return .Invalid_Argument
+    }
+    runtime := &state^.builder
+    if runtime.recording_phase != .Recording {
+        return .Invalid_State
+    }
+    final_phase := buildermodel.builder_take_finalize(runtime, &state^.animation_memory)
+    if final_phase == .Idle {
+        runtime.stopped_take = {}
+        runtime.recording_phase = .Idle
+        return .Ok
+    }
+    if final_phase != .Stopped {
+        log.error("builder_recording_budget_or_allocation_failed")
+        return .Failed
+    }
+    recording_id, generated := builder_recording_new_id(state)
+    if !generated {
+        runtime.recording_phase = .Recording
+        runtime.stopped_take = {}
+        log.error("builder_recording_id_generation_failed")
+        return .Failed
+    }
+    runtime.stopped_take.recording_id = recording_id
+    runtime.recording_phase = .Stopped
+    return .Ok
+}
+
+// Reset Builder entities and history while preserving the active memory generation.
+builder_reset_all_and_recording :: proc(
+    state: ^core.Euclid_General_State) -> Builder_Status {
+    if state == nil {
+        return .Invalid_Argument
+    }
+    restart_status := builder_restart(state)
+    if restart_status != .Ok {
+        return restart_status
+    }
+    runtime := &state^.builder
+    runtime.stopped_take = {}
+    _ = storage.bounded_element_builder_clear(&runtime.take_steps)
+    runtime.recording_phase = .Idle
+    particles.reset_particles(&state^.particle_system)
+    return .Ok
+}
+
+// Generate a collision-checked v4 recording ID or deterministic v4 fallback.
+builder_recording_new_id :: proc(
+    state: ^core.Euclid_General_State) -> (uuid.Identifier, bool) {
+    if state == nil {
+        return {}, false
+    }
+    set := &state^.preferences_runtime.collections_state
+    if crypto.HAS_RAND_BYTES {
+        for _ in 0..<4 {
+            candidate: uuid.Identifier
+            {
+                context.random_generator = crypto.random_generator()
+                candidate = uuid.generate_v4()
+            }
+            if candidate != (uuid.Identifier{}) &&
+                !builder_recording_id_exists(set, candidate) {
+                return candidate, true
+            }
+        }
+    }
+    return builder_recording_fallback_id(set, state^.builder.next_take_serial)
+}
+
+// Report whether one recording ID is already placed in the Collection set.
+builder_recording_id_exists :: proc(
+    set: ^collections.Set,
+    candidate: uuid.Identifier) -> bool {
+    if set == nil || !set.initialized {
+        return false
+    }
+    for entry in set.entries[:set.entry_count] {
+        if entry.kind == .Recording && entry.recording_id == candidate {
+            return true
+        }
+    }
+    return false
+}
+
+// Build a deterministic nonzero v4-shaped fallback from take identity.
+builder_recording_fallback_id :: proc(
+    set: ^collections.Set,
+    serial: u64) -> (uuid.Identifier, bool) {
+    for attempt in u64(0)..<4 {
+        candidate: uuid.Identifier
+        hash: u64 = 1469598103934665603 ~ (serial + attempt + 1)
+        for shift in u64(0)..<8 {
+            byte := u8((hash >> (shift * 8)) & 0xff)
+            candidate[int(shift)] = byte
+            hash = hash * u64(1099511628211) + u64(byte) + 0x9e3779
+        }
+        candidate[6] = (candidate[6] & 0x0f) | 0x40
+        candidate[8] = (candidate[8] & 0x3f) | 0x80
+        if candidate != {} &&
+            !builder_recording_id_exists(set, candidate) {
+            return candidate, true
+        }
+    }
+    return {}, false
+}
+
+// Append one admitted construction or visibility step to the live take.
+builder_take_record_step :: proc(
+    state: ^core.Euclid_General_State,
+    step: buildermodel.Take_Step) {
+    if state == nil ||
+        state^.builder.recording_phase != .Recording {
+        return
+    }
+    _ = buildermodel.builder_take_append(&state^.builder, &state^.animation_memory, step)
 }
 
 // Apply one admitted circle style or visibility edit transactionally.
@@ -249,6 +398,10 @@ builder_enqueue_circle_job :: proc(
         }
     }
     record^.creation_order = command.id
+    builder_take_record_step(state, {
+        kind = .Construct_Circle,
+        object_id = identity.id,
+    })
     return {
         circle = identity,
         command = command,
@@ -361,6 +514,10 @@ builder_enqueue_line_job :: proc(
         }
     }
     record^.creation_order = command.id
+    builder_take_record_step(state, {
+        kind = .Construct_Line,
+        object_id = identity.id,
+    })
     return {
         line = identity,
         command = command,
@@ -432,6 +589,10 @@ builder_enqueue_point_job :: proc(
         }
     }
     record^.creation_order = command.id
+    builder_take_record_step(state, {
+        kind = .Construct_Point,
+        object_id = point_id.id,
+    })
     return {
         point = point_id,
         command = command,
@@ -507,6 +668,16 @@ builder_enqueue_visibility :: proc(
         point = point,
     }
     identity, enqueue_status := builder_enqueue_job(state, job)
+    if enqueue_status == .Ok {
+        step_kind := buildermodel.Take_Step_Kind.Show_Point
+        if kind == .Hide_Point {
+            step_kind = .Hide_Point
+        }
+        builder_take_record_step(state, {
+            kind = step_kind,
+            object_id = point.id,
+        })
+    }
     return identity, enqueue_status
 }
 
@@ -565,10 +736,21 @@ builder_enqueue_line_visibility :: proc(
     if visible {
         kind = .Show_Line
     }
-    return builder_enqueue_job(state, {
+    identity, enqueue_status := builder_enqueue_job(state, {
         kind = kind,
         line = line,
     })
+    if enqueue_status == .Ok {
+        step_kind := buildermodel.Take_Step_Kind.Show_Line
+        if kind == .Hide_Line {
+            step_kind = .Hide_Line
+        }
+        builder_take_record_step(state, {
+            kind = step_kind,
+            object_id = line.id,
+        })
+    }
+    return identity, enqueue_status
 }
 
 // Queue a hide command for one generation-qualified logical line.
@@ -624,10 +806,21 @@ builder_enqueue_circle_visibility :: proc(
     if visible {
         kind = .Show_Circle
     }
-    return builder_enqueue_job(state, {
+    identity, enqueue_status := builder_enqueue_job(state, {
         kind = kind,
         circle = circle,
     })
+    if enqueue_status == .Ok {
+        step_kind := buildermodel.Take_Step_Kind.Show_Circle
+        if kind == .Hide_Circle {
+            step_kind = .Hide_Circle
+        }
+        builder_take_record_step(state, {
+            kind = step_kind,
+            object_id = circle.id,
+        })
+    }
+    return identity, enqueue_status
 }
 
 // Queue a hide command for one generation-qualified logical circle.
@@ -1886,6 +2079,11 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
     if state^.builder.generation == max(u64) {
         return .Invalid_State
     }
+    take_steps := state^.builder.take_steps
+    recording_memory_generation := state^.builder.recording_memory_generation
+    recording_sealed_bytes := state^.builder.recording_sealed_bytes
+    next_take_serial := state^.builder.next_take_serial
+    stopped_take := state^.builder.stopped_take
     cleanup_kind := buildermodel.Job_Kind.Construct_Point
     if state^.builder.active_operation && state^.builder.job_count > 0 {
         cleanup_kind = state^.builder.jobs[state^.builder.job_head].kind
@@ -1910,6 +2108,11 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
         color = buildermodel.BUILDER_DEFAULT_COLOR,
         brush_size = buildermodel.BUILDER_DEFAULT_BRUSH_SIZE,
         placement_status = .Ready,
+        take_steps = take_steps,
+        recording_memory_generation = recording_memory_generation,
+        recording_sealed_bytes = recording_sealed_bytes,
+        next_take_serial = next_take_serial,
+        stopped_take = stopped_take,
     }
     return .Ok
 }

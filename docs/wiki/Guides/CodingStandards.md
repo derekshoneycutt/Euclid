@@ -99,6 +99,7 @@ Active thresholds in [`tools/analysis_settings.jl`](../../../tools/analysis_sett
 | Line width & tabs | `> 90` chars => `Fail` (`COMMON-LINE-90`); any tab => `Fail` (`COMMON-NO-TABS`). | Comment-only code lines; Markdown fenced blocks, tables, and link lines. |
 | Leading `)` | Line starting with `)` => `Fail` (`ODIN/JULIA-CLOSING-PAREN-PLACEMENT`). | None. |
 | Declaration order | Top-level `const`/`struct` after a proc/function => `Fail` (`ODIN/JULIA-DECLARATION-ORDER`). | Local declarations inside procedures/functions. |
+| Odin embedded procedures | Procedure literal with a body inside another procedure body => `Fail` (`ODIN-EMBEDDED-PROCEDURE`). | Package-scope definitions, procedure types, references to existing procedures, and bodyless foreign declarations are outside the rule. |
 | Function length | `> 35` executable lines => `Fail` (`ODIN/JULIA-FUNCTION-LINES-*`). | Odin `:aggregate_initializers`, Odin flat-switch, and `ReviewedComplexity` (`AnimationLoopFiles`). |
 | Cyclomatic complexity | `> 10` CC => `Fail` (`ODIN/JULIA-CYCLOMATIC-*`). | Odin flat-switch and `ReviewedComplexity` (`AnimationLoopFiles`). |
 | Parameter count | Odin `6–8` => `Warn`, `> 8` => `Fail`; Julia `> 8` => `Fail`. | `ReviewedComplexity` / `ReviewedDiagnosticPolicy` (e.g., 7-param Odin allocator ABI). |
@@ -255,6 +256,10 @@ build_scene_batch :: proc(
 
 ### Procedures, Resource Management, And Comments
 
+- **No embedded procedures (`ODIN-EMBEDDED-PROCEDURE => Fail`):** Do not define
+  named local helpers or inline anonymous callbacks inside another procedure.
+  Define them at package scope, pass any required state explicitly, and pass the
+  procedure by reference where a callback is needed.
 - Pass narrow subsystem or owner pointers rather than broad state when full composition
   is unnecessary; use guard clauses to keep happy paths flat.
 - Pair resource acquisition and teardown visibly (`defer` when multiple exits share

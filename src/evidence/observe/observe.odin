@@ -85,6 +85,10 @@ Display :: struct {
     builder_has_selection: bool,
     builder_failed: bool,
     builder_generation: u64,
+    builder_recording_phase: int,
+    builder_take_step_count: int,
+    builder_recorded_shape_count: int,
+    builder_save_available: bool,
 
     // Preference intent and joined save evidence; no store or worker pointer escapes.
     settings_preferences: settings.Preferences,

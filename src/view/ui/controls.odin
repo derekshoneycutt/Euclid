@@ -74,6 +74,11 @@ prepare_ui_static_interaction :: proc(
             exercise_header = header_layout,
             exercise_header_scroll_dragging =
                 state^.exercise_header.scroll_dragging,
+            builder_present = builderui.is_builder_selected(state),
+            builder_save_visible =
+                builderui.is_builder_selected(state) &&
+                state^.builder.recording_phase == .Stopped &&
+                state^.builder.stopped_take.shape_count > 0,
         },
         capture = capture,
         capture_view = capturemodel.gif_capture_view(&state^.gif_capture_status),

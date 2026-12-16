@@ -93,8 +93,14 @@ membership_checkbox :: proc(
     set := &state.preferences_runtime.collections_state
     head := &set.collections[menu.order[index]]
     _, failure := collections.collection_edit_index(set, head.id)
-    _, policy := collections.collection_animation_identity(
-        set, head.id, menu.animation_id)
+    policy: collections.Policy_Error
+    if menu.target_kind == .Builder_Recording {
+        _, policy = collections.collection_recording_identity(
+            set, head.id, menu.recording_id)
+    } else {
+        _, policy = collections.collection_animation_identity(
+            set, head.id, menu.animation_id)
+    }
     row := membership_row(menu, index)
     scale := theme.ui_control_size_scale(menu.control_size_percent)
     return {

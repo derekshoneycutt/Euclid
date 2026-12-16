@@ -137,6 +137,10 @@ free_animations_state :: proc(state: ^core.Euclid_General_State) {
     viewmodel.library_search_destroy(&state^.ui_runtime.library.search)
     viewmodel.ui_membership_destroy(&state.ui_runtime.membership)
     viewmodel.ui_semantic_focus_destroy(&state^.semantic_focus)
+    state^.preferences_runtime.recording_save_count = 0
+    for &ref in state^.preferences_runtime.recording_save_refs {
+        ref = {}
+    }
     collections.destroy(&state^.preferences_runtime.collections_state)
     bridge_animation.animation_storage_destroy(
         &state^.animation_memory,

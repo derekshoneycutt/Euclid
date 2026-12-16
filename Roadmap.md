@@ -7,7 +7,6 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Builder recording support
 - Full Builder shape and transformation suite
 - Improved accessibility system : Library, Sharing, Settings
 - Additional accessibility support : Dynview
@@ -242,8 +241,8 @@ General features:
   - [X] Initial Terminal animation recorder w/ playback & save (e.g. start_recording! ...
      end_recording! ... replay_recording!)
   - [X] Full Terminal animation recorder method support
+  - [X] Builder recording support
   - [ ] Full Builder shape and transformation suite
-  - [ ] Builder recording support
 - [ ] Accessibility Support
   - [X] Basic initial accesibility support
   - [X] Reduced motion support
