@@ -317,6 +317,52 @@ function merge_odin_records(report_path, locations, output,
     return records
 end
 
+"""Run one strict application Odin vet build and return its result."""
+function run_application_vet_build(directory::String, started::UInt64)
+    output = joinpath(directory,
+        Sys.iswindows() ? "euclid-vet.exe" : "euclid-vet")
+    arguments = [
+        "odin", "build", "main.odin", "-file", "-out:$output",
+        "-vet", "-strict-style", "-disallow-do", "-warnings-as-errors",
+    ]
+    linker_flags = native_linker_flags()
+    !isempty(linker_flags) &&
+        push!(arguments, "-extra-linker-flags:$linker_flags")
+    result = capture_command(Cmd(Cmd(arguments); dir=ODIN_SOURCE_ROOT))
+    return (
+        exit_code=result.exit_code,
+        elapsed_ns=UInt64(time_ns() - started),
+        output=result.exit_code == 0 ? "" : "Application vet:\n" * result.output)
+end
+
+"""Run one strict debug MCP Odin vet build and return its result."""
+function run_debug_mcp_vet_build(directory::String, started::UInt64)
+    output = joinpath(directory,
+        Sys.iswindows() ? "euclid-mcp-vet.exe" : "euclid-mcp-vet")
+    arguments = [
+        "odin", "build", joinpath(REPOSITORY_ROOT, "tools", "debug_mcp"),
+        "-out:$output", "-vet", "-strict-style", "-disallow-do",
+        "-warnings-as-errors",
+    ]
+    result = capture_command(Cmd(Cmd(arguments); dir=REPOSITORY_ROOT))
+    return (
+        exit_code=result.exit_code,
+        elapsed_ns=UInt64(time_ns() - started),
+        output=result.exit_code == 0 ? "" : "Debug MCP vet:\n" * result.output)
+end
+
+"""Run strict Odin vet builds before application unit tests."""
+function run_odin_vet_build(include_debug_mcp::Bool)
+    mktempdir() do directory
+        started = time_ns()
+        application = run_application_vet_build(directory, started)
+        application.exit_code == 0 || return application
+        include_debug_mcp || return (
+            exit_code=0, elapsed_ns=UInt64(time_ns() - started), output="")
+        return run_debug_mcp_vet_build(directory, started)
+    end
+end
+
 """Discover application and standalone adapter Odin test locations."""
 function discover_all_odin_locations()
     locations = discover_odin_locations(ODIN_SOURCE_ROOT)
@@ -377,6 +423,16 @@ end
 """Run the Odin suite with optional package and exact-name selection."""
 function run_odin_suite(suite::SuiteDefinition; selected_package=nothing,
     selected_test=nothing)
+    vet_result = run_odin_vet_build(
+        selected_package === nothing && selected_test === nothing)
+    if vet_result.exit_code != 0
+        output = "Odin vet build failed:\n" * vet_result.output
+        isempty(vet_result.output) && (output *= "(No captured output.)\n")
+        print(stderr, output)
+        endswith(output, '\n') || println(stderr)
+        return SuiteResult(suite.name, suite.language, 0,
+            vet_result.elapsed_ns, "FAIL", output, TestResult[])
+    end
     source_path = odin_source_path(selected_package)
     source_path === nothing && return SuiteResult(suite.name, suite.language,
         0, 0, "FAIL", "Invalid Odin package path: $selected_package\n", TestResult[])
@@ -558,9 +614,14 @@ function main(arguments::Vector{String})
         return 2
     end
 
-    results = [run_suite(suite;
-        selected_package=options.selected_package,
-        selected_test=options.selected_test) for suite in suites]
+    results = SuiteResult[]
+    for suite in suites
+        result = run_suite(suite;
+            selected_package=options.selected_package,
+            selected_test=options.selected_test)
+        push!(results, result)
+        result.status == "PASS" || break
+    end
     if options.format == "json"
         write_json_report(stdout, results)
     else
