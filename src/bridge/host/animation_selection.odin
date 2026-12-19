@@ -76,6 +76,7 @@ animation_selection_commit :: proc(
     }
     ji^.selected_animation = selected
     state^.ui_runtime.playback.recording_placement_id = {}
+    state^.ui_runtime.recording_removal = {}
     ancestor := selected^.parent
     for steps := 0; ancestor != nil && steps < ji^.animation_count; steps += 1 {
         ancestor^.is_expanded = true

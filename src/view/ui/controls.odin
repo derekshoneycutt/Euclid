@@ -61,10 +61,9 @@ prepare_ui_static_interaction :: proc(
         terminal_present = uiterminal.is_terminal_selected(state),
         builder_present = builderui.is_builder_selected(state),
         animation_controls = {
-            favorite = uianimation.animation_favorite_target(
-                state^.julia_interface) != nil,
-            membership = uianimation.animation_favorite_target(
-                state.julia_interface) != nil && uioverlay.membership_available(state),
+            favorite = uianimation.animation_favorite_available(state),
+            membership = uianimation.animation_favorite_available(state) &&
+                uioverlay.membership_available(state),
             inspection_view =
                 uianimation.animation_inspection_view_status(state).visible,
             zoom = state^.ui_runtime.preferences.values.interface.enable_zoom &&
@@ -225,7 +224,7 @@ prepare_ui_controls :: proc(
     mcp_pointer: ^builderui.Builder_Mcp_Pointer_Sample,
     result: ^Ui_Control_Preparation) {
     uioverlay.membership_commands(state)
-    uioverlay.membership_commit(state)
+    uioverlay.membership_commit(state, frame.sample_time_seconds)
     _ = uisemantics.semantic_begin(state^.ui_runtime.semantic_focus)
     uioverlay.tooltip_frame_begin(&state^.ui_runtime.tooltip)
     uisplitter.register_splitter_semantics(state^.ui_runtime.semantic_focus, splitters)

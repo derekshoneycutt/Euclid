@@ -83,6 +83,11 @@ membership_order :: proc(state: ^core.Euclid_General_State) -> bool {
 // Discard popup transactions and optionally restore the star-adjacent trigger's focus.
 membership_close :: proc(state: ^core.Euclid_General_State, restore: bool) {
     menu := &state.ui_runtime.membership
+    if menu.target_kind == .Saved_Recording &&
+        state.ui_runtime.recording_removal.placement.collection_id !=
+            collections.FAVORITES_COLLECTION_ID {
+        state.ui_runtime.recording_removal = {}
+    }
     menu.active, menu.pending_valid = false, false
     menu.press_owner = {}
     menu.pressed = {}
@@ -143,7 +148,9 @@ membership_open :: proc(
         return false
     }
     target := state.julia_interface.selected_animation
-    if target == nil || target.node_kind != .Animation || !membership_order(state) {
+    saved := saved_recording_selection(state)
+    if (saved == nil && (target == nil || target.node_kind != .Animation)) ||
+        !membership_order(state) {
         log.warn("collection_membership_open_rejected")
         return false
     }
@@ -153,11 +160,26 @@ membership_open :: proc(
     menu.serial += 1
     menu.active = true
     membership_reset_target(menu)
-    menu.animation_id = target.stable_id
+    if saved != nil {
+        menu.target_kind = .Saved_Recording
+        menu.recording_id = saved^.recording_id
+        menu.animation_id = {}
+    } else {
+        menu.animation_id = target.stable_id
+    }
     menu.generation = state.julia_interface.content_generation
     menu.anchor = anchor
     menu.viewport = state.ui_runtime.layout.ui_regions.world_rect
     menu.window = state.ui_runtime.layout.window
+    membership_finish_open(state,
+        state.preferences_runtime.collections_state.collections[menu.order[0]].id)
+    return true
+}
+
+// Initialize shared popup geometry and focus after its exact target is captured.
+membership_finish_open :: proc(
+    state: ^core.Euclid_General_State, focus: uuid.Identifier) {
+    menu := &state^.ui_runtime.membership
     menu.text_size_percent =
         state.ui_runtime.preferences.values.interface.text_size_percent
     menu.control_size_percent =
@@ -167,12 +189,10 @@ membership_open :: proc(
         menu.text_size_percent, menu.control_size_percent)
     menu.header_height = menu.row_height + MEMBERSHIP_PADDING * scale
     menu.scroll_y, menu.drag_offset = 0, 0
-    menu.focused =
-        state.preferences_runtime.collections_state.collections[menu.order[0]].id
+    menu.focused = focus
     menu.pending_valid, menu.dragging = false, false
     membership_place(state)
     membership_set_initial_focus(state, menu.focused)
-    return true
 }
 
 // Open the membership popup for the exact stopped Builder take.
@@ -225,24 +245,11 @@ membership_initialize_builder_popup :: proc(
     menu.serial += 1
     menu.active = true
     membership_configure_builder_target(menu, state, take, anchor)
-    menu.text_size_percent =
-        state^.ui_runtime.preferences.values.interface.text_size_percent
-    menu.control_size_percent =
-        state^.ui_runtime.preferences.values.interface.control_size_percent
-    scale := theme.ui_control_size_scale(menu.control_size_percent)
-    menu.row_height = membership_row_height(
-        menu.text_size_percent, menu.control_size_percent)
-    menu.header_height = menu.row_height + MEMBERSHIP_PADDING * scale
-    menu.scroll_y, menu.drag_offset = 0, 0
+    focus := auto_collection_id
     if has_writable {
-        menu.focused =
-            state^.preferences_runtime.collections_state.collections[menu.order[0]].id
-    } else {
-        menu.focused = auto_collection_id
+        focus = state^.preferences_runtime.collections_state.collections[menu.order[0]].id
     }
-    menu.pending_valid, menu.dragging = false, false
-    membership_place(state)
-    membership_set_initial_focus(state, menu.focused)
+    membership_finish_open(state, focus)
     return true
 }
 
@@ -334,9 +341,7 @@ membership_valid :: proc(state: ^core.Euclid_General_State) -> bool {
     if state.julia_interface == nil {
         return false
     }
-    target := state.julia_interface.selected_animation
-    return target != nil && target.node_kind == .Animation &&
-        target.stable_id == menu.animation_id &&
+    return membership_selection_matches(state) &&
         state.julia_interface.content_generation == menu.generation &&
         state.gif_capture_status.gif_capture_phase != .Recording &&
         menu.window == state.ui_runtime.layout.window &&
@@ -348,6 +353,18 @@ membership_valid :: proc(state: ^core.Euclid_General_State) -> bool {
             &state.preferences_runtime.collections_state, menu.focused) >= 0 &&
         menu.viewport == state.ui_runtime.layout.ui_regions.world_rect &&
         membership_available(state)
+}
+
+// Saved popup identity follows the definition across surviving occurrences.
+membership_selection_matches :: proc(state: ^core.Euclid_General_State) -> bool {
+    menu := &state^.ui_runtime.membership
+    if menu^.target_kind == .Saved_Recording {
+        selected := saved_recording_selection(state)
+        return selected != nil && selected^.recording_id == menu^.recording_id
+    }
+    target := state^.julia_interface^.selected_animation
+    return target != nil && target^.node_kind == .Animation &&
+        target^.stable_id == menu^.animation_id
 }
 
 // Builder recordings remain valid until Stop/Refresh/navigation invalidates the take.
@@ -414,7 +431,8 @@ membership_place :: proc(state: ^core.Euclid_General_State) {
 }
 
 // Capture the exact accepted placement at activation so later stale removal cannot retarget.
-membership_request :: proc(state: ^core.Euclid_General_State, id: uuid.Identifier) {
+membership_request :: proc(
+    state: ^core.Euclid_General_State, id: uuid.Identifier, multiple_click := false) {
     menu := &state.ui_runtime.membership
     index, failure := collections.collection_edit_index(
         &state.preferences_runtime.collections_state, id)
@@ -426,7 +444,8 @@ membership_request :: proc(state: ^core.Euclid_General_State, id: uuid.Identifie
         log.warn("collection_membership_pending_action_rejected")
         return
     }
-    if menu.target_kind == .Builder_Recording {
+    menu.pending_multiple_click = multiple_click
+    if menu.target_kind != .Canonical_Animation {
         membership_recording_request(state, id)
         return
     }
@@ -542,7 +561,7 @@ membership_pending_recording_mutation :: proc(
 }
 
 // Apply accepted membership before Library borrows projection rows for this frame.
-membership_commit :: proc(state: ^core.Euclid_General_State) {
+membership_commit :: proc(state: ^core.Euclid_General_State, now: f64 = 0) {
     menu := &state.ui_runtime.membership
     if !menu.pending_valid {
         return
@@ -552,29 +571,58 @@ membership_commit :: proc(state: ^core.Euclid_General_State) {
         log.warn("collection_membership_stale_commit")
         return
     }
+    if menu.target_kind == .Saved_Recording {
+        membership_commit_saved_recording(state, now)
+        return
+    }
     mutation, ok := membership_pending_mutation(state)
     if !ok {
         return
     }
-    canonical_name := ""
+
     if menu.target_kind == .Builder_Recording {
-        canonical_name = viewmessages.shell_message(state, .Library_New_Animation)
-        result: collections.Mutation_Error
-        if mutation.kind == .Add_Collection_Recording {
-            result = viewpreferences.settings_save_collection_recording_add(
-                state, mutation, state^.builder.stopped_take, canonical_name)
-        } else {
-            result = viewpreferences.settings_save_collection_mutation(
-                state, mutation, canonical_name)
-        }
-        if result != .None {
-            log.errorf("builder_recording_membership_rejected error=%v", result)
-        }
+        membership_commit_builder_recording(state, mutation)
         return
     }
     result := viewpreferences.settings_save_collection_mutation(
         state, mutation, state.julia_interface.selected_animation.name)
     if result != .None {
         log.errorf("collection_membership_rejected error=%v", result)
+    }
+}
+
+// Builder adds stage their action payload; removals edit only the placement.
+membership_commit_builder_recording :: proc(
+    state: ^core.Euclid_General_State, mutation: collections.Mutation) {
+    name := viewmessages.shell_message(state, .Library_New_Animation)
+    result: collections.Mutation_Error
+    if mutation.kind == .Add_Collection_Recording {
+        result = viewpreferences.settings_save_collection_recording_add(
+            state, mutation, state^.builder.stopped_take, name)
+    } else {
+        result = viewpreferences.settings_save_collection_mutation(state, mutation, name)
+    }
+    if result != .None {
+        log.errorf("builder_recording_membership_rejected error=%v", result)
+    }
+}
+
+// Edit a saved occurrence without borrowing a Builder take or rewriting its definition.
+membership_commit_saved_recording :: proc(
+    state: ^core.Euclid_General_State, now: f64) {
+    menu := &state^.ui_runtime.membership
+    result: collections.Mutation_Error
+    if menu^.pending_checked {
+        if !saved_recording_confirm_removal(
+            state, menu^.pending_placement, menu^.recording_id, now,
+            menu^.pending_multiple_click) {
+            return
+        }
+        result = saved_recording_remove(state, menu^.pending_placement)
+    } else {
+        result = saved_recording_add(state, menu^.pending)
+    }
+    if result != .None {
+        log.warnf("saved_recording_membership_rejected error=%v", result)
     }
 }

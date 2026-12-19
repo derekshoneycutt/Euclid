@@ -443,6 +443,12 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "World zoom"),
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1422),
+            "ui.animation.confirm_recording_delete",
+            "Confirmation for permanently deleting a recording's last placement.",
+            LocalizedContent.MessageArgument[]),
+        "Confirm: permanently delete recording"),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1001), "ui.navigation.library",
             "Portrait and landscape accordion header.",
             LocalizedContent.MessageArgument[]),

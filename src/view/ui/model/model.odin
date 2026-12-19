@@ -1144,6 +1144,8 @@ Euclid_Ui_Runtime_State :: struct {
     context_menu: Ui_Context_Menu_State,
     exercise_link_failure_generation: u64,
     membership: Ui_Collection_Membership_State,
+    recording_removal: Ui_Recording_Removal_Confirmation,
+    favorite_pointer_clicks: u8,
     semantic_focus: ^Ui_Semantic_Focus_State,
 }
 

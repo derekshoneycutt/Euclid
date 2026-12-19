@@ -74,6 +74,7 @@ Animation_Control_Preparation :: struct {
     pause: uiwidgets.Icon_Button_Result,
     favorite_visible: bool,
     favorite_active: bool,
+    favorite_confirming: bool,
     favorite: uiwidgets.Icon_Button_Result,
     membership_visible: bool,
     membership: uiwidgets.Icon_Button_Result,
@@ -170,6 +171,12 @@ animation_favorite_target :: proc(
         return nil
     }
     return animation
+}
+
+// Share target eligibility between input routing and painted controls.
+animation_favorite_available :: proc(state: ^core.Euclid_General_State) -> bool {
+    return animation_favorite_target(state^.julia_interface) != nil ||
+        uioverlay.saved_recording_selection(state) != nil
 }
 
 // Anchor top-right inspection slots from the shared world-control edge metrics.
@@ -561,21 +568,24 @@ animation_favorite_new_entry_id :: proc(
     return {}, false
 }
 
-// Prepare the Favorites control only for a canonical eligible selection.
+// Prepare the Favorites control for an eligible canonical animation or recording.
 prepare_animation_favorite_control :: proc(
     state: ^core.Euclid_General_State,
     target: ^bridgemodel.Euclid_Julia_Animation_Interface,
     slots: Animation_Control_Slots,
     mouse_input: input.Input_Frame) ->
     (uiwidgets.Icon_Button_Result, bool) {
-    if target == nil {
+    saved := uioverlay.saved_recording_selection(state)
+    if target == nil && saved == nil {
         return {}, false
     }
-    _, active := animation_favorite_entry(
-        &state^.preferences_runtime.collections_state, target^.stable_id)
+    active := animation_favorite_is_active(state, target, saved)
     label_id := contentdata.Content_Message_Id.Animation_Add_Favorite
     if active {
         label_id = .Animation_Remove_Favorite
+    }
+    if animation_favorite_confirming(state) {
+        label_id = .Animation_Confirm_Recording_Delete
     }
     result := prepare_animation_control_button(&state^.ui_runtime, {
         id = ANIMATION_FAVORITE_BUTTON_ID,
@@ -586,6 +596,54 @@ prepare_animation_favorite_control :: proc(
         order = 3,
     }, mouse_input, slots.favorite_panel)
     return result, active
+}
+
+// Resolve checked state by definition identity, not the current placement ID.
+animation_favorite_is_active :: proc(
+    state: ^core.Euclid_General_State,
+    target: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    saved: ^collections.Entry) -> bool {
+    set := &state^.preferences_runtime.collections_state
+    if saved != nil {
+        _, policy := collections.collection_recording_identity(
+            set, collections.FAVORITES_COLLECTION_ID, saved^.recording_id)
+        return policy == .None
+    }
+    _, active := animation_favorite_entry(set, target^.stable_id)
+    return active
+}
+
+// Expose destructive intent only when it belongs to the Favorites control.
+animation_favorite_confirming :: proc(state: ^core.Euclid_General_State) -> bool {
+    favorites := collections.FAVORITES_COLLECTION_ID
+    return state^.ui_runtime.recording_removal.placement.collection_id == favorites &&
+        uioverlay.saved_recording_confirmation(state).collection_id == favorites
+}
+
+// Apply the same Star action to a stored recording without accessing Builder state.
+toggle_saved_recording_favorite :: proc(
+    state: ^core.Euclid_General_State, id: uuid.Identifier,
+    frame: input.Input_Frame) -> (bool, bool) {
+    set := &state^.preferences_runtime.collections_state
+    favorites := collections.FAVORITES_COLLECTION_ID
+    identity, policy := collections.collection_recording_identity(set, favorites, id)
+    result: collections.Mutation_Error
+    if policy == .Not_In_Collection {
+        result = uioverlay.saved_recording_add(state, favorites)
+    } else if policy == .None {
+        if !uioverlay.saved_recording_confirm_removal(
+            state, identity, id, frame.sample_time_seconds, frame.mouse_left_clicks > 1) {
+            return true, false
+        }
+        result = uioverlay.saved_recording_remove(state, identity)
+    } else {
+        log.warnf("saved_recording_favorite_query_rejected policy=%v", policy)
+        return false, false
+    }
+    if result != .None {
+        log.warnf("saved_recording_favorite_rejected error=%v", result)
+    }
+    return policy == .Not_In_Collection, result == .None
 }
 
 // Prepare refresh and pause while the animation overlay is expanded.
@@ -721,7 +779,7 @@ prepare_animation_controls :: proc(
         }
     }
     favorite_target := animation_favorite_target(state^.julia_interface)
-    favorite_visible := favorite_target != nil
+    favorite_visible := animation_favorite_available(state)
     membership_visible := favorite_visible && uioverlay.membership_available(state)
     slots := animation_control_layout_slots(
         geometry.Rectangle(ui_runtime^.layout.ui_regions.world_rect),
@@ -1151,23 +1209,50 @@ prepare_animation_overlay :: proc(
         builder_save_requested = builder_save.action.activated,
     }
     apply_animation_control_hit(state, hit)
-    if favorite.action.activated {
-        if updated, accepted := toggle_animation_favorite(state, favorite_target);
-            accepted {
-            favorite_active = updated
-        }
-    }
+    favorite_active = update_animation_favorite(
+        state, favorite_target, mouse_input, favorite, favorite_active)
     prepared.refresh = refresh
     prepared.pause = pause
     prepared.speed = speed
     prepared.speed_locked = speed_locked
     prepared.favorite_active = favorite_active
+    prepared.favorite_confirming = animation_favorite_confirming(state)
     prepared.favorite = favorite
     prepared.membership = membership
     prepared.zoom = zoom
     prepared.zoom_visible = zoom_visible
     prepared.builder_record = builder_record
     prepared.builder_save = builder_save
+}
+
+// Preserve the click count from press until release, as for collection deletion.
+update_animation_favorite :: proc(
+    state: ^core.Euclid_General_State,
+    target: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    frame: input.Input_Frame, button: uiwidgets.Icon_Button_Result,
+    active: bool) -> bool {
+    if button.pressed && uiwidgets.input_frame_left_pressed(frame) {
+        state^.ui_runtime.favorite_pointer_clicks = frame.mouse_left_clicks
+    }
+    if !button.action.activated {
+        return active
+    }
+    activation := frame
+    activation.mouse_left_clicks = state^.ui_runtime.favorite_pointer_clicks if
+        button.clicked else 0
+    updated, accepted := apply_animation_favorite(state, target, activation)
+    return updated if accepted else active
+}
+
+// Use the active playback source at activation, after transport actions are applied.
+apply_animation_favorite :: proc(
+    state: ^core.Euclid_General_State,
+    target: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    frame: input.Input_Frame) -> (bool, bool) {
+    if saved := uioverlay.saved_recording_selection(state); saved != nil {
+        return toggle_saved_recording_favorite(state, saved^.recording_id, frame)
+    }
+    return toggle_animation_favorite(state, target)
 }
 
 // Toggle overlay visibility without changing playback or collection membership.
@@ -1504,11 +1589,14 @@ draw_encoded_animation_favorites :: proc(
             encoder, prepared.slots.favorite_panel, control_scale)
         _ = draw_encoded_animation_control_backing(
             encoder, prepared.slots.favorite, prepared.favorite.hovered,
-            prepared.favorite.pressed, false)
+            prepared.favorite.pressed && !prepared.favorite_confirming, false)
         favorite_icon := animation_favorite_icon(prepared.favorite_active)
         favorite_tint := theme.draw_color(encoder, .Text)
         if prepared.favorite_active {
             favorite_tint = theme.ANIMATION_FAVORITE_COLOR
+        }
+        if prepared.favorite_confirming {
+            favorite_tint = theme.draw_color(encoder, .Recording_Delete_Star)
         }
         _ = native.draw_encoder_ui_icon(
             encoder, atlas, favorite_icon, prepared.favorite.icon_drawn_rect,

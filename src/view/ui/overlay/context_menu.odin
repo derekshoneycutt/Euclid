@@ -730,7 +730,8 @@ draw_encoded_context_menu :: proc(
         if context_menu_is_exercise_target(menu^.target) {
             context_menu_draw_exercise_label(state, encoder, label, row, item.enabled)
         } else {
-            context_menu_draw_label(state, encoder, label, row, item.enabled)
+            context_menu_draw_label(state, encoder, label, row,
+                .Text if item.enabled else .Disabled_Text)
         }
     }
 
@@ -767,12 +768,8 @@ context_menu_draw_exercise_label :: proc(
 // context_menu_draw_label distinguishes disabled commands without hiding their names.
 context_menu_draw_label :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    label: string, row: geometry.Rectangle, enabled: bool) {
+    label: string, row: geometry.Rectangle, role: theme.Color_Role) {
     face := view_font.cache_borrow(&state^.font_cache, .Regular)
-    tint := theme.draw_color(encoder, .Text)
-    if !enabled {
-        tint = theme.draw_color(encoder, .Disabled_Text)
-    }
     font_size_mod := (row.height - theme.ui_font_size(
         state^.ui_runtime.preferences.values.interface.text_size_percent)) * 0.5
     _ = viewtext.ui_text_shaped({
@@ -784,7 +781,7 @@ context_menu_draw_label :: proc(
             row.x,
             row.y + font_size_mod,
         },
-        color = tint,
+        color = theme.draw_color(encoder, role),
         font = viewtext.ui_text_font(face, encoder^.ui_text_size_percent),
     })
 }

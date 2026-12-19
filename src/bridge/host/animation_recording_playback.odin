@@ -17,6 +17,7 @@ import math "core:math"
 import log "core:log"
 import sync "core:sync"
 import utf8 "core:unicode/utf8"
+import uuid "core:encoding/uuid"
 
 RECORDING_PLAYBACK_OPERATION_PREFIX :: u64(1) << 62
 RECORDING_PLAYBACK_SEQUENCE_BITS :: 13
@@ -155,6 +156,19 @@ animation_recording_playback_prepare_library_step :: proc(
         }
     }
     return playback^.status == .Playing
+}
+
+// Retire a deleted selection on the display owner even with simulation paused.
+animation_recording_playback_retire_selection :: proc(
+    state: ^appcore.Euclid_General_State, placement_id: uuid.Identifier) {
+    playback := &state^.animation_recording_playback
+    recording.playback_rebind_recording_placement(playback, placement_id, {})
+    sync.mutex_lock(&playback^.mutex)
+    defer sync.mutex_unlock(&playback^.mutex)
+    if playback^.request.recording_selection_id == placement_id &&
+        playback^.status != .Idle && playback^.status != .Cancelled {
+        animation_recording_playback_cancel_on_display(state, playback)
+    }
 }
 
 // Retire the old action before starting over from the same immutable recording.

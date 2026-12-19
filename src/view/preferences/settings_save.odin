@@ -508,9 +508,11 @@ settings_save_collection_mutation :: proc(
     state: ^core.Euclid_General_State,
     mutation: collections.Mutation,
     canonical_name: string = "") -> collections.Mutation_Error {
-    if mutation.kind == .Add_Collection_Recording {
-        return settings_save_collection_recording_add(
-            state, mutation, state^.builder.stopped_take, canonical_name)
+    if mutation.recording_id != {} &&
+        (mutation.kind == .Add_Collection_Recording || mutation.kind == .Add_Favorite) &&
+        (state == nil || collections.recording_placement_count(
+            &state^.preferences_runtime.collections_state, mutation.recording_id) == 0) {
+        return .Invalid_Entry
     }
     return settings_save_collection_mutation_impl(state, mutation, canonical_name)
 }
@@ -636,8 +638,10 @@ settings_save_note_mutation_retires_owner :: proc(
     #partial switch mutation.kind {
     case .Delete_Collection:
         return mutation.collection_id == note^.identity.collection_id
-    case .Remove_Collection_Animation:
+    case .Remove_Collection_Animation, .Remove_Collection_Recording:
         return mutation.entry_id == note^.identity.entry_id
+    case .Remove_Favorite:
+        return mutation.recording_id != {} && mutation.entry_id == note^.identity.entry_id
     }
     return false
 }
@@ -779,8 +783,7 @@ settings_save_apply_recording_load_result :: proc(
     task_result: taskpool.Task_Result) {
     task := &state^.preferences_runtime.settings_save_payload.recording_load_task
     if task^.recording_selection_id != {} &&
-       state^.ui_runtime.playback.recording_placement_id !=
-           task^.recording_selection_id {
+        !settings_save_recording_load_selection_current(state, task^.recording_id) {
         succeeded := false
         actions := task^.actions[:0]
         recording.playback_complete_load(&state^.animation_recording_playback,
@@ -809,6 +812,16 @@ settings_save_apply_recording_load_result :: proc(
             "recording_playback_load_failed request_id=%d generation=%d error=%d",
             task^.request_id, task^.session_generation, int(task^.failure.kind))
     }
+}
+
+// A joined load can outlive its original occurrence, but not its selected definition.
+settings_save_recording_load_selection_current :: proc(
+    state: ^core.Euclid_General_State, id: uuid.Identifier) -> bool {
+    set := &state^.preferences_runtime.collections_state
+    index := collections.find_entry(
+        set, state^.ui_runtime.playback.recording_placement_id)
+    return index >= 0 && set^.entries[index].kind == .Recording &&
+        set^.entries[index].recording_id == id
 }
 
 // Update visible status and bounded retry state for one joined result.

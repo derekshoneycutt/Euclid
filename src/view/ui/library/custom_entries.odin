@@ -51,13 +51,7 @@ tree_projection_add_custom_entry :: proc(
     previous: ^viewmodel.Ui_Tree_Projection,
     ji: ^bridgemodel.Euclid_Julia_Interface,
     entry: collections.Entry) -> bool {
-    target := tree_find_stable_id(ji, entry.animation_id)
-    target_id := entry.animation_id
-    if entry.kind == .Recording {
-        target_id = entry.recording_id
-    }
-    canonical_name := target^.name if target != nil else
-        string(entry.canonical_name[:entry.canonical_name_length])
+    target_id, canonical_name := tree_placement_target(ji, entry)
     kind := viewmodel.Ui_Tree_Item_Kind.Placement if
         entry.kind == .Animation || entry.kind == .Recording else .Group
     retained := tree_projection_find(previous, entry.id)
@@ -73,6 +67,18 @@ tree_projection_add_custom_entry :: proc(
         selectable = true,
         expanded = expanded,
     }, canonical_name) != TREE_NO_ITEM
+}
+
+// Resolve a placement's playback identity and canonical label without borrowing an alias.
+tree_placement_target :: proc(
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    entry: collections.Entry) -> (uuid.Identifier, string) {
+    if entry.kind == .Recording {
+        return entry.recording_id, string(entry.canonical_name)
+    }
+    target := tree_find_stable_id(ji, entry.animation_id)
+    return entry.animation_id, target^.name if
+        target != nil else string(entry.canonical_name)
 }
 
 // Rebuild custom child links from the model's independent sibling orders.

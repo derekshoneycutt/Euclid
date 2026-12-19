@@ -573,6 +573,10 @@ The second-row **Delete collection** control uses one pointer/keyboard/native gu
 Reduced motion preserves warning text and outline but suppresses translation.
 Closing the drawer, changing selection/context, reload, or retirement disarms the warning.
 
+Saved recordings use the World Board Star and collection membership popup like
+other animations. Their last placement requires a permanent-delete confirmation;
+see [saved_recording.odin](../../../src/view/ui/overlay/saved_recording.odin).
+
 ### Collection Acceptance And Scenario Addresses
 
 Scenario targets resolve UUIDs, never display names—even when names are duplicated.

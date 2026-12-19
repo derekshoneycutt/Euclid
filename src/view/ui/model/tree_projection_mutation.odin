@@ -116,7 +116,7 @@ ui_tree_projection_prepare_add :: proc(
     mutation: collections.Mutation,
     canonical_name: string) -> collections.Mutation_Error {
     if mutation.entry_id == (uuid.Identifier{}) ||
-        mutation.animation_id == (uuid.Identifier{}) ||
+        (mutation.animation_id == {}) == (mutation.recording_id == {}) ||
         mutation.placement.entry_id != mutation.entry_id ||
         mutation.placement.collection_id != collections.FAVORITES_COLLECTION_ID ||
         mutation.placement.parent_entry_id != (uuid.Identifier{}) ||
@@ -263,7 +263,8 @@ ui_tree_projection_prepare_placement_node :: proc(
     allocator := storage.tlsf_owner_allocator(&projection.allocator)
     placement, placement_ok := ui_tree_projection_make_node({
         key = mutation.entry_id,
-        target_animation_id = mutation.animation_id,
+        target_animation_id = mutation.recording_id if mutation.recording_id != {} else
+            mutation.animation_id,
         kind = .Placement,
         parent = UI_TREE_NO_ITEM,
         first_child = UI_TREE_NO_ITEM,

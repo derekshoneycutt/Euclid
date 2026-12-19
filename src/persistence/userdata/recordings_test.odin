@@ -163,8 +163,43 @@ userdata_recording_collection_definitions_round_trip :: proc(t: ^testing.T) {
     testing.expect_value(t,
         store_load_collections(&store, snapshot).kind, Store_Error_Kind.None)
     testing.expect_value(t, snapshot.entry_count, 4)
+    userdata_recording_test_favorite_lifetime(t, &store, snapshot, collection_id)
+}
+
+// Durable replay keeps a definition through a Favorites-only lifetime and reclaims it last.
+userdata_recording_test_favorite_lifetime :: proc(
+    t: ^testing.T, store: ^Store, snapshot: ^collections.Set,
+    collection_id: uuid.Identifier) {
     testing.expect_value(t,
         collections.validate(snapshot), collections.Validation_Error.None)
+    id := userdata_test_id(66)
+    favorites := collections.FAVORITES_COLLECTION_ID
+    favorite_id := userdata_test_id(205)
+    add, policy := collections.make_collection_recording_add_mutation(
+        snapshot, favorites, favorite_id, id, "Favorite alias")
+    testing.expect_value(t, policy, collections.Policy_Error.None)
+    original, _ := collections.collection_recording_identity(snapshot, collection_id, id)
+    remove, _ := collections.make_collection_recording_remove_mutation(snapshot, original)
+    testing.expect_value(t, store_commit_user_data(store, {},
+        []collections.Mutation{add, remove}).outcome, Commit_Outcome.Committed)
+    testing.expect_value(t, store_load_collections(store, snapshot).kind,
+        Store_Error_Kind.None)
+    favorite, found := collections.placement_resolve(snapshot, add.placement)
+    if !testing.expect_value(t, found, collections.Policy_Error.None) {
+        return
+    }
+    testing.expect_value(t, string(favorite.custom_name), "Favorite alias")
+    testing.expect_value(t, string(favorite.canonical_name), "Same")
+    testing.expect_value(t, store_commit_user_data(store, {}, []collections.Mutation{{
+        kind = .Remove_Favorite,
+        entry_id = favorite_id,
+        placement = add.placement,
+        recording_id = id,
+    }}).outcome, Commit_Outcome.Committed)
+    count, failure := store_read_integer_query(&store^.connection,
+        "SELECT COUNT(*) FROM user_recording WHERE scope='collection'")
+    testing.expect(t, store_sqlite_error_is_clear(failure))
+    testing.expect_value(t, count, i64(1))
 }
 
 // Insert two same-title collection definitions and their fixed action payloads.

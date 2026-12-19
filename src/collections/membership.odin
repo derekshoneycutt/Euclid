@@ -162,31 +162,49 @@ apply_collection_recording_add_mutation :: proc(
     made, failure := make_collection_recording_add_mutation(
         set, mutation.placement.collection_id, mutation.entry_id,
         mutation.recording_id, title)
-    if failure != .None {
+    if failure != .None || made.kind != mutation.kind {
         return .Policy
     }
-    if made.kind != .Add_Collection_Recording ||
-        made.recording_id != mutation.recording_id {
-        return .Policy
+    appended := append_entry(set, recording_add_entry(set, mutation, title))
+    if appended == .Allocation_Failed || appended == .Capacity {
+        return .Allocation_Failed
     }
-    title_slice := transmute([]u8)title
-    appended := append_entry(set, {
+    return .Policy if appended != .None else .None
+}
+
+// Keep the definition's title separate from a copied placement display name.
+recording_add_entry :: proc(set: ^Set, mutation: Mutation, title: string) -> Entry {
+    canonical := transmute([]u8)title
+    for entry in set.entries[:set.entry_count] {
+        if entry.kind == .Recording && entry.recording_id == mutation.recording_id {
+            canonical = entry.canonical_name
+            break
+        }
+    }
+    custom := transmute([]u8)title if string(canonical) != title else nil
+    return {
         id = mutation.entry_id,
         collection_id = mutation.placement.collection_id,
         sibling_order = maximum_collection_root_order(
             set, mutation.placement.collection_id) + 1,
         kind = .Recording,
         recording_id = mutation.recording_id,
-        canonical_name = title_slice,
-        canonical_name_length = len(title),
-    })
-    if appended != .None {
-        if appended == .Allocation_Failed {
-            return .Allocation_Failed
-        }
-        return .Policy
+        canonical_name = canonical,
+        canonical_name_length = len(canonical),
+        custom_name = custom,
+        custom_name_length = len(custom),
     }
-    return .None
+}
+
+// Count durable placements across custom lists and Favorites.
+recording_placement_count :: proc(set: ^Set, recording_id: uuid.Identifier) -> int {
+    count := 0
+    for entry in set.entries[:set.entry_count] {
+        if entry.kind == .Recording && entry.recording_id == recording_id {
+            count += 1
+        }
+    }
+    return count
 }
 
 // Remove only the exact recording placement captured by this mutation.
@@ -235,13 +253,14 @@ collection_recording_identity :: proc(
     return {}, .Not_In_Collection
 }
 
-// Capture a fresh recording placement under one writable custom Collection.
+// Capture a fresh recording placement under a writable list or Favorites.
 make_collection_recording_add_mutation :: proc(
     set: ^Set, collection_id, entry_id,
     recording_id: uuid.Identifier,
     title: string) -> (Mutation, Policy_Error) {
     _, failure := collection_edit_index(set, collection_id)
-    if failure != .None {
+    if failure != .None &&
+        (failure != .Read_Only || collection_id != FAVORITES_COLLECTION_ID) {
         return {}, failure
     }
     if entry_id == {} || recording_id == {} ||
@@ -257,14 +276,16 @@ make_collection_recording_add_mutation :: proc(
         return {}, .Invalid_Identity
     }
     if collection_recording_exists(set, collection_id, recording_id, -1) {
-        return {}, .Already_In_Collection
+        return {}, .Already_Favorited if
+            collection_id == FAVORITES_COLLECTION_ID else .Already_In_Collection
     }
     if maximum_collection_root_order(set, collection_id) == max(i64) {
         return {}, .Order_Overflow
     }
     title_bytes := transmute([]u8)title
     mutation: Mutation = {
-        kind = .Add_Collection_Recording,
+        kind = .Add_Favorite if collection_id == FAVORITES_COLLECTION_ID else
+            .Add_Collection_Recording,
         placement = {
             collection_id = collection_id,
             entry_id = entry_id,

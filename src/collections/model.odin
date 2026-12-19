@@ -301,12 +301,16 @@ validate_parent_link :: proc(set: ^Set, index: int) -> Validation_Error {
     return .None
 }
 
-// Enforce Favorites leaf placement and unique animation membership.
+// Enforce flat Favorites and uniqueness within each playback source kind.
 validate_favorite_entry :: proc(set: ^Set, index: int) -> Validation_Error {
     entry := set.entries[index]
-    if entry.kind != .Animation ||
+    if (entry.kind != .Animation && entry.kind != .Recording) ||
         entry.parent_entry_id != (uuid.Identifier{}) {
         return .Invalid_Entry
+    }
+    if entry.kind == .Recording {
+        return .Duplicate_Collection_Recording if collection_recording_exists(
+            set, entry.collection_id, entry.recording_id, index) else .None
     }
     if favorites_animation_exists(set, entry.animation_id, index) {
         return .Duplicate_Favorite_Animation
@@ -692,11 +696,17 @@ apply_collection_create_mutation :: proc(
 apply_add_favorite_mutation :: proc(
     set: ^Set, mutation: Mutation) -> Mutation_Error {
     if mutation.entry_id == (uuid.Identifier{}) ||
-        mutation.animation_id == (uuid.Identifier{}) ||
+        (mutation.animation_id == {}) == (mutation.recording_id == {}) ||
         mutation.placement.collection_id != FAVORITES_COLLECTION_ID ||
         mutation.placement.entry_id != mutation.entry_id ||
         mutation.placement.parent_entry_id != (uuid.Identifier{}) {
         return .Invalid_Entry
+    }
+    if mutation.recording_id != {} {
+        if recording_placement_count(set, mutation.recording_id) == 0 {
+            return .Policy
+        }
+        return apply_collection_recording_add_mutation(set, mutation)
     }
     if favorites_add(set, mutation.entry_id, mutation.animation_id) != .None {
         return .Policy
@@ -713,8 +723,9 @@ apply_remove_favorite_mutation :: proc(
         mutation.placement.parent_entry_id != (uuid.Identifier{}) {
         return .Invalid_Entry
     }
-    _, identity_error := placement_resolve(set, mutation.placement)
-    if identity_error != .None {
+    entry, identity_error := placement_resolve(set, mutation.placement)
+    if identity_error != .None ||
+        (mutation.recording_id != {} && entry.recording_id != mutation.recording_id) {
         return .Policy
     }
     if favorites_remove(set, mutation.entry_id) != .None {
@@ -935,6 +946,10 @@ append_entry :: proc(set: ^Set, value: Entry) -> Policy_Error {
             return .Already_Favorited
         }
         return .Already_In_Collection
+    }
+    if value.kind == .Recording && value.collection_id == FAVORITES_COLLECTION_ID &&
+        collection_recording_exists(set, value.collection_id, value.recording_id, -1) {
+        return .Already_Favorited
     }
     if !entries_ensure_capacity(set, set^.entry_count + 1) ||
         !entry_index_ensure_capacity(set, set^.entry_count + 1) {

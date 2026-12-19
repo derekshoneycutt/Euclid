@@ -94,7 +94,7 @@ membership_checkbox :: proc(
     head := &set.collections[menu.order[index]]
     _, failure := collections.collection_edit_index(set, head.id)
     policy: collections.Policy_Error
-    if menu.target_kind == .Builder_Recording {
+    if menu.target_kind != .Canonical_Animation {
         _, policy = collections.collection_recording_identity(
             set, head.id, menu.recording_id)
     } else {
@@ -161,13 +161,14 @@ membership_pointer :: proc(
         result := uiwidgets.update_checkbox(params, &menu.press_owner)
         if result.pressed && uiwidgets.input_frame_left_pressed(frame) {
             menu.pressed = set.collections[slot].id
+            menu.pointer_clicks = frame.mouse_left_clicks
             menu.focused = menu.pressed
             state.ui_runtime.semantic_focus.logical_focus = membership_id(
                 menu, menu.focused)
             state.ui_runtime.semantic_focus.focus_origin = .Pointer
         }
         if result.toggled && menu.pressed == set.collections[slot].id {
-            membership_request(state, menu.pressed)
+            membership_request(state, menu.pressed, menu.pointer_clicks > 1)
         }
     }
     if uiwidgets.input_frame_left_released(frame) {

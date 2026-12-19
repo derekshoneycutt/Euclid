@@ -7,6 +7,22 @@ import viewmessages "../../messages"
 import uisemantics "../semantics"
 import uiwidgets "../widgets"
 import theme "../theme"
+import uuid "core:encoding/uuid"
+
+// Mark only the exact destructive checkbox; Favorites uses the separate Star.
+membership_confirming :: proc(
+    state: ^core.Euclid_General_State, collection_id: uuid.Identifier) -> bool {
+    return state^.ui_runtime.membership.target_kind == .Saved_Recording &&
+        state^.ui_runtime.recording_removal.placement.collection_id == collection_id &&
+        saved_recording_confirmation(state).collection_id == collection_id
+}
+
+// Use the same non-color warning for the visible row and its accessible name.
+membership_row_label :: proc(
+    state: ^core.Euclid_General_State, title: string, confirming: bool) -> string {
+    return viewmessages.shell_message(state, .Animation_Confirm_Recording_Delete) if
+        confirming else title
+}
 
 // Consume UUID/opening-qualified native commands without allowing a stale popup to retarget.
 membership_commands :: proc(state: ^core.Euclid_General_State) {
@@ -51,7 +67,8 @@ membership_publish_row :: proc(state: ^core.Euclid_General_State, index: int) {
         traversal_order = u32(index),
         bounds = membership_row(menu, index),
         clip_bounds = menu.clip,
-        label = string(head.name[:head.name_length]),
+        label = membership_row_label(state, string(head.name[:head.name_length]),
+            membership_confirming(state, head.id)),
     })
 }
 
@@ -105,8 +122,11 @@ membership_draw_row :: proc(
     scale := theme.ui_control_size_scale(menu.control_size_percent)
     label.x += 28 * scale
     label.width -= 28 * scale
-    context_menu_draw_label(state, encoder,
-        string(head.name[:head.name_length]), label, params.enabled)
+    confirming := membership_confirming(state, head.id)
+    role := theme.Color_Role.Text if params.enabled else .Disabled_Text
+    context_menu_draw_label(state, encoder, membership_row_label(
+        state, string(head.name[:head.name_length]), confirming), label,
+        .Error_Text if confirming else role)
 }
 
 // Paint the popup after ordinary UI; labels never retain pointers across content reloads.
@@ -129,7 +149,7 @@ draw_encoded_membership :: proc(
             y = menu.bounds.y + 4*scale,
             width = menu.bounds.width - 16*scale,
             height = menu.header_height - 8*scale,
-        }, true)
+        }, .Text)
     _ = native.draw_encoder_push_scissor(encoder, menu.clip)
     for index in 0..<menu.count {
         membership_draw_row(state, encoder, index)

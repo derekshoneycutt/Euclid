@@ -313,11 +313,10 @@ tree_projection_add_favorite_entries :: proc(
     }
     for index in projection^.order_workspace[:count] {
         entry := snapshot^.entries[index]
-        target := tree_find_stable_id(ji, entry.animation_id)
-        canonical_name := target^.name if target != nil else ""
+        target_id, canonical_name := tree_placement_target(ji, entry)
         if tree_projection_add(projection, previous, {
             key = entry.id,
-            target_id = entry.animation_id,
+            target_id = target_id,
             kind = .Placement,
             parent = favorites_index,
             selectable = true,
@@ -667,11 +666,10 @@ tree_projection_reconcile_make_placements :: proc(
         if tree_projection_find(projection, entry.id) != TREE_NO_ITEM {
             continue
         }
-        target := tree_find_stable_id(params.ji, entry.animation_id)
-        canonical_name := target^.name if target != nil else ""
+        target_id, canonical_name := tree_placement_target(params.ji, entry)
         node, ok := viewmodel.ui_tree_projection_make_node({
             key = entry.id,
-            target_animation_id = entry.animation_id,
+            target_animation_id = target_id,
             kind = .Placement,
             parent = TREE_NO_ITEM,
             first_child = TREE_NO_ITEM,
@@ -1720,6 +1718,9 @@ tree_request_recording_placement_selection :: proc(
     if !recording.playback_stage_recording_load(
         playback, entry.recording_id, item^.key) {
         return .Rejected
+    }
+    if state^.ui_runtime.playback.recording_placement_id != item^.key {
+        state^.ui_runtime.recording_removal = {}
     }
     state^.ui_runtime.playback.recording_placement_id = item^.key
     tree_prepare_recording_selection(state)
