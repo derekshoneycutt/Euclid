@@ -828,12 +828,12 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         LocalizedContent.UiMessageDeclaration(UInt16(1119), "ui.library.delete_collection",
             "First activation warns; collection deletion requires deliberate confirmation.",
             LocalizedContent.MessageArgument[]),
-        "Delete collection"),
+        "Delete Collection"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1120), "ui.library.confirm_delete",
             "Armed collection deletion warning; rapid repeated activation cannot confirm.",
             LocalizedContent.MessageArgument[]),
-        "Confirm delete"),
+        "Confirm Delete?"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1121), "ui.library.edit_notes",
             "Enter authoring mode for the selected user-collection animation placement.",
@@ -881,6 +881,40 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "Discard the placement name and notes draft.",
             LocalizedContent.MessageArgument[]),
         "Cancel"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1130), "ui.library.context_open",
+            "Open the addressed Library animation or placement.",
+            LocalizedContent.MessageArgument[]),
+        "Open"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1131),
+            "ui.library.context_remove_placement",
+            "Remove the addressed exact placement from its Collection.",
+            LocalizedContent.MessageArgument[]),
+        "Remove from Collection"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1132), "ui.library.context_rename",
+            "Rename the addressed Collection.",
+            LocalizedContent.MessageArgument[]),
+        "Rename"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1133),
+            "ui.library.shortcut_move_up",
+            "Keyboard shortcut hint for moving a Library row upward.",
+            LocalizedContent.MessageArgument[]),
+        "Alt+↑"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1134),
+            "ui.library.shortcut_move_down",
+            "Keyboard shortcut hint for moving a Library row downward.",
+            LocalizedContent.MessageArgument[]),
+        "Alt+↓"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1135),
+            "ui.library.shortcut_rename",
+            "Keyboard shortcut hint for renaming a Collection.",
+            LocalizedContent.MessageArgument[]),
+        "F2"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1219), "ui.settings.reduce_motion",
             "Interface-only reduced motion checkbox; system requests also apply.",

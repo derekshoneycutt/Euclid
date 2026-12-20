@@ -42,6 +42,7 @@ request_animation_selection :: proc(
             kind = .Select_Animation,
             animation_id = selected^.stable_id,
             placement_id = placement_id,
+            selection_attempt = state^.ui_runtime.library.edit_selection_attempt,
         })
     if admission != .Apply {
         return admission

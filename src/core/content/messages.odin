@@ -92,6 +92,12 @@ Content_Message_Id :: enum u16 {
     Board_Edit = 1127,
     Board_Save = 1128,
     Board_Cancel = 1129,
+    Library_Context_Open = 1130,
+    Library_Context_Remove_Placement = 1131,
+    Library_Context_Rename = 1132,
+    Library_Shortcut_Move_Up = 1133,
+    Library_Shortcut_Move_Down = 1134,
+    Library_Shortcut_Rename = 1135,
     Settings_Display_Fps = 1201,
     Settings_Limit_Fps = 1202,
     Settings_Drawing_Sound = 1203,
@@ -287,7 +293,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 269
+CONTENT_SHIPPED_MESSAGE_COUNT :: 275
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -616,6 +622,30 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1129,
         key = "ui.library.board_cancel",
+    },
+    {
+        native_id = 1130,
+        key = "ui.library.context_open",
+    },
+    {
+        native_id = 1131,
+        key = "ui.library.context_remove_placement",
+    },
+    {
+        native_id = 1132,
+        key = "ui.library.context_rename",
+    },
+    {
+        native_id = 1133,
+        key = "ui.library.shortcut_move_up",
+    },
+    {
+        native_id = 1134,
+        key = "ui.library.shortcut_move_down",
+    },
+    {
+        native_id = 1135,
+        key = "ui.library.shortcut_rename",
     },
     {
         native_id = 1201,

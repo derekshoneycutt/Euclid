@@ -7,6 +7,7 @@ import viewpreferences "../../preferences"
 import bridgemodel "../../../bridge/model"
 import uuid "core:encoding/uuid"
 import log "core:log"
+import recording "../../../animation/recording"
 
 // Reload or retain a clean note after generation changes without debounced writes.
 library_collection_note_service :: proc(
@@ -14,6 +15,7 @@ library_collection_note_service :: proc(
     if state == nil {
         return
     }
+    library_collection_note_service_edit_intent(state)
     note := &state^.ui_runtime.library.collection_note
     if note^.pending_selection_entry_id != (uuid.Identifier{}) &&
         note^.generation == state^.animation_memory.generation &&
@@ -174,6 +176,204 @@ library_collection_note_enter_edit :: proc(
     return true
 }
 
+// Admit exact Board Edit immediately or retain one bounded selection/Notes intent.
+library_collection_note_admit_edit :: proc(
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier) -> bool {
+    identity, allowed := library_collection_note_edit_admission(state, entry_id)
+    if !allowed {
+        return false
+    }
+    if library_collection_note_enter_library_edit(state, entry_id) {
+        library_collection_note_clear_edit_intent(state)
+        return true
+    }
+    index := tree_projection_find(&state^.ui_runtime.library.tree.projection, entry_id)
+    if index == TREE_NO_ITEM {
+        return false
+    }
+    item := state^.ui_runtime.library.tree.projection.items[index]
+    if item == nil || item^.kind != .Placement {
+        return false
+    }
+    if library_collection_note_exact_loading(state, identity) {
+        library_collection_note_bind_edit_intent(state, identity)
+        _ = viewpreferences.settings_save_collection_note_load(state, identity, true)
+        return true
+    }
+    admission := tree_request_placement_selection(state, item, true, false)
+    if admission == .Rejected {
+        library_collection_note_clear_edit_intent(state)
+        return false
+    }
+    library_collection_note_bind_edit_intent(state, identity)
+    _ = viewpreferences.settings_save_collection_note_load(state, identity, true)
+    return true
+}
+
+// Resolve exact writable placement identity under the shared Library Edit guards.
+library_collection_note_edit_admission :: proc(
+    state: ^core.Euclid_General_State,
+    entry_id: uuid.Identifier) -> (collections.Placement_Identity, bool) {
+    if state == nil || entry_id == {} ||
+        state^.ui_runtime.library.placement_edit.active ||
+        state^.ui_runtime.library.search.active ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        state^.preferences_runtime.combined_save_pending {
+        return {}, false
+    }
+    set := &state^.preferences_runtime.collections_state
+    identity, failure := collections.placement_identity_for_entry(set, entry_id)
+    if failure != .None {
+        return {}, false
+    }
+    index := collections.find_collection(set, identity.collection_id)
+    return identity, index >= 0 && !set^.collections[index].is_read_only
+}
+
+// Bind exact placement and current owner generations for one Edit intent.
+library_collection_note_bind_edit_intent :: proc(
+    state: ^core.Euclid_General_State,
+    identity: collections.Placement_Identity) {
+    library := &state^.ui_runtime.library
+    intent := &library^.edit_intent
+    intent^.active = true
+    intent^.identity = identity
+    intent^.selection_attempt = library^.edit_selection_attempt
+    intent^.runtime_generation = 0
+    intent^.content_generation = 0
+    if state^.julia_runtime_service != nil {
+        intent^.runtime_generation =
+            state^.julia_runtime_service^.runtime_generation
+    }
+    if state^.julia_interface != nil {
+        intent^.content_generation =
+            state^.julia_interface^.content_generation
+    }
+    intent^.memory_generation = state^.animation_memory.generation
+    intent^.note_request_id = library^.collection_note.request_id
+}
+
+// Clear one deferred Edit intent without touching a live placement draft.
+library_collection_note_clear_edit_intent :: proc(
+    state: ^core.Euclid_General_State) {
+    state^.ui_runtime.library.edit_intent = {}
+}
+
+// Return whether exact selection and a staged/loading owner already match.
+library_collection_note_exact_loading :: proc(
+    state: ^core.Euclid_General_State,
+    identity: collections.Placement_Identity) -> bool {
+    library := &state^.ui_runtime.library
+    note := &library^.collection_note
+    if note^.identity.entry_id != identity.entry_id {
+        return false
+    }
+    if note^.status == .Idle || note^.status == .Failed {
+        return false
+    }
+    if note^.recording_id != {} {
+        playback_status := recording.playback_status(&state^.animation_recording_playback)
+        return state^.ui_runtime.playback.recording_placement_id == identity.entry_id &&
+            playback_status.status != .Failed && playback_status.status != .Cancelled &&
+            playback_status.status != .Idle
+    }
+    ji := state^.julia_interface
+    if ji == nil || ji^.current_animation == nil || ji^.selected_animation == nil {
+        return false
+    }
+    target := ji^.current_animation
+    return target^.stable_id == note^.animation_id &&
+        ji^.selected_animation^.stable_id == note^.animation_id
+}
+
+// Consume one exact Edit intent only after exact selection, Notes, and owner generations commit.
+library_collection_note_service_edit_intent :: proc(
+    state: ^core.Euclid_General_State) {
+    library := &state^.ui_runtime.library
+    intent := &library^.edit_intent
+    if !intent^.active {
+        return
+    }
+    if !library_collection_note_edit_intent_is_current(state, intent) {
+        library_collection_note_clear_edit_intent(state)
+        return
+    }
+    library_collection_note_edit_intent_consume(state, intent)
+}
+
+// Qualify one Edit intent against generations, locks, attempt, and live placement.
+library_collection_note_edit_intent_is_current :: proc(
+    state: ^core.Euclid_General_State,
+    intent: ^viewmodel.Ui_Library_Edit_Intent) -> bool {
+    library := &state^.ui_runtime.library
+    if library^.search.active ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        intent^.selection_attempt != library^.edit_selection_attempt {
+        return false
+    }
+    if state^.julia_runtime_service != nil &&
+        intent^.runtime_generation !=
+            state^.julia_runtime_service^.runtime_generation {
+        return false
+    }
+    if state^.julia_interface != nil &&
+        intent^.content_generation != state^.julia_interface^.content_generation {
+        return false
+    }
+    _, failure := collections.placement_identity_for_entry(
+        &state^.preferences_runtime.collections_state,
+        intent^.identity.entry_id)
+    return failure == .None
+}
+
+// Consume one current Edit intent after exact note and owner readiness.
+library_collection_note_edit_intent_consume :: proc(
+    state: ^core.Euclid_General_State,
+    intent: ^viewmodel.Ui_Library_Edit_Intent) {
+    library := &state^.ui_runtime.library
+    note := &library^.collection_note
+    if note^.identity.entry_id != intent^.identity.entry_id &&
+        note^.status == .Ready {
+        library_collection_note_clear_edit_intent(state)
+        return
+    }
+    if note^.identity.entry_id == intent^.identity.entry_id {
+        intent^.note_request_id = note^.request_id
+        intent^.memory_generation = note^.generation
+        if note^.status == .Ready &&
+            library_collection_note_matches_selection(state) &&
+            library_collection_note_enter_library_edit(state, intent^.identity.entry_id) {
+            library_collection_note_clear_edit_intent(state)
+            return
+        }
+        if note^.status == .Failed {
+            library_collection_note_clear_edit_intent(state)
+            return
+        }
+    }
+    if note^.recording_id != {} && note^.identity.entry_id == intent^.identity.entry_id {
+        playback_status := recording.playback_status(
+            &state^.animation_recording_playback)
+        if playback_status.status == .Failed || playback_status.status == .Cancelled {
+            library_collection_note_clear_edit_intent(state)
+        }
+    }
+}
+
+// Enter Edit from the Library and request one Name focus handoff for this draft.
+library_collection_note_enter_library_edit :: proc(
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier) -> bool {
+    if !library_collection_note_enter_edit(state, entry_id) {
+        return false
+    }
+    draft := &state^.ui_runtime.library.placement_edit
+    draft^.library_origin = true
+    draft^.name_focus_pending = true
+    return true
+}
+
 // Initialize one value-typed Board name draft from a resolved placement.
 library_collection_note_initialize_edit :: proc(
     draft: ^viewmodel.Ui_Library_Placement_Edit_Draft,
@@ -238,6 +438,16 @@ library_collection_note_cancel_edit :: proc(
     note^.leave_editing_after_save = false
     note^.input = {}
     return true
+}
+
+// Explicitly cancel Board Edit and request a return to its visible Library origin.
+library_collection_note_cancel_edit_from_input :: proc(
+    state: ^core.Euclid_General_State) {
+    library := &state^.ui_runtime.library
+    if library^.placement_edit.active && library^.placement_edit.library_origin {
+        library^.placement_edit_return_focus = library^.placement_edit.entry_id
+    }
+    _ = library_collection_note_cancel_edit(state)
 }
 
 // Qualify the active edit against its note owner and committed playback selection.

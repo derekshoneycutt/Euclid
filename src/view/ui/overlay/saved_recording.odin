@@ -56,6 +56,36 @@ saved_recording_add :: proc(
     return result
 }
 
+// Add one exact addressed recording occurrence, inheriting that placement's source name.
+saved_recording_add_exact :: proc(
+    state: ^core.Euclid_General_State, entry_id,
+    destination: uuid.Identifier) -> collections.Mutation_Error {
+    set := &state^.preferences_runtime.collections_state
+    index := collections.find_entry(set, entry_id)
+    if index < 0 || set^.entries[index].kind != .Recording {
+        return .Invalid_Entry
+    }
+    source := &set^.entries[index]
+    id, ok := membership_new_id(set)
+    if !ok {
+        return .Invalid_Entry
+    }
+    name := source^.custom_name if source^.custom_name_length > 0 else
+        source^.canonical_name
+    mutation, failure := collections.make_collection_recording_add_mutation(
+        set, destination, id, source^.recording_id, string(name))
+    if failure != .None {
+        log.warnf("saved_recording_placement_rejected policy=%v", failure)
+        return .Policy
+    }
+    result := viewpreferences.settings_save_collection_mutation(
+        state, mutation, string(source^.canonical_name))
+    if result == .None {
+        state^.ui_runtime.recording_removal = {}
+    }
+    return result
+}
+
 // Read the exact armed occurrence only while its membership and generation still match.
 saved_recording_confirmation :: proc(
     state: ^core.Euclid_General_State) -> collections.Placement_Identity {
@@ -96,10 +126,13 @@ saved_recording_confirm_removal :: proc(
 saved_recording_remove :: proc(
     state: ^core.Euclid_General_State,
     identity: collections.Placement_Identity) -> collections.Mutation_Error {
-    source := saved_recording_selection(state)
-    if source == nil || !uilibrary.library_entry_name_flush(state, identity.entry_id) {
+    set := &state^.preferences_runtime.collections_state
+    index := collections.find_entry(set, identity.entry_id)
+    if index < 0 || set^.entries[index].kind != .Recording ||
+        !uilibrary.library_entry_name_flush(state, identity.entry_id) {
         return .Policy
     }
+    source := &set^.entries[index]
     note := &state^.ui_runtime.library.collection_note
     if note^.identity.entry_id == identity.entry_id && note^.dirty {
         _ = uilibrary.library_collection_note_done(state)
@@ -113,9 +146,9 @@ saved_recording_remove :: proc(
         recording_id = recording_id,
     }
     if identity.collection_id != collections.FAVORITES_COLLECTION_ID {
-        set := &state^.preferences_runtime.collections_state
+        store := &state^.preferences_runtime.collections_state
         prepared, failure := collections.make_collection_recording_remove_mutation(
-            set, identity)
+            store, identity)
         if failure != .None || prepared.recording_id != recording_id {
             return .Policy
         }

@@ -130,6 +130,84 @@ tree_collection_name_editor_debounce_and_rejection :: proc(t: ^testing.T) {
     testing.expect(t, !state^.ui_runtime.library.entry_name.active)
 }
 
+// Exact context moves leave an inactive playback selection unchanged.
+@(test)
+tree_collection_context_move_preserves_off_selection :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    first := state^.ui_runtime.library.tree.selected_item_id
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    second := state^.ui_runtime.library.tree.selected_item_id
+    state^.ui_runtime.library.tree.selected_item_id = first
+    testing.expect(t, uilibrary.tree_context_move(
+        state, second, collections.Move_Direction.Up))
+    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, first)
+}
+
+// Exact move admission rejects only real sibling boundaries.
+@(test)
+tree_collection_context_move_rejects_sibling_boundaries :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    first := state^.ui_runtime.library.tree.selected_item_id
+    testing.expect(t, !uilibrary.tree_context_move(
+        state, first, collections.Move_Direction.Up))
+    testing.expect(t, !uilibrary.tree_context_move(
+        state, first, collections.Move_Direction.Down))
+}
+
+// Collection rename handoff focuses the exact text input without playback selection.
+@(test)
+tree_collection_context_rename_hands_off_text_focus :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    id := tree_collection_f2_test_create(t, &params)
+    playing := state^.ui_runtime.library.tree.selected_item_id
+    testing.expect(t, uilibrary.tree_context_collection_rename(state, id))
+    testing.expect(t, state^.ui_runtime.library.entry_name.active)
+    testing.expect(t, state^.ui_runtime.input.interaction.logical_focus.kind ==
+        .Input_Box)
+    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id,
+        playing)
+}
+
+// Root creation is admitted without retaining a preselected Collections root.
+@(test)
+tree_collection_context_create_without_root_preselection :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    state^.ui_runtime.library.tree.selected_item_id = {}
+    _ = tree_actions_test_semantic_frame(t, &params)
+    before := params.collections^.collection_count
+    testing.expect(t, uilibrary.tree_context_collection_create(state))
+    testing.expect_value(t, params.collections^.collection_count, before+1)
+    testing.expect(t, state^.ui_runtime.library.tree.selected_item_id !=
+        viewmodel.TREE_COLLECTIONS_ROOT_ID)
+    testing.expect(t, state^.ui_runtime.library.entry_name.active)
+}
+
 // Head moves preserve stable nodes and build counts through reversal and narrow layouts.
 @(test)
 tree_collection_move_is_local_and_retargets_motion :: proc(t: ^testing.T) {

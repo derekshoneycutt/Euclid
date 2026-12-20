@@ -494,6 +494,64 @@ prepare_outgoing_accordion_section :: proc(
     }
 }
 
+// Resolve a cancel return against the Library rows prepared for this frame.
+ui_placement_edit_return_target :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> viewmodel.Ui_Node_Id {
+    library := &runtime^.library
+    entry_id := library^.placement_edit_return_focus
+    library^.placement_edit_return_focus = {}
+    if entry_id == {} || library^.placement_edit.active ||
+        runtime^.layout.active_accordion_section != .Library ||
+        library^.tree.visible_row_overflow {
+        return {}
+    }
+    for row in library^.tree.visible_rows[:library^.tree.visible_row_count] {
+        if row.entry_id == entry_id {
+            return {
+                domain = .Animation_Tree,
+                stable_id = entry_id,
+            }
+        }
+    }
+    return {}
+}
+
+// Move focus only to a freshly registered Library row or editable Board Name.
+ui_apply_placement_edit_focus :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> bool {
+    target := ui_placement_edit_return_target(runtime)
+    draft := &runtime^.library.placement_edit
+    focus_name := draft^.active && draft^.name_focus_pending
+    if focus_name {
+        target = uianimation.animation_edit_name_id(&runtime^.library)
+    }
+    if target == (viewmodel.Ui_Node_Id{}) ||
+        runtime^.context_menu.active || runtime^.membership.active {
+        return false
+    }
+    semantic := runtime^.semantic_focus
+    staging := uisemantics.semantic_staging_snapshot(semantic)
+    index := uisemantics.semantic_node_index(staging, target)
+    if index < 0 || semantic^.staging_rejected {
+        return false
+    }
+    node := staging^.nodes[index]
+    if !uisemantics.semantic_node_is_focus_candidate(node) ||
+        focus_name && .Read_Only in node.states {
+        return false
+    }
+    semantic^.logical_focus = node.id
+    semantic^.focus_origin = .Keyboard
+    semantic^.last_region = node.region
+    semantic^.last_traversal_order = node.traversal_order
+    if focus_name {
+        draft^.name_focus_pending = false
+    } else {
+        semantic^.active_tree_item = target.stable_id
+    }
+    return true
+}
+
 // finish_ui_semantics publishes controls and admits owner-approved hover focus.
 finish_ui_semantics :: proc(
     state: ^core.Euclid_General_State, frame: input.Input_Frame) {
@@ -504,9 +562,10 @@ finish_ui_semantics :: proc(
     semantic := runtime^.semantic_focus
     previous_focus := semantic^.logical_focus
     previous_origin := semantic^.focus_origin
+    edit_focus := ui_apply_placement_edit_focus(runtime)
     interaction := runtime^.input.interaction_frame
     status := uisemantics.semantic_publish(semantic, {
-        enabled = runtime^.preferences.values.interface.hover_focus,
+        enabled = !edit_focus && runtime^.preferences.values.interface.hover_focus,
         window_focused = frame.window_focused,
         pointer_moved = frame.mouse_moved,
         pointer_captured = runtime^.input.press_owner.active ||
@@ -518,7 +577,7 @@ finish_ui_semantics :: proc(
             frame.mouse_position.y,
         },
     })
-    if status == .Ok && (semantic^.logical_focus != previous_focus ||
+    if status == .Ok && (edit_focus || semantic^.logical_focus != previous_focus ||
         semantic^.focus_origin != previous_origin) {
         ui_apply_semantic_focus(runtime, frame, uiterminal.is_terminal_selected(state))
     }
@@ -530,7 +589,7 @@ prepare_and_finish_ui_layout :: proc(
     frame: input.Input_Frame,
     terminal: uiterminal.Terminal_Prepared_Frame) -> Ui_Layout_Interaction_Preparation {
     result := prepare_ui_layout_interaction(state, frame, terminal)
-    uioverlay.context_menu_prepare(state)
+    uioverlay.context_menu_prepare(state, frame.sample_time_seconds)
     uioverlay.membership_prepare(state)
     finish_ui_semantics(state, frame)
     return result

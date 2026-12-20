@@ -15,6 +15,9 @@ import uiterminal "terminal"
 import uiwidgets "widgets"
 import native "../native"
 import theme "theme"
+import uuid "core:encoding/uuid"
+import uilibrary "library"
+import collectionmodel "../../collections"
 
 // context_menu_test_state supplies owned localization and bounded semantic storage.
 context_menu_test_state :: proc(t: ^testing.T) -> ^core.Euclid_General_State {
@@ -511,6 +514,24 @@ context_menu_command_admission_is_atomic :: proc(t: ^testing.T) {
     testing.expect_value(t, menu^.items, before)
 }
 
+// Verify shortcut hints are bounded, orthogonal, and absent from legacy menus.
+@(test)
+context_menu_shortcut_admission :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    menu := &state^.ui_runtime.context_menu
+    menu^.count = 0
+    testing.expect(t, uioverlay.context_menu_append_item(
+        state, .Library_Move_Up, .Library_Move_Up, .Library_Shortcut_Move_Up))
+    item := &menu^.items[0]
+    testing.expect_value(t, string(item^.label[:item^.label_length]), "Move Up")
+    testing.expect_value(t, string(item^.shortcut[:item^.shortcut_length]), "Alt+↑")
+    menu^.count = 0
+    testing.expect(t, uioverlay.context_menu_append_item(
+        state, .Copy, .Context_Copy))
+    testing.expect_value(t, menu^.items[0].shortcut_length, 0)
+}
+
 // Verify every popup button release stays owned after dismissal, including disabled rows.
 @(test)
 context_menu_disabled_rows_capture_all_buttons :: proc(t: ^testing.T) {
@@ -631,4 +652,528 @@ context_menu_tab_traverses_from_origin :: proc(t: ^testing.T) {
         })
     testing.expect(t, !state^.ui_runtime.context_menu.active)
     testing.expect_value(t, semantic^.logical_focus, snapshot^.nodes[1].id)
+}
+
+// Verify pointer UUIDs outrank the independent roving Library keyboard target.
+@(test)
+context_menu_library_pointer_and_keyboard_targets :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    row_a: uuid.Identifier
+    row_b: uuid.Identifier
+    row_a[0] = 101
+    row_b[0] = 102
+    testing.expect(t, viewmodel.ui_tree_projection_add_node(projection, {
+        key = row_a,
+        kind = .Animation,
+        selectable = true,
+    }, "A") != viewmodel.UI_TREE_NO_ITEM)
+    testing.expect(t, viewmodel.ui_tree_projection_add_node(projection, {
+        key = row_b,
+        kind = .Animation,
+        selectable = true,
+    }, "B") != viewmodel.UI_TREE_NO_ITEM)
+    tree := &state^.ui_runtime.library.tree
+    tree.visible_row_count = 2
+    tree.visible_rows[0] = {
+        entry_id = row_a,
+        clip_bounds = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 20,
+        },
+    }
+    tree.visible_rows[1] = {
+        entry_id = row_b,
+        clip_bounds = {
+            x = 10,
+            y = 40,
+            width = 100,
+            height = 20,
+        },
+    }
+    state^.ui_runtime.layout.active_accordion_section = .Library
+    state^.ui_runtime.semantic_focus^.active_tree_item = row_b
+    frame: input.Input_Frame = {
+        window_focused = true,
+        mouse_position = {
+            x = 15,
+            y = 25,
+        },
+    }
+    target := uioverlay.context_menu_pointer_target(state, frame, false)
+    testing.expect_value(t, target.stable_id, row_a)
+    target_container: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+    }
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, target_container))
+    testing.expect_value(t, state^.ui_runtime.context_menu.library_entry_id, row_b)
+}
+
+// Add a projected row and its visible snapshot to the popup fixture together.
+context_menu_test_publish_library_row :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    item: viewmodel.Ui_Tree_Item, label: string) -> int {
+    tree := &state^.ui_runtime.library.tree
+    index := viewmodel.ui_tree_projection_add_node(&tree^.projection, item, label)
+    if !testing.expect(t, index != viewmodel.UI_TREE_NO_ITEM) {
+        return index
+    }
+    row := tree^.visible_row_count
+    tree^.visible_rows[row] = {
+        entry_id = item.key,
+        clip_bounds = {
+            x = 10,
+            y = 20 + 20 * f32(row),
+            width = 100,
+            height = 20,
+        },
+    }
+    tree^.visible_row_count += 1
+    state^.ui_runtime.layout.active_accordion_section = .Library
+    return index
+}
+
+// Library refresh preserves the canonical commands without Presentation content.
+@(test)
+context_menu_library_refresh_preserves_exact_matrix :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    canonical: uuid.Identifier
+    canonical[0] = 109
+    testing.expect(t,
+        collectionmodel.initialize(&state^.preferences_runtime.collections_state))
+    node: bridgemodel.Euclid_Julia_Animation_Interface = {
+        stable_id = canonical,
+        node_kind = .Animation,
+    }
+    state^.julia_interface = &state^.julia_interface_slots[0]
+    state^.julia_interface^.animation_head = &node
+    state^.julia_interface^.animation_count = 1
+
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    _ = context_menu_test_publish_library_row(t, state, {
+        key = canonical,
+        target_animation_id = canonical,
+        kind = .Animation,
+        selectable = true,
+    }, "Canonical")
+    target: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = canonical,
+    }
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, target))
+    menu := &state^.ui_runtime.context_menu
+    testing.expect_value(t, menu^.count, 2)
+    testing.expect_value(t, menu^.items[0].command,
+        viewmodel.Ui_Context_Command.Library_Open)
+    testing.expect_value(t, menu^.items[1].command,
+        viewmodel.Ui_Context_Command.Library_Toggle_Favorite)
+    uioverlay.context_menu_refresh(state)
+    testing.expect(t, menu^.items[0].enabled)
+    testing.expect(t, menu^.items[1].enabled)
+    node.node_kind = .Builder
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, target))
+    testing.expect_value(t, menu^.count, 1)
+}
+
+// Library refresh keeps the exact Favorites placement actions, not an asset toggle.
+@(test)
+context_menu_library_refresh_preserves_favorites_placement :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    set := &state^.preferences_runtime.collections_state
+    testing.expect(t, collectionmodel.initialize(set))
+    entry, animation: uuid.Identifier
+    entry[0], animation[0] = 110, 111
+    testing.expect_value(t, collectionmodel.favorites_add(set, entry, animation),
+        collectionmodel.Policy_Error.None)
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    _ = context_menu_test_publish_library_row(t, state, {
+        key = entry,
+        target_animation_id = animation,
+        kind = .Placement,
+        selectable = true,
+    }, "Favorite")
+    target: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = entry,
+    }
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, target))
+    uioverlay.context_menu_refresh(state)
+    menu := &state^.ui_runtime.context_menu
+    expected := [?]viewmodel.Ui_Context_Command{
+        .Library_Open, .Library_Edit_Placement, .Library_Move_Up,
+        .Library_Move_Down, .Library_Remove_Placement,
+    }
+    testing.expect_value(t, menu^.count, len(expected))
+    for command, index in expected {
+        testing.expect_value(t, menu^.items[index].command, command)
+    }
+    testing.expect(t, menu^.items[0].enabled)
+}
+
+// Custom placements publish every placement command and disable unavailable sibling moves.
+@(test)
+context_menu_library_custom_placement_full_matrix :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    set := &state^.preferences_runtime.collections_state
+    testing.expect(t, collectionmodel.initialize(set))
+    collection_id, first_entry, second_entry, animation, second_animation: uuid.Identifier
+    collection_id[0] = 121
+    first_entry[0], second_entry[0] = 122, 123
+    animation[0], second_animation[0] = 124, 125
+    create, create_error := collectionmodel.make_collection_create_mutation(
+        set, collection_id, "Custom")
+    testing.expect_value(t, create_error, collectionmodel.Policy_Error.None)
+    testing.expect_value(t,
+        collectionmodel.apply_mutation(set, create), collectionmodel.Mutation_Error.None)
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    animations := [?]uuid.Identifier{animation, second_animation}
+    entries := [?]uuid.Identifier{first_entry, second_entry}
+    for entry, index in entries {
+        add, failure := collectionmodel.make_collection_animation_add_mutation(
+            set, collection_id, entry, animations[index])
+        testing.expect_value(t, failure, collectionmodel.Policy_Error.None)
+        testing.expect_value(t, collectionmodel.apply_mutation(set, add),
+            collectionmodel.Mutation_Error.None)
+        _ = context_menu_test_publish_library_row(t, state, {
+            key = entry,
+            target_animation_id = animations[index],
+            kind = .Placement,
+            selectable = true,
+        }, "Placement")
+    }
+    target: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = first_entry,
+    }
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, target))
+    menu := &state^.ui_runtime.context_menu
+    context_menu_test_custom_placement_items(t, menu)
+}
+
+// Verify custom-placement commands and the advertised Board Edit shortcut.
+context_menu_test_custom_placement_items :: proc(
+    t: ^testing.T, menu: ^viewmodel.Ui_Context_Menu_State) {
+    testing.expect(t, menu^.count == 6)
+    up_enabled, down_enabled := false, false
+    edit_count, remove_count, favorite_count := 0, 0, 0
+    for &item in menu^.items[:menu^.count] {
+        if item.command == .Library_Move_Up {
+            up_enabled = item.enabled
+        } else if item.command == .Library_Move_Down {
+            down_enabled = item.enabled
+        } else if item.command == .Library_Edit_Placement {
+            edit_count += 1
+            testing.expect_value(t, string(item.shortcut[:item.shortcut_length]), "F2")
+        } else if item.command == .Library_Remove_Placement {
+            remove_count += 1
+        } else if item.command == .Library_Toggle_Favorite {
+            favorite_count += 1
+        }
+    }
+    testing.expect(t, !up_enabled)
+    testing.expect(t, down_enabled)
+    testing.expect_value(t, edit_count, 1)
+    testing.expect_value(t, remove_count, 1)
+    testing.expect_value(t, favorite_count, 1)
+}
+
+// Collection folders publish Rename, both Moves, and Delete even at edit locks.
+@(test)
+context_menu_library_collection_full_matrix :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    set := &state^.preferences_runtime.collections_state
+    testing.expect(t, collectionmodel.initialize(set))
+    first_collection, second_collection: uuid.Identifier
+    first_collection[0], second_collection[0] = 131, 132
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    names := [?]string{"First", "Second"}
+    ids := [?]uuid.Identifier{first_collection, second_collection}
+    for id, index in ids {
+        create, failure := collectionmodel.make_collection_create_mutation(
+            set, id, names[index])
+        testing.expect_value(t, failure, collectionmodel.Policy_Error.None)
+        testing.expect_value(t, collectionmodel.apply_mutation(set, create),
+            collectionmodel.Mutation_Error.None)
+        _ = context_menu_test_publish_library_row(t, state, {
+            key = id,
+            kind = .Collection,
+            selectable = true,
+        }, names[index])
+    }
+    target: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = first_collection,
+    }
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, target))
+    menu := &state^.ui_runtime.context_menu
+    expected := [?]viewmodel.Ui_Context_Command{
+        .Library_Rename_Collection, .Library_Move_Up,
+        .Library_Move_Down, .Library_Delete_Collection,
+    }
+    testing.expect_value(t, menu^.count, len(expected))
+    for command, index in expected {
+        testing.expect_value(t, menu^.items[index].command, command)
+    }
+    testing.expect(t, !menu^.items[1].enabled)
+    testing.expect(t, menu^.items[2].enabled)
+}
+
+// Verify Favorites headings and stale snapshots reject right-click capture.
+@(test)
+context_menu_library_rejects_heading_without_capture :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    heading: uuid.Identifier
+    heading[0] = 103
+    testing.expect(t, viewmodel.ui_tree_projection_add_node(projection, {
+        key = heading,
+        kind = .Collection,
+        selectable = true,
+    }, "Favorites") != viewmodel.UI_TREE_NO_ITEM)
+    tree := &state^.ui_runtime.library.tree
+    tree.visible_row_count = 1
+    tree.visible_rows[0] = {
+        entry_id = heading,
+        clip_bounds = {
+            x = 10,
+            y = 20,
+            width = 100,
+            height = 20,
+        },
+    }
+    state^.ui_runtime.layout.active_accordion_section = .Library
+    state^.ui_runtime.context_menu.active = false
+    frame: input.Input_Frame = {
+        window_focused = true,
+        mouse_position = {
+            x = 15,
+            y = 25,
+        },
+        mouse_pressed = {.Right},
+        mouse_down = {.Right},
+    }
+    routed := uioverlay.context_menu_route_pointer(state, frame, false)
+    testing.expect(t, routed.mouse_pressed == {.Right})
+    testing.expect(t, !state^.ui_runtime.context_menu.active)
+}
+
+// Verify stale and overwritten Library activations are rejected exactly once.
+@(test)
+context_menu_library_activation_is_single_and_stale_checked :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    menu := &state^.ui_runtime.context_menu
+    menu^.active = true
+    menu^.generation = 7
+    menu^.library_entry_id[0] = 104
+    menu^.count = 2
+    menu^.items[0] = {
+        command = .Library_Open,
+        enabled = true,
+    }
+    menu^.items[1] = {
+        command = .Library_Open,
+        enabled = true,
+    }
+    uioverlay.context_menu_activate(menu, state^.ui_runtime.semantic_focus, 0, 12.5, 2)
+    pending_generation := menu^.library_activation_popup_generation
+    uioverlay.context_menu_activate(menu, state^.ui_runtime.semantic_focus, 1, 13.5, 3)
+    testing.expect_value(t, menu^.library_activation_popup_generation,
+        pending_generation)
+    testing.expect_value(t, menu^.library_activation_sample_time_seconds, f64(12.5))
+    testing.expect_value(t, menu^.library_activation_press_click_count, u8(2))
+    menu^.library_activation_popup_generation = 8
+    tree := &state^.ui_runtime.library.tree
+    tree.visible_row_count = 0
+    testing.expect(t, !uioverlay.context_menu_library_activation_valid(state))
+}
+
+// Removal activation remains popup-local and rejects a second overwrite.
+@(test)
+context_menu_library_remove_activation_is_latched :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    menu := &state^.ui_runtime.context_menu
+    menu^.active = true
+    menu^.generation = 9
+    menu^.library_entry_id[0] = 107
+    menu^.count = 2
+    menu^.items[0] = {
+        command = .Library_Remove_Placement,
+        enabled = true,
+    }
+    menu^.items[1] = {
+        command = .Library_Remove_Placement,
+        enabled = true,
+    }
+    uioverlay.context_menu_activate(
+        menu, state^.ui_runtime.semantic_focus, 0, 1.25, 1)
+    first_generation := menu^.library_activation_popup_generation
+    uioverlay.context_menu_activate(
+        menu, state^.ui_runtime.semantic_focus, 1, 2.25, 3)
+    testing.expect_value(t,
+        menu^.pending, viewmodel.Ui_Context_Command.Library_Remove_Placement)
+    testing.expect(t, menu^.active)
+    testing.expect_value(t, menu^.library_activation_popup_generation,
+        first_generation)
+    testing.expect_value(t, menu^.library_activation_sample_time_seconds, f64(1.25))
+    testing.expect_value(t, menu^.library_activation_press_click_count, u8(1))
+}
+
+// Folder-delete activation stays popup-local and replaces the label only while armed.
+@(test)
+context_menu_library_delete_activation_is_popup_local :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    menu := &state^.ui_runtime.context_menu
+    collection_id: uuid.Identifier
+    collection_id[0] = 108
+    menu^.active = true
+    menu^.generation = 11
+    menu^.library_entry_id = collection_id
+    menu^.count = 1
+    menu^.items[0] = {
+        command = .Library_Delete_Collection,
+        enabled = true,
+    }
+    uioverlay.context_menu_activate(
+        menu, state^.ui_runtime.semantic_focus, 0, 1.5, 1)
+    testing.expect(t, menu^.active)
+    testing.expect_value(t, menu^.pending,
+        viewmodel.Ui_Context_Command.Library_Delete_Collection)
+    testing.expect_value(t, menu^.library_activation_sample_time_seconds, f64(1.5))
+    menu^.library_delete_armed = true
+    menu^.library_delete_collection_id = collection_id
+    uioverlay.context_menu_refresh_library_delete_label(state, collection_id)
+    label := string(menu^.items[0].label[:menu^.items[0].label_length])
+    testing.expect(t, label == "Confirm Delete?" ||
+        label == "Confirm: permanently delete recording")
+    uioverlay.context_menu_close(menu, state^.ui_runtime.semantic_focus, false)
+    testing.expect(t, !menu^.library_delete_armed)
+    testing.expect_value(t, menu^.library_delete_collection_id,
+        uuid.Identifier{})
+}
+
+// Verify popup opening preserves selection and exact Open selects the addressed row.
+@(test)
+context_menu_library_open_preserves_then_selects_exact_row :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    projection := &state^.ui_runtime.library.tree.projection
+    testing.expect(t, viewmodel.ui_tree_projection_init(projection))
+    defer viewmodel.ui_tree_projection_destroy(projection)
+    addressed, playing, animation: uuid.Identifier
+    addressed[0], playing[0], animation[0] = 105, 106, 107
+    set := &state^.preferences_runtime.collections_state
+    testing.expect(t, collectionmodel.initialize(set))
+    testing.expect_value(t, collectionmodel.favorites_add(set, addressed, animation),
+        collectionmodel.Policy_Error.None)
+    node: bridgemodel.Euclid_Julia_Animation_Interface = {
+        stable_id = animation,
+        node_kind = .Animation,
+    }
+    state^.julia_interface = &state^.julia_interface_slots[0]
+    state^.julia_interface^.animation_head = &node
+    state^.julia_interface^.animation_count = 1
+    index := context_menu_test_publish_library_row(t, state, {
+        key = addressed,
+        target_animation_id = animation,
+        kind = .Placement,
+        selectable = true,
+    }, "Addressed")
+    if index == viewmodel.UI_TREE_NO_ITEM {
+        return
+    }
+    tree := &state^.ui_runtime.library.tree
+    tree.selected_item_id = playing
+    exact: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = addressed,
+    }
+    testing.expect(t, uioverlay.context_menu_open_at_focus(state, exact))
+    testing.expect_value(t, tree.selected_item_id, playing)
+    menu := &state^.ui_runtime.context_menu
+    testing.expect_value(t,
+        menu^.items[0].command, viewmodel.Ui_Context_Command.Library_Open)
+    uioverlay.context_menu_activate(menu, state^.ui_runtime.semantic_focus, 0)
+    testing.expect(t, uioverlay.context_menu_library_activation_valid(state))
+    item := projection^.items[index]
+    testing.expect(t, uilibrary.tree_request_placement_selection(
+        state, item, false, false) != .Rejected)
+    testing.expect_value(t, tree.selected_item_id, addressed)
+}
+
+// Superseded Edit attempts retire without entering or moving focus.
+@(test)
+context_menu_library_edit_stale_intent_retires :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    library := &state^.ui_runtime.library
+    library^.edit_selection_attempt = 2
+    library^.edit_intent = {
+        active = true,
+        selection_attempt = 1,
+    }
+    uilibrary.library_collection_note_service(state, 0)
+    testing.expect(t, !library^.edit_intent.active)
+}
+
+// Sharing locks retire a deferred Edit without changing the live note owner.
+@(test)
+context_menu_library_edit_lock_retires_intent :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    library := &state^.ui_runtime.library
+    library^.edit_intent = {
+        active = true,
+        selection_attempt = library^.edit_selection_attempt,
+    }
+    state^.ui_runtime.sharing.collection_edit_locked = true
+    uilibrary.library_collection_note_service(state, 0)
+    testing.expect(t, !library^.edit_intent.active)
+    testing.expect(t, !library^.placement_edit.active)
+}
+
+// A Ready note from another placement of a shared asset cannot satisfy Edit.
+@(test)
+context_menu_library_edit_shared_asset_stale_owner :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    library := &state^.ui_runtime.library
+    addressed: uuid.Identifier
+    addressed[0] = 111
+    other: uuid.Identifier
+    other[0] = 112
+    library^.edit_intent = {
+        active = true,
+        identity = {
+            entry_id = addressed,
+        },
+        selection_attempt = library^.edit_selection_attempt,
+    }
+    library^.collection_note.status = .Ready
+    library^.collection_note.identity.entry_id = other
+    uilibrary.library_collection_note_service(state, 0)
+    testing.expect(t, !library^.edit_intent.active)
+    testing.expect(t, !library^.placement_edit.active)
 }

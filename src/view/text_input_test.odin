@@ -12,6 +12,7 @@ import termhist "../terminal/history"
 import viewmagnifier "magnifier"
 import testing "core:testing"
 import uianimation "ui/animation"
+import uioverlay "ui/overlay"
 import ui "ui"
 import bridge "../bridge/model"
 import collections "../collections"
@@ -129,6 +130,148 @@ board_edit_test_run :: proc(t: ^testing.T, recorded: bool) {
         board_edit_test_select_recording(state, &ji, identity)
     }
     board_edit_test_exercise(t, state, &store, identity)
+}
+
+// Drive placement F2 and Escape through the Library, Board, and native input pipeline.
+board_edit_test_library_f2 :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    identity: collections.Placement_Identity, deferred: bool) {
+    controls := new(ui.Ui_Control_Preparation, context.allocator)
+    defer free(controls, context.allocator)
+    runtime := &state^.ui_runtime
+    row := board_edit_test_focus_library_row(t, state, controls, identity)
+    defer runtime^.layout.active_accordion_section = .View
+    idle: input.Input_Frame = {
+        window_focused = true,
+    }
+    if deferred {
+        runtime^.library.collection_note.status = .Loading
+    }
+    events: [1]input.Input_Event = {{
+        kind = .Press,
+        key = .F2,
+    }}
+    frame := idle
+    frame.events = events[:]
+    state^.ui_runtime.sharing.collection_edit_locked = true
+    _ = board_edit_test_frame(t, state, frame, controls)
+    state^.ui_runtime.sharing.collection_edit_locked = false
+    testing.expect(t, !runtime^.library.edit_intent.active &&
+        !runtime^.library.placement_edit.active)
+    _ = board_edit_test_frame(t, state, frame, controls)
+    if deferred {
+        testing.expect(t, runtime^.library.edit_intent.active)
+        testing.expect(t, !runtime^.library.placement_edit.active)
+        testing.expect_value(t, runtime^.semantic_focus^.logical_focus, row)
+        runtime^.library.collection_note.status = .Ready
+        uilibrary.library_collection_note_service(state, 0)
+    }
+    board_edit_test_library_name(t, state, controls, row)
+    if !deferred {
+        board_edit_test_library_menu(t, state, controls, row)
+    }
+}
+
+// Activate the published menu command and use the Board Cancel button.
+board_edit_test_library_menu :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    controls: ^ui.Ui_Control_Preparation, row: viewmodel.Ui_Node_Id) {
+    if !testing.expect(t, uioverlay.context_menu_open_at_focus(state, row)) {
+        return
+    }
+    runtime := &state^.ui_runtime
+    menu := &runtime^.context_menu
+    for command, index in menu^.items[:menu^.count] {
+        if command.command == .Library_Edit_Placement {
+            uioverlay.context_menu_activate(menu, runtime^.semantic_focus, index)
+            break
+        }
+    }
+    board_edit_test_context_menu_pipeline(state, {
+        window_focused = true,
+    }, controls)
+    target := board_edit_test_frame(t, state, {
+        window_focused = true,
+    }, controls)
+    testing.expect_value(t, target.id, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    _ = board_edit_test_click(
+        t, state, controls, controls^.animation_controls.slots.edit_cancel)
+    testing.expect(t, !runtime^.library.placement_edit.active)
+    testing.expect_value(t, runtime^.semantic_focus^.logical_focus, row)
+}
+
+// Run context-menu routing and control preparation before owner command execution.
+board_edit_test_context_menu_pipeline :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame,
+    controls: ^ui.Ui_Control_Preparation) {
+    event_storage := make(
+        []input.Input_Event, input.INPUT_EVENT_CAPACITY, context.allocator)
+    defer delete(event_storage, context.allocator)
+    routed := uioverlay.context_menu_route(state, frame, event_storage[:], false)
+    ui.prepare_ui_static_interaction(state, routed, state^.ui_runtime.input.press_owner)
+    ui.prepare_ui_controls(state, routed, {}, nil, controls)
+    execute_context_menu_command(state, nil)
+}
+
+// Verify automatic Name ownership, text delivery, and explicit cancel focus return.
+board_edit_test_library_name :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    controls: ^ui.Ui_Control_Preparation, row: viewmodel.Ui_Node_Id) {
+    target := board_edit_test_frame(t, state, {
+        window_focused = true,
+    }, controls)
+    testing.expect_value(t, target.id, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    runtime := &state^.ui_runtime
+    draft := &runtime^.library.placement_edit
+    testing.expect_value(t, draft^.entry_id, row.stable_id)
+    testing.expect_value(t, runtime^.semantic_focus^.logical_focus,
+        uianimation.animation_edit_name_id(&runtime^.library))
+    board_edit_test_type(t, state, controls, target, "Discard this name")
+    testing.expect_value(t, string(draft^.name_value[:draft^.name_length]),
+        "Discard this name")
+    events: [1]input.Input_Event = {{
+        kind = .Press,
+        key = .Escape,
+    }}
+    target = board_edit_test_frame(t, state, {
+        window_focused = true,
+        events = events[:],
+    }, controls)
+    testing.expect(t, !draft^.active)
+    testing.expect(t, !state^.preferences_runtime.combined_save_pending)
+    testing.expect_value(t, target.kind, input.Input_Text_Target_Kind.None)
+    testing.expect_value(t, runtime^.semantic_focus^.logical_focus, row)
+    testing.expect_value(t, runtime^.semantic_focus^.active_tree_item, row.stable_id)
+}
+
+// Reveal the durable placement and give its treeitem keyboard focus.
+board_edit_test_focus_library_row :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    controls: ^ui.Ui_Control_Preparation,
+    identity: collections.Placement_Identity) -> viewmodel.Ui_Node_Id {
+    runtime := &state^.ui_runtime
+    runtime^.layout.active_accordion_section = .Library
+    runtime^.preferences.values.interface.reduce_motion = true
+    projection := &runtime^.library.tree.projection
+    projection^.collections_expanded = true
+    projection^.favorites_expanded = true
+    frame: input.Input_Frame = {
+        window_focused = true,
+    }
+    _ = board_edit_test_frame(t, state, frame, controls)
+    parent := uilibrary.tree_projection_find(projection, identity.collection_id)
+    if testing.expect(t, parent >= 0) {
+        projection^.items[parent].expanded = true
+    }
+    _ = board_edit_test_frame(t, state, frame, controls)
+    row: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = identity.entry_id,
+    }
+    runtime^.semantic_focus^.logical_focus = row
+    runtime^.semantic_focus^.active_tree_item = identity.entry_id
+    return row
 }
 
 // Persist a real recorded take under Favorites before opening the Board.
@@ -300,10 +443,12 @@ board_edit_test_type :: proc(
 board_edit_test_exercise :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State, store: ^userdata.Store,
     identity: collections.Placement_Identity) {
+    library := &state^.ui_runtime.library
+    board_edit_test_library_f2(t,
+        state, identity, library^.collection_note.recording_id == {})
     controls := new(ui.Ui_Control_Preparation, context.allocator)
     defer free(controls, context.allocator)
     board_edit_test_open(t, state, controls)
-    library := &state^.ui_runtime.library
     testing.expect(t, library^.placement_edit.active)
     board_edit_test_assert_prefill(t, state, identity)
     target := board_edit_test_click(

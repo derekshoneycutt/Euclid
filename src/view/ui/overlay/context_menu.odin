@@ -19,9 +19,13 @@ import theme "../theme"
 import uiwidgets "../widgets"
 import uipresentation "../presentation"
 import uiterminal "../terminal"
+import collectionmodel "../../../collections"
+import uuid "core:encoding/uuid"
+import uilibrary "../library"
 
 CONTEXT_MENU_PADDING :: f32(8)
 CONTEXT_MENU_ROW_HEIGHT :: f32(28)
+CONTEXT_MENU_SHORTCUT_GAP :: f32(16)
 
 // context_menu_padding preserves geometry for popup state initialized by older callers.
 context_menu_padding :: #force_inline proc(
@@ -62,6 +66,15 @@ context_menu_close :: proc(
     semantic_focus: ^viewmodel.Ui_Semantic_Focus_State,
     restore: bool) {
     menu^.active = false
+    menu^.library_removal_armed = false
+    menu^.library_removal_identity = {}
+    menu^.library_removal_generation = 0
+    menu^.library_removal_last_activation_seconds = 0
+    menu^.library_delete_armed = false
+    menu^.library_delete_collection_id = {}
+    menu^.library_delete_generation = 0
+    menu^.library_delete_last_activation_seconds = 0
+    menu^.library_delete_escalated = false
     menu^.focus_changed = restore
     if restore {
         semantic_focus^.logical_focus = menu^.target
@@ -126,6 +139,10 @@ context_menu_paste_available :: proc(state: ^core.Euclid_General_State) -> bool 
 // context_menu_target_valid rejects changed content, processes, and hidden geometry.
 context_menu_target_valid :: proc(state: ^core.Euclid_General_State) -> bool {
     menu := &state^.ui_runtime.context_menu
+    if menu^.target.domain == .Animation_Tree ||
+        menu^.target.domain == .Library_Action {
+        return context_menu_library_target_valid(state, menu^.library_entry_id)
+    }
     if !uipresentation.ui_presentation_is_visible(
         &state^.ui_runtime.presentation) ||
         menu^.window != state^.ui_runtime.layout.window ||
@@ -156,6 +173,11 @@ context_menu_target_valid :: proc(state: ^core.Euclid_General_State) -> bool {
 // context_menu_refresh derives availability without reading clipboard content.
 context_menu_refresh :: proc(state: ^core.Euclid_General_State) {
     menu := &state^.ui_runtime.context_menu
+    if menu^.target.domain == .Animation_Tree ||
+        menu^.target.domain == .Library_Action {
+        context_menu_refresh_library(state)
+        return
+    }
     if context_menu_is_exercise_target(menu^.target) {
         menu^.items[0].enabled = true
         menu^.items[1].enabled = true
@@ -181,17 +203,162 @@ context_menu_refresh :: proc(state: ^core.Euclid_General_State) {
     }
 }
 
+// Refresh exact Library command availability without Presentation content state.
+context_menu_refresh_library :: proc(state: ^core.Euclid_General_State) {
+    menu := &state^.ui_runtime.context_menu
+    item := context_menu_library_item(state, menu^.library_entry_id)
+    if item == nil {
+        for &command in menu^.items[:menu^.count] {
+            command.enabled = false
+        }
+        return
+    }
+    context_menu_refresh_library_items(state, item)
+    context_menu_refresh_library_removal_label(state)
+    if menu^.focused >= 0 && !menu^.items[menu^.focused].enabled {
+        context_menu_move(menu, 1)
+    }
+}
+
+// Refresh Library command availability for the resolved projected item.
+context_menu_refresh_library_items :: proc(
+    state: ^core.Euclid_General_State, item: ^viewmodel.Ui_Tree_Item) {
+    allowed := !state^.ui_runtime.library.search.active &&
+        !state^.ui_runtime.sharing.edit_admission_blocked &&
+        !state^.ui_runtime.sharing.collection_edit_locked
+    set := &state^.preferences_runtime.collections_state
+    menu := &state^.ui_runtime.context_menu
+    for &command in menu^.items[:menu^.count] {
+        if command.command == .Library_Open {
+            command.enabled = item^.selectable
+        } else if command.command == .Library_Move_Up {
+            _, failure := uilibrary.tree_actions_move_mutation(
+                set, item^.key, collectionmodel.Move_Direction.Up)
+            command.enabled = allowed && failure == .None
+        } else if command.command == .Library_Move_Down {
+            _, failure := uilibrary.tree_actions_move_mutation(
+                set, item^.key, collectionmodel.Move_Direction.Down)
+            command.enabled = allowed && failure == .None
+        } else if command.command == .Library_Edit_Placement {
+            _, command.enabled = uilibrary.library_collection_note_edit_admission(
+                state, item^.key)
+        } else if command.command == .Library_Rename_Collection ||
+            command.command == .Library_Delete_Collection ||
+            command.command == .Library_New_Collection ||
+            command.command == .Library_Toggle_Favorite ||
+            command.command == .Library_Remove_Placement {
+            command.enabled = allowed
+        } else {
+            command.enabled = true
+        }
+    }
+}
+
 // Distinguish the document node from its generation-qualified exercise controls.
 context_menu_is_exercise_target :: #force_inline proc(
     target: viewmodel.Ui_Node_Id) -> bool {
     return target.domain == .Presentation && target.local_id != 0
 }
 
+// Resolve one exact Library item and reject protected or nonselectable rows.
+context_menu_library_item :: proc(
+    state: ^core.Euclid_General_State,
+    entry_id: uuid.Identifier) -> ^viewmodel.Ui_Tree_Item {
+    if state == nil || entry_id == {} {
+        return nil
+    }
+    projection := &state^.ui_runtime.library.tree.projection
+    index := viewmodel.ui_tree_projection_find(projection, entry_id)
+    if index == viewmodel.UI_TREE_NO_ITEM {
+        return nil
+    }
+    item := projection^.items[index]
+    if item != nil && item^.kind == .Collection {
+        set := &state^.preferences_runtime.collections_state
+        collection_index := collectionmodel.find_collection(set, entry_id)
+        if collection_index < 0 || set^.collections[collection_index].role != .User ||
+            set^.collections[collection_index].is_read_only {
+            return nil
+        }
+    }
+    if item == nil ||
+        entry_id == collectionmodel.FAVORITES_COLLECTION_ID ||
+        item^.kind != .Animation && item^.kind != .Placement &&
+        item^.kind != .Collection && item^.kind != .Collections ||
+        !item^.selectable && item^.kind != .Collections {
+        return nil
+    }
+    return item
+}
+
+// Revalidate exact Library targeting against the final clipped row snapshot.
+context_menu_library_target_valid :: proc(
+    state: ^core.Euclid_General_State,
+    entry_id: uuid.Identifier) -> bool {
+    runtime := &state^.ui_runtime
+    tree := &runtime^.library.tree
+    if entry_id == {} ||
+        runtime^.layout.active_accordion_section != .Library ||
+        tree^.visible_row_overflow || tree^.visible_row_count == 0 {
+        return false
+    }
+    for row in tree^.visible_rows[:tree^.visible_row_count] {
+        if row.entry_id == entry_id &&
+            context_menu_library_item(state, entry_id) != nil {
+            return true
+        }
+    }
+    return false
+}
+
+// Resolve a pointer sample to the exact clipped visible Library row UUID.
+context_menu_library_row_at_point :: proc(
+    state: ^core.Euclid_General_State,
+    point: geometry.Vector2) -> viewmodel.Ui_Node_Id {
+    runtime := &state^.ui_runtime
+    tree := &runtime^.library.tree
+    if runtime^.layout.active_accordion_section != .Library ||
+        tree^.visible_row_overflow {
+        return {}
+    }
+    for row in tree^.visible_rows[:tree^.visible_row_count] {
+        if geometry.rectangle_contains(row.clip_bounds, point) &&
+            context_menu_library_target_valid(state, row.entry_id) {
+            return {
+                domain = .Animation_Tree,
+                stable_id = row.entry_id,
+            }
+        }
+    }
+    return {}
+}
+
+// Reject stale or overwritten Library popup activation before frame-owner dispatch.
+context_menu_library_activation_valid :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    menu := &state^.ui_runtime.context_menu
+    if menu^.pending != .Library_Open &&
+        menu^.pending != .Library_Edit_Placement &&
+        menu^.pending != .Library_Move_Up &&
+        menu^.pending != .Library_Move_Down &&
+        menu^.pending != .Library_Toggle_Favorite &&
+        menu^.pending != .Library_Remove_Placement &&
+        menu^.pending != .Library_Rename_Collection &&
+        menu^.pending != .Library_Delete_Collection &&
+        menu^.pending != .Library_New_Collection {
+        return false
+    }
+    return menu^.library_activation_active &&
+        menu^.library_activation_popup_generation == menu^.generation &&
+        context_menu_library_target_valid(state, menu^.library_entry_id)
+}
+
 // Admit one command and copy its label into bounded popup-owned storage.
 context_menu_append_item :: proc(
     state: ^core.Euclid_General_State,
     command: viewmodel.Ui_Context_Command,
-    message: contentdata.Content_Message_Id) -> bool {
+    message: contentdata.Content_Message_Id,
+    shortcut: contentdata.Content_Message_Id = .Invalid) -> bool {
     menu := &state^.ui_runtime.context_menu
     if menu^.count >= len(menu^.items) || command == .None {
         log.warn("context_menu_item_rejected reason=capacity_or_command")
@@ -203,11 +370,32 @@ context_menu_append_item :: proc(
         log.warn("context_menu_item_rejected reason=label")
         return false
     }
+    hint: string
+    if shortcut != .Invalid {
+        hint = viewmessages.shell_message(state, shortcut)
+        if len(hint) == 0 || len(hint) > len(item^.shortcut) {
+            log.warn("context_menu_item_rejected reason=shortcut")
+            return false
+        }
+    }
     item^.command = command
+    item^.enabled = true
     item^.label_length = len(label)
     copy(item^.label[:], label)
+    item^.shortcut_length = 0
+    if hint != "" {
+        item^.shortcut_length = len(hint)
+        copy(item^.shortcut[:], hint)
+    }
     menu^.count += 1
     return true
+}
+
+// context_menu_shortcut_gap keeps label and hint columns orthogonal by scale.
+context_menu_shortcut_gap :: #force_inline proc(
+    menu: ^viewmodel.Ui_Context_Menu_State) -> f32 {
+    return CONTEXT_MENU_SHORTCUT_GAP *
+        theme.ui_control_size_scale(menu^.control_size_percent)
 }
 
 // Measure admitted labels with a conservative minimum width for unprepared fonts.
@@ -224,7 +412,17 @@ context_menu_size :: proc(state: ^core.Euclid_General_State) -> geometry.Vector2
         measured_width, measured := viewtext.ui_text_measure_monospace(
             string(item.label[:item.label_length]), face, font_size, 0)
         if measured {
-            width = max(width, measured_width + 2*padding)
+            item_width := measured_width
+            if item.shortcut_length > 0 {
+                shortcut_width, shortcut_measured :=
+                    viewtext.ui_text_measure_monospace(
+                        string(item.shortcut[:item.shortcut_length]),
+                        face, font_size, 0)
+                if shortcut_measured {
+                    item_width += context_menu_shortcut_gap(menu) + shortcut_width
+                }
+            }
+            width = max(width, item_width + 2*padding)
         }
     }
     return {width, 2*padding + f32(menu^.count)*context_menu_row_height(menu)}
@@ -264,6 +462,10 @@ context_menu_exercise_size :: proc(
 
 // Supply surface commands independently of popup navigation and rendering.
 context_menu_surface_items :: proc(state: ^core.Euclid_General_State) -> bool {
+    if state^.ui_runtime.context_menu.target.domain == .Animation_Tree ||
+        state^.ui_runtime.context_menu.target.domain == .Library_Action {
+        return context_menu_library_surface_items(state)
+    }
     if context_menu_is_exercise_target(state^.ui_runtime.context_menu.target) {
         return context_menu_append_item(
             state, .Open_In_Builder, .Context_Open_Exercise_Builder) &&
@@ -277,6 +479,237 @@ context_menu_surface_items :: proc(state: ^core.Euclid_General_State) -> bool {
         return context_menu_append_item(state, .Paste, .Context_Paste)
     }
     return context_menu_append_item(state, .Select_All, .Context_Select_All)
+}
+
+// Publish only live-writable exact Library rows and the Collections root command.
+context_menu_library_surface_items :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    entry_id := state^.ui_runtime.context_menu.library_entry_id
+    item := context_menu_library_item(state, entry_id)
+    if item == nil {
+        return false
+    }
+    if item^.kind == .Collections {
+        return context_menu_append_library_root_items(state)
+    }
+    if item^.kind == .Animation || item^.kind == .Placement {
+        return context_menu_append_library_placement_items(state, item)
+    }
+    if item^.kind == .Collection {
+        return context_menu_append_library_collection_items(state, item)
+    }
+    return false
+}
+
+// Publish the root-only New Collection command.
+context_menu_append_library_root_items :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    return context_menu_append_item(
+        state, .Library_New_Collection, .Library_New_Collection)
+}
+
+// Publish Open, Edit, Favorites, Move Up/Down, and Remove for an addressed row.
+context_menu_append_library_placement_items :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item) -> bool {
+    if !context_menu_append_item(state, .Library_Open, .Library_Context_Open) {
+        return false
+    }
+    if item^.kind == .Animation {
+        return context_menu_append_library_canonical_favorite(state, item)
+    }
+    set := &state^.preferences_runtime.collections_state
+    index := collectionmodel.find_entry(set, item^.key)
+    if index < 0 {
+        return false
+    }
+    entry := set^.entries[index]
+    if entry.kind != .Animation && entry.kind != .Recording {
+        return false
+    }
+    if !context_menu_append_item(
+        state, .Library_Edit_Placement, .Board_Edit, .Library_Shortcut_Rename) {
+        return false
+    }
+    if entry.collection_id != collectionmodel.FAVORITES_COLLECTION_ID &&
+        !context_menu_append_library_placement_favorite(state, entry) {
+        return false
+    }
+    if !context_menu_append_library_move_items(state, item) {
+        return false
+    }
+    return context_menu_append_library_placement_removal(state, entry)
+}
+
+// Append the exact canonical-animation Favorites command; Builder and Terminal get none.
+context_menu_append_library_canonical_favorite :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item) -> bool {
+    node := uilibrary.tree_find_stable_id(
+        state^.julia_interface, item^.target_animation_id)
+    if node == nil || node^.node_kind != .Animation {
+        return true
+    }
+    set := &state^.preferences_runtime.collections_state
+    _, policy := collectionmodel.collection_animation_identity(
+        set, collectionmodel.FAVORITES_COLLECTION_ID, item^.target_animation_id)
+    message := contentdata.Content_Message_Id.Animation_Add_Favorite
+    if policy == .None {
+        message = .Animation_Remove_Favorite
+    }
+    return context_menu_append_item(state, .Library_Toggle_Favorite, message)
+}
+
+// Append the exact placement asset Favorites command.
+context_menu_append_library_placement_favorite :: proc(
+    state: ^core.Euclid_General_State,
+    entry: collectionmodel.Entry) -> bool {
+    set := &state^.preferences_runtime.collections_state
+    favorites := collectionmodel.FAVORITES_COLLECTION_ID
+    active := false
+    if entry.kind == .Animation {
+        _, policy := collectionmodel.collection_animation_identity(
+            set, favorites, entry.animation_id)
+        active = policy == .None
+    } else {
+        _, policy := collectionmodel.collection_recording_identity(
+            set, favorites, entry.recording_id)
+        active = policy == .None
+    }
+    message := contentdata.Content_Message_Id.Animation_Add_Favorite
+    if active {
+        message = .Animation_Remove_Favorite
+    }
+    return context_menu_append_item(state, .Library_Toggle_Favorite, message)
+}
+
+// Append exact placement removal and refresh its popup-local warning.
+context_menu_append_library_placement_removal :: proc(
+    state: ^core.Euclid_General_State,
+    entry: collectionmodel.Entry) -> bool {
+    message := contentdata.Content_Message_Id.Library_Context_Remove_Placement
+    if entry.collection_id == collectionmodel.FAVORITES_COLLECTION_ID {
+        message = .Animation_Remove_Favorite
+    }
+    if !context_menu_append_item(state, .Library_Remove_Placement, message) {
+        return false
+    }
+    context_menu_refresh_library_removal_label(state)
+    return true
+}
+
+// Refresh the exact placement-removal label, disarming stale last-recording confirmations.
+context_menu_refresh_library_removal_label :: proc(state: ^core.Euclid_General_State) {
+    menu := &state^.ui_runtime.context_menu
+    set := &state^.preferences_runtime.collections_state
+    identity, failure :=
+        collectionmodel.placement_identity_for_entry(set, menu^.library_entry_id)
+    index := collectionmodel.find_entry(set, menu^.library_entry_id)
+    if failure != .None || index < 0 {
+        menu^.library_removal_armed = false
+        menu^.library_removal_identity = {}
+        return
+    }
+    entry := set^.entries[index]
+    last := entry.kind == .Recording &&
+        collectionmodel.recording_placement_count(set, entry.recording_id) == 1
+    if menu^.library_removal_armed &&
+        (!last || identity != menu^.library_removal_identity) {
+        menu^.library_removal_armed = false
+        menu^.library_removal_identity = {}
+    }
+    message := contentdata.Content_Message_Id.Library_Context_Remove_Placement
+    if entry.collection_id == collectionmodel.FAVORITES_COLLECTION_ID {
+        message = .Animation_Remove_Favorite
+    }
+    if menu^.library_removal_armed {
+        message = .Animation_Confirm_Recording_Delete
+    }
+    context_menu_set_command_label(state, .Library_Remove_Placement, message)
+}
+
+// Replace one published command label with a bounded localized message.
+context_menu_set_command_label :: proc(
+    state: ^core.Euclid_General_State,
+    command: viewmodel.Ui_Context_Command,
+    message: contentdata.Content_Message_Id) {
+    menu := &state^.ui_runtime.context_menu
+    label := viewmessages.shell_message(state, message)
+    if len(label) == 0 {
+        return
+    }
+    for index in 0..<menu^.count {
+        item := &menu^.items[index]
+        if item^.command != command {
+            continue
+        }
+        if len(label) <= len(item^.label) {
+            item^.label_length = len(label)
+            copy(item^.label[:], label)
+        }
+        return
+    }
+}
+
+// Publish Rename and exact sibling moves for a live Collection folder.
+context_menu_append_library_collection_items :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item) -> bool {
+    if !context_menu_append_item(state, .Library_Rename_Collection,
+        .Library_Context_Rename, .Library_Shortcut_Rename) {
+        return false
+    }
+    if !context_menu_append_library_move_items(state, item) {
+        return false
+    }
+    if !context_menu_append_item(
+        state, .Library_Delete_Collection, .Library_Delete_Collection) {
+        return false
+    }
+    context_menu_refresh_library_delete_label(state, item^.key)
+    return true
+}
+
+// Append exact sibling-bound move commands with live mutation availability.
+context_menu_append_library_move_items :: proc(
+    state: ^core.Euclid_General_State,
+    item: ^viewmodel.Ui_Tree_Item) -> bool {
+    set := &state^.preferences_runtime.collections_state
+    if !context_menu_append_item(
+        state, .Library_Move_Up, .Library_Move_Up, .Library_Shortcut_Move_Up) {
+        return false
+    }
+    _, up_failure := uilibrary.tree_actions_move_mutation(
+        set, item^.key, collectionmodel.Move_Direction.Up)
+    state^.ui_runtime.context_menu.items[state^.ui_runtime.context_menu.count-1].enabled =
+        up_failure == .None
+    if !context_menu_append_item(
+        state, .Library_Move_Down, .Library_Move_Down,
+        .Library_Shortcut_Move_Down) {
+        return false
+    }
+    _, down_failure := uilibrary.tree_actions_move_mutation(
+        set, item^.key, collectionmodel.Move_Direction.Down)
+    state^.ui_runtime.context_menu.items[state^.ui_runtime.context_menu.count-1].enabled =
+        down_failure == .None
+    return true
+}
+
+// Refresh the exact folder-delete label between popup confirmations.
+context_menu_refresh_library_delete_label :: proc(
+    state: ^core.Euclid_General_State, collection_id: uuid.Identifier) {
+    menu := &state^.ui_runtime.context_menu
+    set := &state^.preferences_runtime.collections_state
+    strong := collectionmodel.collection_delete_loses_recording(set, collection_id)
+    message := contentdata.Content_Message_Id.Library_Delete_Collection
+    if menu^.library_delete_armed && menu^.library_delete_collection_id == collection_id {
+        strong = strong || menu^.library_delete_escalated
+        message = .Library_Confirm_Delete
+        if strong {
+            message = .Animation_Confirm_Recording_Delete
+        }
+    }
+    context_menu_set_command_label(state, .Library_Delete_Collection, message)
 }
 
 // context_menu_place keeps the popup inside the current logical window.
@@ -299,10 +732,25 @@ context_menu_open :: proc(
     target: viewmodel.Ui_Node_Id, anchor: geometry.Vector2) {
     runtime := &state^.ui_runtime
     menu := &runtime^.context_menu
+    context_menu_reset_for_open(state, target)
+    if !context_menu_surface_items(state) {
+        context_menu_close(menu, runtime^.semantic_focus, false)
+        return
+    }
+    context_menu_finish_open(state, target, anchor)
+}
+
+// Reset one popup transaction while preserving capture and keyboard state.
+context_menu_reset_for_open :: proc(
+    state: ^core.Euclid_General_State,
+    target: viewmodel.Ui_Node_Id) {
+    runtime := &state^.ui_runtime
+    menu := &runtime^.context_menu
     generation := menu^.generation + 1
     capture := menu^.captured_buttons
     swallowed := menu^.swallowed_activation_keys
     caret := menu^.keyboard_anchor
+    library_entry_id := context_menu_library_entry_id(target)
     scale := theme.ui_control_size_scale(
         runtime^.preferences.values.interface.control_size_percent)
     padding := CONTEXT_MENU_PADDING * scale
@@ -318,6 +766,7 @@ context_menu_open :: proc(
         captured_buttons = capture,
         swallowed_activation_keys = swallowed,
         keyboard_anchor = caret,
+        library_entry_id = library_entry_id,
         window = runtime^.layout.window,
         viewport = uiwidgets.text_content_panel(runtime^.layout.ui_regions.text_rect),
         text_size_percent =
@@ -327,10 +776,24 @@ context_menu_open :: proc(
         padding = padding,
         row_height = CONTEXT_MENU_ROW_HEIGHT * scale,
     }
-    if !context_menu_surface_items(state) {
-        context_menu_close(menu, runtime^.semantic_focus, false)
-        return
+}
+
+// Resolve the exact Library UUID retained by a popup target.
+context_menu_library_entry_id :: proc(
+    target: viewmodel.Ui_Node_Id) -> uuid.Identifier {
+    if target.domain == .Animation_Tree || target.domain == .Library_Action {
+        return target.stable_id
     }
+    return {}
+}
+
+// Finish popup geometry and focus after item admission succeeds.
+context_menu_finish_open :: proc(
+    state: ^core.Euclid_General_State,
+    target: viewmodel.Ui_Node_Id,
+    anchor: geometry.Vector2) {
+    runtime := &state^.ui_runtime
+    menu := &runtime^.context_menu
     context_menu_refresh(state)
     context_menu_move(menu, 1)
     menu^.bounds = context_menu_place(
@@ -382,8 +845,24 @@ context_menu_pointer_target :: proc(
     state: ^core.Euclid_General_State, frame: input.Input_Frame,
     child_capture: bool) -> viewmodel.Ui_Node_Id {
     runtime := &state^.ui_runtime
-    if !frame.window_focused || runtime^.input.press_owner.active || child_capture ||
-        !uipresentation.ui_presentation_is_visible(&runtime^.presentation) {
+    if !frame.window_focused || runtime^.input.press_owner.active || child_capture {
+        return {}
+    }
+    if runtime^.layout.active_accordion_section == .Library &&
+        runtime^.library.tree.visible_row_count > 0 &&
+        !runtime^.library.tree.visible_row_overflow {
+        return context_menu_library_row_at_point(
+            state, uiwidgets.input_frame_mouse_position(frame))
+    }
+    return context_menu_content_pointer_target(state, frame)
+}
+
+// Resolve Terminal or presentation content only after Library routing is rejected.
+context_menu_content_pointer_target :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame) -> viewmodel.Ui_Node_Id {
+    runtime := &state^.ui_runtime
+    if !uipresentation.ui_presentation_is_visible(&runtime^.presentation) {
         return {}
     }
     panel := uiwidgets.text_content_panel(runtime^.layout.ui_regions.text_rect)
@@ -415,12 +894,34 @@ context_menu_pointer_target :: proc(
 context_menu_activate :: proc(
     menu: ^viewmodel.Ui_Context_Menu_State,
     semantic_focus: ^viewmodel.Ui_Semantic_Focus_State,
-    index: int) {
-    if index < 0 || index >= menu^.count || !menu^.items[index].enabled {
+    index: int,
+    sample_time_seconds: f64 = 0,
+    press_click_count: u8 = 0) {
+    if menu^.pending != .None ||
+        index < 0 || index >= menu^.count || !menu^.items[index].enabled {
         return
     }
     menu^.pending = menu^.items[index].command
-    context_menu_close(menu, semantic_focus, true)
+    if menu^.pending == .Library_Open ||
+        menu^.pending == .Library_Edit_Placement ||
+        menu^.pending == .Library_Move_Up ||
+        menu^.pending == .Library_Move_Down ||
+        menu^.pending == .Library_Toggle_Favorite ||
+        menu^.pending == .Library_Remove_Placement ||
+        menu^.pending == .Library_Rename_Collection ||
+        menu^.pending == .Library_Delete_Collection ||
+        menu^.pending == .Library_New_Collection {
+        menu^.library_activation_active = true
+        menu^.library_activation_popup_generation = menu^.generation
+        menu^.library_activation_sample_time_seconds = sample_time_seconds
+        menu^.library_activation_press_click_count = press_click_count
+    }
+    if menu^.pending != .Library_Rename_Collection &&
+        menu^.pending != .Library_Remove_Placement &&
+        menu^.pending != .Library_Toggle_Favorite &&
+        menu^.pending != .Library_Delete_Collection {
+        context_menu_close(menu, semantic_focus, true)
+    }
 }
 
 // Apply directional keys independently of command activation and dismissal.
@@ -445,7 +946,8 @@ context_menu_navigation_key :: proc(
 context_menu_key :: proc(
     menu: ^viewmodel.Ui_Context_Menu_State,
     semantic_focus: ^viewmodel.Ui_Semantic_Focus_State,
-    event: input.Input_Event) {
+    event: input.Input_Event,
+    sample_time_seconds: f64 = 0) {
     if event.kind != .Press && event.kind != .Repeat {
         return
     }
@@ -457,7 +959,8 @@ context_menu_key :: proc(
     case .Enter, .Space:
         menu^.swallowed_activation_keys |= 1 if event.key == .Enter else 2
         if event.kind == .Press {
-            context_menu_activate(menu, semantic_focus, menu^.focused)
+            context_menu_activate(
+                menu, semantic_focus, menu^.focused, sample_time_seconds)
         }
     case .Escape:
         context_menu_close(menu, semantic_focus, true)
@@ -479,10 +982,12 @@ context_menu_key :: proc(
 }
 
 // context_menu_opening_key recognizes reserved Euclid popup chords.
-context_menu_opening_key :: proc(event: input.Input_Event) -> bool {
+context_menu_opening_key :: proc(
+    event: input.Input_Event, library_active: bool = false) -> bool {
     return event.kind == .Press &&
         (event.key == .Menu && event.modifiers == {} ||
-         event.key == .F10 && event.modifiers == {.Shift})
+         event.key == .F10 && event.modifiers == {.Shift} ||
+         library_active && event.key == .F10 && event.modifiers == {})
 }
 
 // context_menu_route_keyboard claims popup events and their correlated text.
@@ -500,13 +1005,16 @@ context_menu_route_keyboard :: proc(
             }
             continue
         }
-        if !owned && frame.window_focused && context_menu_opening_key(event) {
+        library_active := state^.ui_runtime.layout.active_accordion_section == .Library
+        if !owned && frame.window_focused &&
+            context_menu_opening_key(event, library_active) {
             target := state^.ui_runtime.semantic_focus^.logical_focus
             if context_menu_open_at_focus(state, target) {
                 owned = true
             }
         } else if menu^.active {
-            context_menu_key(menu, state^.ui_runtime.semantic_focus, event)
+            context_menu_key(menu, state^.ui_runtime.semantic_focus, event,
+                frame.sample_time_seconds)
         }
         if owned {
             _ = input.input_event_claim(frame, index, claims)
@@ -514,17 +1022,64 @@ context_menu_route_keyboard :: proc(
     }
 }
 
+// Resolve a keyboard/native Library address to one exact retained row.
+context_menu_resolve_library_entry :: proc(
+    state: ^core.Euclid_General_State,
+    target: viewmodel.Ui_Node_Id) -> (uuid.Identifier, bool) {
+    entry_id := target.stable_id
+    if target.domain == .Animation_Tree && entry_id == {} {
+        entry_id = state^.ui_runtime.semantic_focus^.active_tree_item
+    }
+    return entry_id, context_menu_library_target_valid(state, entry_id)
+}
+
+// Anchor and open one exact Library row for keyboard or native focus.
+context_menu_open_library_at_focus :: proc(
+    state: ^core.Euclid_General_State,
+    target: viewmodel.Ui_Node_Id) -> bool {
+    entry_id, valid := context_menu_resolve_library_entry(state, target)
+    if !valid {
+        return false
+    }
+    exact: viewmodel.Ui_Node_Id = {
+        domain = .Animation_Tree,
+        stable_id = entry_id,
+    }
+    anchor := context_menu_keyboard_anchor(state)
+    tree := &state^.ui_runtime.library.tree
+    for row in tree^.visible_rows[:tree^.visible_row_count] {
+        if row.entry_id == entry_id {
+            anchor.x = row.clip_bounds.x
+            anchor.y = row.clip_bounds.y + row.clip_bounds.height
+            break
+        }
+    }
+    context_menu_open(state, exact, anchor)
+    return state^.ui_runtime.context_menu.active
+}
+
+// Open an exact exercise link target through the existing direct-link path.
+context_menu_open_exercise_at_focus :: proc(
+    state: ^core.Euclid_General_State,
+    target: viewmodel.Ui_Node_Id) -> bool {
+    link, visible := uipresentation.presentation_current_link(state, target)
+    if !visible {
+        return false
+    }
+    bounds := link.bounds
+    context_menu_open(state, target, {bounds.x, bounds.y+bounds.height})
+    return state^.ui_runtime.context_menu.active
+}
+
 // Anchor keyboard and accessibility popup requests to their actual link or pane.
 context_menu_open_at_focus :: proc(
     state: ^core.Euclid_General_State, target: viewmodel.Ui_Node_Id) -> bool {
+    if state^.ui_runtime.layout.active_accordion_section == .Library &&
+        (target.domain == .Animation_Tree || target.domain == .Library_Action) {
+        return context_menu_open_library_at_focus(state, target)
+    }
     if context_menu_is_exercise_target(target) {
-        link, visible := uipresentation.presentation_current_link(state, target)
-        if !visible {
-            return false
-        }
-        bounds := link.bounds
-        context_menu_open(state, target, {bounds.x, bounds.y+bounds.height})
-        return state^.ui_runtime.context_menu.active
+        return context_menu_open_exercise_at_focus(state, target)
     }
     if target == uipresentation.presentation_semantic_id(state) &&
         !uiterminal.is_terminal_selected(state) ||
@@ -546,20 +1101,46 @@ context_menu_pointer_items :: proc(
     inside := geometry.rectangle_contains(menu^.bounds, point)
     index := context_menu_hit(menu, point)
     if inside {
-        menu^.captured_buttons |= transmute(u8)result.mouse_pressed
-        if index >= 0 && menu^.items[index].enabled && frame.mouse_moved {
-            menu^.focused = index
-            context_menu_focus(menu, semantic_focus)
-        }
-        if .Left in result.mouse_pressed {
-            menu^.pressed_item = index
-        }
+        context_menu_pointer_inside(
+            menu, semantic_focus, frame, result.mouse_pressed, index)
     }
     if .Left in frame.mouse_released && .Left in captured {
         if inside && index == menu^.pressed_item {
-            context_menu_activate(menu, semantic_focus, index)
+            context_menu_activate(menu, semantic_focus, index,
+                menu^.library_activation_sample_time_seconds,
+                menu^.library_activation_press_click_count)
         }
         menu^.pressed_item = -1
+    }
+}
+
+// Update hover focus and capture presses sampled inside the popup.
+context_menu_pointer_inside :: proc(
+    menu: ^viewmodel.Ui_Context_Menu_State,
+    semantic_focus: ^viewmodel.Ui_Semantic_Focus_State,
+    frame: input.Input_Frame, pressed: input.Input_Mouse_Buttons, index: int) {
+    menu^.captured_buttons |= transmute(u8)pressed
+    if index >= 0 && menu^.items[index].enabled && frame.mouse_moved {
+        menu^.focused = index
+        context_menu_focus(menu, semantic_focus)
+    }
+    if .Left in pressed {
+        menu^.pressed_item = index
+        if index >= 0 &&
+            (menu^.items[index].command == .Library_Open ||
+             menu^.items[index].command == .Library_Edit_Placement ||
+             menu^.items[index].command == .Library_Toggle_Favorite ||
+             menu^.items[index].command == .Library_Remove_Placement ||
+             menu^.items[index].command == .Library_Move_Up ||
+             menu^.items[index].command == .Library_Move_Down ||
+             menu^.items[index].command == .Library_Rename_Collection ||
+             menu^.items[index].command == .Library_Delete_Collection ||
+             menu^.items[index].command == .Library_New_Collection) {
+            menu^.library_activation_sample_time_seconds =
+                frame.sample_time_seconds
+            menu^.library_activation_press_click_count =
+                frame.mouse_left_clicks
+        }
     }
 }
 
@@ -654,7 +1235,9 @@ context_menu_publish :: proc(state: ^core.Euclid_General_State) {
 }
 
 // context_menu_prepare converges native popup requests before semantic publication.
-context_menu_prepare :: proc(state: ^core.Euclid_General_State) {
+context_menu_prepare :: proc(
+    state: ^core.Euclid_General_State,
+    sample_time_seconds: f64 = 0) {
     runtime := &state^.ui_runtime
     menu := &runtime^.context_menu
     if menu^.active && !context_menu_target_valid(state) {
@@ -675,7 +1258,8 @@ context_menu_prepare :: proc(state: ^core.Euclid_General_State) {
             command.target == context_menu_id(menu, int(command.target.local_id)) &&
             command.kind == .Activate {
             context_menu_activate(
-                menu, runtime^.semantic_focus, int(command.target.local_id)-1)
+                menu, runtime^.semantic_focus,
+                int(command.target.local_id)-1, sample_time_seconds)
         }
     }
     if menu^.active {
@@ -732,6 +1316,9 @@ draw_encoded_context_menu :: proc(
         } else {
             context_menu_draw_label(state, encoder, label, row,
                 .Text if item.enabled else .Disabled_Text)
+            if item.shortcut_length > 0 {
+                context_menu_draw_shortcut(state, encoder, &item, row)
+            }
         }
     }
 
@@ -782,6 +1369,34 @@ context_menu_draw_label :: proc(
             row.y + font_size_mod,
         },
         color = theme.draw_color(encoder, role),
+        font = viewtext.ui_text_font(face, encoder^.ui_text_size_percent),
+    })
+}
+
+// context_menu_draw_shortcut right-aligns one bounded hint in muted text.
+context_menu_draw_shortcut :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    item: ^viewmodel.Ui_Context_Menu_Item, row: geometry.Rectangle) {
+    face := view_font.cache_borrow(&state^.font_cache, .Regular)
+    menu := &state^.ui_runtime.context_menu
+    font_size := theme.ui_font_size(menu^.text_size_percent)
+    hint := string(item^.shortcut[:item^.shortcut_length])
+    measured_width, measured := viewtext.ui_text_measure_monospace(
+        hint, face, font_size, 0)
+    if !measured {
+        return
+    }
+    font_size_mod := (row.height-font_size)*0.5
+    _ = viewtext.ui_text_shaped({
+        encoder = encoder,
+        resolver = view_font.cache_terminal_resolver(&state^.font_cache),
+        key = .Regular,
+        text = hint,
+        position = {
+            row.x+row.width-measured_width,
+            row.y+font_size_mod,
+        },
+        color = theme.draw_color(encoder, .Disabled_Text),
         font = viewtext.ui_text_font(face, encoder^.ui_text_size_percent),
     })
 }

@@ -1,5 +1,6 @@
 package uilibrary
 
+import core "../../../core"
 import collections "../../../collections"
 import uuid "core:encoding/uuid"
 import crypto "core:crypto"
@@ -249,10 +250,40 @@ tree_collection_create :: proc(params: Tree_List_Params) -> bool {
         params.ui_runtime^.layout.active_accordion_section != .Library ||
         params.ui_runtime^.library.tree.selected_item_id !=
             viewmodel.TREE_COLLECTIONS_ROOT_ID ||
+        params.ui_runtime^.sharing.edit_admission_blocked ||
+        params.ui_runtime^.sharing.collection_edit_locked ||
         params.visibility.search != nil && params.visibility.search^.active {
         log.error("library_collection_create_without_current_owner")
         return false
     }
+    return tree_collection_create_admitted(params)
+}
+
+// Admit root New Collection exactly without requiring a preselected root row.
+tree_context_collection_create :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    if state == nil ||
+        state^.ui_runtime.layout.active_accordion_section != .Library ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        state^.ui_runtime.library.search.active {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    params: Tree_List_Params = {
+        general_state = state,
+        collections = set,
+        ui_runtime = &state^.ui_runtime,
+        visibility = {
+            search = &state^.ui_runtime.library.search,
+            projection = &state^.ui_runtime.library.tree.projection,
+        },
+    }
+    return tree_collection_create_admitted(params)
+}
+
+// Admit and reveal one accepted Collection mutation through the persistent owner.
+tree_collection_create_admitted :: proc(params: Tree_List_Params) -> bool {
     id, ok := tree_collection_new_id(params)
     if !ok {
         log.error("library_collection_create_identity_failed")
@@ -269,6 +300,11 @@ tree_collection_create :: proc(params: Tree_List_Params) -> bool {
         params.general_state, mutation)
     if result != .None {
         log.errorf("library_collection_create_rejected error=%v", result)
+        return false
+    }
+    projection := &params.ui_runtime^.library.tree.projection
+    if !tree_projection_reconcile_custom_heads(projection, params.collections) {
+        log.error("library_tree_actions_projection_rejected")
         return false
     }
     tree_collection_reveal_created(params, id)

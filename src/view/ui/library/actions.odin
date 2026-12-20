@@ -852,6 +852,25 @@ tree_actions_move :: proc(
 tree_actions_submit_move :: proc(
     params: Tree_List_Params, entry_id: uuid.Identifier,
     direction: collections.Move_Direction) -> bool {
+    if !tree_actions_submit_move_exact(params, entry_id, direction) {
+        return false
+    }
+    state := params.general_state
+    if state == nil {
+        return false
+    }
+    params.ui_runtime^.library.tree.selected_item_id = entry_id
+    if params.ui_runtime^.semantic_focus != nil {
+        params.ui_runtime^.semantic_focus^.active_tree_item = entry_id
+    }
+    tree_actions_repair_move_focus(params, entry_id, direction)
+    return true
+}
+
+// Submit an exact reorder without changing playback or roving selection.
+tree_actions_submit_move_exact :: proc(
+    params: Tree_List_Params, entry_id: uuid.Identifier,
+    direction: collections.Move_Direction) -> bool {
     state := params.general_state
     if state == nil {
         return false
@@ -873,11 +892,6 @@ tree_actions_submit_move :: proc(
     sampled.topology_revision =
         params.ui_runtime^.library.tree.projection.topology_revision
     params.ui_runtime^.library.actions.reorder = sampled
-    params.ui_runtime^.library.tree.selected_item_id = entry_id
-    if params.ui_runtime^.semantic_focus != nil {
-        params.ui_runtime^.semantic_focus^.active_tree_item = entry_id
-    }
-    tree_actions_repair_move_focus(params, entry_id, direction)
     return true
 }
 

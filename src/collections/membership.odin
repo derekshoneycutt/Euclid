@@ -207,6 +207,32 @@ recording_placement_count :: proc(set: ^Set, recording_id: uuid.Identifier) -> i
     return count
 }
 
+// Collection deletion loses a recording only when every placement leaves the subtree.
+collection_delete_loses_recording :: proc(
+    set: ^Set, collection_id: uuid.Identifier) -> bool {
+    if set == nil {
+        return false
+    }
+    for candidate in set.entries[:set.entry_count] {
+        if candidate.kind != .Recording || candidate.collection_id != collection_id {
+            continue
+        }
+        survivor := false
+        for entry in set.entries[:set.entry_count] {
+            if entry.kind == .Recording &&
+                entry.recording_id == candidate.recording_id &&
+                entry.collection_id != collection_id {
+                survivor = true
+                break
+            }
+        }
+        if !survivor {
+            return true
+        }
+    }
+    return false
+}
+
 // Remove only the exact recording placement captured by this mutation.
 apply_collection_recording_remove_mutation :: proc(
     set: ^Set, mutation: Mutation) -> Mutation_Error {

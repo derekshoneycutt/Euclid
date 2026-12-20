@@ -922,6 +922,30 @@ toggle_animation_favorite :: proc(
     return !active, true
 }
 
+// Toggle an addressed canonical animation without borrowing current playback.
+toggle_animation_favorite_id :: proc(
+    state: ^core.Euclid_General_State,
+    animation_id: uuid.Identifier) -> (bool, bool) {
+    if state == nil || animation_id == {} {
+        return false, false
+    }
+    set := &state^.preferences_runtime.collections_state
+    if collections.validate(set) != .None {
+        return false, false
+    }
+    entry_id, active := animation_favorite_entry(set, animation_id)
+    mutation, mutation_valid := animation_favorite_make_mutation(
+        set, animation_id, entry_id, active)
+    if !mutation_valid {
+        return active, false
+    }
+    result := viewpreferences.settings_save_collection_mutation(state, mutation)
+    if result != .None {
+        return active, false
+    }
+    return !active, true
+}
+
 // Build an identity-qualified mutation for the current favorite membership.
 animation_favorite_make_mutation :: proc(
     set: ^collections.Set,
@@ -1449,7 +1473,7 @@ prepare_animation_edit_active :: proc(
     frame: input.Input_Frame) -> Prepared_Edit_Controls {
     for event in frame.events {
         if event.kind == .Press && event.key == .Escape {
-            _ = uilibrary.library_collection_note_cancel_edit(state)
+            uilibrary.library_collection_note_cancel_edit_from_input(state)
             return {}
         }
     }
@@ -1473,7 +1497,7 @@ prepare_animation_edit_active :: proc(
         }
     }
     if cancel.action.activated {
-        _ = uilibrary.library_collection_note_cancel_edit(state)
+        uilibrary.library_collection_note_cancel_edit_from_input(state)
         return {}
     }
     params := prepare_animation_edit_name_params(state, slots, frame)
@@ -1488,6 +1512,17 @@ prepare_animation_edit_active :: proc(
     }
 }
 
+// Resolve the generation-qualified semantic identity of the current Board Name input.
+animation_edit_name_id :: proc(
+    library: ^viewmodel.Ui_Library_State) -> viewmodel.Ui_Node_Id {
+    return {
+        domain = .Animation_Control,
+        local_id = ANIMATION_EDIT_NAME_INPUT_ID,
+        stable_id = library^.placement_edit.entry_id,
+        generation = library^.placement_edit_serial,
+    }
+}
+
 // Build the bounded semantic and keyboard parameters for Board Name.
 prepare_animation_edit_name_params :: proc(
     state: ^core.Euclid_General_State,
@@ -1496,12 +1531,7 @@ prepare_animation_edit_name_params :: proc(
     draft := &state^.ui_runtime.library.placement_edit
     draft^.name_rect = slots.edit_name
     draft^.name_clip_rect = slots.edit_name_clip
-    id: viewmodel.Ui_Node_Id = {
-        domain = .Animation_Control,
-        local_id = ANIMATION_EDIT_NAME_INPUT_ID,
-        stable_id = draft^.entry_id,
-        generation = state^.ui_runtime.library.placement_edit_serial,
-    }
+    id := animation_edit_name_id(&state^.ui_runtime.library)
     text_id := id
     text_id.local_id = ANIMATION_EDIT_NAME_TEXT_RUN_ID
     return {

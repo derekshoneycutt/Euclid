@@ -69,7 +69,7 @@ tree_apply_inspection_selection_rejects_stale_placement :: proc(t: ^testing.T) {
     animation_id[0] = 2
 
     testing.expect(t, !uilibrary.tree_apply_inspection_selection(
-        state, placement_id, animation_id))
+        state, placement_id, animation_id, 0))
 }
 
 // tree_actions_test_semantic_frame commits one ordinary prepared frame and consumes commands.

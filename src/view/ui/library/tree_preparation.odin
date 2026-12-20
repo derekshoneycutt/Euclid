@@ -12,6 +12,97 @@ import log "core:log"
 
 UI_TREE_SCROLLBAR_ID :: 1003
 
+// tree_visible_row_snapshot_clear retires all exact Library row targeting state.
+tree_visible_row_snapshot_clear :: proc(
+    tree: ^viewmodel.Ui_Library_Tree_State) {
+    tree^.visible_row_count = 0
+    tree^.visible_row_overflow = false
+    tree^.visible_rows = {}
+}
+
+// tree_visible_row_snapshot_geometry rejects hidden, clipped, and occluded rows.
+tree_visible_row_snapshot_geometry :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation,
+    row: viewmodel.Ui_Tree_Prepared_Row) -> viewmodel.Ui_Control_Geometry {
+    if !row.logical || !tree_row_is_revealed(row) {
+        return {}
+    }
+    geometry_value := tree_reorder_visible_geometry(
+        &params.ui_runtime^.library.actions.reorder,
+        &prepared^.layout, row, prepared^.scroll.view_rect,
+        prepared^.scroll.scroll_y_out)
+    // Layout clips are inherited branch/tree reveal regions; hit-testing needs the row's own extent.
+    geometry_value.clip_bounds = tree_reveal_intersection(
+        geometry_value.bounds, geometry_value.clip_bounds)
+    if !geometry.rectangles_intersect(
+        geometry_value.bounds, geometry_value.clip_bounds) {
+        return {}
+    }
+    return geometry_value
+}
+
+// tree_visible_row_snapshot_count validates the complete snapshot before publication.
+tree_visible_row_snapshot_count :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation) -> (int, bool) {
+    count := 0
+    for row in prepared^.layout.rows[:prepared^.layout.count] {
+        snapshot := tree_visible_row_snapshot_geometry(params, prepared, row)
+        if snapshot.bounds.width <= 0 || snapshot.clip_bounds.width <= 0 ||
+            snapshot.clip_bounds.height <= 0 {
+            continue
+        }
+        count += 1
+        if count > viewmodel.UI_LIBRARY_VISIBLE_ROW_CAPACITY {
+            return count, true
+        }
+    }
+    return count, false
+}
+
+// tree_visible_row_snapshot_copy writes the complete validated snapshot.
+tree_visible_row_snapshot_copy :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation,
+    count: int) {
+    tree := &params.ui_runtime^.library.tree
+    tree^.visible_row_count = count
+    index := 0
+    for row in prepared^.layout.rows[:prepared^.layout.count] {
+        snapshot := tree_visible_row_snapshot_geometry(params, prepared, row)
+        if snapshot.bounds.width <= 0 || snapshot.clip_bounds.width <= 0 ||
+            snapshot.clip_bounds.height <= 0 {
+            continue
+        }
+        tree^.visible_rows[index] = {
+            entry_id = row.item^.key,
+            bounds = snapshot.bounds,
+            clip_bounds = snapshot.clip_bounds,
+        }
+        index += 1
+    }
+}
+
+// tree_visible_row_snapshot_publish publishes only a complete bounded snapshot.
+tree_visible_row_snapshot_publish :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation) {
+    tree := &params.ui_runtime^.library.tree
+    tree_visible_row_snapshot_clear(tree)
+    if params.ji == nil ||
+        params.ui_runtime^.layout.active_accordion_section != .Library {
+        return
+    }
+    count, overflow := tree_visible_row_snapshot_count(params, prepared)
+    if overflow {
+        tree^.visible_row_overflow = true
+        log.error("library_visible_row_snapshot_overflow")
+        return
+    }
+    tree_visible_row_snapshot_copy(params, prepared, count)
+}
+
 // tree_layout_find locates a frame-borrowed row without confusing logical and visual order.
 tree_layout_find :: proc(
     layout: ^viewmodel.Ui_Tree_Prepared_Layout,
@@ -579,6 +670,7 @@ prepare_tree_visual :: proc(
     params: Tree_List_Params,
     prepared: ^Tree_List_Preparation) {
     prepared^ = {}
+    tree_visible_row_snapshot_clear(&params.ui_runtime^.library.tree)
     if !tree_actions_close_context(params.ui_runtime, params.general_state) {
         return
     }
