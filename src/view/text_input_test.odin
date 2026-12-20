@@ -72,6 +72,8 @@ sdl_text_input_collection_name_qualified_focus :: proc(t: ^testing.T) {
         kind = .Input_Box,
         id = uilibrary.TREE_ENTRY_NAME_INPUT_ID,
     }
+    state^.ui_runtime.library.entry_name.active = true
+    state^.ui_runtime.library.entry_name.entry_id = editor.stable_id
     sdl_text_input_test_name_target(t, state)
 }
 
@@ -636,6 +638,7 @@ sdl_text_input_test_name_target :: proc(
     testing.expect(t, locked.visible)
     testing.expect_value(t, locked.source, {10.5, 12})
     semantic^.logical_focus.stable_id[0] += 1
+    state^.ui_runtime.library.entry_name.entry_id = semantic^.logical_focus.stable_id
     target = sdl_frame_resolve_text_input_target(state, true, {})
     testing.expect_value(t, target.area, {
         x = 11,

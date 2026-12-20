@@ -453,19 +453,21 @@ scenario_test_parse_key_modifiers :: proc(t: ^testing.T) {
     result := parse(
         "{\"key\":\"tab\"}\n" +
         "{\"key\":{\"name\":\"tab\",\"shift\":true}}\n" +
-        "{\"key\":{\"name\":\"tab\",\"ctrl\":true,\"shift\":true}}\n",
+        "{\"key\":{\"name\":\"tab\",\"ctrl\":true,\"shift\":true}}\n" +
+        "{\"key\":{\"name\":\"up\",\"alt\":true}}\n",
         &program)
     testing.expect_value(t, result, Parse_Error.None)
-    testing.expect_value(t, program.count, 3)
+    testing.expect_value(t, program.count, 4)
     testing.expect_value(t, text_string(&program.commands[0].text), "tab")
     testing.expect(t, !program.commands[0].key_shift)
     testing.expect(t, program.commands[1].key_shift)
     testing.expect(t, program.commands[2].key_shift)
     testing.expect(t, program.commands[2].key_control)
+    testing.expect(t, program.commands[3].key_alt)
+    testing.expect_value(t, text_string(&program.commands[3].text), "up")
 
     invalid := [?]string{
         "{\"key\":{\"shift\":true}}\n",
-        "{\"key\":{\"name\":\"tab\",\"alt\":true}}\n",
         "{\"key\":{\"name\":\"tab\",\"ctrl\":1}}\n",
     }
     for source in invalid {

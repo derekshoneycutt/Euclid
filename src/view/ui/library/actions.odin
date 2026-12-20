@@ -381,9 +381,6 @@ tree_actions_toggle_drawer :: proc(
         params.ui_runtime^.library.actions.reorder = {}
         tree_actions_focus_toggle(params, entry_id)
         params.ui_runtime^.library.entry_name = {}
-    } else if params.general_state != nil {
-        _ = library_entry_name_begin(params.general_state, entry_id,
-            tree_item_label(params.ji, item, params.collections))
     }
 }
 
@@ -830,8 +827,6 @@ tree_actions_move_is_admitted :: proc(
             params.visibility.search != nil && params.visibility.search^.active,
             params.ui_runtime^.library.tree.projection.items[index]) ||
         state^.ui_runtime.layout.active_accordion_section != .Library ||
-        entry_id != state^.ui_runtime.library.actions.drawer.entry_id ||
-        !state^.ui_runtime.library.actions.drawer.open ||
         entry_id != state^.ui_runtime.library.tree.selected_item_id {
         log.error("library_tree_actions_move_without_current_owner")
         return false
@@ -848,6 +843,17 @@ tree_actions_move :: proc(
         return false
     }
     if !library_entry_name_flush(state, entry_id) {
+        return false
+    }
+    return tree_actions_submit_move(params, entry_id, direction)
+}
+
+// Submit one admitted immutable reorder without requiring the drawer interaction owner.
+tree_actions_submit_move :: proc(
+    params: Tree_List_Params, entry_id: uuid.Identifier,
+    direction: collections.Move_Direction) -> bool {
+    state := params.general_state
+    if state == nil {
         return false
     }
     set := &state^.preferences_runtime.collections_state
@@ -867,6 +873,10 @@ tree_actions_move :: proc(
     sampled.topology_revision =
         params.ui_runtime^.library.tree.projection.topology_revision
     params.ui_runtime^.library.actions.reorder = sampled
+    params.ui_runtime^.library.tree.selected_item_id = entry_id
+    if params.ui_runtime^.semantic_focus != nil {
+        params.ui_runtime^.semantic_focus^.active_tree_item = entry_id
+    }
     tree_actions_repair_move_focus(params, entry_id, direction)
     return true
 }

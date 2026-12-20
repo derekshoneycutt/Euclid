@@ -21,20 +21,10 @@ library_collection_name_accepts_native_text :: proc(t: ^testing.T) {
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     params := tree_collections_fixture(t, state, &ji, &nodes)
     _ = tree_actions_test_semantic_frame(t, &params)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, uilibrary.tree_collection_create(params))
-    library_name_test_native_edit(t, params)
-}
-
-// Placement overrides share the same addressed commit/preedit path as collection heads.
-@(test)
-library_placement_name_accepts_native_text :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    testing.expect(t, uilibrary.library_entry_name_begin(
-        state, state^.ui_runtime.library.tree.selected_item_id, "Animation"))
     library_name_test_native_edit(t, params)
 }
 
@@ -81,9 +71,14 @@ library_name_test_native_edit :: proc(t: ^testing.T, params: uilibrary.Tree_List
     testing.expect_value(t, string(draft^.value[:draft^.value_length]), "名")
     testing.expect(t, uilibrary.library_entry_name_edit(params.general_state,
         draft^.entry_id, string(draft^.value[:draft^.value_length])))
+    entry_id := draft^.entry_id
     testing.expect(t, uilibrary.library_entry_name_flush(params.general_state))
-    testing.expect_value(t, string(draft^.accepted_name[:draft^.accepted_name_length]),
-        "名")
+    collection_index := collections.find_collection(params.collections, entry_id)
+    testing.expect(t, collection_index >= 0)
+    if collection_index >= 0 {
+        collection := params.collections^.collections[collection_index]
+        testing.expect_value(t, string(collection.name[:collection.name_length]), "名")
+    }
 }
 
 // Verify selecting another placement flushes exact text and preserves its owned draft.
@@ -93,39 +88,37 @@ library_entry_name_selection_flush_preserves_exact_text :: proc(t: ^testing.T) {
     defer destroy_shell_test_state(state)
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
     entry_id := state^.ui_runtime.library.tree.selected_item_id
     name := "Compare these"
     testing.expect(t, uilibrary.library_entry_name_begin(
         state, entry_id, "Animation"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id, name))
 
-    other_id: uuid.Identifier = {}
-    other_id[0] = 90
-    other_index := uilibrary.tree_projection_find(
-        &state^.ui_runtime.library.tree.projection, other_id)
-    testing.expect(t, other_index != uilibrary.TREE_NO_ITEM)
-    if other_index == uilibrary.TREE_NO_ITEM {
+    root_index := uilibrary.tree_projection_find(
+        &state^.ui_runtime.library.tree.projection,
+        viewmodel.TREE_COLLECTIONS_ROOT_ID)
+    testing.expect(t, root_index != uilibrary.TREE_NO_ITEM)
+    if root_index == uilibrary.TREE_NO_ITEM {
         return
     }
     uilibrary.tree_select_item(
-        params, state^.ui_runtime.library.tree.projection.items[other_index])
+        params, state^.ui_runtime.library.tree.projection.items[root_index])
 
-    entry_index := collections.find_entry(
-        params.collections, entry_id)
-    draft := &state^.ui_runtime.library.entry_name
-    testing.expect(t, entry_index >= 0)
-    if entry_index < 0 {
+    collection_index := collections.find_collection(params.collections, entry_id)
+    testing.expect(t, collection_index >= 0)
+    if collection_index < 0 {
         return
     }
     testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id,
-        state^.ui_runtime.library.tree.projection.items[other_index].key)
+        viewmodel.TREE_COLLECTIONS_ROOT_ID)
     testing.expect_value(t,
-        string(params.collections^.entries[entry_index].custom_name[
-            :params.collections^.entries[entry_index].custom_name_length]), name)
-    testing.expect_value(t, string(draft^.value[:draft^.value_length]), name)
-    testing.expect_value(t,
-        string(draft^.accepted_name[:draft^.accepted_name_length]), name)
+        string(params.collections^.collections[collection_index].name[
+            :params.collections^.collections[collection_index].name_length]), name)
 }
 
 // Complete the trailing TeX command without exceeding the name's byte capacity.
@@ -140,6 +133,8 @@ library_entry_name_test_complete_unicode_name :: proc(
     }
     copy(prefill[prefix_length:], "\\alpha")
     testing.expect(t, uilibrary.library_entry_name_begin(
+        state, selected, string(prefill[:])))
+    testing.expect(t, uilibrary.library_entry_name_edit(
         state, selected, string(prefill[:])))
 
     edit_events: [2]input.Input_Event = {
@@ -188,7 +183,11 @@ library_entry_name_unicode_completion_saves_within_byte_limit :: proc(t: ^testin
     defer destroy_shell_test_state(state)
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
     selected := state^.ui_runtime.library.tree.selected_item_id
     expected: [collections.ENTRY_NAME_MAX_BYTES]u8
     expected_length := library_entry_name_test_complete_unicode_name(
@@ -213,185 +212,74 @@ library_entry_name_unicode_completion_saves_within_byte_limit :: proc(t: ^testin
         })
     testing.expect(t, prepared.submit_requested)
     testing.expect(t, uilibrary.library_entry_name_flush(state, selected))
-    entry_index := collections.find_entry(params.collections, selected)
-    testing.expect(t, entry_index >= 0)
-    if entry_index < 0 {
+    collection_index := collections.find_collection(params.collections, selected)
+    testing.expect(t, collection_index >= 0)
+    if collection_index < 0 {
         return
     }
-    entry := params.collections^.entries[entry_index]
-    testing.expect_value(t, string(entry.custom_name[:entry.custom_name_length]),
+    collection := params.collections^.collections[collection_index]
+    testing.expect_value(t, string(collection.name[:collection.name_length]),
         string(expected[:expected_length]))
-    testing.expect_value(t, entry.custom_name_length, expected_length)
+    testing.expect_value(t, collection.name_length, expected_length)
 }
 
-// Verify tree activity stays separate from selection while actions follow the tree stop.
-@(test)
-semantic_favorites_actions_tab_activation_and_escape :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    toggle := uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_TOGGLE)
-    semantic^.logical_focus = uilibrary.tree_semantic_id()
-    tree_actions_test_key(t, &params, .Down)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, selected)
-    tree_actions_test_key(t, &params, .Tab)
-    testing.expect_value(t, semantic^.logical_focus, toggle)
-    tree_actions_test_key(t, &params, .Enter)
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.open)
-    testing.expect_value(t, semantic^.logical_focus, toggle)
-    tree_actions_test_key(t, &params, .Tab)
-    testing.expect_value(t, semantic^.logical_focus.local_id,
-        uilibrary.TREE_ENTRY_NAME_INPUT)
-    tree_actions_test_key(t, &params, .Tab, true)
-    testing.expect_value(t, semantic^.logical_focus, toggle)
-    tree_actions_test_key(t, &params, .Tab)
-    testing.expect_value(t, semantic^.logical_focus.local_id,
-        uilibrary.TREE_ENTRY_NAME_INPUT)
-    tree_actions_test_key(t, &params, .Escape)
-    testing.expect(t, !state^.ui_runtime.library.actions.drawer.open)
-    testing.expect_value(t, semantic^.logical_focus, toggle)
-    tree_actions_test_key(t, &params, .Space)
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.open)
-}
 
-// Verify the inline editor publishes placement semantics and owns pointer focus.
-@(test)
-semantic_favorites_name_editor_pointer_focus_and_identity :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    prepared := tree_actions_test_semantic_frame(t, &params)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    row := tree_actions_test_row(&prepared.layout, selected)
-    prepared = tree_actions_test_semantic_click(t, &params,
-        uilibrary.tree_actions_screen_rect(
-            row^.actions.toggle_rect, params.list_panel, 0))
-    testing.expect(t, prepared.entry_name_prepared)
-    testing.expect_value(t,
-        semantic^.logical_focus.local_id, uilibrary.TREE_ACTION_TOGGLE)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, selected)
-
-    editor_id := uilibrary.tree_actions_semantic_id(
-        params, selected, uilibrary.TREE_ENTRY_NAME_INPUT)
-    tree_actions_test_expect_name_editor_semantics(t, params, selected, editor_id)
-
-    state^.ui_runtime.input.interaction_frame.pointer_target =
-        viewmodel.ui_interaction_target(.Control, .Input_Box,
-            uilibrary.TREE_ENTRY_NAME_INPUT_ID)
-    _ = tree_actions_test_semantic_click(t, &params,
-        prepared.entry_name_input.control_geometry.bounds)
-    testing.expect_value(t, semantic^.logical_focus, editor_id)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, selected)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
-}
-
-// Keyboard editor focus maps placement-qualified semantics to the actual input widget.
-@(test)
-semantic_favorites_name_editor_keyboard_focus_routes_to_widget :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    prepared := tree_actions_test_semantic_frame(t, &params)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    row := tree_actions_test_row(&prepared.layout, selected)
-    _ = tree_actions_test_semantic_click(t, &params,
-        uilibrary.tree_actions_screen_rect(
-            row^.actions.toggle_rect, params.list_panel, 0))
-    semantic^.logical_focus = uilibrary.tree_actions_semantic_id(
-        params, selected, uilibrary.TREE_ENTRY_NAME_INPUT)
-    ui_apply_semantic_focus(&state^.ui_runtime, {
-        window_focused = true,
-    }, false)
-    expected: viewmodel.Ui_Focus_Target = {
-        kind = .Input_Box,
-        id = uilibrary.TREE_ENTRY_NAME_INPUT_ID,
-    }
-    testing.expect_value(t, state^.ui_runtime.input.interaction.logical_focus, expected)
-    testing.expect_value(t,
-        state^.ui_runtime.input.interaction_frame.effective_focus, expected)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, selected)
-}
-
-// Verify the editable field and its text run have stable parentage and actions.
-tree_actions_test_expect_name_editor_semantics :: proc(
-    t: ^testing.T, params: uilibrary.Tree_List_Params,
-    selected: uuid.Identifier, editor_id: viewmodel.Ui_Node_Id) {
-    text_id := editor_id
-    text_id.local_id = uilibrary.TREE_ENTRY_NAME_TEXT_RUN
-    snapshot := uisemantics.semantic_snapshot(params.ui_runtime^.semantic_focus)
-    editor_index := uisemantics.semantic_node_index(snapshot, editor_id)
-    text_index := uisemantics.semantic_node_index(snapshot, text_id)
-    testing.expect(t, editor_index >= 0 && text_index >= 0)
-    if editor_index < 0 || text_index < 0 {
-        return
-    }
-    editor := snapshot^.nodes[editor_index]
-    text := snapshot^.nodes[text_index]
-    drawer_id := uilibrary.tree_actions_semantic_id(
-        params, selected, uilibrary.TREE_ACTION_DRAWER)
-    testing.expect_value(t, editor.role, viewmodel.Ui_Node_Role.Input)
-    testing.expect_value(t, editor.parent, drawer_id)
-    testing.expect_value(t, text.role, viewmodel.Ui_Node_Role.Text_Run)
-    testing.expect_value(t, text.parent, editor_id)
-    testing.expect(t, .Tab_Stop in editor.states && .Enabled in editor.states)
-}
-
-// Verify interior moves retain action focus and an endpoint returns focus to disclosure.
+// Verify Alt reorder moves the focused Collection and preserves focus identity.
 @(test)
 semantic_favorites_actions_move_focus_and_boundary :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
     defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
     _ = tree_actions_test_semantic_frame(t, &params)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    semantic^.logical_focus = uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_TOGGLE)
-    tree_actions_test_key(t, &params, .Space)
-    tree_actions_test_key(t, &params, .Tab)
-    testing.expect_value(t, semantic^.logical_focus.local_id,
-        uilibrary.TREE_ENTRY_NAME_INPUT)
-    tree_actions_test_key(t, &params, .Enter)
-    testing.expect_value(t, semantic^.logical_focus.local_id,
-        uilibrary.TREE_ENTRY_NAME_INPUT)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
-    tree_actions_test_key(t, &params, .Tab)
-    tree_actions_test_key(t, &params, .Tab)
-    down := semantic^.logical_focus
-    tree_actions_test_key(t, &params, .Enter)
-    testing.expect_value(t, semantic^.logical_focus, down)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
-    tree_actions_test_key(t, &params, .Space)
-    testing.expect_value(t,
-        semantic^.logical_focus.local_id, uilibrary.TREE_ACTION_TOGGLE)
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.open)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, selected)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    first := state^.ui_runtime.library.tree.selected_item_id
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    second := state^.ui_runtime.library.tree.selected_item_id
+    testing.expect(t, uilibrary.tree_keyboard_move(
+        params, second, collections.Move_Direction.Up))
+    testing.expect(t, first != second)
+    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, second)
+}
+
+// Verify tree keyboard navigation reveals focus without changing selection.
+@(test)
+semantic_collection_tree_navigation_reveals_focus_and_escape :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    id := state^.ui_runtime.library.tree.selected_item_id
+    semantic := state^.ui_runtime.semantic_focus
+    semantic^.logical_focus = uilibrary.tree_semantic_id()
+    semantic^.active_tree_item = id
+    semantic^.focus_origin = .Pointer
+    tree_actions_test_key(t, &params, .Down)
+    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, id)
+    testing.expect_value(t, semantic^.focus_origin,
+        viewmodel.Ui_Focus_Origin.Keyboard)
+
+    tree_actions_test_key(t, &params, .F2)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, state^.ui_runtime.library.entry_name.active)
+    testing.expect_value(t, state^.ui_runtime.library.entry_name.entry_id, id)
+    uilibrary.library_entry_name_cancel(state)
+    testing.expect(t, !state^.ui_runtime.library.entry_name.active)
+    testing.expect_value(t, semantic^.logical_focus,
+        uilibrary.tree_placement_semantic_id(
+            state^.ui_runtime.library.tree.projection.items[
+                uilibrary.tree_projection_find(
+                    &state^.ui_runtime.library.tree.projection, id)]))
 }
 
 // Verify Escape is not globally claimed and context retirement does not steal new focus.

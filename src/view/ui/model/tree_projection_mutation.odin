@@ -410,8 +410,7 @@ ui_tree_projection_commit_mutation :: proc(
         if mutation.kind == .Delete_Collection {
             ui_tree_collection_retire_identity(
                 runtime, mutation.collection_id, TREE_COLLECTIONS_ROOT_ID)
-            if runtime.library.entry_name.placement.collection_id ==
-               mutation.collection_id {
+            if runtime.library.entry_name.entry_id == mutation.collection_id {
                 runtime.library.entry_name = {}
             }
             runtime.library.actions = {}

@@ -298,9 +298,48 @@ ui_guard_library_entry_name_focus :: proc(
     runtime := &state^.ui_runtime
     draft := &runtime^.library.entry_name
     semantic := runtime^.semantic_focus
-    if !draft^.active || !draft^.dirty || semantic == nil {
+    if !draft^.active || semantic == nil {
         return frame
     }
+    escape_frame, escaped := ui_library_entry_name_escape_frame(state, frame)
+    if escaped {
+        return escape_frame
+    }
+    if !ui_library_entry_name_blur_requested(state, frame, draft, semantic) {
+        return frame
+    }
+    if !draft^.dirty {
+        uilibrary.library_entry_name_cancel(state)
+        return frame
+    }
+    if uilibrary.library_entry_name_flush(state, draft^.entry_id) {
+        return frame
+    }
+    return ui_retain_library_entry_name_focus(state, frame)
+}
+
+// Filter Escape before pointer blur so cancel commits no partial text.
+ui_library_entry_name_escape_frame :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame) -> (input.Input_Frame, bool) {
+    for event in frame.events {
+        if event.kind == .Press && event.key == .Escape &&
+            event.modifiers == {} {
+            uilibrary.library_entry_name_cancel(state)
+            filtered := frame
+            filtered.events = frame.events[:0]
+            return filtered, true
+        }
+    }
+    return frame, false
+}
+
+// Detect external focus or pointer blur for one active Library name draft.
+ui_library_entry_name_blur_requested :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame,
+    draft: ^viewmodel.Ui_Library_Entry_Name_Draft,
+    semantic: ^viewmodel.Ui_Semantic_Focus_State) -> bool {
     editor_id: viewmodel.Ui_Node_Id = {
         domain = .Library_Action,
         local_id = uilibrary.TREE_ENTRY_NAME_INPUT,
@@ -314,13 +353,7 @@ ui_guard_library_entry_name_focus :: proc(
         geometry.rectangle_contains(draft^.clip_rect, mouse)
     pointer_blur := pointer_pressed && !pointer_inside
     focus_blur := semantic^.logical_focus != editor_id && !pointer_inside
-    if !pointer_blur && !focus_blur {
-        return frame
-    }
-    if uilibrary.library_entry_name_flush(state, draft^.entry_id) {
-        return frame
-    }
-    return ui_retain_library_entry_name_focus(state, frame)
+    return pointer_blur || focus_blur
 }
 
 // Keep a rejected dirty edit focused until its save can be admitted.

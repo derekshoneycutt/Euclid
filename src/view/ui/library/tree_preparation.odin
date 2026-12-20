@@ -347,7 +347,7 @@ tree_prepare_entry_name_input :: proc(
     draft := &runtime^.library.entry_name
     if !draft^.active || draft^.entry_id != row^.item^.key ||
         runtime^.library.tree.selected_item_id != row^.item^.key ||
-        !row^.logical || !row^.actions.eligible || !row^.actions.open ||
+        !row^.logical || row^.item^.kind != .Collection ||
         params.visibility.search != nil && params.visibility.search^.active {
         return false
     }
@@ -394,14 +394,21 @@ tree_entry_name_input_geometry :: proc(
     params: Tree_List_Params, ctx: Tree_Walk_Context,
     row: viewmodel.Ui_Tree_Prepared_Row) -> Tree_Entry_Name_Input_Geometry {
     row_geometry := tree_row_screen_geometry(row, ctx.panel, ctx.scroll_y)
-    rect: geometry.Rectangle = {
+    label_rect: geometry.Rectangle = {
         x = row_geometry.bounds.x + row.actions.label_clip.x,
         y = row_geometry.bounds.y,
         width = row.actions.label_clip.width,
         height = row_geometry.bounds.height,
     }
-    clip := tree_actions_label_clip(
+    label_clip := tree_actions_label_clip(
         row.actions, row_geometry.bounds, row_geometry.clip_bounds)
+    rect: geometry.Rectangle = {
+        x = label_rect.x,
+        y = label_rect.y,
+        width = label_rect.width,
+        height = label_rect.height,
+    }
+    clip := label_clip
     return {
         rect = rect,
         clip = clip,

@@ -42,17 +42,7 @@ tree_actions_move_mutation :: proc(
 library_entry_name_target_error :: proc(
     set: ^collections.Set,
     draft: ^viewmodel.Ui_Library_Entry_Name_Draft) -> collections.Policy_Error {
-    if draft^.target_kind == .Collection {
-        _, failure := collections.collection_edit_index(set, draft^.entry_id)
-        return failure
-    }
-    _, failure := collections.placement_resolve(set, draft^.placement)
-    if failure != .None || draft^.placement.collection_id ==
-        collections.FAVORITES_COLLECTION_ID {
-        return failure
-    }
-    _, failure = collections.collection_edit_index(
-        set, draft^.placement.collection_id)
+    _, failure := collections.collection_edit_index(set, draft^.entry_id)
     return failure
 }
 
@@ -61,9 +51,6 @@ library_entry_name_mutation :: proc(
     state: ^core.Euclid_General_State,
     draft: ^viewmodel.Ui_Library_Entry_Name_Draft,
     normalized: string) -> (collections.Mutation, collections.Mutation_Error) {
-    if draft^.target_kind == .Placement {
-        return collections.make_placement_name_mutation(draft^.placement, normalized)
-    }
     mutation, failure := collections.make_collection_name_mutation(
         &state^.preferences_runtime.collections_state, draft^.entry_id, normalized)
     if failure == .Invalid_Name {

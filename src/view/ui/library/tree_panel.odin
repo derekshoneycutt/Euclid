@@ -1930,28 +1930,102 @@ tree_item_is_recording :: proc(
             .Recording
 }
 
+// Apply one exact Alt sibling reorder while preserving the moved tree identity.
+tree_apply_move_command :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item,
+    kind: viewmodel.Ui_Focus_Command_Kind) -> ^viewmodel.Ui_Tree_Item {
+    direction := collectionmodel.Move_Direction.Up
+    if kind == .Tree_Move_Down {
+        direction = .Down
+    }
+    if tree_keyboard_move(params, active^.key, direction) {
+        return tree_resolve_active_node(params)
+    }
+    return active
+}
+
+// Reject frame-scroll commands before normal tree navigation dispatch.
+tree_semantic_scroll_command :: proc(
+    kind: viewmodel.Ui_Focus_Command_Kind) -> bool {
+    return kind == .Scroll_Page || kind == .Set_Scroll_Value
+}
+
+// Reject a reorder-sensitive selection before the command changes playback.
+tree_reorder_selection_occluded :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item,
+    command: viewmodel.Ui_Focus_Command) -> bool {
+    if command.kind != .Select || command.target.domain != .Animation_Tree {
+        return false
+    }
+    if tree_reorder_command_visible(params, active) {
+        return false
+    }
+    log.warn("library_tree_reorder_occluded_command")
+    return true
+}
+
+// Flush a Collection-name draft before its row branch is hidden or retired.
+tree_entry_name_hides_for_command :: proc(
+    params: Tree_List_Params,
+    target: ^viewmodel.Ui_Tree_Item,
+    kind: viewmodel.Ui_Focus_Command_Kind) -> bool {
+    draft := &params.ui_runtime^.library.entry_name
+    if !draft^.active || target == nil {
+        return false
+    }
+    hides_editor := target^.expanded &&
+        (kind == .Toggle || kind == .Collapse || kind == .Tree_Parent) &&
+        tree_entry_name_is_descendant(params, target, draft^.entry_id)
+    return hides_editor && !library_entry_name_flush(
+        params.general_state, draft^.entry_id)
+}
+
+// Begin an in-place Collection-folder rename and transfer native text focus.
+tree_apply_collection_rename :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item) -> ^viewmodel.Ui_Tree_Item {
+    state := params.general_state
+    if state == nil || active == nil || active^.kind != .Collection ||
+        active^.key == collectionmodel.FAVORITES_COLLECTION_ID ||
+        active^.key == viewmodel.TREE_COLLECTIONS_ROOT_ID ||
+        params.visibility.search != nil && params.visibility.search^.active ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked {
+        return active
+    }
+    prefill := library_collection_name_prefill(params.collections, active^.key)
+    if !prefill.valid {
+        return active
+    }
+    name := string(prefill.accepted_name[:prefill.accepted_name_length])
+    if !library_entry_name_begin(state, active^.key, name) {
+        return active
+    }
+    library_entry_name_focus_input(state)
+    return active
+}
+
 // Apply one addressed command without conflating placement selection and playback.
 tree_apply_semantic_command :: proc(
     params: Tree_List_Params,
     active: ^viewmodel.Ui_Tree_Item,
     command: viewmodel.Ui_Focus_Command) -> ^viewmodel.Ui_Tree_Item {
-    if active == nil || command.kind == .Scroll_Page ||
-        command.kind == .Set_Scroll_Value {
+    if active == nil || tree_semantic_scroll_command(command.kind) {
         return active
     }
-    if command.kind == .Select && command.target.domain == .Animation_Tree &&
-        !tree_reorder_command_visible(params, active) {
-        log.warn("library_tree_reorder_occluded_command")
+    if command.kind == .Tree_Move_Up || command.kind == .Tree_Move_Down {
+        return tree_apply_move_command(params, active, command.kind)
+    }
+    if command.kind == .Tree_Rename {
+        return tree_apply_collection_rename(params, active)
+    }
+    if tree_reorder_selection_occluded(params, active, command) {
         return active
     }
     target := tree_semantic_navigation_target(params, active, command.kind)
-    draft := &params.ui_runtime^.library.entry_name
-    hides_editor := draft^.active && target != nil &&
-        target^.expanded && (command.kind == .Toggle ||
-            command.kind == .Collapse || command.kind == .Tree_Parent) &&
-        tree_entry_name_is_descendant(params, target, draft^.entry_id)
-    if hides_editor && !library_entry_name_flush(
-        params.general_state, draft^.entry_id) {
+    if tree_entry_name_hides_for_command(params, target, command.kind) {
         return active
     }
     if command.kind == .Select && active^.selectable &&
@@ -2496,6 +2570,39 @@ tree_pressed_item :: proc(
         return hovered
     }
     return nil
+}
+
+// Admit one exact Alt+Up/Alt+Down reorder through the Library tree owner.
+tree_keyboard_move :: proc(
+    params: Tree_List_Params, entry_id: uuid.Identifier,
+    direction: collectionmodel.Move_Direction) -> bool {
+    state := params.general_state
+    if state == nil ||
+        state^.ui_runtime.layout.active_accordion_section != .Library ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        params.visibility.search != nil && params.visibility.search^.active {
+        return false
+    }
+    index := tree_projection_find(&params.ui_runtime^.library.tree.projection, entry_id)
+    if index == TREE_NO_ITEM {
+        return false
+    }
+    item := params.ui_runtime^.library.tree.projection.items[index]
+    if item^.kind != .Placement && item^.kind != .Collection {
+        return false
+    }
+    if item^.kind == .Collection &&
+        (entry_id == collectionmodel.FAVORITES_COLLECTION_ID ||
+         entry_id == viewmodel.TREE_COLLECTIONS_ROOT_ID) {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    _, failure := tree_actions_move_mutation(set, entry_id, direction)
+    if failure != .None {
+        return false
+    }
+    return tree_actions_submit_move(params, entry_id, direction)
 }
 
 // Resolve tree scrolling and row interaction into caller-owned frame storage.

@@ -131,8 +131,7 @@ tree_collections_expect_created :: proc(
     testing.expect(t, index >= 0)
     testing.expect_value(t, string(params.collections^.collections[index].name),
         "New Collection")
-    testing.expect(t, runtime^.library.actions.drawer.open)
-    testing.expect_value(t, runtime^.library.actions.drawer.entry_id, id)
+    testing.expect(t, !runtime^.library.actions.drawer.open)
     testing.expect(t, runtime^.library.entry_name.active)
     testing.expect_value(t, runtime^.library.entry_name.target_kind,
         viewmodel.Ui_Library_Name_Target_Kind.Collection)
@@ -361,36 +360,3 @@ tree_collections_model_rejection_retires_provisional_node :: proc(t: ^testing.T)
     testing.expect_value(t, params.collections^.collection_count, 1)
 }
 
-// The empty drawer uses ordinary motion in narrow panes and disappears on collapse.
-@(test)
-tree_collections_empty_drawer_motion_and_parent_collapse :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_collections_fixture(t, state, &ji, &nodes)
-    params.reduce_motion = false
-    params.list_panel.width = 100
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, uilibrary.tree_collection_create(params))
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.running)
-    params.mouse_input.sample_time_seconds += 1
-    prepared := tree_actions_test_semantic_frame(t, &params)
-    id := state^.ui_runtime.library.tree.selected_item_id
-    row := tree_actions_test_row(&prepared.layout, id)
-    testing.expect(t, row != nil && row^.actions.open)
-    testing.expect_value(t, row^.actions.height,
-        uilibrary.tree_actions_full_height(params.list_panel.width, row^.depth) +
-            uilibrary.TREE_ACTION_BUTTON_HEIGHT + uilibrary.TREE_ACTION_BUTTON_GAP)
-    testing.expect(t, row^.actions.move_up_rect.width > 0)
-    testing.expect(t, row^.actions.move_down_rect.y > row^.actions.move_up_rect.y)
-    testing.expect(t, !row^.actions.move_up_enabled && !row^.actions.move_down_enabled)
-    projection := &state^.ui_runtime.library.tree.projection
-    root := uilibrary.tree_projection_find(projection, viewmodel.TREE_COLLECTIONS_ROOT_ID)
-    projection^.items[root].expanded = false
-    params.mouse_input.sample_time_seconds += 1
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state^.ui_runtime.library.actions.drawer.open)
-    testing.expect_value(t, state^.semantic_focus.logical_focus,
-        uilibrary.tree_semantic_id())
-}

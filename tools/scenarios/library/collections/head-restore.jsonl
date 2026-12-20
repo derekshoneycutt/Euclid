@@ -7,9 +7,9 @@
 {"assert_favorites":"name:first_collection|Teaching examples"}
 {"assert_favorites":"name:last_collection|New Collection"}
 {"library_placement":"select:first_collection"}
-{"library_placement":"actions_open:selected_collection"}
-{"wait_state":"tree_settled","timeout_ms":10000}
-{"assert_favorites":"draft:Teaching examples"}
+{"key":{"name":"f2"}}
+{"assert_favorites":"name_editor_input_focus"}
+{"key":"escape"}
 {"screenshot":".build/collection-heads-portrait.png"}
 {"wait_event":"capture_completed","timeout_ms":10000}
 {"assert_no_bad_frees":true}

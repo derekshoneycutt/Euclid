@@ -102,10 +102,11 @@ tree_actions_command_item :: proc(
         item) {
         return nil
     }
-    if target.local_id == TREE_ENTRY_NAME_INPUT &&
-        (!params.ui_runtime^.library.actions.drawer.open ||
-         params.ui_runtime^.library.actions.drawer.entry_id != item^.key) {
-        return nil
+    if target.local_id == TREE_ENTRY_NAME_INPUT {
+        draft := &params.ui_runtime^.library.entry_name
+        if !draft^.active || draft^.entry_id != item^.key {
+            return nil
+        }
     }
     return item
 }
@@ -179,6 +180,10 @@ tree_actions_dispatch_command :: proc(
     action := command.target.local_id
     motion := &params.ui_runtime^.library.actions.drawer
     if command.kind == .Dismiss {
+        if action == TREE_ENTRY_NAME_INPUT {
+            library_entry_name_cancel(params.general_state)
+            return
+        }
         if motion^.entry_id == item^.key && motion^.open {
             tree_actions_toggle(params, item^.key)
         }
@@ -345,10 +350,6 @@ tree_actions_prepare_focus :: proc(params: Tree_List_Params) {
     if target.local_id != TREE_ACTION_TOGGLE &&
        target.local_id != TREE_COLLECTION_CREATE {
         if target.local_id == TREE_ENTRY_NAME_INPUT {
-            motion := &runtime^.library.actions.drawer
-            if !motion^.open || motion^.entry_id != target.stable_id {
-                tree_actions_focus_toggle(params, target.stable_id)
-            }
             return
         }
         if target.local_id == TREE_COLLECTION_DELETE {

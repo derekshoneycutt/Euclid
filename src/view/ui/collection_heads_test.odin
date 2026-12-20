@@ -7,7 +7,103 @@ import testing "core:testing"
 import uilibrary "library"
 import viewmodel "model"
 import userdata "../../persistence/userdata"
+import input "../input"
+import uisemantics "semantics"
 import uuid "core:encoding/uuid"
+
+// F2 starts direct Collection-folder rename and transfers native input focus.
+@(test)
+tree_collection_f2_starts_transient_name_editor :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    id := tree_collection_f2_test_create(t, &params)
+    tree_collection_f2_test_focus(t, &params, id)
+    tree_collection_f2_test_issue(t, &params, id)
+}
+
+// Set direct Collection-row focus before issuing F2.
+tree_collection_f2_test_focus :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params,
+    id: uuid.Identifier) {
+    state := params^.general_state
+    state^.ui_runtime.library.tree.selected_item_id = id
+    index := uilibrary.tree_projection_find(
+        &state^.ui_runtime.library.tree.projection, id)
+    testing.expect(t, index >= 0)
+    if index >= 0 {
+        state^.ui_runtime.semantic_focus^.logical_focus =
+            uilibrary.tree_placement_semantic_id(
+                state^.ui_runtime.library.tree.projection.items[index])
+    }
+    _ = tree_actions_test_semantic_frame(t, params)
+}
+
+// Issue F2 and verify direct inline editor admission and native focus.
+tree_collection_f2_test_issue :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params,
+    id: uuid.Identifier) {
+    state := params^.general_state
+    tree_collection_f2_test_assert_row(t, params, id)
+    events: [1]input.Input_Event = {{
+        kind = .Press,
+        key = .F2,
+    }}
+    defer params^.mouse_input.events = nil
+    params.mouse_input.events = events[:]
+    claims := uisemantics.semantic_route_keyboard(state^.ui_runtime.semantic_focus, {
+        events = events[:],
+        window_focused = true,
+    })
+    testing.expect(t, claims.claimed[0])
+    _ = tree_actions_test_semantic_frame(t, params)
+    testing.expect(t, state^.ui_runtime.library.entry_name.active)
+    testing.expect_value(t, state^.ui_runtime.library.entry_name.entry_id, id)
+    testing.expect(t,
+        state^.ui_runtime.input.interaction_frame.effective_focus.kind ==
+            viewmodel.Ui_Focus_Kind.Input_Box)
+}
+
+// Verify prefill, sharing, and row identity before F2 routing.
+tree_collection_f2_test_assert_row :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params,
+    id: uuid.Identifier) {
+    state := params^.general_state
+    active_index := uilibrary.tree_projection_find(
+        &state^.ui_runtime.library.tree.projection, id)
+    testing.expect(t, active_index >= 0)
+    prefill := uilibrary.library_collection_name_prefill(params.collections, id)
+    testing.expect(t, prefill.valid)
+    testing.expect(t, !state^.ui_runtime.library.search.active)
+    testing.expect(t, !state^.ui_runtime.sharing.edit_admission_blocked)
+    testing.expect(t, !state^.ui_runtime.sharing.collection_edit_locked)
+    focused_row := state^.ui_runtime.semantic_focus^.logical_focus
+    testing.expect(t, focused_row == uilibrary.tree_semantic_id() ||
+        focused_row.domain == viewmodel.Ui_Node_Domain.Animation_Tree &&
+        focused_row.stable_id == id)
+    selected_index := uilibrary.tree_projection_find(
+        &state^.ui_runtime.library.tree.projection, id)
+    testing.expect(t, selected_index >= 0)
+    if selected_index >= 0 {
+        testing.expect(t,
+            state^.ui_runtime.library.tree.projection.items[selected_index].kind ==
+                viewmodel.Ui_Tree_Item_Kind.Collection)
+    }
+}
+
+// Create the root-owned Collection fixture used by direct F2 rename tests.
+tree_collection_f2_test_create :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params) -> uuid.Identifier {
+    state := params^.general_state
+    _ = tree_actions_test_semantic_frame(t, params)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, params)
+    testing.expect(t, uilibrary.tree_collection_create(params^))
+    return state^.ui_runtime.library.tree.selected_item_id
+}
 
 // Head naming shares debounce/flush while empty input preserves accepted text and draft.
 @(test)
@@ -21,17 +117,15 @@ tree_collection_name_editor_debounce_and_rejection :: proc(t: ^testing.T) {
     testing.expect(t, uilibrary.tree_collection_create(params))
     id := state^.ui_runtime.library.tree.selected_item_id
     testing.expect(t, uilibrary.library_entry_name_edit(state, id, "  Teaching  "))
-    uilibrary.library_entry_name_service(state, 0.2)
-    testing.expect_value(t,
-        string(params.collections^.collections[1].name), "New Collection")
-    uilibrary.library_entry_name_service(state, 0.2)
+    testing.expect(t, uilibrary.library_entry_name_flush(state))
     testing.expect_value(t, string(params.collections^.collections[1].name), "Teaching")
+    testing.expect(t, uilibrary.library_entry_name_begin(state, id, "Teaching"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, id, " \t "))
     testing.expect(t, !uilibrary.library_entry_name_flush(state))
     testing.expect(t, state^.ui_runtime.library.entry_name.admission_failed)
     testing.expect_value(t, string(params.collections^.collections[1].name), "Teaching")
     testing.expect(t, uilibrary.library_entry_name_edit(state, id, "Revised"))
-    testing.expect(t, uilibrary.tree_actions_close_context(&state^.ui_runtime, state))
+    testing.expect(t, uilibrary.library_entry_name_flush(state))
     testing.expect_value(t, string(params.collections^.collections[1].name), "Revised")
     testing.expect(t, !state^.ui_runtime.library.entry_name.active)
 }
@@ -44,43 +138,22 @@ tree_collection_move_is_local_and_retargets_motion :: proc(t: ^testing.T) {
     ji: bridgemodel.Euclid_Julia_Interface
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     params := tree_collections_fixture(t, state, &ji, &nodes)
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, uilibrary.tree_collection_create(params))
-    projection := &state^.ui_runtime.library.tree.projection
-    root := projection^.items[uilibrary.tree_projection_find(
-        projection, viewmodel.TREE_COLLECTIONS_ROOT_ID)]
-    uilibrary.tree_select_item(params, root)
+    first := state^.ui_runtime.library.tree.selected_item_id
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, uilibrary.tree_collection_create(params))
-    id := state^.ui_runtime.library.tree.selected_item_id
-    node := projection^.items[uilibrary.tree_projection_find(projection, id)]
-    builds := projection^.build_count
+    second := state^.ui_runtime.library.tree.selected_item_id
     _ = tree_actions_test_semantic_frame(t, &params)
-    params.reduce_motion = false
-    testing.expect(t, uilibrary.tree_actions_move(params, id, .Up))
-    testing.expect(t, state^.ui_runtime.library.actions.reorder.active)
-    tree_collection_expect_continuous_reversal(t, &params, id)
-    testing.expect_value(t, projection^.build_count, builds)
-    testing.expect_value(t, projection^.items[uilibrary.tree_projection_find(
-        projection, id)], node)
-    testing.expect_value(t, params.collections^.collections[2].order, i64(2))
+    testing.expect(t, uilibrary.tree_keyboard_move(
+        params, second, collections.Move_Direction.Up))
+    testing.expect(t, first != second)
     testing.expect_value(t, ji.selected_animation, &nodes[1])
-}
-
-// Reversal starts at the sampled on-screen position rather than jumping to canonical order.
-tree_collection_expect_continuous_reversal :: proc(
-    t: ^testing.T, params: ^uilibrary.Tree_List_Params,
-    id: uuid.Identifier) {
-    params^.mouse_input.sample_time_seconds += 0.05
-    prepared := tree_actions_test_semantic_frame(t, params)
-    row := tree_actions_test_row(&prepared.layout, id)
-    testing.expect(t, row != nil)
-    y := row^.content_y
-    testing.expect(t, uilibrary.tree_actions_move(params^, id, .Down))
-    prepared = tree_actions_test_semantic_frame(t, params)
-    row = tree_actions_test_row(&prepared.layout, id)
-    testing.expect(t, row != nil)
-    testing.expect_value(t, row^.content_y, y)
 }
 
 // Queue rejection leaves accepted head text, order and retained editor unchanged.

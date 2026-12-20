@@ -60,6 +60,19 @@ settings_save_test_add_favorite :: proc(
     }
 }
 
+// Create one user Collection head in a settings-save test fixture.
+settings_save_test_add_collection :: proc(
+    state: ^app_core.Euclid_General_State,
+    entry_id: uuid.Identifier,
+    name: string) -> bool {
+    mutation, failure := collections.make_collection_create_mutation(
+        &state^.preferences_runtime.collections_state, entry_id, name)
+    if failure != .None {
+        return false
+    }
+    return viewpreferences.settings_save_collection_mutation(state, mutation) == .None
+}
+
 // Build an immutable removal against the current Favorites placement identity.
 settings_save_test_remove_favorite :: proc(
     state: ^app_core.Euclid_General_State,
@@ -421,16 +434,16 @@ settings_save_test_expect_dust_limit :: proc(
     testing.expect_value(t, preferences.drawing.dust_limit, 1400)
 }
 
-// Assert one persisted Favorites placement name from a committed store.
+// Assert one persisted Collection name from a committed store.
 settings_save_test_expect_entry_name :: proc(
     t: ^testing.T, store: ^user_data.Store, expected: string) {
     snapshot := new(collections.Set, context.allocator)
     defer settings_save_test_destroy_set(snapshot)
     testing.expect_value(t, user_data.store_load_collections(store, snapshot).kind,
         user_data.Store_Error_Kind.None)
-    testing.expect_value(t, snapshot^.entries[0].custom_name_length, len(expected))
+    testing.expect_value(t, snapshot^.collections[1].name_length, len(expected))
     testing.expect_value(t,
-        string(snapshot^.entries[0].custom_name[:len(expected)]), expected)
+        string(snapshot^.collections[1].name[:len(expected)]), expected)
 }
 
 // Assert that one newer name edit remains owned and unadmitted after an older save.
@@ -442,7 +455,7 @@ settings_save_test_expect_dirty_entry_name :: proc(
     testing.expect_value(t, draft^.entry_id, entry_id)
     testing.expect_value(t, draft^.revision, revision)
     testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 0)
+        state^.preferences_runtime.collections_state.collections[1].name_length, 5)
 }
 
 // Verify note reads and immutable note writes use the joined shared worker path.
@@ -545,10 +558,7 @@ settings_save_test_prepare_named_shutdown :: proc(
     state^.ui_runtime.preferences.store_available = true
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(71)
-    add := settings_save_test_add_favorite(entry_id, settings_save_test_id(72))
-    testing.expect_value(t,
-        viewpreferences.settings_save_collection_mutation(state, add),
-        collections.Mutation_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_begin(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id, "Start here"))
     _ = setting_model.change_set_set(&state^.preferences_runtime.settings_pending,
@@ -1499,10 +1509,7 @@ settings_save_completion_preserves_newer_entry_name_draft :: proc(t: ^testing.T)
     state^.preferences_runtime.settings_store = &store
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(81)
-    add := settings_save_test_add_favorite(entry_id, settings_save_test_id(82))
-    testing.expect_value(t,
-        viewpreferences.settings_save_collection_mutation(state, add),
-        collections.Mutation_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, entry_id, "Point"))
     _ = setting_model.change_set_set(&state^.preferences_runtime.settings_pending,
         .Rendering_Vsync, setting_model.boolean_value(false))
     viewpreferences.settings_save_service(state, &pool)
@@ -1514,7 +1521,7 @@ settings_save_completion_preserves_newer_entry_name_draft :: proc(t: ^testing.T)
     testing.expect(t, uilibrary.library_entry_name_flush(state))
     viewpreferences.settings_save_shutdown(state, &pool)
     testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 5)
+        state^.preferences_runtime.collections_state.collections[1].name_length, 5)
     settings_save_test_expect_entry_name(t, &store, "Newer")
 }
 
@@ -1525,21 +1532,23 @@ library_entry_name_debounce_normalizes_and_admits :: proc(t: ^testing.T) {
     defer settings_save_test_destroy_state(state)
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(31)
-    testing.expect_value(t, collections.favorites_add(
-        &state^.preferences_runtime.collections_state, entry_id,
-        settings_save_test_id(32)), collections.Policy_Error.None)
+    mutation, failure := collections.make_collection_create_mutation(
+        &state^.preferences_runtime.collections_state, entry_id, "Point")
+    testing.expect_value(t, failure, collections.Policy_Error.None)
+    testing.expect_value(t, collections.apply_mutation(
+        &state^.preferences_runtime.collections_state, mutation),
+        collections.Mutation_Error.None)
     testing.expect(t, uilibrary.library_entry_name_begin(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id,
         "\tStart here\u2003"))
-    uilibrary.library_entry_name_service(state, 0.399)
+    testing.expect(t, uilibrary.library_entry_name_flush(state))
+    testing.expect(t, !state^.ui_runtime.library.entry_name.active)
+    collection_index := collections.find_collection(
+        &state^.preferences_runtime.collections_state, entry_id)
+    testing.expect(t, collection_index >= 0)
     testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 0)
-    testing.expect(t, state^.ui_runtime.library.entry_name.dirty)
-    uilibrary.library_entry_name_service(state, 0.001)
-    testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 10)
-    testing.expect_value(t,
-        string(state^.preferences_runtime.collections_state.entries[0].custom_name[:10]),
+        string(state^.preferences_runtime.collections_state.
+            collections[collection_index].name[:10]),
         "Start here")
     testing.expect(t, !state^.ui_runtime.library.entry_name.dirty)
     testing.expect_value(t, state^.preferences_runtime.collection_revision, u64(1))
@@ -1552,17 +1561,13 @@ library_entry_name_untouched_and_explicit_canonical_override :: proc(t: ^testing
     defer settings_save_test_destroy_state(state)
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(41)
-    testing.expect_value(t, collections.favorites_add(
-        &state^.preferences_runtime.collections_state, entry_id,
-        settings_save_test_id(42)), collections.Policy_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_begin(state, entry_id, "Point"))
-    uilibrary.library_entry_name_service(state, 1)
-    testing.expect_value(t, state^.preferences_runtime.collection_revision, u64(0))
+    testing.expect_value(t,     state^.preferences_runtime.collection_revision, u64(1))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_flush(state))
     testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 5)
-    testing.expect_value(t, state^.preferences_runtime.collection_revision, u64(1))
+        state^.preferences_runtime.collections_state.collections[1].name_length, 5)
 }
 
 // A full save queue retains the rejected draft rather than rebinding its owner.
@@ -1579,31 +1584,21 @@ library_entry_name_admission_failure_retains_draft :: proc(t: ^testing.T) {
     state^.preferences_runtime.settings_store = &store
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(51)
-    testing.expect_value(t, collections.favorites_add(
-        &state^.preferences_runtime.collections_state, entry_id,
-        settings_save_test_id(52)), collections.Policy_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, entry_id, "Point"))
     second_entry_id := settings_save_test_id(53)
-    testing.expect_value(t, collections.favorites_add(
-        &state^.preferences_runtime.collections_state, second_entry_id,
-        settings_save_test_id(54)), collections.Policy_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, second_entry_id, "Other"))
     state^.preferences_runtime.collection_mutation_count = collections.MUTATION_CAPACITY
     testing.expect(t, uilibrary.library_entry_name_begin(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id, "Start"))
     testing.expect(t, !uilibrary.library_entry_name_flush(state))
     testing.expect(t, state^.ui_runtime.library.entry_name.active)
     testing.expect(t, state^.ui_runtime.library.entry_name.dirty)
-    state^.ui_runtime.library.actions.drawer = {
-        entry_id = entry_id,
-        open = true,
-    }
-    testing.expect(t, !uilibrary.tree_actions_close_context(&state^.ui_runtime, state))
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.open)
     testing.expect_value(t,
         state^.ui_runtime.library.entry_name.last_admission_error,
         collections.Mutation_Error.Capacity)
     testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 0)
-    testing.expect_value(t, state^.preferences_runtime.collection_revision, u64(0))
+        state^.preferences_runtime.collections_state.collections[1].name_length, 5)
+    testing.expect_value(t, state^.preferences_runtime.collection_revision, u64(2))
     testing.expect(t, !uilibrary.library_entry_name_begin(state, second_entry_id, "Other"))
     testing.expect_value(t, state^.ui_runtime.library.entry_name.entry_id, entry_id)
 }
@@ -1615,23 +1610,17 @@ library_entry_name_context_close_flushes_before_retirement :: proc(t: ^testing.T
     defer settings_save_test_destroy_state(state)
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(55)
-    testing.expect_value(t, collections.favorites_add(
-        &state^.preferences_runtime.collections_state, entry_id,
-        settings_save_test_id(56)), collections.Policy_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_begin(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id, "Start"))
-    state^.ui_runtime.library.actions.drawer = {
-        entry_id = entry_id,
-        open = true,
-    }
-    testing.expect(t, uilibrary.tree_actions_close_context(&state^.ui_runtime, state))
+    testing.expect(t, uilibrary.library_entry_name_flush(state))
     testing.expect(t, !state^.ui_runtime.library.entry_name.active)
+    collection_index := collections.find_collection(
+        &state^.preferences_runtime.collections_state, entry_id)
+    testing.expect(t, collection_index >= 0)
     testing.expect_value(t,
-        state^.preferences_runtime.collections_state.entries[0].custom_name_length, 5)
-    testing.expect_value(t,
-        string(state^.preferences_runtime.collections_state.entries[0].custom_name[:5]),
-        "Start")
-    testing.expect(t, !state^.ui_runtime.library.actions.drawer.open)
+        state^.preferences_runtime.collections_state.
+            collections[collection_index].name_length, 5)
 }
 
 // Removing an edited Favorite discards its unaccepted draft without a rename mutation.
@@ -1641,12 +1630,12 @@ library_entry_name_removed_owner_is_retired :: proc(t: ^testing.T) {
     defer settings_save_test_destroy_state(state)
     collections.initialize(&state^.preferences_runtime.collections_state)
     entry_id := settings_save_test_id(61)
-    testing.expect_value(t, collections.favorites_add(
-        &state^.preferences_runtime.collections_state, entry_id,
-        settings_save_test_id(62)), collections.Policy_Error.None)
+    testing.expect(t, settings_save_test_add_collection(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_begin(state, entry_id, "Point"))
     testing.expect(t, uilibrary.library_entry_name_edit(state, entry_id, "Start"))
-    mutation := settings_save_test_remove_favorite(state, entry_id)
+    mutation, failure := collections.make_collection_delete_mutation(
+        &state^.preferences_runtime.collections_state, entry_id)
+    testing.expect_value(t, failure, collections.Policy_Error.None)
     testing.expect_value(t,
         viewpreferences.settings_save_collection_mutation(state, mutation),
         collections.Mutation_Error.None)

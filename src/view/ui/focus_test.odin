@@ -902,6 +902,50 @@ semantic_keyboard_routes_role_commands :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.commands[1].target, slider)
 }
 
+// Verify tree keyboard use reveals roving focus after pointer entry.
+@(test)
+semantic_tree_keyboard_entry_reveals_focus_origin :: proc(t: ^testing.T) {
+    state := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(state, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(state)
+    tree := semantic_test_id(.Animation_Tree, 1)
+    testing.expect(t, uisemantics.semantic_begin(state))
+    node := semantic_test_node(tree)
+    node.role = .Tree
+    node.actions = {.Focus, .Select, .Expand, .Collapse, .Scroll}
+    testing.expect_value(t, uisemantics.semantic_register_node(state, {
+        node = node,
+        label = "Library",
+    }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t,
+        uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
+    state^.logical_focus = tree
+    state^.focus_origin = .Pointer
+    events: [2]input.Input_Event = {
+        {
+            kind = .Press,
+            key = .Down,
+        },
+        {
+            kind = .Press,
+            key = .Down,
+            modifiers = {.Alt},
+        },
+    }
+    claims := uisemantics.semantic_route_keyboard(state, {
+        events = events[:],
+        window_focused = true,
+    })
+    testing.expect(t, claims.claimed[0] && claims.claimed[1])
+    testing.expect_value(t, state^.focus_origin,
+        viewmodel.Ui_Focus_Origin.Keyboard)
+    testing.expect_value(t, state^.command_count, 2)
+    testing.expect_value(t, state^.commands[0].kind,
+        viewmodel.Ui_Focus_Command_Kind.Tree_Next)
+    testing.expect_value(t, state^.commands[1].kind,
+        viewmodel.Ui_Focus_Command_Kind.Tree_Move_Down)
+}
+
 // Verify absent semantic stops never intercept ordinary or legacy Terminal Tab.
 @(test)
 semantic_keyboard_leaves_tab_unclaimed_without_target :: proc(t: ^testing.T) {

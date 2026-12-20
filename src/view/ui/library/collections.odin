@@ -286,10 +286,18 @@ tree_collection_reveal_created :: proc(params: Tree_List_Params, id: uuid.Identi
     runtime^.library.tree.reveal_pending = true
     index := tree_projection_find(projection, id)
     tree_set_active_item(runtime, projection^.items[index], true)
-    tree_actions_toggle(params, id)
+    runtime^.library.actions.drawer.open = false
+    runtime^.library.actions.drawer.entry_id = {}
+    name := ""
+    collection_name := library_collection_name_prefill(params.collections, id)
+    if collection_name.valid {
+        name = string(
+            collection_name.accepted_name[:collection_name.accepted_name_length])
+    }
+    if library_entry_name_begin(params.general_state, id, name) {
+        library_entry_name_focus_input(params.general_state)
+    }
     if runtime^.semantic_focus != nil {
-        runtime^.semantic_focus^.logical_focus = tree_actions_semantic_id(
-            params, id, TREE_ACTION_TOGGLE)
         runtime^.library.actions.reveal_pending = true
     }
 }

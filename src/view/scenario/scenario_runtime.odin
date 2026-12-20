@@ -190,6 +190,10 @@ SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
         key = .F10,
     },
     {
+        name = "f2",
+        key = .F2,
+    },
+    {
         name = "menu",
         key = .Menu,
     },
@@ -368,10 +372,25 @@ scenario_issue_library_name_text :: proc(
     draft := &ui^.library.entry_name
     board := &ui^.library.placement_edit
     focus := ui^.input.interaction_frame.effective_focus
+    if draft^.active && focus.kind == .Input_Box &&
+       focus.id == uilibrary.TREE_ENTRY_NAME_INPUT_ID &&
+       scenario_favorites_name_editor_focused(ui) {
+        return scenario_inject_text_events(runtime, text)
+    }
     if board^.active && focus.kind == .Input_Box &&
        focus.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
         return scenario_issue_active_board_name_text(runtime, ui, board, text)
     }
+    return scenario_issue_library_name_text_fallback(runtime, ui, board, text)
+}
+
+// Resolve Board draft text routing after exact Library editor and active Board focus.
+scenario_issue_library_name_text_fallback :: proc(
+    runtime: ^Scenario_Runtime,
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    board: ^viewmodel.Ui_Library_Placement_Edit_Draft,
+    text: string) -> bool {
+    draft := &ui^.library.entry_name
     entry_id := ui^.playback.recording_placement_id
     if entry_id == {} {
         entry_id = ui^.library.tree.selected_item_id
@@ -538,6 +557,9 @@ scenario_issue_key :: proc(
     }
     if command.key_control {
         modifiers += {.Control}
+    }
+    if command.key_alt {
+        modifiers += {.Alt}
     }
     for entry in SCENARIO_KEY_NAMES {
         if entry.name == name {

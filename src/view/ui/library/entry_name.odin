@@ -14,8 +14,6 @@ import uiwidgets "../widgets"
 import theme "../theme"
 import viewmessages "../../messages"
 
-LIBRARY_ENTRY_NAME_DEBOUNCE_SECONDS :: 0.4
-LIBRARY_ENTRY_NAME_DEBOUNCE_EPSILON_SECONDS :: 0.000001
 LIBRARY_ENTRY_NAME_INPUT_TRAVERSAL_ORDER :: u32(5)
 
 Library_Entry_Name_Prefill :: struct {
@@ -35,8 +33,6 @@ library_entry_name_visible :: #force_inline proc(
     draft := &runtime^.library.entry_name
     return draft^.active && draft^.rect.width > 0 && draft^.clip_rect.width > 0 &&
         runtime^.layout.active_accordion_section == .Library &&
-        runtime^.library.actions.drawer.open &&
-        runtime^.library.actions.drawer.entry_id == draft^.entry_id &&
         runtime^.library.tree.selected_item_id == draft^.entry_id &&
         !runtime^.library.search.active
 }
@@ -93,10 +89,16 @@ library_entry_name_semantic_descriptor :: proc(
     id := tree_actions_semantic_id(params, entry_id, TREE_ENTRY_NAME_INPUT)
     text_run_id := id
     text_run_id.local_id = TREE_ENTRY_NAME_TEXT_RUN
+    parent: viewmodel.Ui_Node_Id
+    index := tree_projection_find(&params.ui_runtime^.library.tree.projection, entry_id)
+    if index != TREE_NO_ITEM {
+        parent = tree_placement_semantic_id(
+            params.ui_runtime^.library.tree.projection.items[index])
+    }
     return {
         id = id,
         text_run_id = text_run_id,
-        parent = tree_actions_semantic_id(params, entry_id, TREE_ACTION_DRAWER),
+        parent = parent,
         region = .Accordion_Content,
         traversal_order = LIBRARY_ENTRY_NAME_INPUT_TRAVERSAL_ORDER,
         label = viewmessages.shell_message(params.general_state, .Library_Entry_Name),
@@ -108,7 +110,7 @@ library_entry_name_semantic_descriptor :: proc(
     }
 }
 
-// Begin editing a custom head or writable Library placement without resetting its draft.
+// Begin editing one user Collection folder without resetting an existing same-owner draft.
 library_entry_name_begin :: proc(
     state: ^core.Euclid_General_State,
     entry_id: uuid.Identifier,
@@ -122,8 +124,7 @@ library_entry_name_begin :: proc(
     }
     draft := &state^.ui_runtime.library.entry_name
     if draft^.active && draft^.entry_id == entry_id &&
-        draft^.target_kind == prefill_result.target_kind &&
-        draft^.placement == prefill_result.identity {
+        draft^.target_kind == prefill_result.target_kind {
         return true
     }
     if draft^.active && !library_entry_name_flush(state) {
@@ -144,7 +145,6 @@ library_entry_name_initialize_draft :: proc(
     draft^ = {
         target_kind = prefill_result.target_kind,
         entry_id = entry_id,
-        placement = prefill_result.identity,
         accepted_name_length = prefill_result.accepted_name_length,
         revision = revision,
         active = true,
@@ -162,7 +162,7 @@ library_entry_name_initialize_draft :: proc(
     draft^.input.content_revision = 1
 }
 
-// Validate the prefill and resolve mandatory collection or optional placement text.
+// Validate the prefill and resolve mandatory user Collection text only.
 library_entry_name_resolve_prefill :: proc(
     state: ^core.Euclid_General_State,
     entry_id: uuid.Identifier,
@@ -176,48 +176,20 @@ library_entry_name_resolve_prefill :: proc(
     }
     set := &state^.preferences_runtime.collections_state
     collection_index := collections.find_collection(set, entry_id)
-    if collection_index >= 0 {
-        return library_collection_name_prefill(set, entry_id)
+    if collection_index < 0 || entry_id == collections.FAVORITES_COLLECTION_ID ||
+        entry_id == viewmodel.TREE_COLLECTIONS_ROOT_ID {
+        log.error("library_entry_name_begin_rejected_not_collection")
+        return {}
     }
-    return library_placement_name_prefill(set, entry_id)
+    if set^.collections[collection_index].role != .User ||
+        set^.collections[collection_index].is_read_only {
+        log.error("library_entry_name_begin_rejected_read_only")
+        return {}
+    }
+    return library_collection_name_prefill(set, entry_id)
 }
 
-// Resolve accepted placement text only for an editable qualified owner.
-library_placement_name_prefill :: proc(
-    set: ^collections.Set,
-    entry_id: uuid.Identifier) -> Library_Entry_Name_Prefill {
-    identity, identity_error :=
-        collections.placement_identity_for_entry(set, entry_id)
-    if identity_error != .None {
-        log.error("library_entry_name_begin_rejected_missing_placement")
-        return {}
-    }
-    if identity.collection_id != collections.FAVORITES_COLLECTION_ID {
-        _, edit_error := collections.collection_edit_index(set, identity.collection_id)
-        if edit_error != .None {
-            log.errorf("library_entry_name_begin_rejected policy=%v", edit_error)
-            return {}
-        }
-    }
-    if identity.collection_id == collections.FAVORITES_COLLECTION_ID &&
-        identity.parent_entry_id != (uuid.Identifier{}) {
-        log.error("library_entry_name_begin_rejected_invalid_favorite_parent")
-        return {}
-    }
-    placement, placement_error := collections.placement_resolve(set, identity)
-    if placement_error != .None {
-        log.errorf("library_entry_name_begin_rejected policy=%v", placement_error)
-        return {}
-    }
-    return {
-        identity = identity,
-        accepted_name = placement.custom_name,
-        accepted_name_length = placement.custom_name_length,
-        valid = true,
-    }
-}
-
-// Replace the owned text immediately and restart its idle-admission deadline.
+// Replace the owned text immediately.
 library_entry_name_edit :: proc(
     state: ^core.Euclid_General_State,
     entry_id: uuid.Identifier,
@@ -248,11 +220,10 @@ library_entry_name_edit :: proc(
     draft^.dirty = true
     draft^.admission_failed = false
     draft^.last_admission_error = .None
-    draft^.debounce_remaining_seconds = LIBRARY_ENTRY_NAME_DEBOUNCE_SECONDS
     return true
 }
 
-// Admit an edited draft now while keeping its placement and input state alive.
+// Commit or discard one Collection draft and restore Collection-row focus.
 library_entry_name_flush :: proc(
     state: ^core.Euclid_General_State,
     expected_entry_id: uuid.Identifier = {}) -> bool {
@@ -260,24 +231,33 @@ library_entry_name_flush :: proc(
         return false
     }
     draft := &state^.ui_runtime.library.entry_name
-    if !draft^.active || !draft^.dirty ||
-        expected_entry_id != (uuid.Identifier{}) &&
-            draft^.entry_id != expected_entry_id {
+    if !draft^.active {
+        return true
+    }
+    if expected_entry_id != {} && draft^.entry_id != expected_entry_id {
+        return true
+    }
+    if !draft^.dirty {
+        library_entry_name_cancel(state)
         return true
     }
     set := &state^.preferences_runtime.collections_state
-    placement_error := library_entry_name_target_error(set, draft)
-    if placement_error != .None {
-        if placement_error != .Missing_Entry {
-            log.warnf("library_entry_name_draft_discarded policy=%v", placement_error)
+    target_error := library_entry_name_target_error(set, draft)
+    if target_error != .None {
+        if target_error != .Missing_Entry {
+            log.warnf("library_entry_name_draft_discarded policy=%v", target_error)
         }
-        draft^ = {}
+        library_entry_name_cancel(state)
         return true
     }
     start, end := library_entry_name_trimmed_range(
         string(draft^.value[:draft^.value_length]))
     normalized := string(draft^.value[start:end])
-    return library_entry_name_commit(state, draft, normalized)
+    if !library_entry_name_commit(state, draft, normalized) {
+        return false
+    }
+    library_entry_name_cancel(state)
+    return true
 }
 
 // Commit one normalized value and retain failures without changing accepted state.
@@ -296,7 +276,6 @@ library_entry_name_commit :: proc(
     }
     if mutation_error != .None {
         draft^.last_admission_error = mutation_error
-        draft^.debounce_remaining_seconds = LIBRARY_ENTRY_NAME_DEBOUNCE_SECONDS
         if !draft^.admission_failed {
             log.warnf("library_entry_name_admission_rejected error=%v", mutation_error)
         }
@@ -305,24 +284,6 @@ library_entry_name_commit :: proc(
     }
     library_entry_name_accept_local(draft, normalized)
     return true
-}
-
-// Service idle time independently of Library drawing and flush at the deadline.
-library_entry_name_service :: proc(
-    state: ^core.Euclid_General_State, elapsed_seconds: f32) {
-    if state == nil {
-        return
-    }
-    draft := &state^.ui_runtime.library.entry_name
-    if !draft^.active || !draft^.dirty {
-        return
-    }
-    draft^.debounce_remaining_seconds -= f64(max(elapsed_seconds, 0))
-    if draft^.debounce_remaining_seconds >
-        LIBRARY_ENTRY_NAME_DEBOUNCE_EPSILON_SECONDS {
-        return
-    }
-    _ = library_entry_name_flush(state)
 }
 
 // Trim Unicode whitespace at both ends without allocating or splitting UTF-8.
@@ -375,5 +336,66 @@ library_entry_name_accept_local :: proc(
     draft^.dirty = false
     draft^.admission_failed = false
     draft^.last_admission_error = .None
-    draft^.debounce_remaining_seconds = 0
+}
+
+// Transfer keyboard and native text routing into one active Collection-name input.
+library_entry_name_focus_input :: proc(
+    state: ^core.Euclid_General_State) {
+    if state == nil {
+        return
+    }
+    runtime := &state^.ui_runtime
+    draft := &runtime^.library.entry_name
+    if !draft^.active {
+        return
+    }
+    editor_id: viewmodel.Ui_Node_Id = {
+        domain = .Library_Action,
+        local_id = TREE_ENTRY_NAME_INPUT,
+        stable_id = draft^.entry_id,
+        generation = state^.julia_interface.content_generation,
+    }
+    if runtime^.semantic_focus != nil {
+        semantic := runtime^.semantic_focus
+        semantic^.logical_focus = editor_id
+        semantic^.focus_origin = .Keyboard
+        semantic^.last_region = .Accordion_Content
+        semantic^.last_traversal_order = 5
+    }
+    runtime^.input.interaction.logical_focus = {
+        kind = .Input_Box,
+        id = TREE_ENTRY_NAME_INPUT_ID,
+    }
+    runtime^.input.interaction_frame.logical_focus = {
+        kind = .Input_Box,
+        id = TREE_ENTRY_NAME_INPUT_ID,
+    }
+    runtime^.input.interaction_frame.effective_focus = {
+        kind = .Input_Box,
+        id = TREE_ENTRY_NAME_INPUT_ID,
+    }
+}
+
+// Cancel an active draft and restore direct Collection-treeitem focus.
+library_entry_name_cancel :: proc(
+    state: ^core.Euclid_General_State) {
+    if state == nil {
+        return
+    }
+    runtime := &state^.ui_runtime
+    entry_id := runtime^.library.entry_name.entry_id
+    runtime^.library.entry_name = {}
+    if runtime^.semantic_focus != nil {
+        semantic := runtime^.semantic_focus
+        semantic^.logical_focus = {
+            domain = .Animation_Tree,
+            stable_id = entry_id,
+        }
+        semantic^.focus_origin = .Keyboard
+        semantic^.last_region = .Accordion_Content
+        semantic^.last_traversal_order = 3
+    }
+    runtime^.input.interaction.logical_focus = {}
+    runtime^.input.interaction_frame.logical_focus = {}
+    runtime^.input.interaction_frame.effective_focus = {}
 }

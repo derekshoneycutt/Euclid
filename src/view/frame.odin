@@ -481,7 +481,6 @@ prepare_sdl_interactive_frame_services :: proc(
         prepared^.controls.builder.mcp_pointer_consumed)
     builder_submit_ui_command(state, prepared^.controls.builder.command)
     builder_submit_ui_placement(state, prepared^.controls.builder.placement)
-    uilibrary.library_entry_name_service(state, update.frame_dt)
     uilibrary.library_collection_note_service(state, update.frame_dt)
 }
 
@@ -1028,6 +1027,12 @@ sdl_frame_placement_edit_focus_is_current :: proc(
     state: ^core.Euclid_General_State, id: int,
     semantic_id: viewmodel.Ui_Node_Id) -> bool {
     library := &state^.ui_runtime.library
+    if id == uilibrary.TREE_ENTRY_NAME_INPUT_ID {
+        return semantic_id.domain == .Library_Action &&
+            semantic_id.local_id == uilibrary.TREE_ENTRY_NAME_INPUT &&
+            semantic_id.stable_id == library^.entry_name.entry_id &&
+            library^.entry_name.active
+    }
     if id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
         return semantic_id.domain == .Animation_Control &&
             semantic_id.stable_id == library^.placement_edit.entry_id &&
