@@ -12,6 +12,41 @@ import uuid "core:encoding/uuid"
 import math "core:math"
 import testing "core:testing"
 
+// Retire persistent tools with hidden styles and off-board transform poses.
+@(test)
+animation_recording_playback_retires_persistent_tools :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    pen, pen_status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+    compass, compass_status := shapes.world_create_compass(&state^.shape_world, {
+        joint1 = {0.5, 0.5, 1.4},
+        joint2 = {0.7, 0.5, 1.4},
+        limb_length = 0.2,
+    })
+    testing.expect_value(t, compass_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_compass = compass
+    testing.expect(t, animation_retire_persistent_tools(state))
+    pen_style, pen_style_found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry,
+        state^.world_pen.shape)
+    testing.expect(t, pen_style_found && !pen_style.visible)
+    pen_joint, pen_joint_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        state^.world_pen.joint1)
+    testing.expect(t, pen_joint_found &&
+        pen_joint.position.z == PERSISTENT_TOOL_OFF_BOARD_Z)
+    compass_style, compass_style_found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry,
+        state^.world_compass.shape)
+    testing.expect(t, compass_style_found && !compass_style.visible)
+}
+
 // Rebuild the figure after playback without reacquiring the fixed-step mutex.
 @(test)
 native_recording_playback_completes_after_timed_run :: proc(t: ^testing.T) {

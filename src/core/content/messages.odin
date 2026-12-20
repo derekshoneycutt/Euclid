@@ -89,6 +89,9 @@ Content_Message_Id :: enum u16 {
     Library_Collection_Notes_Heading = 1124,
     Library_Notes_Loading = 1125,
     Library_Notes_Unavailable = 1126,
+    Board_Edit = 1127,
+    Board_Save = 1128,
+    Board_Cancel = 1129,
     Settings_Display_Fps = 1201,
     Settings_Limit_Fps = 1202,
     Settings_Drawing_Sound = 1203,
@@ -284,7 +287,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 266
+CONTENT_SHIPPED_MESSAGE_COUNT :: 269
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -601,6 +604,18 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1126,
         key = "ui.library.notes_unavailable",
+    },
+    {
+        native_id = 1127,
+        key = "ui.library.board_edit",
+    },
+    {
+        native_id = 1128,
+        key = "ui.library.board_save",
+    },
+    {
+        native_id = 1129,
+        key = "ui.library.board_cancel",
     },
     {
         native_id = 1201,

@@ -1850,7 +1850,6 @@ tree_collection_note_prepare_selection :: proc(
     note^.pending_selection_entry_id = entry_id
     note^.pending_selection_revision = note^.revision
     note^.leave_editing_after_save = true
-    note^.debounce_remaining_seconds = 0
     _ = library_collection_note_done(state)
     return false
 }
@@ -1867,6 +1866,9 @@ tree_collection_note_select :: proc(
     }
     if preserve_recording && library_collection_note_owns_recording(&state^.ui_runtime) {
         return library_collection_note_done(state)
+    }
+    if state^.preferences_runtime.settings_store == nil {
+        return viewpreferences.settings_save_collection_note_clear(state)
     }
     set := &state^.preferences_runtime.collections_state
     identity, identity_error := collectionmodel.placement_identity_for_entry(

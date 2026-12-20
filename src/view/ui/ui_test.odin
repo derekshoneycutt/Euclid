@@ -1141,8 +1141,6 @@ ui_note_footer_routes_pointer_and_retains_release :: proc(t: ^testing.T) {
             note^.order_rect.width = min(
                 note^.order_rect.width+theme.ui_scaled_metric(120, scale),
                 layout.editor_clip.x+layout.editor_clip.width-note^.order_rect.x)
-            ui_test_note_footer_release(t, &runtime, .Text_Button,
-                viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID, note^.done_rect)
             ui_test_note_footer_release(t, &runtime, .Checkbox,
                 viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID, note^.order_rect)
         }

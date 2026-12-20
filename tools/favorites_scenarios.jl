@@ -237,7 +237,8 @@ end
 function collection_note_database_rows(database::String)
     sql = "SELECT hex(note.collection_id) AS collection," *
         "hex(note.entry_id) AS placement,hex(entry.animation_id) AS animation," *
-        "note.note_text,note.notes_on_top,collection.collection_order " *
+        "note.note_text,note.notes_on_top,collection.collection_order," *
+        "entry.custom_name " *
         "FROM user_collection_note AS note " *
         "JOIN user_collection_entry AS entry " *
         "ON entry.collection_id=note.collection_id AND entry.entry_id=note.entry_id " *
@@ -247,7 +248,7 @@ function collection_note_database_rows(database::String)
     return favorites_fixture_sql(database, sql)
 end
 
-"""Wait for the retained note failure checkpoint, then remove the SQLite fault."""
+"""Remove the SQLite fault after failure while the admitted Save awaits retry."""
 function collection_note_recovery_launch(binary, root, database)
     diagnostics = joinpath(root, "note-recovery.log")
     task = @async favorites_launch(binary, root, database, "note-recovery",
@@ -258,7 +259,7 @@ function collection_note_recovery_launch(binary, root, database)
     observed = false
     while !istaskdone(task) && time() < deadline
         if isfile(diagnostics) &&
-            occursin("collection_note_failure_observed", read(diagnostics, String))
+            occursin("combined_placement_save_failed", read(diagnostics, String))
             observed = true
             break
         end
@@ -266,7 +267,7 @@ function collection_note_recovery_launch(binary, root, database)
     end
     if !observed
         fetch(task)
-        error("Collection-note recovery did not retain its failed draft")
+        error("Collection-note recovery did not observe a failed Save")
     end
     favorites_fixture_sql(database, "DROP TRIGGER collection_note_acceptance_failure")
     return fetch(task)

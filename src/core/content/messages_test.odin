@@ -51,6 +51,7 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Library name", "Create collection", "New Collection",
     "Delete collection", "Confirm delete", "Edit notes", "Done editing",
     "Notes on top", "Collection notes: {name}", "Loading notes...", "Notes unavailable",
+    "Edit", "Save", "Cancel",
     "Display FPS", "Limit FPS",
     "Enable Drawing Sound", "Use SIMD Projection", "Use SIMD Projection (Unavailable)",
     "GPU Dust Instancing", "GPU Dust Instancing (Unavailable)", "Maximum Dust particles",

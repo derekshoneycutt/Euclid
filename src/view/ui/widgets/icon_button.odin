@@ -21,6 +21,8 @@ Icon_Button_Id :: enum {
     Video,
     Video_Off,
     Save,
+    Pen,
+    X,
     None,
 }
 

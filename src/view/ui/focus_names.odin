@@ -77,6 +77,26 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
         local_id = uianimation.ANIMATION_FAVORITE_BUTTON_ID,
     },
     {
+        name = "animation_edit",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_BUTTON_ID,
+    },
+    {
+        name = "animation_edit_save",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_SAVE_BUTTON_ID,
+    },
+    {
+        name = "animation_edit_cancel",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_CANCEL_BUTTON_ID,
+    },
+    {
+        name = "animation_edit_name",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_NAME_INPUT_ID,
+    },
+    {
         name = "builder_record",
         domain = .Animation_Control,
         local_id = uianimation.BUILDER_RECORD_BUTTON_ID,

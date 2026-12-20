@@ -72,8 +72,6 @@ Presentation_Preparation :: struct {
     note_layout: Presentation_Note_Layout,
     note_input_params: uiwidgets.Input_Box_Params,
     note_input: uiwidgets.Input_Box_Result,
-    note_done_params: uiwidgets.Text_Button_Params,
-    note_done: uiwidgets.Text_Button_Result,
     note_order: uiwidgets.Checkbox_Result,
 }
 
@@ -95,8 +93,6 @@ Presentation_Note_Layout :: struct {
 Presentation_Note_Editor_Preparation :: struct {
     input_params: uiwidgets.Input_Box_Params,
     input: uiwidgets.Input_Box_Result,
-    done_params: uiwidgets.Text_Button_Params,
-    done: uiwidgets.Text_Button_Result,
     order: uiwidgets.Checkbox_Result,
 }
 
@@ -779,7 +775,6 @@ presentation_draw_note_editor :: proc(
     presentation: Presentation_Preparation) {
     uiwidgets.draw_encoded_input_box(
         encoder, presentation.note_input_params, presentation.note_input)
-    presentation_draw_note_done(state, encoder, presentation)
     order := presentation.note_order
     uiwidgets.draw_encoded_checkbox_geometry(encoder, order.box_rect,
         order.checked_out, theme.ui_control_size_scale(
@@ -805,8 +800,6 @@ presentation_draw_note_footer_focus :: proc(
     }
     bounds: geometry.Rectangle
     switch semantic^.logical_focus.local_id {
-    case viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID:
-        bounds = presentation.note_done.control_geometry.bounds
     case viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID:
         bounds = presentation.note_order.control_geometry.bounds
     case:
@@ -817,26 +810,6 @@ presentation_draw_note_footer_focus :: proc(
         theme.ui_control_size_scale(
             state^.ui_runtime.preferences.values.interface.control_size_percent))
     _ = native.draw_encoder_pop_scissor(encoder)
-}
-
-// Draw the local Done control independently of the Library drawer visibility.
-presentation_draw_note_done :: proc(
-    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    presentation: Presentation_Preparation) {
-    rect := presentation.note_done_params.rect
-    fill := theme.UI_COMPONENT_BACKGROUND_COLOR
-    if presentation.note_done.hovered || presentation.note_done.pressed {
-        fill = theme.UI_HOVER_COLOR
-    }
-    _ = native.draw_encoder_rectangle(encoder, rect, fill)
-    _ = native.draw_encoder_rectangle_outline(
-        encoder, rect, 1, theme.draw_color(encoder, .Control_Border))
-    viewtext.draw_encoded_colored_label(&state^.font_cache, encoder,
-        presentation.note_done_params.label,
-        {rect.x+PRESENTATION_NOTE_TEXT_PADDING, rect.y+
-            max(0, (rect.height-theme.ui_font_size(
-                state^.ui_runtime.preferences.values.interface.text_size_percent))*0.5)},
-        theme.draw_color(encoder, .Text))
 }
 
 
@@ -963,7 +936,7 @@ presentation_register_note_editor_panel :: proc(
     return id
 }
 
-// Prepare both editor controls against the active placement's animation-owned bytes.
+// Prepare the note editor against the active placement's bounded draft.
 presentation_prepare_note_editor :: proc(
     state: ^core.Euclid_General_State, layout: Presentation_Note_Layout,
     frame: input.Input_Frame) -> Presentation_Note_Editor_Preparation {
@@ -980,13 +953,14 @@ presentation_prepare_note_editor :: proc(
     parent := presentation_register_note_editor_panel(state, layout)
     editor.order = presentation_prepare_note_order(state, layout, frame, parent)
     note^.order_rect = editor.order.control_geometry.bounds
-    presentation_prepare_note_done(state, layout, frame, parent, &editor)
+
     editor.input_params = presentation_note_input_params(
         state, parent, layout, frame, buffer)
     editor.input = uiwidgets.input_box_prepare(
         editor.input_params, &state^.ui_runtime.input.press_owner)
     editor.input_params.descriptor = editor.input.descriptor
-    if editor.input.changed && !uilibrary.library_collection_note_edit(state) {
+    if editor.input.changed && !state^.ui_runtime.library.placement_edit.active &&
+        !uilibrary.library_collection_note_edit(state) {
         log.error("collection_note_editor_revision_rejected")
     }
     return editor
@@ -1010,7 +984,7 @@ presentation_prepare_note_order :: proc(
     result := uiwidgets.update_checkbox({
         id = viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID,
         rect = layout.order_rect,
-        checked = note^.notes_on_top,
+        checked = presentation_note_edit_order(state),
         enabled = !edit_locked,
         mouse = frame,
         interaction_space_rect = layout.editor_clip,
@@ -1038,7 +1012,7 @@ presentation_apply_note_order :: proc(
         if !uilibrary.library_collection_note_toggle_order(state) {
             log.error("collection_note_order_revision_rejected")
         }
-        result^.checked_out = state^.ui_runtime.library.collection_note.notes_on_top
+        result^.checked_out = presentation_note_edit_order(state)
     }
     states: viewmodel.Ui_Node_State = {.Visible, .Focusable, .Tab_Stop}
     actions: viewmodel.Ui_Node_Action_Set = {.Focus}
@@ -1066,48 +1040,11 @@ presentation_apply_note_order :: proc(
         viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID, id)
 }
 
-// Prepare and activate the editor's durable-completion control.
-presentation_prepare_note_done :: proc(
-    state: ^core.Euclid_General_State,
-    layout: Presentation_Note_Layout,
-    frame: input.Input_Frame,
-    parent: viewmodel.Ui_Node_Id,
-    editor: ^Presentation_Note_Editor_Preparation) {
-    note := &state^.ui_runtime.library.collection_note
-    editor^.done_params = {
-        id = viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID,
-        rect = layout.done_rect,
-        label = viewmessages.shell_message(state, .Library_Done_Editing),
-        enabled = true,
-        mouse = frame,
-        interaction_space_rect = layout.editor_clip,
-        interaction_enabled = layout.editor_clip.width > 0 &&
-            layout.editor_clip.height > 0,
-        font = font.cache_borrow(&state^.font_cache, .Regular),
-        font_resolver = font.cache_terminal_resolver(&state^.font_cache),
-        semantics = {
-            publish = true,
-            focus = state^.ui_runtime.semantic_focus,
-            id = {
-                domain = .Presentation,
-                local_id = viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID,
-                stable_id = note^.identity.entry_id,
-                generation = note^.request_id,
-            },
-            parent = parent,
-            role = .Button,
-            states = uiwidgets.button_semantic_states(true),
-            region = .Presentation,
-            traversal_order = 5,
-            clip_bounds = layout.editor_clip,
-            label = viewmessages.shell_message(state, .Library_Done_Editing),
-        },
-    }
-    editor^.done = uiwidgets.update_text_button(
-        editor^.done_params, &state^.ui_runtime.input.press_owner)
-    if editor^.done.action.activated {
-        _ = uilibrary.library_collection_note_done(state)
-    }
+// Read the draft order without mutating the accepted note.
+presentation_note_edit_order :: proc(state: ^core.Euclid_General_State) -> bool {
+    library := &state^.ui_runtime.library
+    return library^.placement_edit.notes_on_top if library^.placement_edit.active else
+        library^.collection_note.notes_on_top
 }
 
 // Bind stable semantic identity and bounded editing storage for one frame.
@@ -1116,6 +1053,15 @@ presentation_note_input_params :: proc(
     layout: Presentation_Note_Layout, frame: input.Input_Frame,
     buffer: []u8) -> uiwidgets.Input_Box_Params {
     note := &state^.ui_runtime.library.collection_note
+    draft := &state^.ui_runtime.library.placement_edit
+    target: uiwidgets.Input_Box_Edit_Target = {
+        bytes = buffer,
+        length = &note^.text_length,
+    }
+    if draft^.active {
+        target.bytes = draft^.note_value[:]
+        target.length = &draft^.note_length
+    }
     id: viewmodel.Ui_Node_Id = {
         domain = .Presentation,
         local_id = viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID,
@@ -1140,7 +1086,7 @@ presentation_note_input_params :: proc(
             region = .Presentation,
             traversal_order = 3,
             label = viewmessages.shell_message(state, .Library_Edit_Notes),
-            text = string(buffer[:note^.text_length]),
+            text = string(target.bytes[:target.length^]),
             mode = .Read_Only if edit_locked else .Editable,
             content_revision = note^.revision,
         },
@@ -1155,10 +1101,7 @@ presentation_note_input_params :: proc(
         font_size = theme.ui_font_size(text_percent),
         font = font.cache_borrow(&state^.font_cache, .Regular),
         resolver = font.cache_terminal_resolver(&state^.font_cache),
-        edit_target = {
-            bytes = buffer,
-            length = &note^.text_length,
-        },
+        edit_target = target,
         multiline = true,
     }
 }
@@ -1500,8 +1443,6 @@ prepare_presentation_interaction :: proc(
         note_layout = note_layout,
         note_input_params = editor.input_params,
         note_input = editor.input,
-        note_done_params = editor.done_params,
-        note_done = editor.done,
         note_order = editor.order,
     }
 

@@ -867,6 +867,21 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "Notes unavailable"),
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1127), "ui.library.board_edit",
+            "Enter placement editing on the World Board.",
+            LocalizedContent.MessageArgument[]),
+        "Edit"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1128), "ui.library.board_save",
+            "Save the placement name and notes transaction.",
+            LocalizedContent.MessageArgument[]),
+        "Save"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1129), "ui.library.board_cancel",
+            "Discard the placement name and notes draft.",
+            LocalizedContent.MessageArgument[]),
+        "Cancel"),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1219), "ui.settings.reduce_motion",
             "Interface-only reduced motion checkbox; system requests also apply.",
             LocalizedContent.MessageArgument[]),

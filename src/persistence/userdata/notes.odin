@@ -130,8 +130,7 @@ store_validate_note_placement :: proc(
         }
     }
     collection_index := collections.find_collection(snapshot, identity.collection_id)
-    if collection_index < 0 ||
-        snapshot^.collections[collection_index].role != .User {
+    if collection_index < 0 {
         return {
             kind = .Invalid_Batch,
         }

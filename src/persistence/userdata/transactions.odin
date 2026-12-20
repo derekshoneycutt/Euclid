@@ -7,6 +7,17 @@ import recording "../../animation/recording"
 import sqlite "../../sqlite"
 import uuid "core:encoding/uuid"
 
+// Combined_Placement_Save carries one rename and note transaction across the worker join.
+Combined_Placement_Save :: struct {
+    identity: collections.Placement_Identity,
+    name_mutation: collections.Mutation,
+    name_changed: bool,
+    note_changed: bool,
+    note_text: [COLLECTION_NOTE_MAX_BYTES]u8,
+    note_text_length: int,
+    notes_on_top: bool,
+}
+
 // Commit a coalesced settings batch in one transaction.
 store_commit_batch :: proc(store: ^Store, changes: settings.Change_Set) -> Commit_Result {
     return store_commit_batch_internal(store, changes, -1)
@@ -37,6 +48,167 @@ store_commit_user_data_with_recording_saves :: proc(
     recording_saves: []buildermodel.Builder_Recording_Save_Ref) -> Commit_Result {
     return store_commit_user_data_internal_with_recording_saves(
         store, changes, mutations, recording_saves, -1)
+}
+
+// Commit one placement rename and note together or reject the complete payload.
+store_commit_combined_placement_save :: proc(
+    store: ^Store,
+    save: Combined_Placement_Save) -> Commit_Result {
+    return store_commit_combined_placement_save_internal(store, save, false)
+}
+
+// Commit combined save with an injected note-stage failure for rollback tests.
+store_commit_combined_placement_save_internal :: proc(
+    store: ^Store,
+    save: Combined_Placement_Save,
+    fail_after_name_stage: bool) -> Commit_Result {
+    preflight := store_combined_save_preflight_status(store, save)
+    if preflight.outcome != .Committed {
+        return preflight
+    }
+    if !save.name_changed && !save.note_changed {
+        return preflight
+    }
+    begin_error := store_exec(store, "BEGIN IMMEDIATE")
+    if !store_sqlite_error_is_clear(begin_error) {
+        return store_commit_combined_failure(store, begin_error)
+    }
+    name_result := store_commit_combined_stage_name(store, save)
+    if name_result.outcome != .Committed {
+        return name_result
+    }
+    note_result := store_commit_combined_stage_note(
+        store, save, fail_after_name_stage)
+    if note_result.outcome != .Committed {
+        return note_result
+    }
+    commit_error := store_exec(store, "COMMIT")
+    if !store_sqlite_error_is_clear(commit_error) {
+        return store_commit_rollback_result(store, {
+            kind = .Write,
+            sqlite_error = commit_error,
+        }, {}, false)
+    }
+    return preflight
+}
+
+// Resolve store and payload preflight before a combined transaction begins.
+store_combined_save_preflight_status :: proc(
+    store: ^Store, save: Combined_Placement_Save) -> Commit_Result {
+    if store == nil || store^.status == .Closed {
+        return {
+            outcome = .Not_Committed,
+            failure = {
+                kind = .Closed,
+            },
+        }
+    }
+    if store^.status != .Ready || !store_combined_save_preflight(save) {
+        return {
+            outcome = .Not_Committed,
+            failure = {
+                kind = .Invalid_Batch if store^.status == .Ready else .Not_Writable,
+            },
+        }
+    }
+    return {
+        outcome = .Committed,
+    }
+}
+
+// Convert a combined begin/commit SQLite failure into a standard result.
+store_commit_combined_failure :: proc(
+    store: ^Store, failure: sqlite.Error) -> Commit_Result {
+    return {
+        outcome = .Not_Committed,
+        failure = {
+            kind = .Write,
+            sqlite_error = failure,
+        },
+    }
+}
+
+// Stage only the optional placement rename inside the caller transaction.
+store_commit_combined_stage_name :: proc(
+    store: ^Store, save: Combined_Placement_Save) -> Commit_Result {
+    if !save.name_changed {
+        return {
+            outcome = .Committed,
+        }
+    }
+    mutations: [1]collections.Mutation = {save.name_mutation}
+    name_error := store_apply_collection_mutations(store, mutations[:])
+    if store_error_is_clear(name_error) {
+        return {
+            outcome = .Committed,
+        }
+    }
+    return store_commit_rollback_result(store, name_error, {}, false)
+}
+
+// Validate and stage only the optional note write inside the caller transaction.
+store_commit_combined_stage_note :: proc(
+    store: ^Store, save: Combined_Placement_Save,
+    fail_after_name_stage: bool) -> Commit_Result {
+    if !save.note_changed {
+        return {
+            outcome = .Committed,
+        }
+    }
+    failure := store_read_collection_snapshot(store, &store^.collection_replay_workspace)
+    if store_error_is_clear(failure) {
+        failure = store_validate_note_placement(
+            &store^.collection_replay_workspace, save.identity, true)
+    }
+    if !store_error_is_clear(failure) {
+        return store_commit_rollback_result(store, failure, {}, false)
+    }
+    if fail_after_name_stage && save.name_changed {
+        injection_error := store_exec(store,
+            "INSERT INTO euclid_combined_save_injection VALUES (1)")
+        if !store_sqlite_error_is_clear(injection_error) {
+            return store_commit_rollback_result(store, {
+                kind = .Write,
+                sqlite_error = injection_error,
+            }, {}, false)
+        }
+    }
+    note_text: [COLLECTION_NOTE_MAX_BYTES]u8 = save.note_text
+    write_error := store_write_collection_note_row(store, save.identity,
+        string(note_text[:save.note_text_length]), save.notes_on_top)
+    if store_sqlite_error_is_clear(write_error) {
+        return {
+            outcome = .Committed,
+        }
+    }
+    return store_commit_rollback_result(store, {
+        kind = .Write,
+        sqlite_error = write_error,
+    }, {}, false)
+}
+
+// Validate exact combined fields before opening its transaction.
+store_combined_save_preflight :: proc(save: Combined_Placement_Save) -> bool {
+    note_text: [COLLECTION_NOTE_MAX_BYTES]u8 = save.note_text
+    note_text_length := save.note_text_length
+    if save.identity.collection_id == {} ||
+        save.identity.entry_id == {} ||
+        save.note_text_length < 0 ||
+        save.note_text_length > COLLECTION_NOTE_MAX_BYTES {
+        return false
+    }
+    if save.name_changed &&
+        (save.name_mutation.kind != .Set_Entry_Name ||
+         save.name_mutation.placement != save.identity ||
+         save.name_mutation.custom_name_length < 0 ||
+         save.name_mutation.custom_name_length > collections.ENTRY_NAME_MAX_BYTES) {
+        return false
+    }
+    if save.note_changed &&
+        !store_note_text_is_valid(string(note_text[:note_text_length])) {
+        return false
+    }
+    return true
 }
 
 // Validate and commit one bounded immutable user-data task payload.

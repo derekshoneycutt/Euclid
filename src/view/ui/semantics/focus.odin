@@ -987,6 +987,12 @@ semantic_legacy_focus :: proc(
             kind = .Terminal,
         }, true
     }
+    if node.role == .Input {
+        return {
+            kind = .Input_Box,
+            id = int(node.id.local_id),
+        }, true
+    }
     if node.role == .Document || node.id.domain == .Presentation {
         return {
             kind = .Presentation,
@@ -995,12 +1001,6 @@ semantic_legacy_focus :: proc(
     if node.id.domain == .Builder {
         return {
             kind = .Builder,
-        }, true
-    }
-    if node.role == .Input {
-        return {
-            kind = .Input_Box,
-            id = int(node.id.local_id),
         }, true
     }
     if node.id.domain == .Animation_Control {

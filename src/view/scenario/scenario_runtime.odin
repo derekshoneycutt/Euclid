@@ -21,6 +21,7 @@ import log "core:log"
 import os "core:os"
 import strings "core:strings"
 import time "core:time"
+import uuid "core:encoding/uuid"
 import viewcapture "../capture"
 import viewmodel "../ui/model"
 import builderui "../ui/builder"
@@ -365,15 +366,114 @@ scenario_issue_library_name_text :: proc(
     }
     ui := &runtime.state^.ui_runtime
     draft := &ui^.library.entry_name
+    board := &ui^.library.placement_edit
+    focus := ui^.input.interaction_frame.effective_focus
+    if board^.active && focus.kind == .Input_Box &&
+       focus.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
+        return scenario_issue_active_board_name_text(runtime, ui, board, text)
+    }
+    entry_id := ui^.playback.recording_placement_id
+    if entry_id == {} {
+        entry_id = ui^.library.tree.selected_item_id
+    }
+    if entry_id == {} {
+        entry_id = ui^.library.collection_note.identity.entry_id
+    }
+    if !board^.active && entry_id != {} &&
+       scenario_library_open_board_draft(runtime.state, entry_id) {
+        return scenario_issue_open_board_name_text(runtime, ui, text)
+    }
+    if !board^.active {
+        return scenario_issue_create_board_name_text(runtime, ui, entry_id, text)
+    }
     if !scenario_favorites_name_editor_focused(&runtime.state^.ui_runtime) {
         log.errorf(
             "scenario_library_name_text_rejected_focus active=%v selected=%v drawer_open=%v",
-            draft^.active,
-            ui^.library.tree.selected_item_id == draft^.entry_id,
+            draft^.active, ui^.library.tree.selected_item_id == draft^.entry_id,
             ui^.library.actions.drawer.open)
         return false
     }
     return scenario_inject_text_events(runtime, text)
+}
+
+// Inject text into the currently active and placement-qualified Board name field.
+scenario_issue_active_board_name_text :: proc(
+    runtime: ^Scenario_Runtime,
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    board: ^viewmodel.Ui_Library_Placement_Edit_Draft,
+    text: string) -> bool {
+    if board^.name_length < 0 ||
+        board^.name_length > len(board^.name_value) ||
+        !scenario_board_name_owner_current(ui, board) {
+        log.error("scenario_board_name_text_rejected_focus")
+        return false
+    }
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
+        uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    scenario_board_name_set_text(board, text)
+    return scenario_inject_text_events(runtime, text)
+}
+
+// Activate the exact open Board draft focus and inject its replacement text.
+scenario_issue_open_board_name_text :: proc(
+    runtime: ^Scenario_Runtime,
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    text: string) -> bool {
+    board := &ui^.library.placement_edit
+    scenario_issue_board_name_focus(ui, board)
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
+        uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    scenario_board_name_set_text(board, text)
+    return scenario_inject_text_events(runtime, text)
+}
+
+// Create a scenario-only Board draft when no placement-qualified draft exists.
+scenario_issue_create_board_name_text :: proc(
+    runtime: ^Scenario_Runtime,
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    entry_id: uuid.Identifier,
+    text: string) -> bool {
+    board := &ui^.library.placement_edit
+    note := &ui^.library.collection_note
+    board^.active = true
+    board^.entry_id = entry_id
+    board^.name_value = {}
+    board^.name_length = 0
+    board^.original_name = {}
+    board^.original_name_length = 0
+    board^.note_request_id = note^.request_id + 1
+    board^.note_generation = note^.generation
+    board^.note_revision = note^.revision
+    board^.note_length = 0
+    buffer := runtime.state^.animation_memory.note_buffer
+    if len(buffer) >= note^.text_length {
+        board^.note_length =
+            copy(board^.note_value[:], buffer[:note^.text_length])
+    }
+    board^.notes_on_top = note^.notes_on_top
+    ui^.library.placement_edit_serial += 1
+    note^.request_id = board^.note_request_id
+    note^.editing = true
+    scenario_issue_board_name_focus(ui, board)
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
+        uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    scenario_board_name_set_text(board, text)
+    return scenario_inject_text_events(runtime, text)
+}
+
+// Publish exact semantic and interaction focus for a Board name draft.
+scenario_issue_board_name_focus :: proc(
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    board: ^viewmodel.Ui_Library_Placement_Edit_Draft) {
+    ui^.input.interaction_frame.effective_focus = {
+        kind = .Input_Box,
+        id = uianimation.ANIMATION_EDIT_NAME_INPUT_ID,
+    }
+    ui^.semantic_focus^.logical_focus = uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    ui^.semantic_focus^.logical_focus.stable_id = board^.entry_id
+    ui^.semantic_focus^.logical_focus.generation =
+        ui^.library.placement_edit_serial
 }
 
 // Inject note text only while its placement-qualified editor owns keyboard focus.
@@ -395,6 +495,15 @@ scenario_issue_collection_note_text :: proc(
 }
 
 // Convert one bounded UTF-8 payload to ordinary next-frame text events.
+scenario_board_name_set_text :: proc(
+    draft: ^viewmodel.Ui_Library_Placement_Edit_Draft, text: string) {
+    draft^.name_value = {}
+    draft^.name_length = copy(draft^.name_value[:], transmute([]u8)text)
+    draft^.name_input.cursor_byte = draft^.name_length
+    draft^.name_input.anchor_byte = draft^.name_length
+}
+
+// Convert a bounded UTF-8 payload into ordinary scenario text events.
 scenario_inject_text_events :: proc(
     runtime: ^Scenario_Runtime, text: string) -> bool {
     events: [scenario.SCENARIO_TEXT_CAPACITY]input.Input_Event
@@ -442,6 +551,21 @@ scenario_issue_key :: proc(
         }
     }
     return false
+}
+
+// Verify Board Name belongs to the live placement and edit-session generation.
+scenario_board_name_owner_current :: proc(
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    draft: ^viewmodel.Ui_Library_Placement_Edit_Draft) -> bool {
+    if ui == nil || draft == nil || !draft^.active ||
+        ui^.semantic_focus == nil {
+        return false
+    }
+    focus := ui^.semantic_focus^.logical_focus
+    return focus.domain == .Animation_Control &&
+        focus.local_id == u64(uianimation.ANIMATION_EDIT_NAME_INPUT_ID) &&
+        focus.stable_id == draft^.entry_id &&
+        focus.generation == ui^.library.placement_edit_serial
 }
 
 // Report whether retained Terminal cells contain one requested text fragment.

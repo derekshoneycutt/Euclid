@@ -12,6 +12,7 @@ import shapemodel "../../shapes/model"
 import particles "../../particles"
 import collections "../../collections"
 import storage "../../core/storage"
+import projection "../../view/world/projection"
 import math "core:math"
 import crypto "core:crypto"
 import uuid "core:encoding/uuid"
@@ -133,7 +134,6 @@ builder_start_recording :: proc(state: ^core.Euclid_General_State) -> Builder_St
         return .Invalid_State
     }
     runtime.next_take_serial += 1
-    particles.reset_particles(&state^.particle_system)
     return .Ok
 }
 
@@ -182,7 +182,6 @@ builder_reset_all_and_recording :: proc(
     runtime.stopped_take = {}
     _ = storage.bounded_element_builder_clear(&runtime.take_steps)
     runtime.recording_phase = .Idle
-    particles.reset_particles(&state^.particle_system)
     return .Ok
 }
 
@@ -2069,6 +2068,18 @@ builder_consume_native_outcome :: proc(
     return true
 }
 
+// Preserve and disturb existing dust while clear-departure geometry leaves Builder.
+builder_prepare_dust_preserving_clear :: proc(
+    state: ^core.Euclid_General_State) {
+    if state == nil {
+        return
+    }
+    particles.discard_dust_tool_contacts(&state^.particle_system)
+    if bridge_scene.emit_shape_world_clear_departures(state) {
+        projection.screenshake_on_dust_kick(&state^.iso_scale)
+    }
+}
+
 // Retire one Builder generation only when its entity suffix is exclusively owned.
 builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
     if state == nil || state^.builder.generation == 0 ||
@@ -2094,6 +2105,7 @@ builder_restart :: proc(state: ^core.Euclid_General_State) -> Builder_Status {
     if !builder_reset_construction_tool(state, cleanup_kind) {
         return .Native_Failure
     }
+    builder_prepare_dust_preserving_clear(state)
     if !builder_retire_owned_entities(state) {
         return .Retirement_Unsafe
     }

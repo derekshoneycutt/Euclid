@@ -42,7 +42,7 @@ tree_actions_notes_eligible :: proc(
         return false
     }
     _, eligible := viewpreferences.settings_save_collection_note_placement(set, identity)
-    return eligible
+    return eligible && identity.collection_id != collections.FAVORITES_COLLECTION_ID
 }
 
 // Apply action hits in owner order and retire frame-borrowed pointers before topology refresh.
@@ -73,18 +73,13 @@ tree_actions_apply_hit :: proc(
     return result
 }
 
-// tree_actions_note_activate starts or flushes the selected placement's editor.
+// Open the same Board transaction from the retained Library action.
 tree_actions_note_activate :: proc(
     state: ^core.Euclid_General_State, entry_id: uuid.Identifier) {
     if state == nil {
         return
     }
-    note := &state^.ui_runtime.library.collection_note
-    if note^.identity.entry_id != entry_id || !note^.editing {
-        _ = library_collection_note_begin_editing(state, entry_id)
-        return
-    }
-    _ = library_collection_note_done(state)
+    _ = library_collection_note_enter_edit(state, entry_id)
 }
 
 // tree_actions_note_owner_matches qualifies active note state by placement and generation.
@@ -114,8 +109,7 @@ tree_actions_note_button_label :: proc(
     if status == .Failed {
         return viewmessages.shell_message(state, .Library_Notes_Unavailable)
     }
-    return viewmessages.shell_message(state,
-        .Library_Done_Editing if editing else .Library_Edit_Notes)
+    return viewmessages.shell_message(state, .Library_Edit_Notes)
 }
 
 // tree_actions_cancel_context_capture releases only action-widget press ownership.

@@ -45,6 +45,16 @@ prepare_ui_static_interaction :: proc(
     frame: input.Input_Frame,
     capture: viewmodel.Ui_Press_Owner_State) {
     state.ui_runtime.sharing.png_path_available = state.png_capture_status.path_len > 0
+    draft := &state^.ui_runtime.library.placement_edit
+    if draft^.active {
+        selected := state^.ui_runtime.playback.recording_placement_id
+        if selected == {} {
+            selected = state^.ui_runtime.library.tree.selected_item_id
+        }
+        if selected != draft^.entry_id {
+            _ = uilibrary.library_collection_note_cancel_edit(state)
+        }
+    }
     header_layout: uianimation.Exercise_Header_Layout
     header_visible := state^.exercise_header.visible &&
         !state^.ui_runtime.playback.controls_hidden
@@ -56,34 +66,47 @@ prepare_ui_static_interaction :: proc(
             state^.exercise_header.expanded,
             preferences.control_size_percent, preferences.text_size_percent)
     }
+    controls := prepare_ui_animation_control_eligibility(
+        state, header_layout, header_visible)
     _ = ui_route_interaction_frame(&state^.ui_runtime, {
         frame = frame,
         terminal_present = uiterminal.is_terminal_selected(state),
         builder_present = builderui.is_builder_selected(state),
-        animation_controls = {
-            favorite = uianimation.animation_favorite_available(state),
-            membership = uianimation.animation_favorite_available(state) &&
-                uioverlay.membership_available(state),
-            inspection_view =
-                uianimation.animation_inspection_view_status(state).visible,
-            zoom = state^.ui_runtime.preferences.values.interface.enable_zoom &&
-                !state^.ui_runtime.playback.controls_hidden &&
-                state^.gif_capture_status.gif_capture_phase != .Recording,
-            exercise_header_visible = header_visible,
-            exercise_header = header_layout,
-            exercise_header_scroll_dragging =
-                state^.exercise_header.scroll_dragging,
-            builder_present = builderui.is_builder_selected(state),
-            builder_save_visible =
-                builderui.is_builder_selected(state) &&
-                state^.builder.recording_phase == .Stopped &&
-                state^.builder.stopped_take.shape_count > 0,
-        },
+        animation_controls = controls,
         capture = capture,
         capture_view = capturemodel.gif_capture_view(&state^.gif_capture_status),
     })
     if uiwidgets.input_frame_left_pressed(frame) && !capture.active {
         uisemantics.semantic_clear_pointer_focus(state^.ui_runtime.semantic_focus)
+    }
+}
+
+// Resolve the shared world-control eligibility facts once per static frame.
+prepare_ui_animation_control_eligibility :: proc(
+    state: ^core.Euclid_General_State,
+    header_layout: uianimation.Exercise_Header_Layout,
+    header_visible: bool) -> Ui_Animation_Control_Eligibility {
+    favorite := uianimation.animation_favorite_available(state)
+    builder_present := builderui.is_builder_selected(state)
+    return {
+        favorite = favorite,
+        edit_visible = uianimation.animation_edit_available(state),
+        edit_active = state^.ui_runtime.library.placement_edit.active,
+        membership = favorite && uioverlay.membership_available(state),
+        inspection_view =
+            uianimation.animation_inspection_view_status(state).visible,
+        zoom = state^.ui_runtime.preferences.values.interface.enable_zoom &&
+            !state^.ui_runtime.playback.controls_hidden &&
+            state^.gif_capture_status.gif_capture_phase != .Recording,
+        exercise_header_visible = header_visible,
+        exercise_header = header_layout,
+        exercise_header_scroll_dragging =
+            state^.exercise_header.scroll_dragging,
+        builder_present = builder_present,
+        builder_save_visible =
+            builder_present &&
+            state^.builder.recording_phase == .Stopped &&
+            state^.builder.stopped_take.shape_count > 0,
     }
 }
 

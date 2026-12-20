@@ -22,6 +22,8 @@ import builderui "builder"
 Ui_Animation_Control_Eligibility :: struct {
     favorite: bool,
     membership: bool,
+    edit_visible: bool,
+    edit_active: bool,
     inspection_view: bool,
     zoom: bool,
     exercise_header_visible: bool,
@@ -177,6 +179,8 @@ ui_world_hover_target :: proc(
         phase, mouse, {
             favorite = controls.favorite,
             membership = controls.membership,
+            edit_visible = controls.edit_visible,
+            edit_active = controls.edit_active,
             inspection_view = controls.inspection_view,
             zoom = controls.zoom,
             hidden = runtime.playback.controls_hidden,
@@ -187,6 +191,9 @@ ui_world_hover_target :: proc(
         },
         runtime^.preferences.values.interface.control_size_percent)
     if over_control {
+        if control_id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
+            return viewmodel.ui_interaction_target(.Control, .Input_Box, control_id)
+        }
         return viewmodel.ui_interaction_target(.Control, id = control_id)
     }
     if geometry.rectangle_contains(
@@ -272,10 +279,6 @@ ui_note_hover_target :: proc(
             .Splitter, id = viewmodel.PRESENTATION_NOTE_SPLITTER_ID)
     }
     if geometry.rectangle_contains(note^.editor_clip_rect, mouse) {
-        if geometry.rectangle_contains(note^.done_rect, mouse) {
-            return viewmodel.ui_interaction_target(
-                .Control, .Presentation, viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID)
-        }
         if geometry.rectangle_contains(note^.order_rect, mouse) {
             return viewmodel.ui_interaction_target(
                 .Control, .Presentation, viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID)
@@ -389,6 +392,11 @@ ui_reconcile_existing_focus :: proc(
         !uilibrary.library_entry_name_visible(runtime) {
         result = {}
     }
+    if result.kind == .Input_Box &&
+        result.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID &&
+        !runtime^.library.placement_edit.active {
+        result = {}
+    }
     if !ui_note_focus_is_valid(runtime, result) {
         result = {}
     }
@@ -440,6 +448,11 @@ ui_valid_capture_owner :: proc(
     owner: viewmodel.Ui_Press_Owner_State,
     capture_view: capturemodel.Gif_Capture_View,
     header_scroll_valid := false) -> viewmodel.Ui_Press_Owner_State {
+    if owner.kind == .Icon_Button &&
+       !ui_board_edit_capture_is_current(runtime, owner.id) {
+        runtime^.input.press_owner = {}
+        return {}
+    }
     if owner.kind == .Scrollbar &&
         owner.id == uianimation.EXERCISE_HEADER_SCROLLBAR_ID {
         if header_scroll_valid {
@@ -448,24 +461,62 @@ ui_valid_capture_owner :: proc(
         runtime^.input.press_owner = {}
         return {}
     }
-    if owner.kind != .Input_Box ||
-        owner.id == uisharing.PNG_PATH_INPUT_ID &&
-        uisharing.png_path_input_visible(runtime) ||
-        owner.id == uigif.GIF_PATH_INPUT_BOX_ID &&
-        uigif.gif_path_input_visible(runtime, capture_view) ||
-        owner.id == uilibrary.LIBRARY_SEARCH_INPUT_ID &&
-        uilibrary.library_search_visible(runtime) ||
-        owner.id == uilibrary.TREE_ENTRY_NAME_INPUT_ID &&
-        uilibrary.library_entry_name_visible(runtime) ||
-        owner.id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID &&
-        runtime^.library.collection_note.status == .Ready &&
-        runtime^.library.collection_note.editing &&
-        runtime^.library.collection_note.editor_rect.width > 0 &&
-        uipresentation.ui_presentation_is_visible(&runtime^.presentation) {
+    if owner.kind != .Input_Box {
+        return owner
+    }
+    if ui_valid_capture_input_owner(runtime, owner, capture_view) {
         return owner
     }
     runtime^.input.press_owner = {}
     return {}
+}
+
+// Resolve whether an input-box capture remains owned by a visible control.
+ui_valid_capture_input_owner :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    owner: viewmodel.Ui_Press_Owner_State,
+    capture_view: capturemodel.Gif_Capture_View) -> bool {
+    if owner.kind != .Input_Box {
+        return false
+    }
+    if owner.id == uisharing.PNG_PATH_INPUT_ID {
+        return uisharing.png_path_input_visible(runtime)
+    }
+    if owner.id == uigif.GIF_PATH_INPUT_BOX_ID {
+        return uigif.gif_path_input_visible(runtime, capture_view)
+    }
+    if owner.id == uilibrary.LIBRARY_SEARCH_INPUT_ID {
+        return uilibrary.library_search_visible(runtime)
+    }
+    if owner.id == uilibrary.TREE_ENTRY_NAME_INPUT_ID {
+        return uilibrary.library_entry_name_visible(runtime)
+    }
+    if owner.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
+        return runtime^.library.placement_edit.active
+    }
+    if owner.id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID {
+        note := &runtime^.library.collection_note
+        return note^.status == .Ready && note^.editing &&
+            note^.editor_rect.width > 0 &&
+            uipresentation.ui_presentation_is_visible(&runtime^.presentation)
+    }
+    return false
+}
+
+// Drop cluster presses when their mode no longer owns the slot.
+ui_board_edit_capture_is_current :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State, id: int) -> bool {
+    active := runtime^.library.placement_edit.active
+    switch id {
+    case uianimation.ANIMATION_EDIT_BUTTON_ID, uianimation.ANIMATION_FAVORITE_BUTTON_ID,
+         uianimation.ANIMATION_MEMBERSHIP_BUTTON_ID:
+        return !active
+    case uianimation.ANIMATION_EDIT_SAVE_BUTTON_ID,
+         uianimation.ANIMATION_EDIT_CANCEL_BUTTON_ID:
+        return active
+    case:
+        return true
+    }
 }
 
 

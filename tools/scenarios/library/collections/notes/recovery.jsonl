@@ -18,13 +18,9 @@
 {"library_placement":"note_input_press:first_collection:Point"}
 {"library_placement":"note_input_release:first_collection:Point"}
 {"key":{"name":"a","ctrl":true}}
-{"type_collection_note":"Failed draft must remain in the editor."}
-{"wait_state":"settings_failed","timeout_ms":20000}
-{"assert_favorites":"note_failure_retained"}
-{"key":{"name":"a","ctrl":true}}
 {"type_collection_note":"Recovered draft is durable."}
-{"wait_state":"settings_saved","timeout_ms":20000}
-{"library_placement":"notes_activate:first_collection:Point"}
+{"library_placement":"board_save_press:first_collection:Point"}
+{"library_placement":"board_save_release:first_collection:Point"}
 {"wait_state":"collection_note_clean","timeout_ms":20000}
 {"wait_state":"settings_saved","timeout_ms":20000}
 {"assert_no_bad_frees":true}

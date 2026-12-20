@@ -116,6 +116,8 @@ ui_icon_atlas_asset_paths :: proc() ->
             "icons/lucide/1.91.0/png/24/video.png",
             "icons/lucide/1.91.0/png/24/video-off.png",
             "icons/lucide/1.91.0/png/24/save.png",
+            "icons/lucide/1.91.0/png/24/pen.png",
+            "icons/lucide/1.91.0/png/24/x.png",
         },
         {
             "icons/lucide/1.91.0/png/48/eye.png",
@@ -136,6 +138,8 @@ ui_icon_atlas_asset_paths :: proc() ->
             "icons/lucide/1.91.0/png/48/video.png",
             "icons/lucide/1.91.0/png/48/video-off.png",
             "icons/lucide/1.91.0/png/48/save.png",
+            "icons/lucide/1.91.0/png/48/pen.png",
+            "icons/lucide/1.91.0/png/48/x.png",
         },
         {
             "icons/lucide/1.91.0/png/eye.png",
@@ -156,6 +160,8 @@ ui_icon_atlas_asset_paths :: proc() ->
             "icons/lucide/1.91.0/png/video.png",
             "icons/lucide/1.91.0/png/video-off.png",
             "icons/lucide/1.91.0/png/save.png",
+            "icons/lucide/1.91.0/png/pen.png",
+            "icons/lucide/1.91.0/png/x.png",
         },
     }
     paths: [native.UI_ICON_RASTER_TIER_COUNT][native.UI_ICON_COUNT]string

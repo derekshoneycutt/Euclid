@@ -32,6 +32,8 @@ Ui_Icon :: enum u8 {
     Video,
     Video_Off,
     Save,
+    Pen,
+    X,
 }
 
 UI_ICON_COUNT :: len(Ui_Icon)

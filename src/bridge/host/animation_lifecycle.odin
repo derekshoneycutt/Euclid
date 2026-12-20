@@ -812,9 +812,7 @@ reset_animation_switch_state :: proc(state: ^core.Euclid_General_State) -> bool 
         &state^.animation_values, &state^.dynview_documents, target_generation) != .Ok {
         return false
     }
-    bridge_scene.hide_pen(state)
-    bridge_scene.hide_compass(state)
-    return true
+    return animation_retire_persistent_tools(state)
 }
 
 // Detach display save refs before the shared animation arena reset.

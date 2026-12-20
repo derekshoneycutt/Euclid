@@ -134,6 +134,8 @@ ui_icon_atlas_decodes_all_tier_pngs :: proc(t: ^testing.T) {
             "assets/icons/lucide/1.91.0/png/24/video.png",
             "assets/icons/lucide/1.91.0/png/24/video-off.png",
             "assets/icons/lucide/1.91.0/png/24/save.png",
+            "assets/icons/lucide/1.91.0/png/24/pen.png",
+            "assets/icons/lucide/1.91.0/png/24/x.png",
         },
         {
             "assets/icons/lucide/1.91.0/png/48/eye.png",
@@ -154,6 +156,8 @@ ui_icon_atlas_decodes_all_tier_pngs :: proc(t: ^testing.T) {
             "assets/icons/lucide/1.91.0/png/48/video.png",
             "assets/icons/lucide/1.91.0/png/48/video-off.png",
             "assets/icons/lucide/1.91.0/png/48/save.png",
+            "assets/icons/lucide/1.91.0/png/48/pen.png",
+            "assets/icons/lucide/1.91.0/png/48/x.png",
         },
         {
             "assets/icons/lucide/1.91.0/png/eye.png",
@@ -174,6 +178,8 @@ ui_icon_atlas_decodes_all_tier_pngs :: proc(t: ^testing.T) {
             "assets/icons/lucide/1.91.0/png/video.png",
             "assets/icons/lucide/1.91.0/png/video-off.png",
             "assets/icons/lucide/1.91.0/png/save.png",
+            "assets/icons/lucide/1.91.0/png/pen.png",
+            "assets/icons/lucide/1.91.0/png/x.png",
         },
     }
     pixels, pixel_error := make([]u8, UI_ICON_RASTER_BYTE_COUNT, context.allocator)

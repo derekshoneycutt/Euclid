@@ -63,6 +63,97 @@ userdata_collection_notes_round_trip_per_placement :: proc(t: ^testing.T) {
     userdata_note_test_expect_read(t, &store, second, "", true)
 }
 
+// Inject a note-stage failure after rename staging and preserve both fields until retry.
+@(test)
+userdata_combined_placement_save_rolls_back_and_retries :: proc(t: ^testing.T) {
+    fixture := userdata_test_path(t)
+    testing.expect(t, fixture.valid)
+    if !fixture.valid {
+        return
+    }
+    defer os.remove_all(fixture.directory)
+    snapshot := userdata_note_test_snapshot(t)
+    defer userdata_test_free_collection_set(snapshot)
+    store: Store
+    testing.expect_value(t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
+    defer store_close(&store)
+    testing.expect_value(t,
+        store_replace_collections(&store, snapshot).kind, Store_Error_Kind.None)
+    first, first_policy := collections.placement_identity_for_entry(
+        snapshot, userdata_test_id(43))
+    second, second_policy := collections.placement_identity_for_entry(
+        snapshot, userdata_test_id(47))
+    testing.expect_value(t, first_policy, collections.Policy_Error.None)
+    testing.expect_value(t, second_policy, collections.Policy_Error.None)
+    testing.expect_value(t,
+        store_write_collection_note(&store, first, "Original note", true).kind,
+        Store_Error_Kind.None)
+
+    first_name, first_name_error :=
+        collections.make_placement_name_mutation(first, "Retired name")
+    testing.expect_value(t, first_name_error, collections.Mutation_Error.None)
+    combined: Combined_Placement_Save = {
+        identity = first,
+        name_mutation = first_name,
+        name_changed = true,
+        note_changed = true,
+        note_text_length = len("Changed note"),
+        notes_on_top = false,
+    }
+    changed_note := "Changed note"
+    copy(combined.note_text[:combined.note_text_length],
+        transmute([]u8)changed_note)
+    userdata_combined_save_verify_rollback(t, &store, first, combined)
+    userdata_combined_save_retry_other_then_first(t, &store, second, combined)
+}
+
+// Verify injected combined failure leaves note and name unreadable/unchanged.
+userdata_combined_save_verify_rollback :: proc(
+    t: ^testing.T, store: ^Store,
+    identity: collections.Placement_Identity,
+    combined: Combined_Placement_Save) {
+    failed := store_commit_combined_placement_save_internal(
+        store, combined, true)
+    testing.expect_value(t, failed.outcome, Commit_Outcome.Not_Committed)
+    userdata_note_test_expect_read(t, store, identity, "Original note", true)
+    fresh_snapshot := userdata_test_collection_snapshot(t)
+    defer userdata_test_free_collection_set(fresh_snapshot)
+    testing.expect_value(t,
+        store_load_collections(store, fresh_snapshot).kind, Store_Error_Kind.None)
+    first_after, policy := collections.placement_resolve(fresh_snapshot, identity)
+    testing.expect_value(t, policy, collections.Policy_Error.None)
+    testing.expect_value(t, first_after.custom_name_length, 0)
+}
+
+// Commit another placement before retrying the original immutable combined save.
+userdata_combined_save_retry_other_then_first :: proc(
+    t: ^testing.T, store: ^Store,
+    other: collections.Placement_Identity,
+    combined: Combined_Placement_Save) {
+    name, name_error :=
+        collections.make_placement_name_mutation(other, "Second placement")
+    testing.expect_value(t, name_error, collections.Mutation_Error.None)
+    second_save: Combined_Placement_Save = {
+        identity = other,
+        name_mutation = name,
+        name_changed = true,
+        note_changed = true,
+        note_text_length = len("Second note"),
+        notes_on_top = true,
+    }
+    second_note := "Second note"
+    copy(second_save.note_text[:second_save.note_text_length],
+        transmute([]u8)second_note)
+    testing.expect_value(t,
+        store_commit_combined_placement_save(store, second_save).outcome,
+        Commit_Outcome.Committed)
+    testing.expect_value(t,
+        store_commit_combined_placement_save(store, combined).outcome,
+        Commit_Outcome.Committed)
+    userdata_note_test_expect_read(t, store,
+        combined.identity, "Changed note", false)
+}
+
 // Replay a placement rename without replacing its note-owning identity.
 userdata_note_test_rename_placement :: proc(
     t: ^testing.T, store: ^Store, identity: collections.Placement_Identity) {
@@ -134,9 +225,10 @@ userdata_note_test_reject_ineligible_writes :: proc(
     testing.expect_value(t,
         store_write_collection_note(store, group, "not eligible", false).kind,
         Store_Error_Kind.Invalid_Batch)
-    testing.expect_value(t,
-        store_write_collection_note(store, favorite, "not eligible", false).kind,
-        Store_Error_Kind.Invalid_Batch)
+    bytes: [COLLECTION_NOTE_MAX_BYTES]u8
+    result, favorite_failure := store_read_collection_note(store, favorite, bytes[:])
+    testing.expect_value(t, favorite_failure.kind, Store_Error_Kind.None)
+    testing.expect(t, !result.found)
 }
 
 // Preserve note rows when mutation replay fails and remove them after valid deletion.

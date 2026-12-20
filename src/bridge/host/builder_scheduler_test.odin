@@ -70,6 +70,10 @@ builder_start_recording_cancels_existing_shapes :: proc(t: ^testing.T) {
     defer builder_test_state_destroy(state)
     point := builder_test_enqueue_point(t, state)
     testing.expect(t, point.generation != 0)
+    state^.particle_system.use_max_dust_particles = 1
+    state^.particle_system.low_particles.alive[0] = true
+    state^.particle_system.low_particles.age[0] = 0.25
+    state^.particle_system.low_particles.life[0] = 1
     testing.expect_value(t,
         animation_model.animation_memory_begin_generation(&state^.animation_memory, 41),
         animation_model.Animation_Memory_Status.Ok)
@@ -79,6 +83,8 @@ builder_start_recording_cancels_existing_shapes :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.builder.point_count, 0)
     testing.expect_value(t, state^.builder.job_count, 0)
     testing.expect_value(t, state^.builder.next_take_serial, u64(1))
+    testing.expect(t, state^.particle_system.low_particles.alive[0])
+    testing.expect(t, state^.particle_system.low_particles.age[0] > 0.25)
 }
 
 // Verify Refresh cancels mid-stroke work and resets recording without a memory reset.

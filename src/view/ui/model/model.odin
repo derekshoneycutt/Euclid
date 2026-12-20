@@ -23,7 +23,6 @@ UI_SHARING_SELECTION_CAPACITY :: 256
 UI_SHARING_ACCESSIBLE_VALUE_CAPACITY :: 536
 
 LIBRARY_COLLECTION_NOTE_INPUT_ID :: 6421
-LIBRARY_COLLECTION_NOTE_DONE_ID :: 6422
 LIBRARY_COLLECTION_NOTE_ORDER_ID :: 6423
 PRESENTATION_NOTE_SPLITTER_ID :: 6423
 
@@ -911,6 +910,25 @@ Ui_Library_Collection_Note :: struct {
     leave_editing_after_save: bool,
 }
 
+// Ui_Library_Placement_Edit_Draft owns one bounded World Board placement name transaction.
+Ui_Library_Placement_Edit_Draft :: struct {
+    active: bool,
+    entry_id: uuid.Identifier,
+    name_input: Ui_Input_Box_State,
+    name_value: [64]u8,
+    name_length: int,
+    original_name: [64]u8,
+    original_name_length: int,
+    note_request_id: u64,
+    note_generation: u64,
+    note_revision: u64,
+    note_value: [animationmodel.ANIMATION_NOTE_BUFFER_CAPACITY]u8,
+    note_length: int,
+    notes_on_top: bool,
+    name_rect: geometry.Rectangle,
+    name_clip_rect: geometry.Rectangle,
+}
+
 // Ui_Library_State composes bounded Library state under one owner.
 Ui_Library_State :: struct {
     tree: Ui_Library_Tree_State,
@@ -918,6 +936,8 @@ Ui_Library_State :: struct {
     actions: Ui_Library_Actions_State,
     entry_name: Ui_Library_Entry_Name_Draft,
     collection_note: Ui_Library_Collection_Note,
+    placement_edit: Ui_Library_Placement_Edit_Draft,
+    placement_edit_serial: u64,
     search: Library_Search_State,
 }
 

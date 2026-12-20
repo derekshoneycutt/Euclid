@@ -10,6 +10,7 @@ Settings_Save_Task_Kind :: enum u8 {
     User_Data_Batch,
     Collection_Note_Read,
     Collection_Note_Write,
+    Combined_Placement_Save,
     User_Exercise,
     Animation_Recording,
     Animation_Recording_Load,
@@ -29,6 +30,20 @@ User_Exercise_Request_Outcome :: enum u8 {
 }
 
 BUILDER_RECORDING_SAVE_CAPACITY :: 4
+
+// Combined_Placement_Save_Payload retains one immutable placement transaction.
+Combined_Placement_Save_Payload :: struct {
+    identity: collections.Placement_Identity,
+    revision: u64,
+    request_id: u64,
+    generation: u64,
+    name_mutation: collections.Mutation,
+    name_changed: bool,
+    note_changed: bool,
+    note_text: [user_data.COLLECTION_NOTE_MAX_BYTES]u8,
+    note_text_length: int,
+    notes_on_top: bool,
+}
 
 // Settings_Save_Status is the shared user-data durability state of local edits.
 Settings_Save_Status :: enum u8 {
@@ -56,6 +71,7 @@ Settings_Save_Task_Payload :: struct {
     note_notes_on_top: bool,
     note_read_result: user_data.Collection_Note_Read_Result,
     note_failure: user_data.Store_Error,
+    combined_save: Combined_Placement_Save_Payload,
     user_exercise: user_data.User_Exercise_Task,
     recording_task: user_data.User_Recording_Journal_Task,
     recording_load_task: user_data.User_Recording_Load_Task,
@@ -85,6 +101,9 @@ Settings_Save_Runtime :: struct {
     note_revision: u64,
     note_text_length: int,
     note_notes_on_top: bool,
+    combined_save_pending: bool,
+    combined_save_attempts: int,
+    combined_save: Combined_Placement_Save_Payload,
     note_failure_revision: u64,
     note_failure_unresolved: bool,
     user_exercise_request_state: user_data.User_Exercise_Request_State,

@@ -27,8 +27,6 @@ ui_presentation_owns_capture :: proc(
     }
     if owner.kind == .Input_Box &&
         owner.id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID ||
-        owner.kind == .Text_Button &&
-        owner.id == viewmodel.LIBRARY_COLLECTION_NOTE_DONE_ID ||
         owner.kind == .Checkbox &&
         owner.id == viewmodel.LIBRARY_COLLECTION_NOTE_ORDER_ID ||
         owner.kind == .Splitter && owner.id == viewmodel.PRESENTATION_NOTE_SPLITTER_ID {
