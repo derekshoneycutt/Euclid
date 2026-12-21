@@ -293,6 +293,28 @@ programmatic_selection_rejects_unregistered_target :: proc(t: ^testing.T) {
     testing.expect(t, !state^.ui_runtime.library.tree.reveal_pending)
 }
 
+//   Verify a failed selection stops repeat lifecycle scheduling until selection changes.
+@(test)
+failed_animation_selection_is_latched :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    service := new(bridgemodel.Julia_Runtime_Service, context.allocator)
+    defer free(service)
+    ji := &state^.julia_interface_slots[0]
+    current: bridgemodel.Euclid_Julia_Animation_Interface
+    selected: bridgemodel.Euclid_Julia_Animation_Interface
+    state^.julia_interface = ji
+    state^.julia_runtime_service = service
+    ji^.current_animation = &current
+    ji^.selected_animation = &selected
+    ji^.failed_selection = &selected
+    state^.iso_scale.view_progress = 1
+    state^.iso_scale.view_target_progress = 1
+
+    testing.expect(t, !animation_lifecycle_update_needed(state))
+    testing.expect(t, !animation_lifecycle_work_pending(state))
+}
+
 //   Verify an explicit reload request schedules owner-thread lifecycle work.
 @(test)
 explicit_reload_requests_animation_lifecycle_update :: proc(t: ^testing.T) {

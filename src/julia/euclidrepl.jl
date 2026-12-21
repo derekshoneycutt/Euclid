@@ -1933,13 +1933,6 @@ function activate_payload!(state_ptr::Ptr{Cvoid}, payload::CycloidPayload)
     for endpoint_id in payload.endpoint_ids
         validated_target(state_ptr, endpoint_id)
     end
-    status = OdinJuliaBridge.set_cycloid_tool_geometry(state_ptr;
-        rolling_radius=payload.rolling_radius,
-        parameter_start=payload.parameter_start,
-        parameter_finish=payload.parameter_finish,
-        parameter=payload.parameter_start,
-        orientation_phase=payload.tracer_phase)
-    checked_terminal_status(status, "Cycloid tool setup")
 end
 
 """Configure and validate a trochoid's queued guide before descent."""

@@ -321,7 +321,13 @@ animation_retire_persistent_tool_entity :: proc(
     transform, found_transform := shapemodel.shape_component_get_mut(
         &state^.shape_world.transforms, &state^.shape_world.registry, entity)
     if found_transform {
-        transform^.position = {0.5, 0.5, PERSISTENT_TOOL_OFF_BOARD_Z}
+        if entity == state^.world_cycloid_tool.first {
+            transform^.position = {0.04, 0.38, PERSISTENT_TOOL_OFF_BOARD_Z}
+        } else if entity == state^.world_cycloid_tool.second {
+            transform^.position = {0.96, 0.38, PERSISTENT_TOOL_OFF_BOARD_Z}
+        } else {
+            transform^.position = {0.5, 0.5, PERSISTENT_TOOL_OFF_BOARD_Z}
+        }
         transform^.previous_position = transform^.position
     }
     active, found_active := shapemodel.shape_component_get_mut(

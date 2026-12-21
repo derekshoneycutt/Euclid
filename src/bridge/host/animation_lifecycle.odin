@@ -143,6 +143,9 @@ synchronize_animation_lifecycle :: proc(state: ^core.Euclid_General_State) -> bo
     if state^.builder.active_operation {
         return false
     }
+    if state^.julia_interface^.pending_animation_reset || service^.reload_requested {
+        state^.julia_interface^.failed_selection = nil
+    }
     selecting := state^.julia_interface^.selected_animation !=
         state^.julia_interface^.current_animation
     reopening_completed := !selecting && state^.ui_runtime.playback.completed &&
@@ -154,25 +157,31 @@ synchronize_animation_lifecycle :: proc(state: ^core.Euclid_General_State) -> bo
         if service^.reload_state == .Quiescing {
             service^.reload_state = .Idle
         }
+        if selecting && state^.julia_interface^.failed_selection !=
+                state^.julia_interface^.selected_animation {
+            state^.julia_interface^.failed_selection =
+                state^.julia_interface^.selected_animation
+            log.error("animation_lifecycle_selection_failed")
+        }
         route_retained_display_view_content(service)
         return false
     }
     if service^.reload_state == .Quiescing {
         service^.reload_state = .Idle
     }
-    return commit_animation_lifecycle_transition(
-        state, service, {
-            selecting = selecting,
-            reopening_completed = reopening_completed,
-            terminal_generation = terminal_generation,
-            header_request_floor = header_request_floor,
-        })
+    return commit_animation_lifecycle_transition(state, service, {
+        selecting = selecting,
+        reopening_completed = reopening_completed,
+        terminal_generation = terminal_generation,
+        header_request_floor = header_request_floor,
+    })
 }
 
 // Commit owner state after Julia's lifecycle transaction has succeeded.
 commit_animation_lifecycle_transition :: proc(
     state: ^core.Euclid_General_State, service: ^Julia_Runtime_Service,
     transition: Animation_Lifecycle_Transition) -> bool {
+    state^.julia_interface^.failed_selection = nil
     active_operation_commit_generation_transition(
         state, service, transition.terminal_generation)
     if !builder_reset_after_animation_rewind(state) {
@@ -655,7 +664,8 @@ advance_animation_reset_cooldown :: proc(state: ^core.Euclid_General_State, dt: 
 animation_lifecycle_update_needed :: proc(state: ^core.Euclid_General_State) -> bool {
     ji := state^.julia_interface
     needed := false
-    if ji^.selected_animation != ji^.current_animation {
+    if ji^.selected_animation != ji^.current_animation &&
+        ji^.selected_animation != ji^.failed_selection {
         needed = true
     }
     if ji^.pending_animation_reset && ji^.animation_reset_cooldown_remaining <= 0 {
@@ -678,7 +688,9 @@ animation_lifecycle_work_pending :: proc(state: ^core.Euclid_General_State) -> b
         return false
     }
     ji := state^.julia_interface
-    return ji^.selected_animation != ji^.current_animation ||
+    selection_pending := ji^.selected_animation != ji^.current_animation &&
+        ji^.selected_animation != ji^.failed_selection
+    return selection_pending ||
         ji^.pending_animation_reset ||
         state^.julia_runtime_service != nil &&
             state^.julia_runtime_service^.reload_requested ||
@@ -695,6 +707,7 @@ current_animation_generation :: proc(state: ^core.Euclid_General_State) -> u64 {
 
 //   Publish cooldown and evidence after one actor-owned native reset commits.
 commit_animation_reset_bookkeeping :: proc(state: ^core.Euclid_General_State) {
+    state^.julia_interface^.failed_selection = nil
     state^.julia_interface^.animation_reset_cooldown_remaining =
         ANIMATION_RESET_MIN_INTERVAL
     state^.julia_interface^.pending_animation_reset = false

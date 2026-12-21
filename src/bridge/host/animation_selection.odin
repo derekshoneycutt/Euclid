@@ -72,6 +72,7 @@ animation_selection_commit :: proc(
     state: ^core.Euclid_General_State,
     ji: ^bridgemodel.Euclid_Julia_Interface,
     selected: ^bridgemodel.Euclid_Julia_Animation_Interface) {
+    ji^.failed_selection = nil
     for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
         node^.is_selected = node == selected
     }

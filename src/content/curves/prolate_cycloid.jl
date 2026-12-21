@@ -59,10 +59,6 @@ function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
         OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
     EuclidAnimations.checked_curve_status(
         OdinJuliaBridge.set_cycloid_frontier(state_ptr, state.curve_id, StartParameter))
-    EuclidAnimations.checked_curve_status(
-        OdinJuliaBridge.set_cycloid_tool_geometry(state_ptr;
-            rolling_radius=Radius, parameter_start=StartParameter,
-            parameter_finish=FinishParameter, parameter=StartParameter))
     clean(state_ptr)
     EuclidAnimations.place_cycloid_tools(state_ptr, First, Second, Radius,
         TracerDistance, StartParameter, TopZ; parameter_start=StartParameter,

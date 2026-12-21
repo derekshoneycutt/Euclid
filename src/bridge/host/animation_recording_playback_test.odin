@@ -47,6 +47,34 @@ animation_recording_playback_retires_persistent_tools :: proc(t: ^testing.T) {
     testing.expect(t, compass_style_found && !compass_style.visible)
 }
 
+// Verify cycloid retirement preserves a valid literal rail.
+@(test)
+animation_recording_playback_preserves_cycloid_rail :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    handle, status := shapes.world_create_cycloid_tool(&state^.shape_world, {
+        first = {0.04, 0.38, 0},
+        second = {0.96, 0.38, 0},
+        rolling_radius = 0.06,
+        parameter_start = 0,
+        parameter_finish = 4 * math.PI,
+        parameter = 0,
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    state^.world_cycloid_tool = handle
+    testing.expect(t, animation_retire_persistent_tools(state))
+    first, first_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry, handle.first)
+    second, second_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry, handle.second)
+    testing.expect(t, first_found && second_found)
+    if first_found && second_found {
+        testing.expect(t, second.position.x > first.position.x)
+        testing.expect(t, first.position.z == PERSISTENT_TOOL_OFF_BOARD_Z)
+        testing.expect(t, second.position.z == PERSISTENT_TOOL_OFF_BOARD_Z)
+    }
+}
+
 // Rebuild the figure after playback without reacquiring the fixed-step mutex.
 @(test)
 native_recording_playback_completes_after_timed_run :: proc(t: ^testing.T) {
