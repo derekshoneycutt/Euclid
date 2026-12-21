@@ -6,7 +6,6 @@ import bridgemodel "../../bridge/model"
 import testing "core:testing"
 import uilibrary "library"
 import viewmodel "model"
-import uisemantics "semantics"
 import userdata "../../persistence/userdata"
 import viewpreferences "../preferences"
 import uuid "core:encoding/uuid"
@@ -41,7 +40,6 @@ tree_collection_delete_requires_deliberate_confirmation :: proc(t: ^testing.T) {
     testing.expect_value(t, projection.build_count, builds)
     testing.expect_value(t, state.ui_runtime.library.tree.selected_item_id,
         viewmodel.TREE_COLLECTIONS_ROOT_ID)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
     testing.expect(t, !state.ui_runtime.library.entry_name.active)
     testing.expect_value(t, ji.selected_animation, &nodes[1])
 }
@@ -118,13 +116,11 @@ tree_collection_delete_disarms_on_close_and_selection :: proc(t: ^testing.T) {
     testing.expect_value(t, params.collections.collection_count, 2)
     state.ui_runtime.library.tree.selected_item_id = viewmodel.TREE_COLLECTIONS_ROOT_ID
     _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
     state.ui_runtime.library.tree.selected_item_id = id
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     index := collections.find_collection(params.collections, id)
     params.collections.collections[index].is_read_only = true
     _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
 }
 
 // Retiring a head preserves survivor addresses and repairs next, previous and permanent root.

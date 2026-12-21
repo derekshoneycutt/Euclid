@@ -319,6 +319,7 @@ Ui_Focus_Command_Kind :: enum u8 {
     Tree_Move_Up,
     Tree_Move_Down,
     Tree_Rename,
+    Library_New_Collection,
     Select,
     Expand,
     Collapse,
@@ -514,6 +515,7 @@ Ui_Context_Menu_State :: struct {
     library_activation_active: bool,
     library_activation_popup_generation: u64,
     library_activation_sample_time_seconds: f64,
+    library_reorder_commit_time_seconds: f64,
     library_activation_press_click_count: u8,
     library_removal_armed: bool,
     library_removal_identity: collections.Placement_Identity,
@@ -727,24 +729,7 @@ Ui_Tree_Reorder_Row :: struct {
 // Ui_Tree_Actions_Layout stores geometry and eligibility for one placement's controls.
 Ui_Tree_Actions_Layout :: struct {
     eligible: bool,
-    open: bool,
-    height: f32,
-    toggle_rect: geometry.Rectangle,
     label_clip: geometry.Rectangle,
-    drawer_rect: geometry.Rectangle,
-    move_up_rect: geometry.Rectangle,
-    move_down_rect: geometry.Rectangle,
-    notes_rect: geometry.Rectangle,
-    delete_rect: geometry.Rectangle,
-    delete_enabled: bool,
-    move_up_enabled: bool,
-    move_down_enabled: bool,
-    notes_eligible: bool,
-    toggle_id: int,
-    move_up_id: int,
-    move_down_id: int,
-    notes_id: int,
-    delete_id: int,
 }
 
 // Ui_Tree_Prepared_Row is a compact frame borrow of one logical or closing row.
@@ -800,20 +785,9 @@ Ui_Tree_Reorder_Motion :: struct {
     generation: u64,
     topology_revision: u64,
     panel: geometry.Rectangle,
-    drawer_height: f32,
     start_seconds: f64,
     count: int,
     rows: []Ui_Tree_Reorder_Row,
-}
-
-// Ui_Tree_Actions_Motion retains one transient Favorites drawer by placement UUID.
-Ui_Tree_Actions_Motion :: struct {
-    entry_id: uuid.Identifier,
-    open: bool,
-    height: f32,
-    start_height: f32,
-    start_seconds: f64,
-    running: bool,
 }
 
 // Ui_Tree_Reveal_Reason distinguishes navigation from external topology replacement.
@@ -842,6 +816,7 @@ Ui_Layout_State :: struct {
 // Ui_Library_Tree_State retains the visible tree and its navigation state.
 Ui_Library_Tree_State :: struct {
     scroll_y: f32,
+    panel: geometry.Rectangle,
     reveal_pending: bool,
     reveal_stable_id: uuid.Identifier,
     reveal_reason: Ui_Tree_Reveal_Reason,
@@ -861,11 +836,10 @@ Ui_Library_Visible_Row :: struct {
     clip_bounds: geometry.Rectangle,
 }
 
-// Ui_Library_Actions_State retains transient drawer and reorder interactions.
+// Ui_Library_Actions_State retains transient reorder and destructive confirmation.
 Ui_Library_Actions_State :: struct {
     delete_confirmation: Ui_Collection_Delete_Confirmation,
     delete_pointer_clicks: u8,
-    drawer: Ui_Tree_Actions_Motion,
     reorder: Ui_Tree_Reorder_Motion,
     press_entry: uuid.Identifier,
     last_focus: Ui_Node_Id,

@@ -79,7 +79,6 @@ Content_Message_Id :: enum u16 {
     Library_Move_Down = 1114,
     Library_Unicode_Completion = 1115,
     Library_Entry_Name = 1116,
-    Library_Create_Collection = 1117,
     Library_New_Collection = 1118,
     Library_Delete_Collection = 1119,
     Library_Confirm_Delete = 1120,
@@ -98,6 +97,7 @@ Content_Message_Id :: enum u16 {
     Library_Shortcut_Move_Up = 1133,
     Library_Shortcut_Move_Down = 1134,
     Library_Shortcut_Rename = 1135,
+    Library_Shortcut_New_Collection = 1117,
     Settings_Display_Fps = 1201,
     Settings_Limit_Fps = 1202,
     Settings_Drawing_Sound = 1203,
@@ -573,7 +573,7 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     },
     {
         native_id = 1117,
-        key = "ui.library.create_collection",
+        key = "ui.library.shortcut_new_collection",
     },
     {
         native_id = 1118,

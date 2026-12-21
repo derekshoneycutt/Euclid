@@ -7,7 +7,5 @@
 {"assert_favorites":"absent:last_collection"}
 {"assert_favorites":"empty"}
 {"library_placement":"select:collections"}
-{"library_placement":"create_focus:collections"}
-{"assert_focus":"library_create_collection"}
 {"assert_no_bad_frees":true}
 {"shutdown":true}

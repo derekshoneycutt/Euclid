@@ -1008,6 +1008,32 @@ context_menu_library_activation_is_single_and_stale_checked :: proc(t: ^testing.
     testing.expect(t, !uioverlay.context_menu_library_activation_valid(state))
 }
 
+// Mouse press and mouse release retain separate guard and reorder-start timestamps.
+@(test)
+context_menu_mouse_move_activation_uses_release_commit_time :: proc(t: ^testing.T) {
+    state := context_menu_test_state(t)
+    defer context_menu_test_destroy(state)
+    menu := &state^.ui_runtime.context_menu
+    menu^.active = true
+    menu^.generation = 7
+    menu^.count = 1
+    menu^.items[0] = {
+        command = .Library_Move_Down,
+        enabled = true,
+    }
+    press_time: f64 = 1.25
+    commit_time: f64 = 1.26
+    menu^.library_reorder_commit_time_seconds = commit_time
+    uioverlay.context_menu_activate(
+        menu, state^.ui_runtime.semantic_focus, 0, press_time, u8(1))
+    testing.expect_value(t,
+        menu^.pending, viewmodel.Ui_Context_Command.Library_Move_Down)
+    testing.expect_value(t,
+        menu^.library_activation_sample_time_seconds, f64(1.25))
+    testing.expect_value(t,
+        menu^.library_reorder_commit_time_seconds, f64(1.26))
+}
+
 // Removal activation remains popup-local and rejects a second overwrite.
 @(test)
 context_menu_library_remove_activation_is_latched :: proc(t: ^testing.T) {
@@ -1119,7 +1145,7 @@ context_menu_library_open_preserves_then_selects_exact_row :: proc(t: ^testing.T
     testing.expect(t, uioverlay.context_menu_library_activation_valid(state))
     item := projection^.items[index]
     testing.expect(t, uilibrary.tree_request_placement_selection(
-        state, item, false, false) != .Rejected)
+        state, item, false) != .Rejected)
     testing.expect_value(t, tree.selected_item_id, addressed)
 }
 

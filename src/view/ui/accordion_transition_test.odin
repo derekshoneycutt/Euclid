@@ -485,7 +485,7 @@ accordion_settings_scroll_is_retained_and_visual_preparation_is_pure :: proc(
     defer free(semantic, context.allocator)
     defer viewmodel.ui_semantic_focus_destroy(semantic)
     accordion_settings_scroll_page_command(t, state, semantic)
-    command, amount := uisemantics.semantic_command_for_event({
+    command, amount := uisemantics.semantic_command_for_event(nil, {
         role = .Panel,
         actions = {.Scroll},
     }, {

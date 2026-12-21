@@ -244,7 +244,7 @@ tree_collection_new_id :: proc(params: Tree_List_Params) -> (uuid.Identifier, bo
     return {}, false
 }
 
-// Accept one selected-root creation, then reveal its empty drawer without playback.
+// Accept one selected-root creation without playback.
 tree_collection_create :: proc(params: Tree_List_Params) -> bool {
     if params.general_state == nil || params.collections == nil ||
         params.ui_runtime^.layout.active_accordion_section != .Library ||
@@ -322,8 +322,6 @@ tree_collection_reveal_created :: proc(params: Tree_List_Params, id: uuid.Identi
     runtime^.library.tree.reveal_pending = true
     index := tree_projection_find(projection, id)
     tree_set_active_item(runtime, projection^.items[index], true)
-    runtime^.library.actions.drawer.open = false
-    runtime^.library.actions.drawer.entry_id = {}
     name := ""
     collection_name := library_collection_name_prefill(params.collections, id)
     if collection_name.valid {

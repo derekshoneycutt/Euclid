@@ -192,31 +192,6 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
         local_id = uilibrary.TREE_SEMANTIC_LOCAL_ID,
     },
     {
-        name = "library_actions",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_ACTION_TOGGLE,
-    },
-    {
-        name = "library_create_collection",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_COLLECTION_CREATE,
-    },
-    {
-        name = "library_move_up",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_ACTION_UP,
-    },
-    {
-        name = "library_move_down",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_ACTION_DOWN,
-    },
-    {
-        name = "library_delete_collection",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_COLLECTION_DELETE,
-    },
-    {
         name = "settings_max_dust",
         domain = .Settings_Control,
         local_id = uisettings.SETTINGS_MAX_PARTICLES_SLIDER_PRESS_ID,

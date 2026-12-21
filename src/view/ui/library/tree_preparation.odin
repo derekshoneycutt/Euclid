@@ -166,11 +166,6 @@ draw_encoded_prepared_tree :: proc(
         entry_name_input = &prepared^.entry_name_input,
         entry_name_params = &prepared^.entry_name_params,
         entry_name_prepared = prepared^.entry_name_prepared,
-        actions_toggle = prepared^.actions_toggle,
-        actions_up = prepared^.actions_up,
-        actions_down = prepared^.actions_down,
-        actions_notes = prepared^.actions_notes,
-        actions_delete = prepared^.actions_delete,
         scroll_y = prepared^.scroll.scroll_y_out,
         visibility = visibility,
     }
@@ -197,9 +192,7 @@ tree_draw_prepared_row :: proc(
     row_geometry := tree_row_screen_geometry(row, ctx.panel, ctx.scroll_y)
     bounds := geometry.Rectangle(row_geometry.bounds)
     clip := geometry.Rectangle(row_geometry.clip_bounds)
-    drawer := tree_actions_screen_rect(row.actions.drawer_rect, ctx.panel, ctx.scroll_y)
-    if !geometry.rectangles_intersect(bounds, clip) &&
-        !(row.actions.height > 0 && geometry.rectangles_intersect(drawer, clip)) {
+    if !geometry.rectangles_intersect(bounds, clip) {
         return
     }
     tree_draw_reorder_layer(ctx, row, row_geometry, text,
@@ -228,7 +221,7 @@ tree_draw_reorder_layer :: proc(
     }
 }
 
-// draw_encoded_prepared_tree_row shares one inherited clip between row and drawer.
+// draw_encoded_prepared_tree_row shares one inherited clip for the row.
 draw_encoded_prepared_tree_row :: proc(
     ctx: Encoded_Tree_Walk_Context, row: viewmodel.Ui_Tree_Prepared_Row,
     row_geometry: viewmodel.Ui_Control_Geometry, text: bool) {
@@ -237,16 +230,11 @@ draw_encoded_prepared_tree_row :: proc(
     _ = native.draw_encoder_push_scissor(ctx.encoder, clip)
     if text {
         draw_encoded_prepared_tree_label(ctx, row, row_geometry)
-        draw_encoded_tree_actions_text(
-            ctx.state, ctx.encoder, row, ctx.panel, ctx.scroll_y)
     } else {
         current := ctx
         current.panel.x += row.offset_x
         current.render_only = !row.logical
         draw_encoded_tree_row(current, row.item, row.depth, bounds.y, row.expanded)
-        draw_encoded_tree_actions_geometry(ctx, row)
-        tree_actions_draw_focus(
-            ctx.encoder, &ctx.state^.ui_runtime, row, ctx.panel, ctx.scroll_y)
     }
     _ = native.draw_encoder_pop_scissor(ctx.encoder)
 }
@@ -352,7 +340,6 @@ tree_update_prepared_rows :: proc(
             projection = &params.ui_runtime^.library.tree.projection,
         },
     }
-    tree_actions_cancel_hidden_capture(params, prepared)
     foreground := tree_reorder_foreground(
         &params.ui_runtime^.library.actions.reorder, &prepared^.layout)
     foreground_hit := tree_reorder_foreground_hit(params, ctx, prepared, foreground)
@@ -399,7 +386,7 @@ tree_cancel_occluded_row_capture :: proc(
     }
 }
 
-// tree_update_prepared_row keeps row capture and drawer admission on the same viewport.
+// tree_update_prepared_row keeps row capture on the same viewport.
 tree_update_prepared_row :: proc(
     params: Tree_List_Params, ctx: Tree_Walk_Context,
     row: ^viewmodel.Ui_Tree_Prepared_Row, prepared: ^Tree_List_Preparation,
@@ -417,7 +404,6 @@ tree_update_prepared_row :: proc(
             uiwidgets.input_frame_mouse_position(params.mouse_input))) {
         params.ui_runtime^.input.press_owner = {}
     }
-    tree_actions_prepare_controls(params, row, prepared, ctx, hit)
     if tree_prepare_entry_name_input(params, ctx, row, prepared) {
         return
     }

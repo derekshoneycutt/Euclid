@@ -80,6 +80,7 @@ execute_context_menu_library_command :: proc(
     }
     menu^.pending = .None
     menu^.library_activation_active = false
+    menu^.library_reorder_commit_time_seconds = 0
     return true
 }
 
@@ -129,7 +130,7 @@ execute_context_menu_library_open :: proc(
         return
     }
     if uilibrary.tree_request_placement_selection(
-        state, item, true, false) == .Rejected {
+        state, item, false) == .Rejected {
         log.warn("context_menu_command_rejected reason=library_selection")
     }
 }
@@ -383,10 +384,12 @@ execute_context_menu_library_mutation :: proc(
     accepted := false
     if command == .Library_Move_Up {
         accepted = uilibrary.tree_context_move(
-            state, entry_id, collectionmodel.Move_Direction.Up)
+            state, entry_id, collectionmodel.Move_Direction.Up,
+            menu^.library_reorder_commit_time_seconds)
     } else if command == .Library_Move_Down {
         accepted = uilibrary.tree_context_move(
-            state, entry_id, collectionmodel.Move_Direction.Down)
+            state, entry_id, collectionmodel.Move_Direction.Down,
+            menu^.library_reorder_commit_time_seconds)
     } else if command == .Library_Rename_Collection {
         accepted = uilibrary.tree_context_collection_rename(state, entry_id)
     } else if command == .Library_Delete_Collection {

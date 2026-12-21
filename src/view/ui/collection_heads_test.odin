@@ -148,9 +148,16 @@ tree_collection_context_move_preserves_off_selection :: proc(t: ^testing.T) {
     testing.expect(t, uilibrary.tree_collection_create(params))
     second := state^.ui_runtime.library.tree.selected_item_id
     state^.ui_runtime.library.tree.selected_item_id = first
+    state^.ui_runtime.library.tree.panel = params.list_panel
+    state^.ui_runtime.context_menu.library_activation_sample_time_seconds = 1
+    state^.ui_runtime.context_menu.library_reorder_commit_time_seconds = 1.25
     testing.expect(t, uilibrary.tree_context_move(
-        state, second, collections.Move_Direction.Up))
+        state, second, collections.Move_Direction.Up, f64(1.25)))
     testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, first)
+    testing.expect_value(t,
+        state^.ui_runtime.library.actions.reorder.owner, second)
+    testing.expect_value(t,
+        state^.ui_runtime.library.actions.reorder.start_seconds, f64(1.25))
 }
 
 // Exact move admission rejects only real sibling boundaries.

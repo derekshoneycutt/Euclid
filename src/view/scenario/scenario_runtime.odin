@@ -120,6 +120,10 @@ SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
         key = .C,
     },
     {
+        name = "n",
+        key = .N,
+    },
+    {
         name = "r",
         key = .R,
     },
@@ -466,6 +470,24 @@ scenario_inject_commit_text_events :: proc(
 }
 
 // Split one collection-note text action into bounded UTF-8 native commits.
+scenario_collection_note_text_chunk_end :: proc(
+    text: string, offset: int) -> (int, bool) {
+    end := offset
+    for end < len(text) &&
+        end-offset < input.INPUT_TEXT_EVENT_CAPACITY {
+        _, width := utf8.decode_rune(text[end:])
+        if width <= 0 {
+            return end, false
+        }
+        if end-offset+width > input.INPUT_TEXT_EVENT_CAPACITY {
+            break
+        }
+        end += width
+    }
+    return end, end > offset
+}
+
+// Inject a bounded collection-note text replacement or append as UTF-8 commits.
 scenario_inject_collection_note_commit_text_events :: proc(
     runtime: ^Scenario_Runtime, text: string, replace: bool) -> bool {
     if runtime == nil || runtime.input_runtime == nil ||
@@ -485,18 +507,8 @@ scenario_inject_collection_note_commit_text_events :: proc(
     }
     offset := 0
     for offset < len(text) {
-        end := offset
-        for end < len(text) && end-offset < input.INPUT_TEXT_EVENT_CAPACITY {
-            _, width := utf8.decode_rune(text[end:])
-            if width <= 0 {
-                return false
-            }
-            if end-offset+width > input.INPUT_TEXT_EVENT_CAPACITY {
-                break
-            }
-            end += width
-        }
-        if count >= len(events) {
+        end, valid := scenario_collection_note_text_chunk_end(text, offset)
+        if !valid || count >= len(events) {
             return false
         }
         length := end-offset
@@ -529,6 +541,13 @@ scenario_issue_key :: proc(
     }
     if command.key_alt {
         modifiers += {.Alt}
+    }
+    if command.key_primary {
+        when ODIN_OS == .Darwin {
+            modifiers += {.Super}
+        } else {
+            modifiers += {.Control}
+        }
     }
     for entry in SCENARIO_KEY_NAMES {
         if entry.name == name {

@@ -788,7 +788,7 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         "Matching animations: {count} or more"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1112), "ui.library.actions_for",
-            "Accessible disclosure and drawer name for a selected Favorite.",
+            "Accessible disclosure name for a selected Favorite.",
             LocalizedContent.MessageArgument[
                 LocalizedContent.MessageArgument("name", LocalizedContent.TextArgument)]),
         "Actions for {name}"),
@@ -815,10 +815,11 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "Library name"),
     LocalizedContent.UiMessageSourceDeclaration(
-        LocalizedContent.UiMessageDeclaration(UInt16(1117), "ui.library.create_collection",
-            "Accessible name of the selected Collections root's plus button.",
+        LocalizedContent.UiMessageDeclaration(UInt16(1117),
+            "ui.library.shortcut_new_collection",
+            "Platform keyboard shortcut hint for creating a Collection.",
             LocalizedContent.MessageArgument[]),
-        "Create collection"),
+        "Ctrl+N / ⌘N"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1118), "ui.library.new_collection",
             "Initial durable name of a custom collection; duplicate names are permitted.",

@@ -524,7 +524,25 @@ board_edit_test_open :: proc(
     }, controls)
 }
 
-// Verify the Cancel hit, Escape and a selection change retire only the draft.
+// Verify Escape and a selection change retire the placement draft.
+board_edit_test_escape_discard :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    controls: ^ui.Ui_Control_Preparation) {
+    escape := make([]input.Input_Event, 1, context.allocator)
+    defer delete(escape, context.allocator)
+    escape[0] = {
+        kind = .Press,
+        key = .Escape,
+    }
+    _ = board_edit_test_frame(t, state, {
+        window_focused = true,
+        events = escape,
+    }, controls)
+    testing.expect(t, !state^.ui_runtime.library.placement_edit.active)
+}
+
+// Verify Cancel, Escape, and selection changes discard the placement draft.
+// Verify Cancel and selection-discard behavior preserve only the original values.
 board_edit_test_discard :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State,
     controls: ^ui.Ui_Control_Preparation) {
@@ -547,17 +565,7 @@ board_edit_test_discard :: proc(
     testing.expect_value(t,
         string(library^.placement_edit.note_value[:library^.placement_edit.note_length]),
         "Board note")
-    escape := make([]input.Input_Event, 1, context.allocator)
-    defer delete(escape, context.allocator)
-    escape[0] = {
-        kind = .Press,
-        key = .Escape,
-    }
-    _ = board_edit_test_frame(t, state, {
-        window_focused = true,
-        events = escape,
-    }, controls)
-    testing.expect(t, !library^.placement_edit.active)
+    board_edit_test_escape_discard(t, state, controls)
     board_edit_test_open(t, state, controls)
     name_target = board_edit_test_click(
         t, state, controls, controls^.animation_controls.slots.edit_name)
@@ -598,6 +606,36 @@ board_edit_test_expect_commit :: proc(
 }
 
 // Context-menu delete arms, rejects fast/queue admission, then confirms through one owner.
+context_menu_delete_test_attempt :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    menu: ^viewmodel.Ui_Context_Menu_State, sample_time: f64) -> bool {
+    menu^.library_activation_sample_time_seconds = sample_time
+    accepted := execute_context_menu_library_confirm_delete(
+        state, menu, menu^.library_entry_id)
+    testing.expect(t, !accepted)
+    testing.expect(t, menu^.library_delete_armed)
+    return menu^.library_delete_armed
+}
+
+// Verify queued capacity rejection and final quiet confirmation.
+context_menu_delete_test_capacity_retry :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    menu: ^viewmodel.Ui_Context_Menu_State,
+    set: ^collections.Set) {
+    state^.preferences_runtime.collection_mutation_count =
+        collections.MUTATION_CAPACITY
+    _ = context_menu_delete_test_attempt(t, state, menu, 2.25)
+    testing.expect_value(t, state^.preferences_runtime.collection_mutation_count,
+        collections.MUTATION_CAPACITY)
+    state^.preferences_runtime.collection_mutation_count = 0
+    menu^.library_activation_sample_time_seconds = 3.25
+    testing.expect(t,
+        execute_context_menu_library_confirm_delete(state, menu, menu^.library_entry_id))
+    testing.expect(t, !menu^.library_delete_armed)
+    testing.expect(t, collections.find_collection(set, menu^.library_entry_id) < 0)
+}
+
+// Verify popup delete arms, rejects fast/queued retries, then confirms once.
 @(test)
 context_menu_delete_queue_rejection_and_retry :: proc(t: ^testing.T) {
     state := settings_save_test_state()
@@ -630,25 +668,11 @@ context_menu_delete_queue_rejection_and_retry :: proc(t: ^testing.T) {
         enabled = true,
     }
     state^.dynview.content.revision = 1
-    menu^.library_activation_sample_time_seconds = 1.25
-    testing.expect(t, !execute_context_menu_library_confirm_delete(state, menu, id))
-    testing.expect(t, menu^.library_delete_armed)
+    _ = context_menu_delete_test_attempt(t, state, menu, 1.25)
     testing.expect_value(t, menu^.library_delete_collection_id, id)
-    menu^.library_activation_sample_time_seconds = 1.26
-    testing.expect(t, !execute_context_menu_library_confirm_delete(state, menu, id))
-    testing.expect(t, menu^.library_delete_armed)
+    _ = context_menu_delete_test_attempt(t, state, menu, 1.26)
     testing.expect(t, collections.find_collection(set, id) >= 0)
-    state^.preferences_runtime.collection_mutation_count = collections.MUTATION_CAPACITY
-    menu^.library_activation_sample_time_seconds = 2.25
-    testing.expect(t, !execute_context_menu_library_confirm_delete(state, menu, id))
-    testing.expect(t, menu^.library_delete_armed)
-    testing.expect_value(t, state^.preferences_runtime.collection_mutation_count,
-        collections.MUTATION_CAPACITY)
-    state^.preferences_runtime.collection_mutation_count = 0
-    menu^.library_activation_sample_time_seconds = 3.25
-    testing.expect(t, execute_context_menu_library_confirm_delete(state, menu, id))
-    testing.expect(t, !menu^.library_delete_armed)
-    testing.expect(t, collections.find_collection(set, id) < 0)
+    context_menu_delete_test_capacity_retry(t, state, menu, set)
 }
 
 // Scenario and SDL routing require the same exact placement-qualified Board Name owner.

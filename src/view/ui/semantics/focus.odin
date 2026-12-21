@@ -863,6 +863,43 @@ semantic_tree_move_command :: proc(
     return .None, false
 }
 
+// Map the primary-key shortcut only on the selected Collections root.
+semantic_library_new_collection_command :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    node: viewmodel.Ui_Semantic_Node,
+    event: input.Input_Event) -> (viewmodel.Ui_Focus_Command_Kind, bool) {
+    if event.kind != .Press || event.key != .N ||
+        (node.role != .Tree && node.role != .Tree_Item) {
+        return .None, false
+    }
+    descendant := node.id
+    if node.role == .Tree {
+        descendant = node.active_descendant
+    }
+    if snapshot == nil {
+        return .None, false
+    }
+    descendant_index := semantic_node_index(snapshot, descendant)
+    if descendant_index < 0 {
+        return .None, false
+    }
+    descendant_node := snapshot^.nodes[descendant_index]
+    if descendant_node.id.stable_id != viewmodel.TREE_COLLECTIONS_ROOT_ID ||
+        .Selected not_in descendant_node.states {
+        return .None, false
+    }
+    when ODIN_OS == .Darwin {
+        if event.modifiers != {.Super} {
+            return .None, false
+        }
+    } else {
+        if event.modifiers != {.Control} {
+            return .None, false
+        }
+    }
+    return .Library_New_Collection, true
+}
+
 // semantic_command_for_event maps one focused role and key to an owner command.
 semantic_role_command :: proc(
     node: viewmodel.Ui_Semantic_Node,
@@ -885,10 +922,16 @@ semantic_role_command :: proc(
 
 // semantic_command_for_event maps one focused role and key to an owner command.
 semantic_command_for_event :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     node: viewmodel.Ui_Semantic_Node,
     event: input.Input_Event) -> (viewmodel.Ui_Focus_Command_Kind, i32) {
     if event.kind != .Press && event.kind != .Repeat {
         return .None, 0
+    }
+    library_create, is_library_create :=
+        semantic_library_new_collection_command(snapshot, node, event)
+    if is_library_create {
+        return library_create, 0
     }
     move, moved := semantic_tree_move_command(node, event)
     if moved {
@@ -955,7 +998,7 @@ semantic_route_focused_command :: proc(
         return
     }
     node := snapshot^.nodes[focused_index]
-    kind, amount := semantic_command_for_event(node, frame.events[event_index])
+    kind, amount := semantic_command_for_event(snapshot, node, frame.events[event_index])
     if kind == .None || !input.input_event_claim(frame, event_index, claims) {
         return
     }

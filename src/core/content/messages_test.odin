@@ -48,7 +48,7 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Searching animations", "No matching animations", "Matching animations: {count}",
     "Matching animations: {count} or more", "Actions for {name}", "Move Up", "Move Down",
     "Unicode completion: {symbol}. Press Right Arrow to insert; Escape to dismiss.",
-    "Library name", "Create collection", "New Collection",
+    "Library name", "Ctrl+N / ⌘N", "New Collection",
     "Delete Collection", "Confirm Delete?", "Edit notes", "Done editing",
     "Notes on top", "Collection notes: {name}", "Loading notes...", "Notes unavailable",
     "Edit", "Save", "Cancel", "Open", "Remove from Collection", "Rename",

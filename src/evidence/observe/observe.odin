@@ -553,9 +553,6 @@ observe_display_tree :: proc(
     if library^.actions.reorder.active {
         result^.tree_transition_count += 1
     }
-    if library^.actions.drawer.running {
-        result^.tree_transition_count += 1
-    }
     for index in 0..<library^.motion.count {
         if library^.motion.branches[index].running {
             result^.tree_transition_count += 1

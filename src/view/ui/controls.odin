@@ -234,6 +234,7 @@ prepare_active_library_controls :: proc(
             state^.ui_runtime.preferences.values.interface.reduce_motion,
             state^.ui_runtime.platform_reduce_motion),
     }, &result^.tree)
+    state^.ui_runtime.library.tree.panel = result^.library_search.layout.tree
     if result^.tree.cancel_geometry_capture {
         ui_release_geometry_capture(&state^.ui_runtime)
     }

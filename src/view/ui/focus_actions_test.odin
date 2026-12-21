@@ -4,13 +4,13 @@ package ui
 import input "../input"
 import testing "core:testing"
 import viewmodel "model"
-import uisemantics "semantics"
 import uilibrary "library"
 import bridgemodel "../../bridge/model"
 import geometry "../../core/geometry"
 import collections "../../collections"
 import uuid "core:encoding/uuid"
 import uiwidgets "widgets"
+import app_core "../../core"
 
 // Native addressed events edit collection heads through their remapped input identity.
 @(test)
@@ -305,41 +305,11 @@ library_collection_name_test_blur_commit :: proc(
 }
 
 // Verify tree keyboard navigation reveals focus and Collection F2 commits or discards.
-@(test)
-semantic_collection_tree_navigation_reveals_focus_and_escape :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_collections_fixture(t, state, &ji, &nodes)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, uilibrary.tree_collection_create(params))
-    id := state^.ui_runtime.library.tree.selected_item_id
-    semantic := state^.ui_runtime.semantic_focus
-    semantic^.logical_focus = uilibrary.tree_semantic_id()
-    semantic^.active_tree_item = id
-    semantic^.focus_origin = .Pointer
-    tree_actions_test_key(t, &params, .Down)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, id)
-    testing.expect_value(t, semantic^.focus_origin,
-        viewmodel.Ui_Focus_Origin.Keyboard)
-
-    tree_actions_test_key(t, &params, .F2)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, state^.ui_runtime.library.entry_name.active)
-    testing.expect_value(t, state^.ui_runtime.library.entry_name.entry_id, id)
-    testing.expect(t,
-        state^.ui_runtime.input.interaction_frame.effective_focus.kind ==
-            viewmodel.Ui_Focus_Kind.Input_Box)
-    library_collection_name_test_enter_commit(t, &params, id, "Entered")
-
-    tree_actions_test_key(t, &params, .F2)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, state^.ui_runtime.library.entry_name.active)
-    library_collection_name_test_blur_commit(t, &params, id, "Blurred")
-
-    tree_actions_test_key(t, &params, .F2)
-    _ = tree_actions_test_semantic_frame(t, &params)
+semantic_collection_name_escape_assertion :: proc(
+    t: ^testing.T, state: ^app_core.Euclid_General_State,
+    params: ^uilibrary.Tree_List_Params, id: uuid.Identifier) {
+    tree_actions_test_key(t, params, .F2)
+    _ = tree_actions_test_semantic_frame(t, params)
     testing.expect(t, state^.ui_runtime.library.entry_name.active)
     testing.expect(t, uilibrary.library_entry_name_edit(state, id, "Discarded"))
     escape: [1]input.Input_Event = {{
@@ -359,6 +329,49 @@ semantic_collection_tree_navigation_reveals_focus_and_escape :: proc(t: ^testing
         testing.expect_value(t,
             string(collection.name[:collection.name_length]), "Blurred")
     }
+}
+
+// Verify Enter commit and blur commit through the collection-head Name owner.
+semantic_collection_name_commit_assertions :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params, id: uuid.Identifier) {
+    tree_actions_test_key(t, params, .F2)
+    _ = tree_actions_test_semantic_frame(t, params)
+    testing.expect(t, params^.general_state^.ui_runtime.library.entry_name.active)
+    testing.expect_value(t,
+        params^.general_state^.ui_runtime.library.entry_name.entry_id, id)
+    library_collection_name_test_enter_commit(t, params, id, "Entered")
+    tree_actions_test_key(t, params, .F2)
+    _ = tree_actions_test_semantic_frame(t, params)
+    testing.expect(t, params^.general_state^.ui_runtime.library.entry_name.active)
+    library_collection_name_test_blur_commit(t, params, id, "Blurred")
+}
+
+// Verify tree keyboard navigation reveals Collection F2 input and Escape discard.
+@(test)
+semantic_collection_tree_navigation_reveals_focus_and_escape :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    id := state^.ui_runtime.library.tree.selected_item_id
+    semantic := state^.ui_runtime.semantic_focus
+    semantic^.logical_focus = uilibrary.tree_semantic_id()
+    semantic^.active_tree_item = id
+    semantic^.focus_origin = .Pointer
+    tree_actions_test_key(t, &params, .Down)
+    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, id)
+    testing.expect_value(t, semantic^.focus_origin,
+        viewmodel.Ui_Focus_Origin.Keyboard)
+
+    testing.expect(t,
+        state^.ui_runtime.input.interaction_frame.effective_focus.kind ==
+            viewmodel.Ui_Focus_Kind.Input_Box)
+    semantic_collection_name_commit_assertions(t, &params, id)
+
+    semantic_collection_name_escape_assertion(t, state, &params, id)
     testing.expect_value(t, semantic^.logical_focus,
         uilibrary.tree_placement_semantic_id(
             state^.ui_runtime.library.tree.projection.items[

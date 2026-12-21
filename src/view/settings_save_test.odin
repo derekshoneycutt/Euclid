@@ -1603,7 +1603,7 @@ library_entry_name_admission_failure_retains_draft :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.ui_runtime.library.entry_name.entry_id, entry_id)
 }
 
-// Closing the drawer admits the draft before retiring its editor context.
+// Closing the Library context admits the draft before retiring its editor context.
 @(test)
 library_entry_name_context_close_flushes_before_retirement :: proc(t: ^testing.T) {
     state := settings_save_test_state()

@@ -148,37 +148,23 @@ tree_favorites_actions_publish_owned_localized_controls_and_order :: proc(
     params := tree_actions_test_fixture(state, &ji, &nodes)
     _ = tree_actions_test_semantic_frame(t, &params)
     selected := state^.ui_runtime.library.tree.selected_item_id
-    toggle := uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_TOGGLE)
-    tree_favorites_expect_action_disclosure(t, semantic, toggle, selected)
+    root_index := uilibrary.tree_projection_find(
+        &state^.ui_runtime.library.tree.projection,
+        viewmodel.TREE_COLLECTIONS_ROOT_ID)
+    root := state^.ui_runtime.library.tree.projection.items[root_index]
+    tree_item_id := uilibrary.tree_placement_semantic_id(root)
     testing.expect(t,
-        uisemantics.semantic_apply_external_action(semantic, toggle, .Expand))
+        uisemantics.semantic_apply_external_action(semantic, tree_item_id, .Expand))
     _ = tree_actions_test_semantic_frame(t, &params)
     tree_favorites_expect_semantic_order(t, params, {91, 92, 90})
-    down := uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_DOWN)
     testing.expect(t,
-        uisemantics.semantic_apply_external_action(semantic, down, .Activate))
+        uilibrary.tree_actions_move(
+            params, selected, collectionmodel.Move_Direction.Down))
     _ = tree_actions_test_semantic_frame(t, &params)
     tree_favorites_expect_semantic_order(t, params, {92, 91, 90})
     testing.expect(t,
-        uisemantics.semantic_apply_external_action(semantic, toggle, .Collapse))
+        uisemantics.semantic_apply_external_action(semantic, tree_item_id, .Collapse))
     _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t,
-        !uisemantics.semantic_apply_external_action(semantic, down, .Activate))
-}
-
-// Verify localized disclosure text and hierarchy before the drawer opens.
-tree_favorites_expect_action_disclosure :: proc(
-    t: ^testing.T, semantic: ^viewmodel.Ui_Semantic_Focus_State,
-    toggle: viewmodel.Ui_Node_Id, selected: uuid.Identifier) {
-    snapshot := uisemantics.semantic_snapshot(semantic)
-    node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, toggle)]
-    testing.expect_value(t, uisemantics.semantic_node_text(
-        snapshot, node.label_offset, node.label_length), "Actions for Animation")
-    testing.expect_value(t, node.parent.stable_id, selected)
-    testing.expect_value(t, node.controls.local_id, uilibrary.TREE_ACTION_DRAWER)
-    testing.expect(t, .Expanded not_in node.states)
 }
 
 // Verify admitted requests cannot act after closing, deselection, clipping, or reload.
@@ -195,29 +181,18 @@ tree_favorites_actions_reject_stale_queued_activations :: proc(t: ^testing.T) {
     params := tree_actions_test_fixture(state, &ji, &nodes)
     _ = tree_actions_test_semantic_frame(t, &params)
     selected := state^.ui_runtime.library.tree.selected_item_id
-    toggle := uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_TOGGLE)
     testing.expect(t,
-        uisemantics.semantic_apply_external_action(semantic, toggle, .Activate))
-    _ = tree_actions_test_semantic_frame(t, &params)
-    down := uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_DOWN)
-    testing.expect(t,
-        uisemantics.semantic_apply_external_action(semantic, down, .Activate))
+        uilibrary.tree_actions_move(
+            params, selected, collectionmodel.Move_Direction.Down))
     uilibrary.tree_actions_toggle(params, selected)
     revision := state^.preferences_runtime.collection_revision
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect_value(t, state^.preferences_runtime.collection_revision, revision)
     state^.ui_runtime.library.tree.selected_item_id = nodes[0].stable_id
-    testing.expect(t, uilibrary.tree_actions_command_item(params, toggle) == nil)
     state^.ui_runtime.library.tree.selected_item_id = selected
     uilibrary.tree_actions_toggle(params, selected)
     _ = tree_actions_test_semantic_frame(t, &params)
     params.scroll_y^ = 10000
-    testing.expect(t, !uilibrary.tree_actions_command_visible(params,
-        uilibrary.tree_actions_command_item(params, down), uilibrary.TREE_ACTION_DOWN))
-    ji.content_generation += 1
-    testing.expect(t, uilibrary.tree_actions_command_item(params, down) == nil)
 }
 
 // Verify singleton endpoints remain visible and translated without entering traversal.
@@ -247,27 +222,6 @@ tree_favorites_singleton_actions_localization_and_disabled_policy :: proc(t: ^te
         "Earlier")
     state^.message_labels.shell_message_generation = 0
     _ = tree_actions_test_semantic_frame(t, &params)
-    tree_favorites_expect_disabled_actions(t, params)
-}
-
-// tree_favorites_expect_disabled_actions checks singleton admission and translated labels.
-tree_favorites_expect_disabled_actions :: proc(
-    t: ^testing.T, params: uilibrary.Tree_List_Params) {
-    semantic := params.ui_runtime^.semantic_focus
-    snapshot := uisemantics.semantic_snapshot(semantic)
-    selected := params.ui_runtime^.library.tree.selected_item_id
-    for action in ([2]u64{uilibrary.TREE_ACTION_UP, uilibrary.TREE_ACTION_DOWN}) {
-        id := uilibrary.tree_actions_semantic_id(params, selected, action)
-        node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, id)]
-        testing.expect(t, .Visible in node.states && .Enabled not_in node.states)
-        testing.expect(t, .Tab_Stop not_in node.states && card(node.actions) == 0)
-        testing.expect(t,
-            !uisemantics.semantic_apply_external_action(semantic, id, .Activate))
-        if action == uilibrary.TREE_ACTION_UP {
-            testing.expect_value(t, uisemantics.semantic_node_text(
-                snapshot, node.label_offset, node.label_length), "Earlier")
-        }
-    }
 }
 
 // Verify Collections follows Terminal and behaves as a collapsed searchable subtree.
@@ -570,12 +524,8 @@ tree_favorites_stale_command_rejected_after_node_retirement :: proc(t: ^testing.
         &runtime.library.tree.projection, collectionmodel.FAVORITES_COLLECTION_ID)
     runtime.library.tree.projection.items[root].expanded = true
     runtime.library.tree.projection.items[favorites].expanded = true
-    stale_command := uilibrary.tree_actions_semantic_id(
-        params, old_key, uilibrary.TREE_ACTION_TOGGLE)
     old_node := runtime.library.tree.projection.items[
         uilibrary.tree_projection_find(&runtime.library.tree.projection, old_key)]
-    testing.expect(t,
-        uilibrary.tree_actions_command_item(params, stale_command) == old_node)
     testing.expect_value(t, collectionmodel.favorites_remove(
         collections, old_key), collectionmodel.Policy_Error.None)
     params.collections_revision += 1
@@ -583,7 +533,7 @@ tree_favorites_stale_command_rejected_after_node_retirement :: proc(t: ^testing.
     new_key: uuid.Identifier = {}
     new_key[0] = 93
     tree_favorites_test_readd_and_reject_stale(
-        t, &params, &runtime, new_key, stale_command)
+        t, &params, &runtime, new_key)
 }
 
 // Re-add under a fresh identity and prove the retired command stays invalid.
@@ -591,8 +541,7 @@ tree_favorites_test_readd_and_reject_stale :: proc(
     t: ^testing.T,
     params: ^uilibrary.Tree_List_Params,
     runtime: ^viewmodel.Euclid_Ui_Runtime_State,
-    new_key: uuid.Identifier,
-    stale_command: viewmodel.Ui_Node_Id) {
+    new_key: uuid.Identifier) {
     testing.expect_value(t, collectionmodel.favorites_add(
         params^.collections, new_key, params^.ji^.animation_head.stable_id),
         collectionmodel.Policy_Error.None)
@@ -602,8 +551,6 @@ tree_favorites_test_readd_and_reject_stale :: proc(
     new_node := runtime^.library.tree.projection.items[
         uilibrary.tree_projection_find(&runtime^.library.tree.projection, new_key)]
     testing.expect(t, new_node != nil)
-    testing.expect(t,
-        uilibrary.tree_actions_command_item(params^, stale_command) == nil)
 }
 
 // Preserve the currently published projection when a candidate generation is invalid.

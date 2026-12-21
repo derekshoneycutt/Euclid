@@ -10,6 +10,7 @@
 {"key":{"name":"a","ctrl":true}}
 {"type_library_name":"Teaching"}
 {"key":"enter"}
+{"wait_state":"tree_settled","timeout_ms":10000}
 {"assert_favorites":"name:selected_collection|Teaching"}
 {"key":{"name":"up","alt":true}}
 {"assert_favorites":"name:first_collection|Teaching"}

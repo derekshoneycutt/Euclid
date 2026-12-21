@@ -685,12 +685,12 @@ scenario_runtime_alt_down_injection_is_exact :: proc(t: ^testing.T) {
     input_runtime := new(input.Input_Runtime, context.allocator)
     defer free(input_runtime)
     runtime: viewscenario.Scenario_Runtime = {
-    state = state,
-    input_runtime = input_runtime,
+        state = state,
+        input_runtime = input_runtime,
     }
     command: scenario.Command = {
-    kind = .Key,
-    key_alt = true,
+        kind = .Key,
+        key_alt = true,
     }
     command.text, _ = scenario.text_copy("down")
     testing.expect(t, viewscenario.scenario_issue_key(&runtime, &command))

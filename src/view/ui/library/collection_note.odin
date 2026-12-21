@@ -200,7 +200,7 @@ library_collection_note_admit_edit :: proc(
         _ = viewpreferences.settings_save_collection_note_load(state, identity, true)
         return true
     }
-    admission := tree_request_placement_selection(state, item, true, false)
+    admission := tree_request_placement_selection(state, item, false)
     if admission == .Rejected {
         library_collection_note_clear_edit_intent(state)
         return false

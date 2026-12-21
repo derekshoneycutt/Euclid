@@ -31,13 +31,13 @@ accessibility_favorites_disclosure_preserves_identity_relation_and_state :: proc
         stable_id = placement.stable_id,
         generation = 7,
     }
-    drawer := toggle
-    drawer.local_id = 4
+    child := toggle
+    child.local_id = 4
     testing.expect(t, uisemantics.semantic_begin(semantic))
     testing.expect_value(t, uisemantics.semantic_register_control(semantic, {
         id = toggle,
         parent = placement,
-        controls = drawer,
+        controls = child,
         role = .Button,
         states = {.Visible, .Enabled, .Focusable, .Expanded},
         actions = {.Focus, .Activate, .Expand, .Collapse},

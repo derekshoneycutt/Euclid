@@ -4,7 +4,6 @@ import collections "../../../collections"
 import geometry "../../../core/geometry"
 import uuid "core:encoding/uuid"
 import viewmodel "../model"
-import theme "../theme"
 import uiaccordion "../layout/accordion"
 import log "core:log"
 
@@ -14,7 +13,6 @@ Tree_Reorder_Admission :: struct {
     topology_revision: u64,
     owner: uuid.Identifier,
     panel: geometry.Rectangle,
-    drawer_height: f32,
     search_active: bool,
     library_active: bool,
     reduce_motion: bool,
@@ -22,7 +20,7 @@ Tree_Reorder_Admission :: struct {
 
 // tree_reorder_capture samples placement positions before an attempted mutation.
 tree_reorder_capture :: proc(
-    params: Tree_List_Params,
+    params: Tree_List_Params, owner: uuid.Identifier,
     result: ^viewmodel.Ui_Tree_Reorder_Motion) {
     result^ = {}
     if params.reduce_motion {
@@ -39,14 +37,13 @@ tree_reorder_capture :: proc(
     if !tree_prepare_layout_scratch(params, &layout) {
         return
     }
-    result^.owner = params.ui_runtime^.library.tree.selected_item_id
+    result^.owner = owner
     result^.generation = params.ji^.content_generation
     result^.panel = params.list_panel
     result^.start_seconds = params.mouse_input.sample_time_seconds
-    result^.drawer_height = params.ui_runtime^.library.actions.drawer.height
-    owner := tree_projection_find(projection, result^.owner)
-    custom := owner != TREE_NO_ITEM &&
-        tree_reorder_owner_is_custom(projection, owner)
+    owner_index := tree_projection_find(projection, owner)
+    custom := owner_index != TREE_NO_ITEM &&
+        tree_reorder_owner_is_custom(projection, owner_index)
     for row in layout.rows[:layout.count] {
         if !row.logical || !tree_reorder_row_in_scope(projection, row.item, custom) {
             continue
@@ -103,9 +100,8 @@ tree_reorder_admission :: proc(params: Tree_List_Params) -> Tree_Reorder_Admissi
     return {
         generation = params.ji^.content_generation,
         topology_revision = runtime^.library.tree.projection.topology_revision,
-        owner = runtime^.library.tree.selected_item_id,
+        owner = runtime^.library.actions.reorder.owner,
         panel = params.list_panel,
-        drawer_height = runtime^.library.actions.drawer.height,
         search_active = params.visibility.search != nil &&
             params.visibility.search^.active,
         library_active = runtime^.layout.active_accordion_section == .Library,
@@ -116,15 +112,12 @@ tree_reorder_admission :: proc(params: Tree_List_Params) -> Tree_Reorder_Admissi
 // tree_reorder_compatible rejects discontinuities without treating an accepted swap as one.
 tree_reorder_compatible :: proc(
     motion: ^viewmodel.Ui_Tree_Reorder_Motion,
-    drawer: ^viewmodel.Ui_Tree_Actions_Motion,
     current: Tree_Reorder_Admission) -> bool {
     return !current.reduce_motion &&
         motion^.generation == current.generation &&
         motion^.panel == current.panel &&
         motion^.topology_revision == current.topology_revision &&
         motion^.owner == current.owner &&
-        drawer^.entry_id == motion^.owner && drawer^.open &&
-        drawer^.height == motion^.drawer_height &&
         !current.search_active && current.library_active
 }
 
@@ -142,14 +135,13 @@ tree_reorder_index :: proc(
 // tree_reorder_apply samples positions once per timestamp without moving ancestor clips.
 tree_reorder_apply :: proc(
     motion: ^viewmodel.Ui_Tree_Reorder_Motion,
-    drawer: ^viewmodel.Ui_Tree_Actions_Motion,
     current: Tree_Reorder_Admission,
     now: f64,
     layout: ^viewmodel.Ui_Tree_Prepared_Layout) {
     if !motion^.active {
         return
     }
-    if !tree_reorder_compatible(motion, drawer, current) ||
+    if !tree_reorder_compatible(motion, current) ||
         now >= motion^.start_seconds + uiaccordion.INTERFACE_TRANSITION_SECONDS {
         motion^ = {}
         return
@@ -170,15 +162,10 @@ tree_reorder_apply :: proc(
     motion^.retarget_pending = false
 }
 
-// tree_reorder_translate_row keeps a placement, disclosure, and attached drawer together.
+// tree_reorder_translate_row keeps a placement and disclosure together.
 tree_reorder_translate_row :: proc(
     row: ^viewmodel.Ui_Tree_Prepared_Row, offset: f32) {
     row^.content_y += offset
-    row^.actions.toggle_rect.y += offset
-    row^.actions.drawer_rect.y += offset
-    row^.actions.move_up_rect.y += offset
-    row^.actions.move_down_rect.y += offset
-    row^.actions.delete_rect.y += offset
 }
 
 // tree_reorder_foreground finds the selected visual block during a running exchange.
@@ -196,13 +183,13 @@ tree_reorder_foreground :: proc(
     return -1
 }
 
-// tree_reorder_block_clip bounds the opaque foreground row and drawer in screen space.
+// tree_reorder_block_clip bounds the opaque foreground row in screen space.
 tree_reorder_block_clip :: proc(
     row: viewmodel.Ui_Tree_Prepared_Row,
     panel: geometry.Rectangle, scroll_y: f32) -> geometry.Rectangle {
     bounds := tree_row_screen_geometry(row, panel, scroll_y)
     block := bounds.bounds
-    block.height = theme.TREE_ROW_HEIGHT + row.actions.height
+    block.height = row.row_height
     return tree_reveal_intersection(block, bounds.clip_bounds)
 }
 

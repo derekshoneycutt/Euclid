@@ -520,8 +520,7 @@ ui_tree_projection_repair_custom_removed_identity :: proc(
     if runtime.library.entry_name.entry_id == removed {
         runtime.library.entry_name = {}
     }
-    if runtime.library.actions.drawer.entry_id == removed {
-        runtime.library.actions.drawer = {}
+    if runtime.library.actions.reorder.owner == removed {
         runtime.library.actions.reorder = {}
         runtime.input.press_owner = {}
     }
@@ -899,8 +898,7 @@ ui_tree_projection_repair_removed_identity :: proc(
     if runtime.library.tree.reveal_stable_id == removed {
         runtime.library.tree.reveal_pending = false
     }
-    if runtime.library.actions.drawer.entry_id == removed {
-        runtime.library.actions.drawer = {}
+    if runtime.library.actions.reorder.owner == removed {
         runtime.library.actions.reorder = {}
     }
 }

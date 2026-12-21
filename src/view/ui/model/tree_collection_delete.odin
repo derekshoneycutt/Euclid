@@ -73,10 +73,6 @@ ui_tree_collection_retire_identity :: proc(
     if runtime.library.actions.delete_confirmation.collection_id == removed {
         runtime.library.actions.delete_confirmation = {}
     }
-    if runtime.library.actions.drawer.entry_id == removed {
-        runtime.library.actions = {}
-        runtime.input.press_owner = {}
-    }
     semantic := runtime.semantic_focus
     if semantic == nil {
         return

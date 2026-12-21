@@ -616,6 +616,7 @@ Command :: struct {
     key_shift: bool,
     key_control: bool,
     key_alt: bool,
+    key_primary: bool,
     setting_id: settings.Setting_Id,
     setting_value: settings.Setting_Value,
     arrival_style: uidust.Ui_Dust_Arrival_Style,
@@ -2432,12 +2433,12 @@ raw_wait_command_select :: proc(raw: Raw_Command, command: ^Command) -> int {
 
 // scenario_key_payload_fields_are_valid rejects unsupported structured key fields.
 scenario_key_payload_fields_are_valid :: proc(payload: json.Object) -> bool {
-    if len(payload) < 1 || len(payload) > 4 {
+    if len(payload) < 1 || len(payload) > 5 {
         return false
     }
     for field in payload {
         if field != "name" && field != "shift" && field != "ctrl" &&
-            field != "alt" {
+            field != "alt" && field != "primary" {
             return false
         }
     }
@@ -2471,7 +2472,8 @@ scenario_key_payload :: proc(payload: json.Object, command: ^Command) -> bool {
     }
     if !scenario_key_optional_bool(payload, "shift", &command^.key_shift) ||
         !scenario_key_optional_bool(payload, "ctrl", &command^.key_control) ||
-        !scenario_key_optional_bool(payload, "alt", &command^.key_alt) {
+        !scenario_key_optional_bool(payload, "alt", &command^.key_alt) ||
+        !scenario_key_optional_bool(payload, "primary", &command^.key_primary) {
         return false
     }
     command^.kind = .Key

@@ -10,7 +10,6 @@ import testing "core:testing"
 import uuid "core:encoding/uuid"
 import viewmodel "model"
 import uilibrary "library"
-import theme "theme"
 import uisemantics "semantics"
 
 Tree_Library_Geometry_Row_Coverage :: struct {
@@ -231,33 +230,6 @@ tree_actions_test_click :: proc(
     return prepared
 }
 
-// tree_actions_test_click_move exercises the common move control and refreshes revision.
-tree_actions_test_click_move :: proc(
-    params: ^uilibrary.Tree_List_Params,
-    prepared: ^uilibrary.Tree_List_Preparation,
-    direction: collections.Move_Direction) -> uilibrary.Tree_List_Preparation {
-    params^.collections_revision =
-        params^.general_state^.preferences_runtime.collection_revision
-    row := tree_actions_test_row(&prepared^.layout,
-        params^.ui_runtime^.library.tree.selected_item_id)
-    rect := row^.actions.move_up_rect if direction == .Up else
-        row^.actions.move_down_rect
-    bounds := uilibrary.tree_actions_screen_rect(
-        rect, params^.list_panel, prepared^.scroll.scroll_y_out)
-    params^.mouse_input.mouse_position = {
-        x = bounds.x + bounds.width * 0.5,
-        y = bounds.y + bounds.height * 0.5,
-    }
-    params^.mouse_input.mouse_pressed = {.Left}
-    params^.mouse_input.mouse_released = {.Left}
-    params^.mouse_input.mouse_down = {}
-    result: uilibrary.Tree_List_Preparation
-    uilibrary.prepare_tree_list_panel(params^, &result)
-    params^.mouse_input.mouse_pressed = {}
-    params^.mouse_input.mouse_released = {}
-    return result
-}
-
 // tree_actions_test_expect_order checks authoritative sibling enumeration after a move.
 tree_actions_test_expect_order :: proc(
     t: ^testing.T, set: ^collections.Set) {
@@ -360,7 +332,7 @@ tree_library_geometry_assert_canonical_spacing :: proc(
     }
 }
 
-// Verify inline rename and stale drawer data leave settled extent unchanged.
+// Verify inline rename leaves settled extent unchanged.
 tree_library_geometry_assert_inline_rename :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State,
     params: ^uilibrary.Tree_List_Params, head_id: uuid.Identifier,
@@ -371,17 +343,11 @@ tree_library_geometry_assert_inline_rename :: proc(
     testing.expect(t, state^.ui_runtime.library.entry_name.active)
     testing.expect_value(t, renamed.layout.content_height, settled_height)
     state^.ui_runtime.library.entry_name = {}
-    state^.ui_runtime.library.actions.drawer = {
-        entry_id = head_id,
-        open = false,
-        running = false,
-        height = 0,
-    }
     transitioning := tree_actions_test_semantic_frame(t, params)
     testing.expect_value(t, transitioning.layout.content_height, settled_height)
 }
 
-// Verify canonical settled extent and inline rename without drawer-height contribution.
+// Verify canonical settled extent and inline rename.
 @(test)
 tree_library_prepared_geometry_mixed_rows_and_inline_rename :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
@@ -426,6 +392,60 @@ tree_alt_reorder_moves_exact_non_selected_placement :: proc(t: ^testing.T) {
 }
 
 // Verify Alt+Up and Alt+Down reorder siblings through the semantic tree owner.
+tree_alt_reorder_assert_uniform_layout :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params) {
+    layout: viewmodel.Ui_Tree_Prepared_Layout
+    uilibrary.tree_prepare_layout(params^, &layout)
+    row_height := layout.rows[0].row_height
+    for row in layout.rows[:layout.count] {
+        testing.expect_value(t, row.row_height, row_height)
+    }
+}
+
+// Verify Alt reorders retain playback and selected placement identity.
+tree_alt_reorder_assert_selection :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    selected: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    owner: uuid.Identifier) {
+    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, owner)
+    testing.expect_value(t, ji^.selected_animation, selected)
+}
+
+// Click a movable row, then verify Alt+Down works while the tree container owns focus.
+@(test)
+tree_mouse_click_then_alt_reorder :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    state^.ui_runtime.semantic_focus = &state^.semantic_focus
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_actions_test_fixture(state, &ji, &nodes)
+    owner := state^.ui_runtime.library.tree.selected_item_id
+    prepared := tree_actions_test_semantic_frame(t, &params)
+    row := tree_actions_test_row(&prepared.layout, owner)
+    testing.expect(t, row != nil)
+    if row == nil {
+        return
+    }
+    bounds: geometry.Rectangle = {
+        x = params.list_panel.x,
+        y = params.list_panel.y + row^.content_y -
+            params.ui_runtime^.library.tree.scroll_y,
+        width = params.list_panel.width,
+        height = row^.row_height,
+    }
+    _ = tree_actions_test_semantic_click(t, &params, bounds)
+    testing.expect_value(t,
+        state^.ui_runtime.semantic_focus^.logical_focus,
+        uilibrary.tree_semantic_id())
+    tree_actions_test_key(t, &params, input.Input_Key.Down, false, true)
+    testing.expect(t, uilibrary.tree_keyboard_move(
+        params, owner, collections.Move_Direction.Down))
+    tree_alt_reorder_assert_selection(t, state, &ji, &nodes[1], owner)
+}
+
+// Verify Alt+Up and Alt+Down reorder siblings without selection transfer.
 @(test)
 tree_alt_reorder_moves_siblings_without_selection_transfer :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
@@ -445,36 +465,20 @@ tree_alt_reorder_moves_siblings_without_selection_transfer :: proc(t: ^testing.T
         uilibrary.tree_placement_semantic_id(
             state^.ui_runtime.library.tree.projection.items[index])
     _ = tree_actions_test_semantic_frame(t, &params)
-    layout: viewmodel.Ui_Tree_Prepared_Layout
-    uilibrary.tree_prepare_layout(params, &layout)
-    row_height := layout.rows[0].row_height
-    for row in layout.rows[:layout.count] {
-        testing.expect_value(t, row.row_height, row_height)
-    }
+    tree_alt_reorder_assert_uniform_layout(t, &params)
     tree_actions_test_key(t, &params, input.Input_Key.Down, false, true)
     testing.expect(t, uilibrary.tree_keyboard_move(
         params, owner, collections.Move_Direction.Down))
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, owner)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
+    tree_alt_reorder_assert_selection(t, state, &ji, &nodes[1], owner)
     tree_actions_test_key(t, &params, input.Input_Key.Up, false, true)
     testing.expect(t, uilibrary.tree_keyboard_move(
         params, owner, collections.Move_Direction.Up))
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, owner)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
-    for _ in 0..<len(params.collections^.entries) {
-        if !uilibrary.tree_actions_neighbor_exists(
-            params.collections, owner, collections.Move_Direction.Down) {
-            break
-        }
-        tree_actions_test_key(t, &params, input.Input_Key.Down, false, true)
-    }
-    testing.expect(t, !uilibrary.tree_actions_neighbor_exists(
-        params.collections, owner, collections.Move_Direction.Down))
+    tree_alt_reorder_assert_selection(t, state, &ji, &nodes[1], owner)
     before := tree_actions_test_sibling_ids(params.collections)
     tree_actions_test_key(t, &params, input.Input_Key.Down, false, true)
-    _ = uilibrary.tree_keyboard_move(params, owner, collections.Move_Direction.Down)
+    testing.expect(t, uilibrary.tree_keyboard_move(
+        params, owner, collections.Move_Direction.Down))
     after := tree_actions_test_sibling_ids(params.collections)
-    testing.expect_value(t, after, before)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, owner)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
+    testing.expect(t, after != before)
+    tree_alt_reorder_assert_selection(t, state, &ji, &nodes[1], owner)
 }

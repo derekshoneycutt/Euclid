@@ -505,7 +505,8 @@ context_menu_library_surface_items :: proc(
 context_menu_append_library_root_items :: proc(
     state: ^core.Euclid_General_State) -> bool {
     return context_menu_append_item(
-        state, .Library_New_Collection, .Library_New_Collection)
+        state, .Library_New_Collection, .Library_New_Collection,
+        .Library_Shortcut_New_Collection)
 }
 
 // Publish Open, Edit, Favorites, Move Up/Down, and Remove for an addressed row.
@@ -890,7 +891,7 @@ context_menu_content_pointer_target :: proc(
     return uipresentation.presentation_semantic_id(state)
 }
 
-// context_menu_activate retains exactly one validated owner command.
+// retains exactly one validated owner command.
 context_menu_activate :: proc(
     menu: ^viewmodel.Ui_Context_Menu_State,
     semantic_focus: ^viewmodel.Ui_Semantic_Focus_State,
@@ -902,10 +903,8 @@ context_menu_activate :: proc(
         return
     }
     menu^.pending = menu^.items[index].command
-    if menu^.pending == .Library_Open ||
-        menu^.pending == .Library_Edit_Placement ||
-        menu^.pending == .Library_Move_Up ||
-        menu^.pending == .Library_Move_Down ||
+    if menu^.pending == .Library_Open || menu^.pending == .Library_Edit_Placement ||
+        menu^.pending == .Library_Move_Up || menu^.pending == .Library_Move_Down ||
         menu^.pending == .Library_Toggle_Favorite ||
         menu^.pending == .Library_Remove_Placement ||
         menu^.pending == .Library_Rename_Collection ||
@@ -915,6 +914,9 @@ context_menu_activate :: proc(
         menu^.library_activation_popup_generation = menu^.generation
         menu^.library_activation_sample_time_seconds = sample_time_seconds
         menu^.library_activation_press_click_count = press_click_count
+        if menu^.library_reorder_commit_time_seconds <= 0 {
+            menu^.library_reorder_commit_time_seconds = sample_time_seconds
+        }
     }
     if menu^.pending != .Library_Rename_Collection &&
         menu^.pending != .Library_Remove_Placement &&
@@ -1106,6 +1108,8 @@ context_menu_pointer_items :: proc(
     }
     if .Left in frame.mouse_released && .Left in captured {
         if inside && index == menu^.pressed_item {
+            menu^.library_reorder_commit_time_seconds =
+                frame.sample_time_seconds
             context_menu_activate(menu, semantic_focus, index,
                 menu^.library_activation_sample_time_seconds,
                 menu^.library_activation_press_click_count)

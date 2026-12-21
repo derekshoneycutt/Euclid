@@ -25,8 +25,8 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
     toggle := placement
     toggle.owner_domain = 12
     toggle.local_id = 1
-    drawer := toggle
-    drawer.local_id = 4
+    child := toggle
+    child.local_id = 4
     up, down := toggle, toggle
     up.local_id, down.local_id = 2, 3
     return {
@@ -50,7 +50,7 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
         {
             identity = toggle,
             parent_identity = placement,
-            controls_identity = drawer,
+            controls_identity = child,
             control = {
                 role = .Button,
                 bounds = {
@@ -67,7 +67,7 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
             },
         },
         {
-            identity = drawer,
+            identity = child,
             parent_identity = placement,
             control = {
                 role = .Panel,
@@ -82,7 +82,7 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
         },
         {
             identity = up,
-            parent_identity = drawer,
+            parent_identity = child,
             control = {
                 role = .Button,
                 bounds = {
@@ -96,7 +96,7 @@ accesskit_shared_favorites_controls :: proc() -> [5]Adapter_Control_Input {
         },
         {
             identity = down,
-            parent_identity = drawer,
+            parent_identity = child,
             control = {
                 role = .Button,
                 bounds = {
