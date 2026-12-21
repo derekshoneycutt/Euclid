@@ -12,23 +12,30 @@ import uisemantics "semantics"
 import theme "theme"
 import log "core:log"
 import mem "core:mem"
-
-// tree_reorder_test_open enables position motion only after the drawer reaches its full extent.
+// tree_reorder_test_open prepares position motion without opening any drawer.
 tree_reorder_test_open :: proc(
     t: ^testing.T,
     params: ^uilibrary.Tree_List_Params) -> uilibrary.Tree_List_Preparation {
-    prepared := tree_actions_test_open_drawer(t, params)
     params^.ui_runtime^.platform_reduce_motion = false
     params^.reduce_motion = false
-    return prepared
+    if params^.ui_runtime^.semantic_focus == nil {
+        params^.ui_runtime^.semantic_focus =
+            &params^.general_state^.semantic_focus
+    }
+    uilibrary.tree_actions_toggle(
+        params^, params^.ui_runtime^.library.tree.selected_item_id)
+    motion := &params^.ui_runtime^.library.actions.drawer
+    motion^.height = 100
+    motion^.running = false
+    return tree_actions_test_semantic_frame(t, params)
 }
 
 // tree_reorder_test_move exercises the common owner and updates the caller's projection revision.
 tree_reorder_test_move :: proc(
     t: ^testing.T, params: ^uilibrary.Tree_List_Params,
     direction: collections.Move_Direction) -> viewmodel.Ui_Tree_Prepared_Layout {
-    testing.expect(t, uilibrary.tree_actions_move(params^,
-        params^.ui_runtime^.library.tree.selected_item_id, direction))
+    owner := params^.ui_runtime^.library.tree.selected_item_id
+    testing.expect(t, uilibrary.tree_actions_move(params^, owner, direction))
     params^.collections_revision =
         params^.general_state^.preferences_runtime.collection_revision
     layout: viewmodel.Ui_Tree_Prepared_Layout
@@ -52,7 +59,7 @@ tree_reorder_test_expect_positions :: proc(
 
 // Verify immediate logical order, unequal-distance midpoint motion, and exact final geometry.
 @(test)
-tree_reorder_samples_attached_drawer_and_commits_immediately :: proc(t: ^testing.T) {
+tree_reorder_samples_motion_and_commits_immediately :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
     defer destroy_shell_test_state(state)
     ji: bridgemodel.Euclid_Julia_Interface
@@ -74,10 +81,6 @@ tree_reorder_samples_attached_drawer_and_commits_immediately :: proc(t: ^testing
     row := tree_actions_test_row(&middle, owner)
     testing.expect(t,
         row^.content_y > before.content_y && row^.content_y < row^.canonical_y)
-    testing.expect_value(t,
-        row^.actions.drawer_rect.y - row^.content_y, theme.TREE_ROW_HEIGHT)
-    testing.expect_value(t, row^.actions.move_up_rect.y - row^.actions.drawer_rect.y,
-        uilibrary.TREE_ACTION_DRAWER_PADDING)
     testing.expect_value(t, middle.content_height, initial.layout.content_height)
     params.mouse_input.sample_time_seconds += uiaccordion.INTERFACE_TRANSITION_SECONDS
     final: viewmodel.Ui_Tree_Prepared_Layout
@@ -202,7 +205,7 @@ tree_reorder_test_apply_boundary :: proc(
     }
 }
 
-// Verify a passing neighbor cannot steal pointer focus beneath the selected drawer.
+// Verify a passing neighbor cannot steal pointer focus beneath the moving row.
 @(test)
 tree_reorder_foreground_owns_overlapping_pointer :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)

@@ -26,6 +26,26 @@ scenario_collection_assertion :: proc(
         return runtime.state.ui_runtime.membership.active ==
             (operation == "membership_open")
     }
+    if operation == "context_menu_open" || operation == "context_menu_closed" {
+        return runtime.state.ui_runtime.context_menu.active ==
+            (operation == "context_menu_open")
+    }
+    if operation == "context_menu_delete_focused" {
+        menu := &runtime.state.ui_runtime.context_menu
+        if menu.focused < 0 || menu.focused >= menu.count {
+            return false
+        }
+        return menu.items[menu.focused].command ==
+            viewmodel.Ui_Context_Command.Library_Delete_Collection
+    }
+    if operation == "context_menu_delete_armed" {
+        menu := &runtime.state.ui_runtime.context_menu
+        return menu.active && menu.library_delete_armed
+    }
+    if operation == "context_menu_delete_disarmed" {
+        menu := &runtime.state.ui_runtime.context_menu
+        return !menu.active && !menu.library_delete_armed
+    }
     if operation == "one_custom_empty" || operation == "two_custom_empty" {
         return scenario_empty_collections_assertion(
             runtime, operation == "two_custom_empty")

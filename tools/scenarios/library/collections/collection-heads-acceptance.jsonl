@@ -23,6 +23,14 @@
 {"type_library_name":"  Teaching examples  "}
 {"library_placement":"select:collections"}
 {"assert_favorites":"name:first_collection|Teaching examples"}
+{"library_placement":"select:first_collection"}
+{"wait_state":"tree_settled","timeout_ms":10000}
+{"key":{"name":"f2"}}
+{"assert_favorites":"name_editor_input_focus"}
+{"key":{"name":"a","ctrl":true}}
+{"type_library_name":"Discarded"}
+{"key":"escape"}
+{"assert_favorites":"name:first_collection|Teaching examples"}
 {"assert_favorites":"playing:Point"}
 {"wait_state":"settings_saved","timeout_ms":10000}
 {"screenshot":".build/collection-heads-acceptance.png"}

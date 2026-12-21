@@ -91,6 +91,8 @@ Scenario_Runtime :: struct {
     reorder_sample_floor: f64,
     reorder_frame_time: f64,
     pending_reorder_command: viewmodel.Ui_Focus_Command,
+    collection_note_text_seeded: bool,
+    collection_note_text_entry: uuid.Identifier,
     native_memory: storage.Tlsf_Owner_Diagnostics,
     native_control_count: int,
     native_text_bytes: int,
@@ -359,6 +361,7 @@ scenario_issue_terminal_text :: proc(
         !scenario_terminal_input_available(runtime.state) {
         return false
     }
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Terminal, 0)
     return scenario_inject_text_events(runtime, text)
 }
 
@@ -381,38 +384,8 @@ scenario_issue_library_name_text :: proc(
        focus.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
         return scenario_issue_active_board_name_text(runtime, ui, board, text)
     }
-    return scenario_issue_library_name_text_fallback(runtime, ui, board, text)
-}
-
-// Resolve Board draft text routing after exact Library editor and active Board focus.
-scenario_issue_library_name_text_fallback :: proc(
-    runtime: ^Scenario_Runtime,
-    ui: ^viewmodel.Euclid_Ui_Runtime_State,
-    board: ^viewmodel.Ui_Library_Placement_Edit_Draft,
-    text: string) -> bool {
-    draft := &ui^.library.entry_name
-    entry_id := ui^.playback.recording_placement_id
-    if entry_id == {} {
-        entry_id = ui^.library.tree.selected_item_id
-    }
-    if entry_id == {} {
-        entry_id = ui^.library.collection_note.identity.entry_id
-    }
-    if !board^.active && entry_id != {} &&
-       scenario_library_open_board_draft(runtime.state, entry_id) {
-        return scenario_issue_open_board_name_text(runtime, ui, text)
-    }
-    if !board^.active {
-        return scenario_issue_create_board_name_text(runtime, ui, entry_id, text)
-    }
-    if !scenario_favorites_name_editor_focused(&runtime.state^.ui_runtime) {
-        log.errorf(
-            "scenario_library_name_text_rejected_focus active=%v selected=%v drawer_open=%v",
-            draft^.active, ui^.library.tree.selected_item_id == draft^.entry_id,
-            ui^.library.actions.drawer.open)
-        return false
-    }
-    return scenario_inject_text_events(runtime, text)
+    log.error("scenario_library_name_text_rejected_no_live_editor")
+    return false
 }
 
 // Inject text into the currently active and placement-qualified Board name field.
@@ -424,75 +397,11 @@ scenario_issue_active_board_name_text :: proc(
     if board^.name_length < 0 ||
         board^.name_length > len(board^.name_value) ||
         !scenario_board_name_owner_current(ui, board) {
-        log.error("scenario_board_name_text_rejected_focus")
         return false
     }
     _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
         uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
-    scenario_board_name_set_text(board, text)
-    return scenario_inject_text_events(runtime, text)
-}
-
-// Activate the exact open Board draft focus and inject its replacement text.
-scenario_issue_open_board_name_text :: proc(
-    runtime: ^Scenario_Runtime,
-    ui: ^viewmodel.Euclid_Ui_Runtime_State,
-    text: string) -> bool {
-    board := &ui^.library.placement_edit
-    scenario_issue_board_name_focus(ui, board)
-    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
-        uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
-    scenario_board_name_set_text(board, text)
-    return scenario_inject_text_events(runtime, text)
-}
-
-// Create a scenario-only Board draft when no placement-qualified draft exists.
-scenario_issue_create_board_name_text :: proc(
-    runtime: ^Scenario_Runtime,
-    ui: ^viewmodel.Euclid_Ui_Runtime_State,
-    entry_id: uuid.Identifier,
-    text: string) -> bool {
-    board := &ui^.library.placement_edit
-    note := &ui^.library.collection_note
-    board^.active = true
-    board^.entry_id = entry_id
-    board^.name_value = {}
-    board^.name_length = 0
-    board^.original_name = {}
-    board^.original_name_length = 0
-    board^.note_request_id = note^.request_id + 1
-    board^.note_generation = note^.generation
-    board^.note_revision = note^.revision
-    board^.note_length = 0
-    buffer := runtime.state^.animation_memory.note_buffer
-    if len(buffer) >= note^.text_length {
-        board^.note_length =
-            copy(board^.note_value[:], buffer[:note^.text_length])
-    }
-    board^.notes_on_top = note^.notes_on_top
-    ui^.library.placement_edit_serial += 1
-    note^.request_id = board^.note_request_id
-    note^.editing = true
-    scenario_issue_board_name_focus(ui, board)
-    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
-        uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
-    scenario_board_name_set_text(board, text)
-    return scenario_inject_text_events(runtime, text)
-}
-
-// Publish exact semantic and interaction focus for a Board name draft.
-scenario_issue_board_name_focus :: proc(
-    ui: ^viewmodel.Euclid_Ui_Runtime_State,
-    board: ^viewmodel.Ui_Library_Placement_Edit_Draft) {
-    ui^.input.interaction_frame.effective_focus = {
-        kind = .Input_Box,
-        id = uianimation.ANIMATION_EDIT_NAME_INPUT_ID,
-    }
-    ui^.semantic_focus^.logical_focus = uisemantics.semantic_control_id(
-        .Animation_Control, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
-    ui^.semantic_focus^.logical_focus.stable_id = board^.entry_id
-    ui^.semantic_focus^.logical_focus.generation =
-        ui^.library.placement_edit_serial
+    return scenario_inject_commit_text_events(runtime, text)
 }
 
 // Inject note text only while its placement-qualified editor owns keyboard focus.
@@ -510,16 +419,21 @@ scenario_issue_collection_note_text :: proc(
         log.error("scenario_collection_note_text_rejected_focus")
         return false
     }
-    return scenario_inject_text_events(runtime, text)
-}
-
-// Convert one bounded UTF-8 payload to ordinary next-frame text events.
-scenario_board_name_set_text :: proc(
-    draft: ^viewmodel.Ui_Library_Placement_Edit_Draft, text: string) {
-    draft^.name_value = {}
-    draft^.name_length = copy(draft^.name_value[:], transmute([]u8)text)
-    draft^.name_input.cursor_byte = draft^.name_length
-    draft^.name_input.anchor_byte = draft^.name_length
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
+        viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID)
+    draft := &ui^.library.placement_edit
+    if !draft^.active {
+        runtime^.collection_note_text_seeded = false
+        return false
+    }
+    replace := !runtime^.collection_note_text_seeded ||
+        runtime^.collection_note_text_entry != draft^.entry_id
+    accepted := scenario_inject_collection_note_commit_text_events(runtime, text, replace)
+    if accepted {
+        runtime^.collection_note_text_seeded = true
+        runtime^.collection_note_text_entry = draft^.entry_id
+    }
+    return accepted
 }
 
 // Convert a bounded UTF-8 payload into ordinary scenario text events.
@@ -536,9 +450,64 @@ scenario_inject_text_events :: proc(
         events[count] = {
             kind = .Text,
             codepoint = codepoint,
+            text_target = runtime^.input_runtime^.text_target,
         }
         count += 1
         offset += width
+    }
+    return input.input_runtime_inject_events(
+        runtime.input_runtime, events[:count])
+}
+
+// Convert one bounded UTF-8 payload to native text commits.
+scenario_inject_commit_text_events :: proc(
+    runtime: ^Scenario_Runtime, text: string) -> bool {
+    return scenario_inject_collection_note_commit_text_events(runtime, text, true)
+}
+
+// Split one collection-note text action into bounded UTF-8 native commits.
+scenario_inject_collection_note_commit_text_events :: proc(
+    runtime: ^Scenario_Runtime, text: string, replace: bool) -> bool {
+    if runtime == nil || runtime.input_runtime == nil ||
+        len(text) <= 0 || len(text) > scenario.SCENARIO_TEXT_CAPACITY {
+        return false
+    }
+    events: [25]input.Input_Event
+    count := 0
+    if replace {
+        events[count] = {
+            kind = .Press,
+            key = .A,
+            modifiers = {.Control},
+            text_target = runtime^.input_runtime^.text_target,
+        }
+        count += 1
+    }
+    offset := 0
+    for offset < len(text) {
+        end := offset
+        for end < len(text) && end-offset < input.INPUT_TEXT_EVENT_CAPACITY {
+            _, width := utf8.decode_rune(text[end:])
+            if width <= 0 {
+                return false
+            }
+            if end-offset+width > input.INPUT_TEXT_EVENT_CAPACITY {
+                break
+            }
+            end += width
+        }
+        if count >= len(events) {
+            return false
+        }
+        length := end-offset
+        events[count] = {
+            kind = .Text_Commit,
+            text_length = u8(length),
+            text_target = runtime^.input_runtime^.text_target,
+        }
+        copy(events[count].text[:], transmute([]u8)text[offset:end])
+        count += 1
+        offset = end
     }
     return input.input_runtime_inject_events(
         runtime.input_runtime, events[:count])
@@ -563,6 +532,21 @@ scenario_issue_key :: proc(
     }
     for entry in SCENARIO_KEY_NAMES {
         if entry.name == name {
+            if entry.key == .Enter || entry.key == .Space {
+                events: [2]input.Input_Event = {
+                    {
+                        kind = .Press,
+                        key = entry.key,
+                        modifiers = modifiers,
+                    },
+                    {
+                        kind = .Release,
+                        key = entry.key,
+                        modifiers = modifiers,
+                    },
+                }
+                return input.input_runtime_inject_events(runtime.input_runtime, events[:])
+            }
             event: input.Input_Event = {
                 kind = .Press,
                 key = entry.key,

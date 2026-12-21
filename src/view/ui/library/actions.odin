@@ -820,15 +820,14 @@ tree_actions_move_is_admitted :: proc(
     }
     index := tree_projection_find(&params.ui_runtime^.library.tree.projection, entry_id)
     if index == TREE_NO_ITEM ||
-        !tree_actions_eligible(
-            &params.ui_runtime^.library.tree.projection,
-            params.collections,
-            params.ui_runtime^.library.tree.selected_item_id,
-            params.visibility.search != nil && params.visibility.search^.active,
-            params.ui_runtime^.library.tree.projection.items[index]) ||
         state^.ui_runtime.layout.active_accordion_section != .Library ||
-        entry_id != state^.ui_runtime.library.tree.selected_item_id {
+        params.visibility.search != nil && params.visibility.search^.active {
         log.error("library_tree_actions_move_without_current_owner")
+        return false
+    }
+    item := params.ui_runtime^.library.tree.projection.items[index]
+    if item == nil || item^.kind != .Placement && item^.kind != .Collection {
+        log.error("library_tree_actions_move_without_moveable_owner")
         return false
     }
     return true
@@ -859,7 +858,6 @@ tree_actions_submit_move :: proc(
     if state == nil {
         return false
     }
-    params.ui_runtime^.library.tree.selected_item_id = entry_id
     if params.ui_runtime^.semantic_focus != nil {
         params.ui_runtime^.semantic_focus^.active_tree_item = entry_id
     }

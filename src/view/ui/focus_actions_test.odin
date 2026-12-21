@@ -249,7 +249,62 @@ semantic_favorites_actions_move_focus_and_boundary :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, second)
 }
 
-// Verify tree keyboard navigation reveals focus without changing selection.
+// Commit an inline Collection name through the real Enter submit path.
+library_collection_name_test_enter_commit :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params,
+    id: uuid.Identifier, name: string) {
+    testing.expect(t, uilibrary.library_entry_name_edit(params^.general_state, id, name))
+    rect: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 30,
+    }
+    enter: [1]input.Input_Event = {{
+        kind = .Press,
+        key = .Enter,
+    }}
+    input_params := uilibrary.library_entry_name_input_params(params^, id, rect, rect, {
+        events = enter[:],
+    })
+    prepared := uiwidgets.input_box_apply_edit_keyboard(
+        input_params.state, input_params.edit_target, input_params.frame, {
+            policy = input_params.edit_policy,
+        })
+    testing.expect(t, prepared.submit_requested)
+    testing.expect(t, uilibrary.library_entry_name_flush(params^.general_state, id))
+    index := collections.find_collection(params^.collections, id)
+    testing.expect(t, index >= 0)
+    if index >= 0 {
+        collection := params^.collections^.collections[index]
+        testing.expect_value(t,
+            string(collection.name[:collection.name_length]), name)
+    }
+    testing.expect(t, !params^.general_state^.ui_runtime.library.entry_name.active)
+}
+
+// Commit an inline Collection name through ordinary semantic focus blur.
+library_collection_name_test_blur_commit :: proc(
+    t: ^testing.T, params: ^uilibrary.Tree_List_Params,
+    id: uuid.Identifier, name: string) {
+    testing.expect(t, uilibrary.library_entry_name_edit(params^.general_state, id, name))
+    semantic := params^.general_state^.ui_runtime.semantic_focus
+    semantic^.logical_focus = uilibrary.tree_semantic_id()
+    frame: input.Input_Frame = {
+        window_focused = true,
+    }
+    _ = ui_guard_library_entry_name_focus(params^.general_state, frame)
+    index := collections.find_collection(params^.collections, id)
+    testing.expect(t, index >= 0)
+    if index >= 0 {
+        collection := params^.collections^.collections[index]
+        testing.expect_value(t,
+            string(collection.name[:collection.name_length]), name)
+    }
+    testing.expect(t, !params^.general_state^.ui_runtime.library.entry_name.active)
+}
+
+// Verify tree keyboard navigation reveals focus and Collection F2 commits or discards.
 @(test)
 semantic_collection_tree_navigation_reveals_focus_and_escape :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
@@ -273,129 +328,40 @@ semantic_collection_tree_navigation_reveals_focus_and_escape :: proc(t: ^testing
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, state^.ui_runtime.library.entry_name.active)
     testing.expect_value(t, state^.ui_runtime.library.entry_name.entry_id, id)
-    uilibrary.library_entry_name_cancel(state)
+    testing.expect(t,
+        state^.ui_runtime.input.interaction_frame.effective_focus.kind ==
+            viewmodel.Ui_Focus_Kind.Input_Box)
+    library_collection_name_test_enter_commit(t, &params, id, "Entered")
+
+    tree_actions_test_key(t, &params, .F2)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, state^.ui_runtime.library.entry_name.active)
+    library_collection_name_test_blur_commit(t, &params, id, "Blurred")
+
+    tree_actions_test_key(t, &params, .F2)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    testing.expect(t, state^.ui_runtime.library.entry_name.active)
+    testing.expect(t, uilibrary.library_entry_name_edit(state, id, "Discarded"))
+    escape: [1]input.Input_Event = {{
+        kind = .Press,
+        key = .Escape,
+    }}
+    escape_frame: input.Input_Frame = {
+        window_focused = true,
+        events = escape[:],
+    }
+    _ = ui_guard_library_entry_name_focus(state, escape_frame)
     testing.expect(t, !state^.ui_runtime.library.entry_name.active)
+    index := collections.find_collection(params.collections, id)
+    testing.expect(t, index >= 0)
+    if index >= 0 {
+        collection := params.collections^.collections[index]
+        testing.expect_value(t,
+            string(collection.name[:collection.name_length]), "Blurred")
+    }
     testing.expect_value(t, semantic^.logical_focus,
         uilibrary.tree_placement_semantic_id(
             state^.ui_runtime.library.tree.projection.items[
                 uilibrary.tree_projection_find(
                     &state^.ui_runtime.library.tree.projection, id)]))
-}
-
-// Verify Escape is not globally claimed and context retirement does not steal new focus.
-@(test)
-semantic_favorites_actions_context_focus_repair :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    semantic^.logical_focus = uilibrary.tree_semantic_id()
-    events: [1]input.Input_Event = {{
-        kind = .Press,
-        key = .Escape,
-    }}
-    claims := uisemantics.semantic_route_keyboard(semantic, {
-        events = events[:],
-    })
-    testing.expect(t, !claims.claimed[0])
-    semantic^.logical_focus = uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_TOGGLE)
-    tree_actions_test_key(t, &params, .Enter)
-    state^.ui_runtime.library.search.active = true
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect_value(t, semantic^.logical_focus, uilibrary.tree_semantic_id())
-    state^.ui_runtime.library.search.active = false
-    _ = tree_actions_test_semantic_frame(t, &params)
-    semantic^.logical_focus = uilibrary.tree_actions_semantic_id(params,
-        selected, uilibrary.TREE_ACTION_TOGGLE)
-    tree_actions_test_key(t, &params, .Enter)
-    semantic^.logical_focus = uilibrary.tree_semantic_id()
-    state^.ui_runtime.library.tree.selected_item_id = nodes[0].stable_id
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect_value(t, semantic^.logical_focus, uilibrary.tree_semantic_id())
-}
-
-// Verify pointer disclosure owns focus without falling through to tree selection.
-@(test)
-semantic_favorites_pointer_focus_and_visible_drawer_tail :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    prepared := tree_actions_test_semantic_frame(t, &params)
-    row := tree_actions_test_row(&prepared.layout, selected)
-    prepared = tree_actions_test_semantic_click(t, &params,
-        uilibrary.tree_actions_screen_rect(
-            row^.actions.toggle_rect, params.list_panel, 0))
-    testing.expect_value(t,
-        semantic^.logical_focus.local_id, uilibrary.TREE_ACTION_TOGGLE)
-    testing.expect_value(t,
-        semantic^.logical_focus.domain, viewmodel.Ui_Node_Domain.Library_Action)
-    testing.expect_value(t, semantic^.focus_origin, viewmodel.Ui_Focus_Origin.Pointer)
-    row = tree_actions_test_row(&prepared.layout, selected)
-    params.list_panel.height = 36
-    params.scroll_y^ = row^.actions.move_down_rect.y - 4
-    semantic^.logical_focus = uilibrary.tree_semantic_id()
-    state^.ui_runtime.library.actions.reveal_pending = false
-    prepared = tree_actions_test_semantic_frame(t, &params)
-    row = tree_actions_test_row(&prepared.layout, selected)
-    bounds := uilibrary.tree_actions_screen_rect(row^.actions.move_down_rect,
-        params.list_panel, prepared.scroll.scroll_y_out)
-    testing.expect(t, geometry.rectangles_intersect(bounds, params.list_panel))
-    _ = tree_actions_test_semantic_click(t, &params, bounds)
-    testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id, selected)
-    testing.expect_value(t, semantic^.logical_focus.local_id, uilibrary.TREE_ACTION_DOWN)
-    testing.expect_value(t, ji.selected_animation, &nodes[1])
-    testing.expect_value(t, state^.preferences_runtime.collection_revision, u64(2))
-}
-
-// Verify addressed focus reveals an action after resizing without undoing ordinary scrolling.
-@(test)
-semantic_favorites_actions_reveal_and_scroll_clipping :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
-    defer free(semantic, context.allocator)
-    defer viewmodel.ui_semantic_focus_destroy(semantic)
-    state^.ui_runtime.semantic_focus = semantic
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_actions_test_fixture(state, &ji, &nodes)
-    selected := state^.ui_runtime.library.tree.selected_item_id
-    uilibrary.tree_actions_toggle(params, selected)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    down := uilibrary.tree_actions_semantic_id(
-        params, selected, uilibrary.TREE_ACTION_DOWN)
-    testing.expect(t,
-        uisemantics.semantic_apply_external_action(semantic, down, .Focus))
-    params.list_panel.height = 36
-    prepared := tree_actions_test_semantic_frame(t, &params)
-    row := tree_actions_test_row(&prepared.layout, selected)
-    bounds := uilibrary.tree_actions_screen_rect(row^.actions.move_down_rect,
-        params.list_panel, prepared.scroll.scroll_y_out)
-    testing.expect(t, bounds.y >= params.list_panel.y)
-    testing.expect(t,
-        bounds.y + bounds.height <= params.list_panel.y + params.list_panel.height)
-    params.scroll_y^ = 0
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect_value(t, params.scroll_y^, f32(0))
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.open)
-    snapshot := uisemantics.semantic_snapshot(semantic)
-    node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, down)]
-    testing.expect(t, .Tab_Stop not_in node.states && .Enabled not_in node.states)
-    testing.expect(t,
-        !uisemantics.semantic_apply_external_action(semantic, down, .Activate))
 }

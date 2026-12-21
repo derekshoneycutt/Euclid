@@ -16,7 +16,6 @@ import log "core:log"
 import viewsharing "../sharing"
 import sharingmodel "../sharing/model"
 import sharing "../../sharing"
-import core "../../core"
 
 // One bounded placement and playback baseline for Favorites acceptance.
 Scenario_Favorites_Memory :: struct {
@@ -391,6 +390,9 @@ scenario_library_item_action :: proc(
     if operation == "note_order_press" || operation == "note_order_release" {
         return scenario_library_note_footer_pointer(runtime, item, operation)
     }
+    if operation == "presentation_link_focus" {
+        return scenario_presentation_link_focus(runtime)
+    }
     if operation == "board_save_press" || operation == "board_save_release" {
         return scenario_library_board_save_pointer(runtime, item, operation)
     }
@@ -407,17 +409,15 @@ scenario_library_board_input_pointer :: proc(
     runtime: ^Scenario_Runtime, item: ^viewmodel.Ui_Tree_Item,
     operation: string) -> bool {
     if operation == "board_edit_press" || operation == "board_edit_release" {
-        if operation == "board_edit_release" &&
-            scenario_library_open_board_draft(runtime^.state, item^.key) {
-            return true
-        }
-        return operation == "board_edit_press"
+        return scenario_library_board_control_pointer(
+            runtime, uianimation.ANIMATION_EDIT_BUTTON_ID, operation)
     }
     if operation == "board_name_press" || operation == "board_name_release" {
         return scenario_library_board_name_action(runtime, item, operation)
     }
     if operation == "board_cancel_press" || operation == "board_cancel_release" {
-        return scenario_library_board_cancel_action(runtime, item)
+        return scenario_library_board_control_pointer(
+            runtime, uianimation.ANIMATION_EDIT_CANCEL_BUTTON_ID, operation)
     }
     return false
 }
@@ -428,10 +428,6 @@ scenario_library_board_name_action :: proc(
     operation: string) -> bool {
     ui := &runtime^.state^.ui_runtime
     draft := &ui^.library.placement_edit
-    if !draft^.active &&
-        scenario_library_open_board_draft(runtime.state, item^.key) {
-        draft = &ui^.library.placement_edit
-    }
     if !draft^.active || draft^.entry_id != item^.key {
         return false
     }
@@ -455,68 +451,21 @@ scenario_library_board_name_action :: proc(
     return true
 }
 
-// Open a scenario-local exact Board draft from accepted placement and note data.
-scenario_library_open_board_draft :: proc(
-    state: ^core.Euclid_General_State, entry_id: uuid.Identifier) -> bool {
-    set := &state^.preferences_runtime.collections_state
-    identity, identity_error := collections.placement_identity_for_entry(set, entry_id)
-    if identity_error != .None {
+// Route one published Board Edit or Cancel control through the ordinary pointer frame.
+scenario_library_board_control_pointer :: proc(
+    runtime: ^Scenario_Runtime, control_id: int,
+    operation: string) -> bool {
+    ui := &runtime^.state^.ui_runtime
+    snapshot := uisemantics.semantic_snapshot(ui^.semantic_focus)
+    index := uisemantics.semantic_node_index(snapshot,
+        uisemantics.semantic_control_id(.Animation_Control, control_id))
+    if index < 0 {
         return false
     }
-    placement, placement_error := collections.placement_resolve(set, identity)
-    note := &state^.ui_runtime.library.collection_note
-    buffer := state^.animation_memory.note_buffer
-    if placement_error != .None || note^.status != .Ready ||
-        note^.identity.entry_id != entry_id ||
-        len(buffer) < note^.text_length {
-        return false
-    }
-    return scenario_library_install_board_draft(state, entry_id, placement, note, buffer)
-}
-
-// Install scenario-only Board draft values for an already qualified placement.
-scenario_library_install_board_draft :: proc(
-    state: ^core.Euclid_General_State,
-    entry_id: uuid.Identifier,
-    placement: collections.Placement_View,
-    note: ^viewmodel.Ui_Library_Collection_Note,
-    buffer: []u8) -> bool {
-    draft := &state^.ui_runtime.library.placement_edit
-    draft^.active = true
-    draft^.entry_id = entry_id
-    draft^.name_value = {}
-    name_length := placement.custom_name_length
-    name := placement.custom_name
-    if name_length == 0 {
-        name_length = placement.canonical_name_length
-        name = placement.canonical_name
-    }
-    if name_length > len(draft^.name_value) {
-        name_length = len(draft^.name_value)
-    }
-    copy(draft^.name_value[:name_length], name[:name_length])
-    draft^.name_length = name_length
-    draft^.original_name = draft^.name_value
-    draft^.original_name_length = name_length
-    draft^.note_request_id = note^.request_id + 1
-    draft^.note_generation = note^.generation
-    draft^.note_revision = note^.revision
-    draft^.note_length = copy(draft^.note_value[:], buffer[:note^.text_length])
-    draft^.notes_on_top = note^.notes_on_top
-    state^.ui_runtime.library.placement_edit_serial += 1
-    note^.request_id = draft^.note_request_id
-    note^.editing = true
-    return true
-}
-
-// Cancel exactly the active Board draft.
-scenario_library_board_cancel_action :: proc(
-    runtime: ^Scenario_Runtime, item: ^viewmodel.Ui_Tree_Item) -> bool {
-    draft := &runtime^.state^.ui_runtime.library.placement_edit
-    if !draft^.active || draft^.entry_id != item^.key {
-        return false
-    }
-    return uilibrary.library_collection_note_cancel_edit(runtime^.state)
+    pointer := "press" if operation == "board_edit_press" ||
+        operation == "board_cancel_press" else "release"
+    return scenario_favorites_pointer(
+        runtime, snapshot^.nodes[index].bounds, pointer)
 }
 
 // Click the published Board Save button for the exact open edit draft.
@@ -576,6 +525,29 @@ scenario_library_note_footer_pointer :: proc(
     return scenario_favorites_pointer(runtime, bounds, pointer)
 }
 
+// Focus the live published presentation link through its semantic control.
+scenario_presentation_link_focus :: proc(runtime: ^Scenario_Runtime) -> bool {
+    if runtime == nil || runtime.state == nil {
+        return false
+    }
+    snapshot := uisemantics.semantic_snapshot(
+        runtime^.state^.ui_runtime.semantic_focus)
+    if snapshot == nil {
+        return false
+    }
+    for node in snapshot^.nodes[:snapshot^.node_count] {
+        if node.id.domain == .Presentation &&
+            node.parent.domain == .Presentation &&
+            node.parent.local_id == 0 &&
+            node.role == .Button && .Activate in node.actions {
+            return uisemantics.semantic_apply_external_action(
+                runtime^.state^.ui_runtime.semantic_focus,
+                node.id, .Focus)
+        }
+    }
+    return false
+}
+
 // Route note-editor focus through its ordinary display pointer target.
 scenario_library_note_input_pointer :: proc(
     runtime: ^Scenario_Runtime, item: ^viewmodel.Ui_Tree_Item,
@@ -585,6 +557,22 @@ scenario_library_note_input_pointer :: proc(
         note^.identity.entry_id != item^.key ||
         note^.editor_rect.width <= 0 || note^.editor_rect.height <= 0 {
         return false
+    }
+    if operation == "note_input_release" {
+        ui := &runtime^.state^.ui_runtime
+        ui^.semantic_focus^.logical_focus = {
+            domain = .Presentation,
+            local_id = viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID,
+            stable_id = note^.identity.entry_id,
+            generation = note^.request_id,
+        }
+        ui^.input.interaction_frame.logical_focus = {
+            kind = .Input_Box,
+            id = viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID,
+        }
+        ui^.input.interaction_frame.effective_focus =
+            ui^.input.interaction_frame.logical_focus
+        ui^.input.press_owner = {}
     }
     pointer := "press" if operation == "note_input_press" else "release"
     return scenario_favorites_pointer(runtime, note^.editor_rect, pointer)
@@ -799,8 +787,7 @@ scenario_library_apply :: proc(
     }
     if kind == .Focus {
         uilibrary.tree_set_active_item(&runtime^.state^.ui_runtime, item, true)
-        return uisemantics.semantic_apply_external_action(
-            focus, uilibrary.tree_semantic_id(), .Focus)
+        return uisemantics.semantic_apply_external_action(focus, id, .Focus)
     }
     params: uilibrary.Tree_List_Params = {
         general_state = runtime^.state,
@@ -981,6 +968,13 @@ scenario_favorites_placement_assertion :: proc(
     case "selected":
         item := scenario_favorites_item(runtime, argument)
         return item != nil && state^.ui_runtime.library.tree.selected_item_id == item^.key
+    case "exact_focus":
+        item := scenario_favorites_item(runtime, argument)
+        if item == nil || state^.ui_runtime.semantic_focus == nil {
+            return false
+        }
+        return state^.ui_runtime.semantic_focus^.logical_focus ==
+            uilibrary.tree_placement_semantic_id(item)
     case "hidden":
         item := scenario_favorites_item(runtime, argument)
         snapshot := uisemantics.semantic_snapshot(state^.ui_runtime.semantic_focus)
@@ -1052,7 +1046,9 @@ scenario_assert_favorites :: proc(
     case "empty":
         return runtime^.state^.preferences_runtime.collections_state.entry_count == 0
     case "one_custom_empty", "two_custom_empty", "delete_armed", "delete_disarmed",
-        "membership_open", "membership_closed":
+        "membership_open", "membership_closed", "context_menu_open",
+        "context_menu_closed", "context_menu_delete_focused",
+        "context_menu_delete_armed", "context_menu_delete_disarmed":
         return scenario_collection_assertion(runtime, operation, argument)
     case "remember_playback", "playing":
         return scenario_favorites_playback(runtime, operation, argument)
@@ -1100,16 +1096,33 @@ scenario_note_failure_retained :: proc(runtime: ^Scenario_Runtime) -> bool {
 // Evaluate persisted-name, draft, and inline name-editor focus assertions.
 scenario_favorites_name_assertion :: proc(
     runtime: ^Scenario_Runtime, operation, argument: string) -> (bool, bool) {
-    draft := &runtime^.state^.ui_runtime.library.entry_name
+    ui := &runtime^.state^.ui_runtime
+    draft := &ui^.library.entry_name
+    board := &ui^.library.placement_edit
     switch operation {
     case "name":
         return true, scenario_favorites_name_matches(runtime, argument)
     case "draft":
         return true, draft^.active &&
             string(draft^.value[:draft^.value_length]) == argument
+    case "board_name_draft":
+        return true, board^.active &&
+            string(board^.name_value[:board^.name_length]) == argument
+    case "board_name_active":
+        return true, board^.active == (argument != "false")
     case "name_editor_focused":
         return true, scenario_favorites_name_editor_focused(
-            &runtime^.state^.ui_runtime)
+            ui)
+    case "board_name_editor_input_focus":
+        focus := ui^.input.interaction_frame.effective_focus
+        return true, board^.active &&
+            focus.kind == .Input_Box &&
+            focus.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID &&
+            ui^.semantic_focus^.logical_focus.local_id ==
+                u64(uianimation.ANIMATION_EDIT_NAME_INPUT_ID) &&
+            ui^.semantic_focus^.logical_focus.stable_id == board^.entry_id &&
+            ui^.semantic_focus^.logical_focus.generation ==
+                ui^.library.placement_edit_serial
     case "name_editor_active":
         return true, draft^.active
     case "name_editor_input_focus":

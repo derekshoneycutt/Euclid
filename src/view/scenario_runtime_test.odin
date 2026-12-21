@@ -30,6 +30,8 @@ import viewscenario "scenario"
 import viewsimulation "simulation"
 import inspectionview "inspection"
 import uiaccordion "ui/layout/accordion"
+import uianimation "ui/animation"
+import uuid "core:encoding/uuid"
 
 // Prepare one minimal indexed tree node for scenario rejection fixtures.
 scenario_runtime_test_add_tree_item :: proc(
@@ -660,17 +662,149 @@ scenario_runtime_key_injection_is_display_wide :: proc(t: ^testing.T) {
     command.text, _ = scenario.text_copy("space")
 
     testing.expect(t, viewscenario.scenario_issue_key(&runtime, &command))
-    testing.expect_value(t, input_runtime^.injected_event_count, 1)
+    testing.expect_value(t, input_runtime^.injected_event_count, 2)
     testing.expect_value(t,
         input_runtime^.injected_events[0].key, input.Input_Key.Space)
+    testing.expect_value(t,
+        input_runtime^.injected_events[1].kind, input.Input_Event_Kind.Release)
     command.text, _ = scenario.text_copy("z")
     command.key_control = true
     command.key_shift = true
     testing.expect(t, viewscenario.scenario_issue_key(&runtime, &command))
     testing.expect_value(t,
-        input_runtime^.injected_events[1].key, input.Input_Key.Z)
-    testing.expect_value(t, input_runtime^.injected_events[1].modifiers,
+        input_runtime^.injected_events[2].key, input.Input_Key.Z)
+    testing.expect_value(t, input_runtime^.injected_events[2].modifiers,
         input.Input_Modifiers{.Control, .Shift})
+}
+
+// Scenario Alt+Down preserves the exact modifier chord for Tree reorder.
+@(test)
+scenario_runtime_alt_down_injection_is_exact :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    input_runtime := new(input.Input_Runtime, context.allocator)
+    defer free(input_runtime)
+    runtime: viewscenario.Scenario_Runtime = {
+    state = state,
+    input_runtime = input_runtime,
+    }
+    command: scenario.Command = {
+    kind = .Key,
+    key_alt = true,
+    }
+    command.text, _ = scenario.text_copy("down")
+    testing.expect(t, viewscenario.scenario_issue_key(&runtime, &command))
+    testing.expect_value(t, input_runtime^.injected_event_count, 1)
+    testing.expect_value(t,
+        input_runtime^.injected_events[0].key, input.Input_Key.Down)
+    testing.expect_value(t,
+        input_runtime^.injected_events[0].modifiers,
+        input.Input_Modifiers{.Alt})
+}
+
+// Scenario text is rejected when the live Board Name owner is stale.
+@(test)
+scenario_runtime_board_name_text_rejects_wrong_owner :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    state^.ui_runtime.semantic_focus = semantic
+    input_runtime := new(input.Input_Runtime, context.allocator)
+    defer free(input_runtime)
+    runtime: viewscenario.Scenario_Runtime = {
+        state = state,
+        input_runtime = input_runtime,
+    }
+    board := &state^.ui_runtime.library.placement_edit
+    board^.active = true
+    board^.entry_id = uuid.Identifier{}
+    board^.entry_id[0] = 21
+    state^.ui_runtime.library.placement_edit_serial = 1
+    board_id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    board_id.stable_id = board^.entry_id
+    board_id.generation = 2
+    semantic^.logical_focus = board_id
+    state^.ui_runtime.input.interaction_frame.effective_focus = {
+        kind = .Input_Box,
+        id = uianimation.ANIMATION_EDIT_NAME_INPUT_ID,
+    }
+    testing.expect(t, !viewscenario.scenario_issue_library_name_text(
+        &runtime, "Rejected"))
+    testing.expect_value(t, input_runtime^.injected_event_count, 0)
+}
+
+// Scenario text is injected for the exact live Board Name owner.
+@(test)
+scenario_runtime_board_name_text_accepts_live_owner :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    state^.ui_runtime.semantic_focus = semantic
+    input_runtime := new(input.Input_Runtime, context.allocator)
+    defer free(input_runtime)
+    runtime: viewscenario.Scenario_Runtime = {
+        state = state,
+        input_runtime = input_runtime,
+    }
+    board := &state^.ui_runtime.library.placement_edit
+    board^.active = true
+    board^.entry_id = uuid.Identifier{}
+    board^.entry_id[0] = 21
+    state^.ui_runtime.library.placement_edit_serial = 1
+    board_id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    board_id.stable_id = board^.entry_id
+    board_id.generation = 1
+    semantic^.logical_focus = board_id
+    state^.ui_runtime.input.interaction_frame.effective_focus = {
+        kind = .Input_Box,
+        id = uianimation.ANIMATION_EDIT_NAME_INPUT_ID,
+    }
+    testing.expect(t, viewscenario.scenario_issue_library_name_text(
+        &runtime, "First α name"))
+    testing.expect(t, input_runtime^.injected_event_count > 0)
+}
+
+// Scenario collection-note text replaces once, then appends bounded commits.
+@(test)
+scenario_runtime_collection_note_text_chunks_append :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    input_runtime := new(input.Input_Runtime, context.allocator)
+    defer free(input_runtime)
+    runtime: viewscenario.Scenario_Runtime = {
+        state = state,
+        input_runtime = input_runtime,
+    }
+    note := &state^.ui_runtime.library.collection_note
+    draft := &state^.ui_runtime.library.placement_edit
+    draft^.active = true
+    draft^.entry_id = uuid.Identifier{}
+    draft^.entry_id[0] = 31
+    note^.status = .Ready
+    note^.editing = true
+    state^.ui_runtime.input.interaction_frame.effective_focus = {
+        kind = .Input_Box,
+        id = viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID,
+    }
+    testing.expect(t, viewscenario.scenario_issue_collection_note_text(
+        &runtime, "\\textbf{Recorded construction}"))
+    testing.expect(t, viewscenario.scenario_issue_collection_note_text(
+        &runtime, "\n\nThe line crosses the circle."))
+    testing.expect_value(t, input_runtime^.injected_event_count, 3)
+    testing.expect_value(t,
+        input_runtime^.injected_events[0].kind, input.Input_Event_Kind.Press)
+    testing.expect_value(t,
+        input_runtime^.injected_events[0].key, input.Input_Key.A)
+    testing.expect_value(t,
+        input_runtime^.injected_events[1].kind, input.Input_Event_Kind.Text_Commit)
+    testing.expect_value(t,
+        input_runtime^.injected_events[2].kind, input.Input_Event_Kind.Text_Commit)
 }
 
 // Verify ordinary state requests and orderly shutdown flow through the action sink.

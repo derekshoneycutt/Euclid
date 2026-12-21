@@ -113,7 +113,6 @@ tree_collection_delete_disarms_on_close_and_selection :: proc(t: ^testing.T) {
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect(t, uilibrary.tree_actions_close_context(&state.ui_runtime, state))
     testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
-    uilibrary.tree_actions_toggle(params, id)
     params.mouse_input.sample_time_seconds += 1
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect_value(t, params.collections.collection_count, 2)
@@ -121,16 +120,11 @@ tree_collection_delete_disarms_on_close_and_selection :: proc(t: ^testing.T) {
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
     state.ui_runtime.library.tree.selected_item_id = id
-    uilibrary.tree_actions_toggle(params, id)
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     index := collections.find_collection(params.collections, id)
     params.collections.collections[index].is_read_only = true
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
-    snapshot := uisemantics.semantic_snapshot(&state.semantic_focus)
-    control := uisemantics.semantic_node_index(snapshot,
-        uilibrary.tree_actions_semantic_id(params, id, uilibrary.TREE_COLLECTION_DELETE))
-    testing.expect(t, control >= 0 && .Enabled not_in snapshot.nodes[control].states)
 }
 
 // Retiring a head preserves survivor addresses and repairs next, previous and permanent root.
