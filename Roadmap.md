@@ -7,11 +7,11 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Full Builder shape and transformation suite
 - Improved accessibility system : Library, Sharing, Settings
 - Additional accessibility support : Dynview
 - Additional accessibility support : Builder
 - Additional accessibility support : Terminal
+- Full Builder shape and transformation suite
 
 -----------------
 
@@ -25,7 +25,6 @@ there are some things that do need to start early.
 
 -----------------
 
-- Animation movement speed adjustments (linear vs exponential vs whatever)
 - Runtime hardening
 - Release validation
 
@@ -278,7 +277,6 @@ Final tasks:
   - [X] Core expand/collapse animations
   - [X] UI Shadows
   - [X] Major view text animations
-  - [ ] Animation movement speed adjustments (linear vs exponential vs whatever)
   - [ ] Extended overall look/feel animations
 - [ ] Semantic trace and deterministic animation test harness (default off)
   - [X] JSONL event tracing with runtime, animation, geometry, tool, and particle schemas
@@ -368,6 +366,7 @@ Core Features:
   - Shearing
   - Curve transformations (e.g. 3D rotations)
 - Smart history stuff
+- Animation movement speed adjustments (linear vs exponential vs whatever)
 
 ## Brainstorming
 
