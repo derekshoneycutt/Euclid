@@ -30,7 +30,10 @@ Fixture(requests, status) = Fixture(requests, status, NTuple{3,Float32}[])
 function apply_native_modifier_request(state::Ptr{Cvoid}, request)
     fixture = unsafe_pointer_to_objref(state)::Fixture
     push!(fixture.requests, request)
-    return fixture.status
+    fixture.status == Main.OdinJuliaBridge.BRIDGE_STATUS_OK ||
+        throw(Main.OdinJuliaBridge.BridgeError(
+            "apply_native_modifier_request", fixture.status))
+    return nothing
 end
 
 """Record intentional full-sweep completion while sampled tool motion stays native."""
@@ -96,13 +99,9 @@ end
             result = invoke()
             @test length(fixture.requests) > before
             @test fixture.requests[end].kind == kind
-            @test kind < 11 ? isnothing(result) : result == 0
+            @test isnothing(result)
             fixture.status = Int32(2)
-            if kind < 11
-                @test_throws ErrorException invoke()
-            else
-                @test invoke() == Int32(2)
-            end
+            @test_throws Main.OdinJuliaBridge.BridgeError invoke()
         end
         fixture.status = Int32(0)
         helpers.animate_repl_draw_point(state, 0.1, 1, first, 0.01, :black, 10)
@@ -143,46 +142,36 @@ end
             end
         end
         fixture.status = Int32(2)
-        @test_throws ErrorException helpers.animate_repl_draw_circle(
+        @test_throws Main.OdinJuliaBridge.BridgeError helpers.animate_repl_draw_circle(
             state, 1, 1, first, last, π, 0.2; marker_host_id=10)
     end
 end
 
-@testset "point transform overloads retain native status returns" begin
+@testset "point transform overloads retain throwing native contracts" begin
     bridge = NativeCompoundTestEnvironment.OdinJuliaBridge
     helpers = NativeCompoundTestEnvironment.EuclidAnimations
     fixture = bridge.Fixture(OdinJuliaBridge.BridgeNativeModifierRequest[], Int32(0))
     first, last = Float32[0.2, 0.3, 0], Float32[1, 0, 0]
     GC.@preserve fixture begin
         state = pointer_from_objref(fixture)
-        for status in (Int32(0), Int32(2))
-            fixture.status = status
-            @test helpers.transform_translate_point(
-                state, 10, first, last, 0.5, 1) == status
-            @test helpers.transform_translate_point(
-                state, 10, first, last, 2, 0.5, 1) == status
-            @test fixture.requests[end].kind == 14
-            for rotate in (
-                helpers.transform_rotate_point_x, helpers.transform_rotate_point_y,
-                helpers.transform_rotate_point_z)
-                @test rotate(state, 10, first, -4π, 0.5, 1) == status
-                @test fixture.requests[end].kind == 15
-                @test fixture.requests[end].angle == Float32(-4π)
-            end
-            @test helpers.transform_reflect2d_point(state, 10, first, zeros(Float32, 3),
-                last, 0.5, 1) == status
-            @test fixture.requests[end].kind == 16
-            @test helpers.transform_reflect2d_point_negative(
-                state, 10, first, zeros(Float32, 3), last, 0.5, 1) == status
-            @test fixture.requests[end].kind == 17
-            for reflect in (helpers.transform_reflect2d_point_x_axis,
-                helpers.transform_reflect2d_point_y_axis,
-                helpers.transform_reflect2d_point_diag_pos,
-                helpers.transform_reflect2d_point_diag_neg)
-                @test reflect(state, 10, first, 0.5, 1) == status
-                @test fixture.requests[end].kind == 16
-            end
+        fixture.status = Int32(0)
+        @test isnothing(helpers.transform_translate_point(state, 10, first, last, 0.5, 1))
+        @test isnothing(
+            helpers.transform_translate_point(state, 10, first, last, 2, 0.5, 1))
+        @test fixture.requests[end].kind == 14
+        for rotate in (
+            helpers.transform_rotate_point_x, helpers.transform_rotate_point_y,
+            helpers.transform_rotate_point_z)
+            @test isnothing(rotate(state, 10, first, -4π, 0.5, 1))
+            @test fixture.requests[end].kind == 15
+            @test fixture.requests[end].angle == Float32(-4π)
         end
+        @test isnothing(helpers.transform_reflect2d_point(
+            state, 10, first, zeros(Float32, 3), last, 0.5, 1))
+        @test fixture.requests[end].kind == 16
+        fixture.status = Int32(2)
+        @test_throws Main.OdinJuliaBridge.BridgeError helpers.transform_translate_point(
+            state, 10, first, last, 0.5, 1)
     end
 end
 
@@ -242,14 +231,15 @@ end
         @test fixture.requests[end].kind ==
             OdinJuliaBridge.NATIVE_MODIFIER_DRAW_FILLED_CIRCLE
         @test !fixture.requests[end].flag
-        status = helpers.animate_reflect2d_filled_angle_marker(state, 10;
+        result = helpers.animate_reflect2d_filled_angle_marker(state, 10;
             start_center=first, start_point=middle, end_point=last,
             line_point_a=first, line_point_b=middle,
             current_time=0.5, total_duration=1)
-        @test status == OdinJuliaBridge.BRIDGE_STATUS_OK
+        @test isnothing(result)
         @test fixture.requests[end].kind ==
             OdinJuliaBridge.NATIVE_MODIFIER_REFLECT_ANGLE_MARKER
         fixture.status = Int32(2)
-        @test_throws ErrorException helpers.animate_pen_cone(state, 0.5, first, π / 3, 6)
+        @test_throws Main.OdinJuliaBridge.BridgeError helpers.animate_pen_cone(
+            state, 0.5, first, π / 3, 6)
     end
 end

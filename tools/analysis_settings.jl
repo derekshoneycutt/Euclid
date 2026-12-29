@@ -141,6 +141,8 @@ end
 
 # Modules whose exported `loop` drives one animation as a flat step sequence.
 const AnimationLoopFiles = [
+    "src/content/logic/and.jl",
+    "src/content/logic/not.jl",
     "src/content/algebra/groups/C_n.jl",
     "src/content/algebra/groups/C_n_abelian.jl",
     "src/content/algebra/groups/C_n_associative.jl",

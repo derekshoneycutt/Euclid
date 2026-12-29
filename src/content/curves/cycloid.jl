@@ -55,16 +55,14 @@ end
 
 """Reset the hidden curve and elevated instruments for a fresh cycle."""
 function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
-    EuclidAnimations.checked_curve_status(
-        OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
-    EuclidAnimations.checked_curve_status(
-        OdinJuliaBridge.set_cycloid_frontier(state_ptr, state.curve_id, StartParameter))
+    OdinJuliaBridge.hide_point(state_ptr, state.curve_id)
+    OdinJuliaBridge.set_cycloid_frontier(state_ptr, state.curve_id, StartParameter)
     clean(state_ptr)
     EuclidAnimations.place_cycloid_tools(state_ptr, First, Second, Radius,
         TracerDistance, StartParameter, TopZ; parameter_start=StartParameter,
         parameter_finish=FinishParameter)
-    EuclidAnimations.checked_curve_status(OdinJuliaBridge.set_animation_value!(
-        state_ptr, StateKey, with_timing(state, PhaseDescend, 0f0)))
+    OdinJuliaBridge.set_animation_value!(
+        state_ptr, StateKey, with_timing(state, PhaseDescend, 0f0))
     return true
 end
 
@@ -74,7 +72,6 @@ function initialize(state_ptr::Ptr{Cvoid})
         rolling_radius=Radius, tracer_distance=TracerDistance,
         parameter_start=StartParameter, parameter_finish=FinishParameter,
         draw_parameter=StartParameter, color=CurveColor, brush_size=5f0)
-    EuclidAnimations.checked_curve_status(curve.status)
     state = AnimationState(curve.host_id, PhaseDescend, 0f0)
     reset_cycle_state(state_ptr, state)
     publish_content(state_ptr)
@@ -83,29 +80,24 @@ end
 """Hide process-global instruments when this animation is deselected."""
 function clean(state_ptr::Ptr{Cvoid})
     OdinJuliaBridge.set_compass_active(state_ptr, 0, CurveColor)
-    EuclidAnimations.checked_curve_status(OdinJuliaBridge.hide_cycloid_tool(state_ptr))
+    OdinJuliaBridge.hide_cycloid_tool(state_ptr)
     OdinJuliaBridge.hide_compass(state_ptr)
 end
 
 """Establish the full curve directly after dispersing its previous visible material."""
 function show_completed(state_ptr::Ptr{Cvoid})::Bool
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    EuclidAnimations.checked_curve_status(status)
-    EuclidAnimations.checked_curve_status(
-        OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
-    EuclidAnimations.checked_curve_status(
-        OdinJuliaBridge.set_cycloid_frontier(
-            state_ptr, state.curve_id, FinishParameter))
-    EuclidAnimations.checked_curve_status(
-        OdinJuliaBridge.show_point(state_ptr, state.curve_id))
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
+
+    OdinJuliaBridge.hide_point(state_ptr, state.curve_id)
+    OdinJuliaBridge.set_cycloid_frontier(state_ptr, state.curve_id, FinishParameter)
+    OdinJuliaBridge.show_point(state_ptr, state.curve_id)
     clean(state_ptr)
     return true
 end
 
 """Advance the synchronized guide, compass, and persistent curve construction."""
 function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    EuclidAnimations.checked_curve_status(status)
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     phase, timer = state.phase, state.timer
     if phase == PhaseDescend
         timer = min(timer + dt, DescendDuration)
@@ -145,8 +137,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
             return
         end
     end
-    EuclidAnimations.checked_curve_status(OdinJuliaBridge.set_animation_value!(
-        state_ptr, StateKey, with_timing(state, phase, timer)))
+    OdinJuliaBridge.set_animation_value!(
+        state_ptr, StateKey, with_timing(state, phase, timer))
 end
 
 """Dispatch one bridge-stable lifecycle operation for this curve animation."""

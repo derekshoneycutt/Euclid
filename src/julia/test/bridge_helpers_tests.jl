@@ -167,16 +167,15 @@ end
     @test missing_status == OdinJuliaBridge.BRIDGE_STATUS_NOT_FOUND
 
     invalid_key = OdinJuliaBridge.AnimationKey{Vector{UInt8}}(0x01)
-    @test OdinJuliaBridge.set_animation_value!(
-        Ptr{Cvoid}(0), invalid_key, UInt8[]) ==
-        OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT
-    @test OdinJuliaBridge.get_animation_value(Ptr{Cvoid}(0), invalid_key) ==
-        (nothing, OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT)
+    @test_throws ArgumentError OdinJuliaBridge.set_animation_value!(
+        Ptr{Cvoid}(0), invalid_key, UInt8[])
+    @test_throws ArgumentError OdinJuliaBridge.get_animation_value(
+        Ptr{Cvoid}(0), invalid_key)
     empty_key = OdinJuliaBridge.AnimationKey{Nothing}(0x01)
-    @test OdinJuliaBridge.set_animation_value!(Ptr{Cvoid}(0), empty_key, nothing) ==
-        OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT
-    @test OdinJuliaBridge.get_animation_value(Ptr{Cvoid}(0), empty_key) ==
-        (nothing, OdinJuliaBridge.BRIDGE_STATUS_INVALID_ARGUMENT)
+    @test_throws ArgumentError OdinJuliaBridge.set_animation_value!(
+        Ptr{Cvoid}(0), empty_key, nothing)
+    @test_throws ArgumentError OdinJuliaBridge.get_animation_value(
+        Ptr{Cvoid}(0), empty_key)
 end
 
 @testset "vector wrapper prevalidation" begin

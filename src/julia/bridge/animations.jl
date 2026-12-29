@@ -141,9 +141,11 @@ end
 """Capture a typed native modifier request in the current scene transaction."""
 function apply_native_modifier_request(
     state_ptr::Ptr{Cvoid}, request::BridgeNativeModifierRequest)
-    return @ccall apply_native_modifier(
+    status = @ccall apply_native_modifier(
         state_ptr::Ptr{Cvoid},
         request::BridgeNativeModifierRequest)::Int32
+    checked_bridge_status("apply_native_modifier_request", status)
+    return nothing
 end
 
 @enum NativeActiveOperationOutcomeState::UInt8 begin
@@ -366,33 +368,39 @@ end
 """Copy one typed isbits value synchronously into native animation storage."""
 function set_animation_value!(
     state_ptr::Ptr{Cvoid}, key::AnimationKey{T}, value::T) where {T}
-    isbitstype(T) || return BRIDGE_STATUS_INVALID_ARGUMENT
+    isbitstype(T) ||
+        throw(ArgumentError("animation state type must be isbits"))
     byte_count = sizeof(T)
     0 < byte_count <= ANIMATION_VALUE_MAX_PAYLOAD_BYTES ||
-        return BRIDGE_STATUS_INVALID_ARGUMENT
+        throw(ArgumentError("animation state payload is out of bounds"))
     schema_low, schema_high = animation_schema_id(T)
     identity = AnimationValueIdentityABI(key.value, schema_low, schema_high)
-    return _with_animation_value_source(value) do source
+    status = _with_animation_value_source(value) do source
         @ccall set_animation_value(
             state_ptr::Ptr{Cvoid}, identity::AnimationValueIdentityABI,
             source::Ptr{UInt8}, Int32(byte_count)::Int32)::Int32
     end
+    checked_bridge_status("set_animation_value!", status)
+    return nothing
 end
 
 """Copy one typed value from native animation storage into Julia-owned memory."""
 function get_animation_value(
     state_ptr::Ptr{Cvoid}, key::AnimationKey{T}) where {T}
-    isbitstype(T) || return nothing, BRIDGE_STATUS_INVALID_ARGUMENT
+    isbitstype(T) ||
+        throw(ArgumentError("animation state type must be isbits"))
     byte_count = sizeof(T)
     0 < byte_count <= ANIMATION_VALUE_MAX_PAYLOAD_BYTES ||
-        return nothing, BRIDGE_STATUS_INVALID_ARGUMENT
+        throw(ArgumentError("animation state payload is out of bounds"))
     schema_low, schema_high = animation_schema_id(T)
     identity = AnimationValueIdentityABI(key.value, schema_low, schema_high)
-    return _with_animation_value_destination(T) do destination
+    value, status = _with_animation_value_destination(T) do destination
         @ccall get_animation_value(
             state_ptr::Ptr{Cvoid}, identity::AnimationValueIdentityABI,
             destination::Ptr{UInt8}, Int32(byte_count)::Int32)::Int32
     end
+    checked_bridge_status("get_animation_value", status)
+    return value
 end
 
 """

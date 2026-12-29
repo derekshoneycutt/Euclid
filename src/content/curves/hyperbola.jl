@@ -37,13 +37,6 @@ end
 
 const StateKey = OdinJuliaBridge.AnimationKey{AnimationState}(0x01)
 
-"""Surface rejected native work through the animation runtime's error reporting."""
-function checked(status::Int32)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK ||
-        error("Hyperbola bridge operation failed with status $status")
-    return nothing
-end
-
 """Return the pure content sidecar for the paired-branch presentation."""
 function get_view_content(_state_ptr::Ptr{Cvoid})
     return EuclidCurvesHyperbolaContent.get_view_content()
@@ -51,19 +44,19 @@ end
 
 """Deactivate both integrated tips and hide the permanent three-rail guide."""
 function clean(state_ptr::Ptr{Cvoid})
-    checked(OdinJuliaBridge.set_hyperbola_tool_active(state_ptr, 0, CurveColor))
-    checked(OdinJuliaBridge.hide_hyperbola_tool(state_ptr))
+    OdinJuliaBridge.set_hyperbola_tool_active(state_ptr, 0, CurveColor)
+    OdinJuliaBridge.hide_hyperbola_tool(state_ptr)
 end
 
 """Disperse both old branches and restore the hidden elevated apparatus."""
 function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
-    checked(OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
-    checked(OdinJuliaBridge.set_hyperbola_frontier(
-        state_ptr, state.curve_id, StartParameter))
+    OdinJuliaBridge.hide_point(state_ptr, state.curve_id)
+    OdinJuliaBridge.set_hyperbola_frontier(
+        state_ptr, state.curve_id, StartParameter)
     clean(state_ptr)
     EuclidAnimations.place_hyperbola_tool(state_ptr, Center, StartParameter, TopZ)
-    checked(OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
-        AnimationState(state.curve_id, state.branches, PhaseDescend, 0f0)))
+    OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
+        AnimationState(state.curve_id, state.branches, PhaseDescend, 0f0))
 end
 
 """Create one complete hyperbola and configure its paired-tracer guide."""
@@ -74,11 +67,10 @@ function initialize(state_ptr::Ptr{Cvoid}; branches::Symbol=:both)
         semimajor=Semimajor, semiminor=Semiminor,
         parameter_start=StartParameter, parameter_finish=FinishParameter,
         draw_parameter=StartParameter, color=CurveColor, brush_size=5f0)
-    checked(result.status)
-    checked(OdinJuliaBridge.set_hyperbola_tool_geometry(state_ptr;
+    OdinJuliaBridge.set_hyperbola_tool_geometry(state_ptr;
         semimajor=Semimajor, semiminor=Semiminor,
         parameter_start=StartParameter, parameter_finish=FinishParameter,
-        rail_half_length=RailHalfLength))
+        rail_half_length=RailHalfLength)
     state = AnimationState(result.host_id, selection, PhaseDescend, 0f0)
     reset_cycle_state(state_ptr, state)
     OdinJuliaBridge.publish_view_content(state_ptr, get_view_content)
@@ -86,12 +78,10 @@ end
 
 """Show both completed finite branches immediately with the instrument hidden."""
 function show_completed(state_ptr::Ptr{Cvoid})::Bool
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    checked(status)
-    checked(OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
-    checked(OdinJuliaBridge.set_hyperbola_frontier(
-        state_ptr, state.curve_id, FinishParameter))
-    checked(OdinJuliaBridge.show_point(state_ptr, state.curve_id))
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
+    OdinJuliaBridge.hide_point(state_ptr, state.curve_id)
+    OdinJuliaBridge.set_hyperbola_frontier(state_ptr, state.curve_id, FinishParameter)
+    OdinJuliaBridge.show_point(state_ptr, state.curve_id)
     clean(state_ptr)
     return true
 end
@@ -105,7 +95,7 @@ function advance_draw_phase(state_ptr::Ptr{Cvoid}, state::AnimationState,
         curve_id=state.curve_id, color=CurveColor,
         branches=OdinJuliaBridge.hyperbola_branch_mode(state.branches))
     next_timer < DrawDuration && return PhaseDraw, next_timer
-    checked(OdinJuliaBridge.set_hyperbola_tool_active(state_ptr, 0, CurveColor))
+    OdinJuliaBridge.set_hyperbola_tool_active(state_ptr, 0, CurveColor)
     return PhaseRise, 0f0
 end
 
@@ -116,8 +106,8 @@ function advance_descend_phase(state_ptr::Ptr{Cvoid}, state::AnimationState,
     EuclidAnimations.animate_hyperbola_descend(state_ptr, next_timer,
         DescendDuration, TopZ, Center, StartParameter; color=CurveColor)
     next_timer < DescendDuration && return PhaseDescend, next_timer
-    checked(OdinJuliaBridge.set_hyperbola_tool_active(state_ptr, 1, CurveColor;
-        branches=OdinJuliaBridge.hyperbola_branch_mode(state.branches)))
+    OdinJuliaBridge.set_hyperbola_tool_active(state_ptr, 1, CurveColor;
+        branches=OdinJuliaBridge.hyperbola_branch_mode(state.branches))
     return PhaseDraw, 0f0
 end
 
@@ -134,13 +124,12 @@ end
 
 """Run one shape's drawing cycle while keeping its branch strokes disconnected."""
 function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    checked(status)
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     phase, timer = state.phase, state.timer
     if phase == PhaseDescend
         phase, timer = advance_descend_phase(state_ptr, state, timer, dt)
         if phase == PhaseDraw
-            checked(OdinJuliaBridge.show_point(state_ptr, state.curve_id))
+            OdinJuliaBridge.show_point(state_ptr, state.curve_id)
         end
     elseif phase == PhaseDraw
         phase, timer = advance_draw_phase(state_ptr, state, timer, dt)
@@ -152,8 +141,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
     else
         timer += dt
     end
-    checked(OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
-        AnimationState(state.curve_id, state.branches, phase, timer)))
+    OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
+        AnimationState(state.curve_id, state.branches, phase, timer))
 end
 
 """Dispatch the complete native animation lifecycle for Hyperbola."""

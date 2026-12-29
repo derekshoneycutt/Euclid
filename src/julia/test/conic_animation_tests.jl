@@ -35,7 +35,11 @@ end
 """Record native requests without entering libjulia's host executable boundary."""
 function record(name::Symbol, args::Tuple, kwargs::NamedTuple)
     push!(fixture_from_state(args[1]).calls, (name, args, kwargs))
-    return name == fixture_from_state(args[1]).rejected_call ? Int32(2) : BRIDGE_STATUS_OK
+    status = name == fixture_from_state(args[1]).rejected_call ?
+        Int32(2) : BRIDGE_STATUS_OK
+    status == BRIDGE_STATUS_OK ||
+        throw(Main.OdinJuliaBridge.BridgeError(String(name), status))
+    return nothing
 end
 
 """Record authored curve color."""
@@ -104,10 +108,10 @@ hide_compass(args...; kwargs...) =
 
 """Return a fixture-owned identity only after successful recorded construction."""
 function create_curve(name::Symbol, args::Tuple, kwargs::NamedTuple)
-    status = record(name, args, kwargs)
+    record(name, args, kwargs)
     fixture = fixture_from_state(args[1])
-    status == BRIDGE_STATUS_OK && (fixture.next_id += 1)
-    return (status=status, host_id=fixture.next_id)
+    fixture.next_id += 1
+    return (status=BRIDGE_STATUS_OK, host_id=fixture.next_id)
 end
 
 """Reserve a fixture-owned circle identity after successful construction."""
@@ -222,12 +226,12 @@ end
 """Copy the immutable animation state as the native typed store would."""
 function set_animation_value!(state, _key, value)
     fixture_from_state(state).stored_state = value
-    return BRIDGE_STATUS_OK
+    return nothing
 end
 
 """Return the latest immutable state to the animation policy."""
 function get_animation_value(state, _key)
-    return fixture_from_state(state).stored_state, BRIDGE_STATUS_OK
+    return fixture_from_state(state).stored_state
 end
 
 end
@@ -348,7 +352,6 @@ end
         @test invoke_conic_test_entry(
             entry, fixture, bridge.ANIMATION_OPERATION_EXIT, 0f0)
         @test !invoke_conic_test_entry(entry, fixture, Int32(-1), 0f0)
-        @test_throws ErrorException Base.invokelatest(program.checked, Int32(2))
     end
 end
 
@@ -644,7 +647,7 @@ end
         @test all(call -> call[2][2] == 0, contacts)
         fixture.rejected_call = family == "circle" ? :set_arc_geometry :
             Symbol("set_$(family)_frontier")
-        @test_throws ErrorException invoke_conic_test_entry(
+        @test_throws Main.OdinJuliaBridge.BridgeError invoke_conic_test_entry(
             entry, fixture, bridge.ANIMATION_OPERATION_ENTER, 0f0)
     end
 end

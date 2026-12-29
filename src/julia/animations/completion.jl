@@ -5,13 +5,14 @@ function complete_point(state_ptr::Ptr{Cvoid}, position, brush, color, entity)
         OdinJuliaBridge.set_point_brush(state_ptr, entity, brush)
         OdinJuliaBridge.set_point_color(state_ptr, entity, color)
         OdinJuliaBridge.show_point(state_ptr, entity)
-        return OdinJuliaBridge.BRIDGE_STATUS_OK
+        return nothing
     end
     request = OdinJuliaBridge.native_modifier_request(
         OdinJuliaBridge.NATIVE_MODIFIER_COMPLETE_POINT;
         entity=entity, start_position=position, brush=brush,
         color=OdinJuliaBridge.bridge_color(color))
-    return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 """Establish both endpoints and final line ink without replaying drawing motion."""
 function complete_line(state_ptr::Ptr{Cvoid}, first, second;
@@ -26,7 +27,7 @@ function complete_line(state_ptr::Ptr{Cvoid}, first, second;
         OdinJuliaBridge.set_point_color(
             state_ptr, line_host_id, pencolor)
         OdinJuliaBridge.show_point(state_ptr, line_host_id)
-        return OdinJuliaBridge.BRIDGE_STATUS_OK
+        return nothing
     end
     request = OdinJuliaBridge.native_modifier_request(
         OdinJuliaBridge.NATIVE_MODIFIER_COMPLETE_LINE;
@@ -34,7 +35,8 @@ function complete_line(state_ptr::Ptr{Cvoid}, first, second;
         third_entity=line_joint2_id,
         start_position=first, second_position=second,
         brush=penbrush, color=OdinJuliaBridge.bridge_color(pencolor))
-    return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 """Establish a full authored arc or sector directly without sweep contacts or formation."""
 function complete_circle(state_ptr::Ptr{Cvoid}, center, start, sweep, radius;
@@ -50,14 +52,15 @@ function complete_circle(state_ptr::Ptr{Cvoid}, center, start, sweep, radius;
         OdinJuliaBridge.set_point_color(
             state_ptr, marker_host_id, color)
         OdinJuliaBridge.show_point(state_ptr, marker_host_id)
-        return OdinJuliaBridge.BRIDGE_STATUS_OK
+        return nothing
     end
     request = OdinJuliaBridge.native_modifier_request(
         OdinJuliaBridge.NATIVE_MODIFIER_COMPLETE_CIRCLE;
         entity=marker_host_id, start_position=center, second_position=start,
         angle=sweep, radius=radius, brush=brush,
         color=OdinJuliaBridge.bridge_color(color))
-    return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 """Start an animation-owned reveal interval for one label."""
 function reveal_label(state_ptr::Ptr{Cvoid}, label_id::Integer; duration::Real)

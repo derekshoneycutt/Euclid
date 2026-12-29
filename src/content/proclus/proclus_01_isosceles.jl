@@ -158,7 +158,6 @@ function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
 
     status = OdinJuliaBridge.set_animation_value!(
         state_ptr, StateKey, with_timing(state, PhasePenDescend, 0f0))
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
 
     OdinJuliaBridge.notify_animation_cycle_boundary(state_ptr)
     return true
@@ -207,8 +206,7 @@ end
 
 """Perform an iteration of the animation loop for this animation"""
 function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     line_a_b, line_c_b, line_c_a = state.lines
     circle1, circle2, circle3, circle4 = state.circles
     label_a_id, label_b_id, label_c_id = state.labels
@@ -524,7 +522,6 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
 
     status = OdinJuliaBridge.set_animation_value!(
         state_ptr, StateKey, with_timing(state, phase, timer))
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return
 end
 
 """Retire current ink before changing the completed composition."""
@@ -599,8 +596,7 @@ end
 
 """Establish the authored final composition without replaying construction history."""
 function show_completed(state_ptr::Ptr{Cvoid})::Bool
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     complete_ink(state_ptr, state)
     complete_lines(state_ptr, state)
     complete_arcs(state_ptr, state)
