@@ -311,7 +311,6 @@ function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
 
     status = OdinJuliaBridge.set_animation_value!(
         state_ptr, StateKey, with_timing(state, PhaseDescendToA, 0f0))
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
 
     OdinJuliaBridge.hide_pen(state_ptr)
     OdinJuliaBridge.hide_compass(state_ptr)
@@ -386,8 +385,7 @@ end
 
 """Perform an iteration of the animation loop for this animation"""
 function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     edge_a_b_host_id = state.edge_a_b_host
     edge_a_b_joint1_id = state.edge_a_b_joint1
     edge_a_b_joint2_id = state.edge_a_b_joint2
@@ -1011,7 +1009,6 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
 
     status = OdinJuliaBridge.set_animation_value!(
         state_ptr, StateKey, with_timing(state, phase, timer))
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return
 end
 
 
@@ -1075,8 +1072,7 @@ end
 
 """Establish the authored final composition without replaying construction history."""
 function show_completed(state_ptr::Ptr{Cvoid})::Bool
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     complete_ink(state_ptr, state)
     complete_lines(state_ptr, state)
     complete_labels(state_ptr, state)

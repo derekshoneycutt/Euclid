@@ -96,7 +96,7 @@ end
         fixture.rejected_call = :native_modifier
         fixture.stored_state = Base.invokelatest(typeof(fixture.stored_state),
             UInt64(1), program.PhaseDraw, 0f0)
-        @test_throws ErrorException invoke_conic_test_entry(
+        @test_throws Main.OdinJuliaBridge.BridgeError invoke_conic_test_entry(
             entry, fixture, bridge.ANIMATION_OPERATION_TICK, 0.1f0)
     end
 end

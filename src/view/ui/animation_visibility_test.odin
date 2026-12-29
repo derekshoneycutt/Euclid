@@ -100,3 +100,48 @@ animation_visibility_hit_test_restores_world_input :: proc(t: ^testing.T) {
     })
     testing.expect(t, !recording_hit)
 }
+
+// Hidden Builder controls and GIF recording remove Record/Save board hit targets.
+@(test)
+builder_recording_controls_hidden_and_gif_hit_test :: proc(t: ^testing.T) {
+    world: geometry.Rectangle = {
+        x = 80,
+        y = 40,
+        width = 640,
+        height = 480,
+    }
+    slots := uianimation.animation_control_layout_slots(world, false)
+    uianimation.animation_builder_layout_slots(world, true, 1, &slots)
+    record_point: geometry.Vector2 = {
+        slots.builder_record.x + 1,
+        slots.builder_record.y + 1,
+    }
+    save_point: geometry.Vector2 = {
+        slots.builder_save.x + 1,
+        slots.builder_save.y + 1,
+    }
+    _, record_hidden := uianimation.animation_control_hit_test(
+        world, .Idle, record_point, {
+            hidden = true,
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    _, save_hidden := uianimation.animation_control_hit_test(
+        world, .Idle, save_point, {
+            hidden = true,
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    testing.expect(t, !record_hidden && !save_hidden)
+    _, record_gif := uianimation.animation_control_hit_test(
+        world, .Recording, record_point, {
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    _, save_gif := uianimation.animation_control_hit_test(
+        world, .Recording, save_point, {
+            builder_present = true,
+            builder_save_visible = true,
+        })
+    testing.expect(t, !record_gif && !save_gif)
+}

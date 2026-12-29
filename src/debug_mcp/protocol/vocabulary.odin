@@ -62,6 +62,8 @@ WAIT_STATE_NAMES :: [?]string{
     "presentation_departure_dust", "presentation_departure_particles",
     "builder_selected", "builder_idle", "builder_active",
     "builder_has_selection", "builder_failed",
+    "builder_recording_idle", "builder_recording_active",
+    "builder_recording_stopped",
 }
 
 // get_state sections in Local_Request.sections bit order.
@@ -98,7 +100,7 @@ BUILDER_SECTION_NAMES :: [?]string{
 // control_builder actions in Builder_Control_Action order.
 BUILDER_CONTROL_ACTION_NAMES :: [?]string{
     "select_mode", "arm_tool", "set_palette", "set_brush_size",
-    "set_visibility", "cancel_gesture",
+    "set_visibility", "cancel_gesture", "start_recording", "stop_recording",
 }
 
 // builder_pointer actions in Builder_Pointer_Action order.

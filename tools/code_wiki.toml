@@ -152,10 +152,24 @@ navigation_order = 52
 owner = "guide_authors"
 
 [[guides]]
+title = "Builder Architecture"
+path = "Guides/BuilderArchitecture.md"
+summary = "Native Odin interactive construction surface, bounded FIFO scheduling, baseline isolation, and preview handoff."
+navigation_order = 53
+owner = "guide_authors"
+
+[[guides]]
 title = "Testing Strategy"
 path = "Guides/TestingStrategy.md"
 summary = "Semantic trace, deterministic harness execution, scenario testing, and E2E direction."
 navigation_order = 56
+owner = "guide_authors"
+
+[[guides]]
+title = "Debug MCP Architecture"
+path = "Guides/DebugMcpArchitecture.md"
+summary = "Two-process stdio-to-IPC MCP architecture, single-slot display handoff, shared schema vocabulary, and capture flow."
+navigation_order = 57
 owner = "guide_authors"
 
 [[guides]]
@@ -237,3 +251,38 @@ symbol_prefixes = ["animation_content_"]
 package_id = "julia:OdinJuliaBridge"
 guide_paths = ["Guides/LaTeXSupport.md#recommended-usage"]
 symbol_prefixes = ["dynview_"]
+
+[[guide_relations]]
+package_id = "odin:src:animation:builder"
+guide_paths = ["Guides/BuilderArchitecture.md#source-map"]
+symbol_prefixes = []
+
+[[guide_relations]]
+package_id = "odin:src:view:ui:builder"
+guide_paths = ["Guides/BuilderArchitecture.md#dual-surface-interaction-and-ownership"]
+symbol_prefixes = []
+
+[[guide_relations]]
+package_id = "odin:src:bridge:host"
+guide_paths = ["Guides/BuilderArchitecture.md#generations-fifo-scheduling-and-baseline-isolation"]
+symbol_prefixes = ["builder_"]
+
+[[guide_relations]]
+package_id = "odin:src:debug_mcp:protocol"
+guide_paths = ["Guides/DebugMcpArchitecture.md#shared-schema-vocabulary"]
+symbol_prefixes = []
+
+[[guide_relations]]
+package_id = "odin:src:debug_mcp:endpoint"
+guide_paths = ["Guides/DebugMcpArchitecture.md#two-process-topology"]
+symbol_prefixes = []
+
+[[guide_relations]]
+package_id = "odin:src:debug_mcp:live_events"
+guide_paths = ["Guides/DebugMcpArchitecture.md#live-events-waits-gestures-and-screenshots"]
+symbol_prefixes = []
+
+[[guide_relations]]
+package_id = "odin:src:view:debug_mcp"
+guide_paths = ["Guides/DebugMcpArchitecture.md#single-slot-display-handoff-and-memory-model"]
+symbol_prefixes = []

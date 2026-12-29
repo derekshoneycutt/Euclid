@@ -447,6 +447,12 @@ end
     end
 
     @testset "debug and strict builds" begin
+        test_command = parse_build_command(
+            parse_driver_invocation(["test", "--verbosity=1"]))
+        @test test_command.strict
+        vet_command = parse_build_command(
+            parse_driver_invocation(["vet"]))
+        @test vet_command.strict
         build = parse_build_command(
             parse_driver_invocation(["build", "--debug", "--strict"]))
         @test build.debug
@@ -509,6 +515,20 @@ end
             parse_driver_invocation(["build", "--", "--no-vsync"]))
         @test_throws ErrorException parse_build_command(
             parse_driver_invocation(["run-only", "--strict"]))
+    end
+
+    @testset "fail-fast verification" begin
+        policy = Verification.OutputPolicy(
+            Verification.Summary, :never, "text",
+            nothing, nothing, false)
+        build_phase = Verification.make_build_phase(
+            "Euclid application", UInt64(1), 1, "compiler failed\n")
+        results = Verification.run_phases(
+            policy; progress_io=nothing,
+            build_phase=build_phase, selection=:full)
+        @test length(results) == 1
+        @test only(results).status == "FAIL"
+        @test only(results).output == "compiler failed\n"
     end
 
     @testset "asset package identity sidecar" begin

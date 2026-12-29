@@ -14,9 +14,17 @@ import viewmodel "../ui/model"
 import viewuserdata "../userdata"
 import animation_model "../../core/animation"
 import recording "../../animation/recording"
+import buildermodel "../../animation/builder"
+import uuid "core:encoding/uuid"
 
 SETTINGS_SAVE_MAX_ATTEMPTS :: 3
 SETTINGS_SAVE_RETRY_DELAY_FRAMES :: 60
+
+Combined_Admission_Inputs :: struct {
+    placement: collections.Placement_View,
+    mutation: collections.Mutation,
+    valid: bool,
+}
 
 // Commit one immutable preference payload on a shared worker.
 settings_save_worker :: proc(
@@ -26,38 +34,89 @@ settings_save_worker :: proc(
     task^.worker_thread_id = sync.current_thread_id()
     switch task^.kind {
     case .User_Data_Batch:
-        task^.result = user_data.store_commit_user_data(
-            task^.store, task^.changes, task^.mutations[:task^.mutation_count])
+        settings_save_worker_user_data(task)
     case .Collection_Note_Read:
-        task^.note_read_result, task^.note_failure =
-            user_data.store_read_collection_note(
-                task^.store, task^.note_identity, task^.note_text[:])
+        settings_save_worker_note_read(task)
     case .Collection_Note_Write:
-        task^.note_failure = user_data.store_write_collection_note(
-            task^.store, task^.note_identity,
-            string(task^.note_text[:task^.note_text_length]),
-            task^.note_notes_on_top)
+        settings_save_worker_note_write(task)
+    case .Combined_Placement_Save:
+        settings_save_worker_combined(task)
     case .User_Exercise:
         return settings_save_worker_user_exercise(task)
     case .Animation_Recording:
-        task^.recording_task.failure =
-            user_data.store_recording_journal_task_execute(
-                task^.store, &task^.recording_task)
-        return .Succeeded if
-            user_data.store_error_is_clear(task^.recording_task.failure) else .Failed
+        return settings_save_worker_recording(task)
     case .Animation_Recording_Load:
-        task^.recording_load_task.failure =
-            user_data.store_user_recording_load_task_execute(
-                task^.store, &task^.recording_load_task)
-        return .Succeeded if user_data.store_error_is_clear(
-            task^.recording_load_task.failure) else .Failed
+        return settings_save_worker_recording_load(task)
     }
     return settings_save_worker_note_result(task)
+}
+
+// Commit the coalesced settings and collection batch on the worker.
+settings_save_worker_user_data :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) {
+    task^.result = user_data.store_commit_user_data_with_recording_saves(
+        task^.store, task^.changes, task^.mutations[:task^.mutation_count],
+        task^.recording_save_refs[:task^.recording_save_count])
+}
+
+// Read one note snapshot on the shared user-data worker.
+settings_save_worker_note_read :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) {
+    task^.note_read_result, task^.note_failure = user_data.store_read_collection_note(
+        task^.store, task^.note_identity, task^.note_text[:])
+}
+
+// Write one note-only task on the shared user-data worker.
+settings_save_worker_note_write :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) {
+    task^.note_failure = user_data.store_write_collection_note(
+        task^.store, task^.note_identity,
+        string(task^.note_text[:task^.note_text_length]),
+        task^.note_notes_on_top)
+}
+
+// Execute one recording journal task and return its bounded worker outcome.
+settings_save_worker_recording :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) -> taskpool.Task_Result {
+    task^.recording_task.failure =
+        user_data.store_recording_journal_task_execute(
+            task^.store, &task^.recording_task)
+    return .Succeeded if
+        user_data.store_error_is_clear(task^.recording_task.failure) else .Failed
+}
+
+// Execute one recording playback-load task and return its worker outcome.
+settings_save_worker_recording_load :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) -> taskpool.Task_Result {
+    task^.recording_load_task.failure = user_data.store_user_recording_load_task_execute(
+        task^.store, &task^.recording_load_task)
+    return .Succeeded if user_data.store_error_is_clear(
+        task^.recording_load_task.failure) else .Failed
+}
+
+// Copy a combined payload and commit it on the shared user-data worker.
+settings_save_worker_combined :: proc(
+    task: ^preferencesmodel.Settings_Save_Task_Payload) {
+    combined: user_data.Combined_Placement_Save = {
+        identity = task^.combined_save.identity,
+        name_mutation = task^.combined_save.name_mutation,
+        name_changed = task^.combined_save.name_changed,
+        note_changed = task^.combined_save.note_changed,
+        note_text_length = task^.combined_save.note_text_length,
+        notes_on_top = task^.combined_save.notes_on_top,
+    }
+    copy(combined.note_text[:combined.note_text_length],
+        task^.combined_save.note_text[:combined.note_text_length])
+    task^.result =
+        user_data.store_commit_combined_placement_save(task^.store, combined)
 }
 
 // Convert note-task failures into the shared worker's bounded result shape.
 settings_save_worker_note_result :: proc(
     task: ^preferencesmodel.Settings_Save_Task_Payload) -> taskpool.Task_Result {
+    if task^.kind == .Combined_Placement_Save {
+        return .Succeeded if task^.result.outcome == .Committed else .Failed
+    }
     if task^.kind != .User_Data_Batch {
         outcome := user_data.Commit_Outcome.Not_Committed
         if user_data.store_error_is_clear(task^.note_failure) {
@@ -158,6 +217,8 @@ settings_save_has_pending :: proc(
     runtime: ^preferencesmodel.Settings_Save_Runtime) -> bool {
     return runtime^.settings_pending.count > 0 ||
         runtime^.collection_mutation_count > 0 ||
+        runtime^.recording_save_count > 0 ||
+        runtime^.combined_save_pending ||
         runtime^.note_request_kind != .None ||
         runtime^.user_exercise_request_state == .Pending
 }
@@ -304,7 +365,7 @@ settings_save_collection_note_placement :: proc(
     eligible := policy == .None &&
         ((placement.kind == .Animation && placement.animation_id != {}) ||
          (placement.kind == .Recording && placement.recording_id != {})) &&
-        collection_index >= 0 && snapshot^.collections[collection_index].role == .User
+        collection_index >= 0
     return placement, eligible
 }
 
@@ -428,6 +489,139 @@ settings_save_collection_note_queue_write :: proc(
     return true
 }
 
+// Admit one exact placement name-and-note transaction independent of live editor retirement.
+settings_save_admit_combined_placement_save :: proc(
+    state: ^core.Euclid_General_State,
+    identity: collections.Placement_Identity,
+    name: string,
+    note: string,
+    notes_on_top: bool) -> bool {
+    if state == nil ||
+        !settings_save_combined_admission_ready(state) {
+        return false
+    }
+    live_note := &state^.ui_runtime.library.collection_note
+    if !settings_save_combined_owner_ready(state, identity) {
+        return false
+    }
+    inputs := settings_save_combined_inputs(state, identity, name, note)
+    if !inputs.valid {
+        return false
+    }
+    name_changed := settings_save_combined_name_changed(inputs.placement, name)
+    note_changed, note_valid :=
+        settings_save_combined_note_changed(state, note, notes_on_top)
+    if !note_valid {
+        return false
+    }
+    if !name_changed && !note_changed {
+        return true
+    }
+    save: preferencesmodel.Combined_Placement_Save_Payload = {
+        identity = identity,
+        revision = live_note^.revision,
+        request_id = live_note^.request_id,
+        generation = live_note^.generation,
+        name_mutation = inputs.mutation,
+        name_changed = name_changed,
+        note_changed = note_changed,
+        note_text_length = len(note),
+        notes_on_top = notes_on_top,
+    }
+    copy(save.note_text[:save.note_text_length], transmute([]u8)note)
+    return settings_save_stage_combined_payload(state, save)
+}
+
+// Resolve and validate one combined name mutation before change comparison.
+settings_save_combined_inputs :: proc(
+    state: ^core.Euclid_General_State,
+    identity: collections.Placement_Identity,
+    name, note: string) -> Combined_Admission_Inputs {
+    runtime := &state^.preferences_runtime
+    placement, eligible := settings_save_collection_note_placement(
+        &runtime^.collections_state, identity)
+    index := collections.find_collection(
+        &runtime^.collections_state, identity.collection_id)
+    if !eligible || index < 0 ||
+       runtime^.collections_state.collections[index].is_read_only {
+        return {}
+    }
+    mutation, mutation_error :=
+        collections.make_placement_name_mutation(identity, name)
+    if mutation_error != .None ||
+        !user_data.store_note_text_is_valid(note) {
+        return {}
+    }
+    return {
+        placement = placement,
+        mutation = mutation,
+        valid = true,
+    }
+}
+
+// Stage one fully copied combined payload in preferences-owned state.
+settings_save_stage_combined_payload :: proc(
+    state: ^core.Euclid_General_State,
+    save: preferencesmodel.Combined_Placement_Save_Payload) -> bool {
+    runtime := &state^.preferences_runtime
+    runtime^.combined_save = save
+    runtime^.combined_save_pending = true
+    runtime^.combined_save_attempts = 0
+    settings_save_note_edit(state)
+    return true
+}
+
+// Check shared save lane and Sharing locks before combined admission.
+settings_save_combined_admission_ready :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    runtime := &state^.preferences_runtime
+    return runtime^.settings_store != nil &&
+        !runtime^.combined_save_pending &&
+        !runtime^.settings_save_active &&
+        !state^.ui_runtime.sharing.edit_admission_blocked &&
+        !state^.ui_runtime.sharing.collection_edit_locked
+}
+
+// Verify the live note owner, placement generation, and revision for admission.
+settings_save_combined_owner_ready :: proc(
+    state: ^core.Euclid_General_State,
+    identity: collections.Placement_Identity) -> bool {
+    note := &state^.ui_runtime.library.collection_note
+    return note^.status == .Ready &&
+        note^.identity.collection_id == identity.collection_id &&
+        note^.identity.entry_id == identity.entry_id &&
+        note^.identity.parent_entry_id == identity.parent_entry_id &&
+        note^.generation == state^.animation_memory.generation
+}
+
+// Compare one resolved placement name with the submitted display name.
+settings_save_combined_name_changed :: proc(
+    placement: collections.Placement_View, name: string) -> bool {
+    original_name := placement.custom_name
+    original_length := placement.custom_name_length
+    if original_length == 0 {
+        original_name = placement.canonical_name
+        original_length = placement.canonical_name_length
+    }
+    return string(original_name[:original_length]) != name
+}
+
+// Compare bounded live note bytes and reading order with the submitted draft.
+settings_save_combined_note_changed :: proc(
+    state: ^core.Euclid_General_State, note: string,
+    notes_on_top: bool) -> (bool, bool) {
+    live := &state^.ui_runtime.library.collection_note
+    buffer := state^.animation_memory.note_buffer
+    if len(buffer) != animation_model.ANIMATION_NOTE_BUFFER_CAPACITY ||
+        live^.text_length < 0 ||
+        live^.text_length > len(buffer) {
+        return false, false
+    }
+    changed := live^.notes_on_top != notes_on_top ||
+        string(buffer[:live^.text_length]) != note
+    return changed, true
+}
+
 // Mark one accepted editor or reading-order change for debounced persistence.
 settings_save_collection_note_edit :: proc(
     state: ^core.Euclid_General_State) -> bool {
@@ -443,7 +637,6 @@ settings_save_collection_note_edit :: proc(
     note^.revision += 1
     note^.dirty = true
     note^.save_failed = false
-    note^.debounce_remaining_seconds = 0.4
     settings_save_note_edit(state)
     return true
 }
@@ -464,7 +657,6 @@ settings_save_collection_note_flush :: proc(
         return false
     }
     note^.leave_editing_after_save = true
-    note^.debounce_remaining_seconds = 0
     active := &state^.preferences_runtime.settings_save_payload
     if state^.preferences_runtime.settings_save_active &&
         active^.kind == .Collection_Note_Write &&
@@ -504,6 +696,20 @@ settings_save_collection_mutation :: proc(
     state: ^core.Euclid_General_State,
     mutation: collections.Mutation,
     canonical_name: string = "") -> collections.Mutation_Error {
+    if mutation.recording_id != {} &&
+        (mutation.kind == .Add_Collection_Recording || mutation.kind == .Add_Favorite) &&
+        (state == nil || collections.recording_placement_count(
+            &state^.preferences_runtime.collections_state, mutation.recording_id) == 0) {
+        return .Invalid_Entry
+    }
+    return settings_save_collection_mutation_impl(state, mutation, canonical_name)
+}
+
+// Admit and publish one ordinary collection mutation through the existing owner.
+settings_save_collection_mutation_impl :: proc(
+    state: ^core.Euclid_General_State,
+    mutation: collections.Mutation,
+    canonical_name: string) -> collections.Mutation_Error {
     if state == nil {
         return .Invalid_Entry
     }
@@ -536,6 +742,80 @@ settings_save_collection_mutation :: proc(
     return .None
 }
 
+// Stage a stopped Builder take as a read-only animation-memory borrow and replay mutation.
+settings_save_recording_save_inputs_valid :: proc(
+    state: ^core.Euclid_General_State,
+    stopped_take: buildermodel.Finalized_Take,
+    title: string) -> bool {
+    return state != nil &&
+        stopped_take.memory_generation == state^.animation_memory.generation &&
+        len(stopped_take.actions) > 0 &&
+        stopped_take.recording_id != {} &&
+        len(title) > 0 &&
+        len(title) <= recording.RECORDING_NAME_MAX_BYTES &&
+        recording.recording_name_is_valid(title)
+}
+
+// Stage a stopped Builder take as a read-only animation-memory borrow and replay mutation.
+settings_save_collection_recording_add :: proc(
+    state: ^core.Euclid_General_State,
+    mutation: collections.Mutation,
+    stopped_take: buildermodel.Finalized_Take,
+    title: string) -> collections.Mutation_Error {
+    if !settings_save_recording_save_inputs_valid(state, stopped_take, title) {
+        return .Invalid_Entry
+    }
+    runtime := &state^.preferences_runtime
+    if runtime^.settings_store == nil {
+        return settings_save_collection_mutation_impl(state, mutation, title)
+    }
+    slot, available := settings_save_recording_save_slot(
+        runtime, stopped_take.recording_id)
+    if !available {
+        return .Capacity
+    }
+    mutation_error := settings_save_collection_mutation_impl(state, mutation, title)
+    if mutation_error != .None {
+        return mutation_error
+    }
+    if slot == runtime^.recording_save_count {
+        runtime^.recording_save_count += 1
+    }
+    settings_save_recording_save_stage(runtime, slot, stopped_take, title)
+    return .None
+}
+
+// Find an existing ref or admit the first free save slot.
+settings_save_recording_save_slot :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime,
+    recording_id: uuid.Identifier) -> (int, bool) {
+    for index in 0..<runtime^.recording_save_count {
+        if runtime^.recording_save_refs[index].recording_id == recording_id {
+            return index, true
+        }
+    }
+    if runtime^.recording_save_count >= preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+        return 0, false
+    }
+    return runtime^.recording_save_count, true
+}
+
+// Copy one stopped take into a bounded save-ref slot.
+settings_save_recording_save_stage :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime,
+    slot: int,
+    stopped_take: buildermodel.Finalized_Take,
+    title: string) {
+    ref := &runtime^.recording_save_refs[slot]
+    ref^ = {}
+    ref^.recording_id = stopped_take.recording_id
+    ref^.memory_generation = stopped_take.memory_generation
+    ref^.required_through_revision = runtime^.user_data_revision
+    ref^.title_length = u16(len(title))
+    copy(ref^.title[:len(title)], transmute([]u8)title)
+    ref^.actions = stopped_take.actions
+}
+
 // Identify collection operations that remove the currently borrowed note placement.
 settings_save_note_mutation_retires_owner :: proc(
     state: ^core.Euclid_General_State, mutation: collections.Mutation) -> bool {
@@ -546,8 +826,10 @@ settings_save_note_mutation_retires_owner :: proc(
     #partial switch mutation.kind {
     case .Delete_Collection:
         return mutation.collection_id == note^.identity.collection_id
-    case .Remove_Collection_Animation:
+    case .Remove_Collection_Animation, .Remove_Collection_Recording:
         return mutation.entry_id == note^.identity.entry_id
+    case .Remove_Favorite:
+        return mutation.recording_id != {} && mutation.entry_id == note^.identity.entry_id
     }
     return false
 }
@@ -609,6 +891,48 @@ settings_save_requeue_mutations :: proc(state: ^core.Euclid_General_State) {
     runtime^.collection_mutation_count += failed.mutation_count
 }
 
+// Retire save refs covered by the immutable committed user-data revision.
+settings_save_retire_recording_save_refs :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime) {
+    committed_revision := runtime^.settings_save_payload.user_data_revision
+    write_index := 0
+    for index in 0..<runtime^.recording_save_count {
+        ref := runtime^.recording_save_refs[index]
+        if ref.required_through_revision > committed_revision {
+            if write_index != index {
+                runtime^.recording_save_refs[write_index] = ref
+            }
+            write_index += 1
+        }
+    }
+    for index in write_index..<runtime^.recording_save_count {
+        runtime^.recording_save_refs[index] = {}
+    }
+    runtime^.recording_save_count = write_index
+}
+
+// Requeue failed save refs ahead of refs staged during the worker transaction.
+settings_save_requeue_recording_save_refs :: proc(
+    runtime: ^preferencesmodel.Settings_Save_Runtime) {
+    failed := &runtime^.settings_save_payload
+    pending_count := runtime^.recording_save_count
+    for index := pending_count; index > 0; index -= 1 {
+        offset := index + failed.recording_save_count - 1
+        if offset < preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+            runtime^.recording_save_refs[offset] = runtime^.recording_save_refs[index - 1]
+        }
+    }
+    for index in 0..<failed.recording_save_count {
+        if index < preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+            runtime^.recording_save_refs[index] = failed.recording_save_refs[index]
+        }
+    }
+    runtime^.recording_save_count += failed.recording_save_count
+    if runtime^.recording_save_count > preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY {
+        runtime^.recording_save_count = preferencesmodel.BUILDER_RECORDING_SAVE_CAPACITY
+    }
+}
+
 // Poll and join a completed save before its fixed payload can be reused.
 settings_save_poll :: proc(
     state: ^core.Euclid_General_State,
@@ -647,8 +971,7 @@ settings_save_apply_recording_load_result :: proc(
     task_result: taskpool.Task_Result) {
     task := &state^.preferences_runtime.settings_save_payload.recording_load_task
     if task^.recording_selection_id != {} &&
-       state^.ui_runtime.playback.recording_placement_id !=
-           task^.recording_selection_id {
+        !settings_save_recording_load_selection_current(state, task^.recording_id) {
         succeeded := false
         actions := task^.actions[:0]
         recording.playback_complete_load(&state^.animation_recording_playback,
@@ -679,11 +1002,25 @@ settings_save_apply_recording_load_result :: proc(
     }
 }
 
+// A joined load can outlive its original occurrence, but not its selected definition.
+settings_save_recording_load_selection_current :: proc(
+    state: ^core.Euclid_General_State, id: uuid.Identifier) -> bool {
+    set := &state^.preferences_runtime.collections_state
+    index := collections.find_entry(
+        set, state^.ui_runtime.playback.recording_placement_id)
+    return index >= 0 && set^.entries[index].kind == .Recording &&
+        set^.entries[index].recording_id == id
+}
+
 // Update visible status and bounded retry state for one joined result.
 settings_save_apply_result :: proc(
     state: ^core.Euclid_General_State,
     task_result: taskpool.Task_Result) {
     runtime := &state^.preferences_runtime
+    if runtime^.settings_save_payload.kind == .Combined_Placement_Save {
+        settings_save_apply_combined_result(state, task_result)
+        return
+    }
     if runtime^.settings_save_payload.kind == .Animation_Recording {
         settings_save_apply_recording_result(state, task_result)
         return
@@ -730,6 +1067,93 @@ settings_save_apply_user_exercise_result :: proc(
         runtime^.user_exercise_request.failure.kind = .Write
     }
     runtime^.user_exercise_request_state = .Complete
+}
+
+// Publish or retry one joined combined placement transaction without live retirement.
+settings_save_apply_combined_result :: proc(
+    state: ^core.Euclid_General_State,
+    task_result: taskpool.Task_Result) {
+    runtime := &state^.preferences_runtime
+    task := &runtime^.settings_save_payload
+    committed := task_result == .Succeeded &&
+        task^.result.outcome == .Committed
+    if !committed {
+        settings_save_apply_combined_failure(state, task)
+        return
+    }
+    settings_save_apply_combined_name(state, task^.combined_save)
+    settings_save_apply_combined_note(state, task^.combined_save)
+    runtime^.combined_save_pending = false
+    runtime^.combined_save = {}
+    runtime^.combined_save_attempts = 0
+    state^.ui_runtime.preferences.save_status =
+        .Saved if !settings_save_has_pending(runtime) else .Pending
+    settings_save_record_result(state, true)
+}
+
+// Retain one combined failure in the shared bounded retry lane.
+settings_save_apply_combined_failure :: proc(
+    state: ^core.Euclid_General_State,
+    task: ^preferencesmodel.Settings_Save_Task_Payload) {
+    runtime := &state^.preferences_runtime
+    status := settings_save_failure_status(
+        task^.result.failure.kind, runtime^.combined_save_attempts)
+    runtime^.combined_save_pending = status == .Pending
+    if runtime^.combined_save_pending {
+        runtime^.settings_retry_frames = SETTINGS_SAVE_RETRY_DELAY_FRAMES
+    }
+    state^.ui_runtime.preferences.save_status = status
+    settings_save_record_result(state, false)
+    log.errorf("combined_placement_save_failed revision=%d error=%d",
+        task^.combined_save.revision,
+        int(task^.result.failure.kind))
+}
+
+// Apply one committed combined name mutation to display-owned collection state.
+settings_save_apply_combined_name :: proc(
+    state: ^core.Euclid_General_State,
+    save: preferencesmodel.Combined_Placement_Save_Payload) {
+    if !save.name_changed {
+        return
+    }
+    runtime := &state^.preferences_runtime
+    mutation_error := collections.apply_mutation(
+        &runtime^.collections_state, save.name_mutation)
+    if mutation_error != .None {
+        log.errorf("combined_placement_name_publication_failed error=%v", mutation_error)
+        return
+    }
+    runtime^.collection_revision += 1
+    if !viewmodel.ui_tree_projection_commit_mutation(
+        &state^.ui_runtime, &runtime^.collections_state,
+        save.name_mutation, runtime^.collection_revision) {
+        state^.ui_runtime.library.tree.projection.valid = false
+    }
+}
+
+// Acknowledge the exact combined note revision in the live owner.
+settings_save_apply_combined_note :: proc(
+    state: ^core.Euclid_General_State,
+    save: preferencesmodel.Combined_Placement_Save_Payload) {
+    note := &state^.ui_runtime.library.collection_note
+    if !save.note_changed || note^.identity != save.identity ||
+        note^.request_id != save.request_id || note^.generation != save.generation ||
+        state^.animation_memory.generation != save.generation ||
+        note^.revision != save.revision {
+        return
+    }
+    buffer := state^.animation_memory.note_buffer
+    if save.note_text_length > len(buffer) {
+        log.error("combined_placement_note_publication_buffer_unavailable")
+        return
+    }
+    bytes := save.note_text
+    note^.text_length = copy(buffer, bytes[:save.note_text_length])
+    note^.notes_on_top = save.notes_on_top
+    note^.revision += 1
+    note^.saved_revision = note^.revision
+    note^.dirty = false
+    note^.save_failed = false
 }
 
 // Publish a joined placement-note read or save only to its matching owner.
@@ -863,6 +1287,7 @@ settings_save_note_owner_matches :: proc(
 settings_save_apply_committed_result :: proc(
     state: ^core.Euclid_General_State,
     runtime: ^preferencesmodel.Settings_Save_Runtime) {
+    settings_save_retire_recording_save_refs(runtime)
     settings_save_resolve_failure(runtime)
     if runtime^.user_data_failure_unresolved || runtime^.note_failure_unresolved {
         state^.ui_runtime.preferences.save_status = .Failed
@@ -878,6 +1303,7 @@ settings_save_apply_failed_result :: proc(
     runtime: ^preferencesmodel.Settings_Save_Runtime) {
     settings_save_requeue(state, runtime^.settings_save_payload.changes)
     settings_save_requeue_mutations(state)
+    settings_save_requeue_recording_save_refs(runtime)
     failure := runtime^.settings_save_payload.result.failure
     settings_save_remember_failure(
         runtime, runtime^.settings_save_payload.user_data_revision, failure)
@@ -1207,29 +1633,51 @@ settings_save_submit :: proc(
 // Snapshot pending edits into the stable payload before task-pool admission.
 settings_save_prepare_payload :: proc(state: ^core.Euclid_General_State) -> bool {
     runtime := &state^.preferences_runtime
+    if runtime^.combined_save_pending {
+        return settings_save_prepare_combined_payload(state)
+    }
     if runtime^.user_exercise_request_state == .Pending {
-        runtime^.settings_save_payload = {
-            kind = .User_Exercise,
-            store = runtime^.settings_store,
-            user_exercise = runtime^.user_exercise_request,
-            user_data_revision = runtime^.user_data_revision,
-            owner_thread_id = sync.current_thread_id(),
-        }
+        payload := &runtime^.settings_save_payload
+        payload^ = {}
+        payload^.kind = .User_Exercise
+        payload^.store = runtime^.settings_store
+        payload^.user_exercise = runtime^.user_exercise_request
+        payload^.user_data_revision = runtime^.user_data_revision
+        payload^.owner_thread_id = sync.current_thread_id()
         return true
     }
     if runtime^.note_request_kind == .None {
-        runtime^.settings_save_payload = {
-            kind = .User_Data_Batch,
-            store = runtime^.settings_store,
-            changes = runtime^.settings_pending,
-            mutations = runtime^.collection_mutations,
-            mutation_count = runtime^.collection_mutation_count,
-            user_data_revision = runtime^.user_data_revision,
-            owner_thread_id = sync.current_thread_id(),
+        payload := &runtime^.settings_save_payload
+        payload^ = {}
+        payload^.kind = .User_Data_Batch
+        payload^.store = runtime^.settings_store
+        payload^.changes = runtime^.settings_pending
+        payload^.mutations = runtime^.collection_mutations
+        payload^.mutation_count = runtime^.collection_mutation_count
+        payload^.recording_save_count = runtime^.recording_save_count
+        for index in 0..<runtime^.recording_save_count {
+            payload^.recording_save_refs[index] =
+                runtime^.recording_save_refs[index]
         }
+        payload^.user_data_revision = runtime^.user_data_revision
+        payload^.owner_thread_id = sync.current_thread_id()
         return true
     }
     return settings_save_prepare_note_payload(state)
+}
+
+// Snapshot the immutable combined placement payload before task admission.
+settings_save_prepare_combined_payload :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    runtime := &state^.preferences_runtime
+    payload := &runtime^.settings_save_payload
+    payload^ = {}
+    payload^.kind = .Combined_Placement_Save
+    payload^.store = runtime^.settings_store
+    payload^.combined_save = runtime^.combined_save
+    payload^.user_data_revision = runtime^.user_data_revision
+    payload^.owner_thread_id = sync.current_thread_id()
+    return true
 }
 
 // Snapshot the current placement read or write into its stable worker payload.
@@ -1352,6 +1800,10 @@ settings_save_publish_submission :: proc(state: ^core.Euclid_General_State) {
         runtime^.settings_failure_count += 1
         runtime^.settings_pending = {}
         runtime^.collection_mutation_count = 0
+        state^.ui_runtime.preferences.save_status = .Saving
+        settings_save_record_event(state, .Settings_Save_Submitted)
+    } else if runtime^.settings_save_payload.kind == .Combined_Placement_Save {
+        runtime^.combined_save_attempts += 1
         state^.ui_runtime.preferences.save_status = .Saving
         settings_save_record_event(state, .Settings_Save_Submitted)
     } else {

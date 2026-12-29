@@ -20,7 +20,8 @@ ui_tree_projection_publish_head :: proc(
         return ui_tree_projection_delete_collection(runtime, mutation.collection_id)
     case .Add_Favorite, .Remove_Favorite, .Reorder_Siblings,
         .Set_Entry_Name, .Set_Collection_Name,
-        .Add_Collection_Animation, .Remove_Collection_Animation:
+        .Add_Collection_Animation, .Remove_Collection_Animation,
+        .Add_Collection_Recording, .Remove_Collection_Recording:
     }
     return false
 }

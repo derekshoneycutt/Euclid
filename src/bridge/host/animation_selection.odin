@@ -42,6 +42,7 @@ request_animation_selection :: proc(
             kind = .Select_Animation,
             animation_id = selected^.stable_id,
             placement_id = placement_id,
+            selection_attempt = state^.ui_runtime.library.edit_selection_attempt,
         })
     if admission != .Apply {
         return admission
@@ -71,11 +72,13 @@ animation_selection_commit :: proc(
     state: ^core.Euclid_General_State,
     ji: ^bridgemodel.Euclid_Julia_Interface,
     selected: ^bridgemodel.Euclid_Julia_Animation_Interface) {
+    ji^.failed_selection = nil
     for node := ji^.animation_head; node != nil; node = node^.next_in_registry {
         node^.is_selected = node == selected
     }
     ji^.selected_animation = selected
     state^.ui_runtime.playback.recording_placement_id = {}
+    state^.ui_runtime.recording_removal = {}
     ancestor := selected^.parent
     for steps := 0; ancestor != nil && steps < ji^.animation_count; steps += 1 {
         ancestor^.is_expanded = true

@@ -102,13 +102,15 @@ function _create_arc(filled::Bool, state_ptr::Ptr{Cvoid}, center,
     arc = BridgeArcGeometry(Cfloat(radius), Cfloat(start_theta), Cfloat(sweep_theta))
     style = _shape_style(color, brush_size)
     if !filled
-        return @ccall shape_create_arc(state_ptr::Ptr{Cvoid},
+        result = @ccall shape_create_arc(state_ptr::Ptr{Cvoid},
             position::NTuple{3, Cfloat}, arc::BridgeArcGeometry,
             style::BridgeShapeStyle)::BridgeShapeCircle
+        return checked_bridge_result("create_new_circle", result)
     end
-    @ccall shape_create_filled_arc(state_ptr::Ptr{Cvoid},
+    result = @ccall shape_create_filled_arc(state_ptr::Ptr{Cvoid},
         position::NTuple{3, Cfloat}, arc::BridgeArcGeometry,
         style::BridgeShapeStyle)::BridgeShapeFilledCircle
+    return checked_bridge_result("create_new_circle", result)
 end
 
 """Return one arc host's current radius, start angle, and signed sweep."""
@@ -138,9 +140,10 @@ function create_new_trochoid(state_ptr::Ptr{Cvoid}, center;
         tracer_distance, tracer_phase, rotation, parameter_start,
         parameter_finish, draw_parameter)
     style = _shape_style(color, brush_size)
-    @ccall shape_create_trochoid(state_ptr::Ptr{Cvoid},
+    result = @ccall shape_create_trochoid(state_ptr::Ptr{Cvoid},
         position::NTuple{3, Cfloat}, geometry::BridgeTrochoidGeometry,
         style::BridgeShapeStyle)::BridgeShapeTrochoidResult
+    return checked_bridge_result("create_new_trochoid", result)
 end
 
 """Return one trochoid host's complete current analytic description."""
@@ -157,15 +160,19 @@ function set_trochoid_geometry(state_ptr::Ptr{Cvoid}, entity::Integer;
     geometry = _trochoid_geometry(mode; fixed_radius, rolling_radius,
         tracer_distance, tracer_phase, rotation, parameter_start,
         parameter_finish, draw_parameter)
-    @ccall shape_set_trochoid(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_trochoid(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         geometry::BridgeTrochoidGeometry)::Int32
+    checked_bridge_status("set_trochoid_geometry", status)
+    return nothing
 end
 
 """Advance one trochoid's reveal frontier within its directed domain."""
 function set_trochoid_frontier(
     state_ptr::Ptr{Cvoid}, entity::Integer, frontier::Real)
-    @ccall shape_set_trochoid_frontier(state_ptr::Ptr{Cvoid},
+    status = @ccall shape_set_trochoid_frontier(state_ptr::Ptr{Cvoid},
         UInt64(entity)::UInt64, Cfloat(frontier)::Cfloat)::Int32
+    checked_bridge_status("set_trochoid_frontier", status)
+    return nothing
 end
 
 """Build one field-for-field Cycloid ABI value from named scalar parameters."""
@@ -188,10 +195,11 @@ function create_new_cycloid(state_ptr::Ptr{Cvoid}, first, second;
     geometry = _cycloid_geometry(; rolling_radius, tracer_distance, tracer_phase,
         parameter_start, parameter_finish, draw_parameter)
     style = _shape_style(color, brush_size)
-    @ccall shape_create_cycloid(state_ptr::Ptr{Cvoid},
+    result = @ccall shape_create_cycloid(state_ptr::Ptr{Cvoid},
         first_value::NTuple{3, Cfloat}, second_value::NTuple{3, Cfloat},
         geometry::BridgeCycloidGeometry,
         style::BridgeShapeStyle)::BridgeShapeCycloidResult
+    return checked_bridge_result("create_new_cycloid", result)
 end
 
 """Return one Cycloid host's literal endpoint positions and scalar geometry."""
@@ -206,15 +214,19 @@ function set_cycloid_geometry(state_ptr::Ptr{Cvoid}, entity::Integer;
     parameter_start::Real, parameter_finish::Real, draw_parameter::Real)
     geometry = _cycloid_geometry(; rolling_radius, tracer_distance, tracer_phase,
         parameter_start, parameter_finish, draw_parameter)
-    @ccall shape_set_cycloid(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_cycloid(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         geometry::BridgeCycloidGeometry)::Int32
+    checked_bridge_status("set_cycloid_geometry", status)
+    return nothing
 end
 
 """Advance one Cycloid's reveal frontier within its directed domain."""
 function set_cycloid_frontier(
     state_ptr::Ptr{Cvoid}, entity::Integer, frontier::Real)
-    @ccall shape_set_cycloid_frontier(state_ptr::Ptr{Cvoid},
+    status = @ccall shape_set_cycloid_frontier(state_ptr::Ptr{Cvoid},
         UInt64(entity)::UInt64, Cfloat(frontier)::Cfloat)::Int32
+    checked_bridge_status("set_cycloid_frontier", status)
+    return nothing
 end
 
 """Create an ordinary Cycloid whose tracer lies on the rolling circle."""
@@ -493,31 +505,36 @@ end
 
 """Set one packed entity visible."""
 function show_point(state_ptr::Ptr{Cvoid}, entity::Integer)
-    @ccall shape_set_visible(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_visible(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         UInt8(1)::UInt8)::Int32
+    checked_bridge_status("show_point", status)
+    return nothing
 end
 
 """Set one packed entity hidden."""
 function hide_point(state_ptr::Ptr{Cvoid}, entity::Integer)
-    @ccall shape_set_visible(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_visible(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         UInt8(0)::UInt8)::Int32
+    checked_bridge_status("hide_point", status)
+    return nothing
 end
 
 """Hide each packed entity in one bounded collection."""
 function hide_point_batch(state_ptr::Ptr{Cvoid}, entities)
     for entity in entities
-        status = hide_point(state_ptr, entity)
-        status == BRIDGE_STATUS_OK || return status
+        hide_point(state_ptr, entity)
     end
-    BRIDGE_STATUS_OK
+    return nothing
 end
 
 """Set one packed entity's transform position."""
 function set_point_position(state_ptr::Ptr{Cvoid}, entity::Integer,
     x::Real, y::Real, z::Real)
     position = (Cfloat(x), Cfloat(y), Cfloat(z))
-    @ccall shape_set_position(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_position(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         position::NTuple{3, Cfloat})::Int32
+    checked_bridge_status("set_point_position", status)
+    return nothing
 end
 
 """Set one packed entity's transform position from a vector."""
@@ -536,8 +553,10 @@ set_point_position_status(state_ptr::Ptr{Cvoid}, entity::Integer,
 """Set one packed entity's render color."""
 function set_point_color(state_ptr::Ptr{Cvoid}, entity::Integer, color)
     value = _shape_color(color)
-    @ccall shape_set_color(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_color(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         value::BridgeColor)::Int32
+    checked_bridge_status("set_point_color", status)
+    return nothing
 end
 
 """Set one packed entity's active render color."""
@@ -549,8 +568,10 @@ end
 
 """Set one packed entity's brush size."""
 function set_point_brush(state_ptr::Ptr{Cvoid}, entity::Integer, brush_size::Real)
-    @ccall shape_set_brush_size(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_brush_size(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         Cfloat(brush_size)::Cfloat)::Int32
+    checked_bridge_status("set_point_brush", status)
+    return nothing
 end
 
 """Set one packed entity's brush size and return status."""
@@ -562,6 +583,8 @@ function set_arc_geometry(state_ptr::Ptr{Cvoid}, entity::Integer,
     radius::Real, start_theta::Real, sweep_theta::Real)
     arc = BridgeArcGeometry(
         Cfloat(radius), Cfloat(start_theta), Cfloat(sweep_theta))
-    @ccall shape_set_arc(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
+    status = @ccall shape_set_arc(state_ptr::Ptr{Cvoid}, UInt64(entity)::UInt64,
         arc::BridgeArcGeometry)::Int32
+    checked_bridge_status("set_arc_geometry", status)
+    return nothing
 end

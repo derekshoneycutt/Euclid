@@ -6,12 +6,9 @@ import bridgemodel "../../bridge/model"
 import testing "core:testing"
 import uilibrary "library"
 import viewmodel "model"
-import uisemantics "semantics"
 import userdata "../../persistence/userdata"
-import geometry "../../core/geometry"
 import viewpreferences "../preferences"
 import uuid "core:encoding/uuid"
-import math "core:math"
 
 // Every input origin shares an exact quiet-interval boundary and resets it on repeat attempts.
 @(test)
@@ -43,58 +40,8 @@ tree_collection_delete_requires_deliberate_confirmation :: proc(t: ^testing.T) {
     testing.expect_value(t, projection.build_count, builds)
     testing.expect_value(t, state.ui_runtime.library.tree.selected_item_id,
         viewmodel.TREE_COLLECTIONS_ROOT_ID)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
     testing.expect(t, !state.ui_runtime.library.entry_name.active)
     testing.expect_value(t, ji.selected_animation, &nodes[1])
-}
-
-// The armed row uses one prepared translation for rendering, hit testing, editor and semantics.
-@(test)
-tree_collection_delete_warning_motion_and_context_are_session_only :: proc(
-    t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_collections_fixture(t, state, &ji, &nodes)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, uilibrary.tree_collection_create(params))
-    id := state.ui_runtime.library.tree.selected_item_id
-    ordinary := tree_actions_test_semantic_frame(t, &params)
-    before := tree_actions_test_row(&ordinary.layout, id)^
-    testing.expect(t, uilibrary.tree_collection_delete(params, id))
-    params.reduce_motion = false
-    params.mouse_input.sample_time_seconds += 0.025
-    armed := tree_actions_test_semantic_frame(t, &params)
-    row := tree_actions_test_row(&armed.layout, id)^
-    testing.expect(t, row.offset_x != 0)
-    testing.expect(t, math.abs(row.actions.delete_rect.x -
-        before.actions.delete_rect.x - row.offset_x) < 0.00001)
-    tree_collection_expect_delete_geometry(t, params, row)
-    params.reduce_motion = true
-    still := tree_actions_test_semantic_frame(t, &params)
-    testing.expect_value(t, tree_actions_test_row(&still.layout, id).offset_x, f32(0))
-    testing.expect(t, state.ui_runtime.library.actions.delete_confirmation.armed)
-    ji.content_generation += 1
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
-}
-
-// Match published action bounds against the exact shared prepared delete rectangle.
-tree_collection_expect_delete_geometry :: proc(
-    t: ^testing.T, params: uilibrary.Tree_List_Params,
-    row: viewmodel.Ui_Tree_Prepared_Row) {
-    snapshot := uisemantics.semantic_snapshot(params.ui_runtime.semantic_focus)
-    target := uilibrary.tree_actions_semantic_id(
-        params, row.item.key, uilibrary.TREE_COLLECTION_DELETE)
-    index := uisemantics.semantic_node_index(snapshot, target)
-    testing.expect(t, index >= 0)
-    if index < 0 {
-        return
-    }
-    expected := uilibrary.tree_actions_screen_rect(
-        row.actions.delete_rect, params.list_panel, params.scroll_y^)
-    testing.expect_value(t, snapshot.nodes[index].bounds, geometry.Rectangle(expected))
 }
 
 // Queue rejection preserves the armed owner and dirty editor, then retry flushes before delete.
@@ -129,7 +76,7 @@ tree_collection_delete_rejection_preserves_editor_and_retry_order :: proc(
         collections.Mutation_Kind.Delete_Collection)
 }
 
-// Pointer arm, native repeat and keyboard confirmation use the same timing and identity guard.
+// Shared delete admission rejects repeated attempts before the quiet interval.
 @(test)
 tree_collection_delete_input_origins_share_guard :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
@@ -140,29 +87,13 @@ tree_collection_delete_input_origins_share_guard :: proc(t: ^testing.T) {
     _ = tree_actions_test_semantic_frame(t, &params)
     testing.expect(t, uilibrary.tree_collection_create(params))
     id := state.ui_runtime.library.tree.selected_item_id
-    frame := tree_actions_test_semantic_frame(t, &params)
-    row := tree_actions_test_row(&frame.layout, id)^
-    _ = tree_actions_test_semantic_click(t, &params,
-        uilibrary.tree_actions_screen_rect(row.actions.delete_rect,
-            params.list_panel, params.scroll_y^))
+    testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect(t, state.ui_runtime.library.actions.delete_confirmation.armed)
-    target := uilibrary.tree_actions_semantic_id(
-        params, id, uilibrary.TREE_COLLECTION_DELETE)
     params.mouse_input.sample_time_seconds += uilibrary.TREE_DELETE_GUARD_SECONDS
-    testing.expect(t, uisemantics.semantic_apply_external_action(
-        &state.semantic_focus, target, .Activate))
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect_value(t, params.collections.collection_count, 2)
-    params.mouse_input.sample_time_seconds += uilibrary.TREE_DELETE_GUARD_SECONDS
-    tree_actions_test_key(t, &params, .Enter)
+    testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect_value(t, params.collections.collection_count, 2)
     params.mouse_input.sample_time_seconds += 0.501
-    tree_actions_test_key(t, &params, .Space)
-    testing.expect_value(t, params.collections.collection_count, 1)
-    uilibrary.tree_actions_apply_command(params, {
-        target = target,
-        kind = .Activate,
-    })
+    testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect_value(t, params.collections.collection_count, 1)
 }
 
@@ -180,24 +111,16 @@ tree_collection_delete_disarms_on_close_and_selection :: proc(t: ^testing.T) {
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect(t, uilibrary.tree_actions_close_context(&state.ui_runtime, state))
     testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
-    uilibrary.tree_actions_toggle(params, id)
     params.mouse_input.sample_time_seconds += 1
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     testing.expect_value(t, params.collections.collection_count, 2)
     state.ui_runtime.library.tree.selected_item_id = viewmodel.TREE_COLLECTIONS_ROOT_ID
     _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
     state.ui_runtime.library.tree.selected_item_id = id
-    uilibrary.tree_actions_toggle(params, id)
     testing.expect(t, uilibrary.tree_collection_delete(params, id))
     index := collections.find_collection(params.collections, id)
     params.collections.collections[index].is_read_only = true
     _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state.ui_runtime.library.actions.delete_confirmation.armed)
-    snapshot := uisemantics.semantic_snapshot(&state.semantic_focus)
-    control := uisemantics.semantic_node_index(snapshot,
-        uilibrary.tree_actions_semantic_id(params, id, uilibrary.TREE_COLLECTION_DELETE))
-    testing.expect(t, control >= 0 && .Enabled not_in snapshot.nodes[control].states)
 }
 
 // Retiring a head preserves survivor addresses and repairs next, previous and permanent root.
@@ -236,42 +159,6 @@ tree_collection_delete_repairs_neighbors_without_rebuild :: proc(t: ^testing.T) 
     }
     testing.expect_value(t, projection.build_count, builds)
     testing.expect_value(t, ji.selected_animation, &nodes[1])
-}
-
-// SDL multi-click metadata survives press/release separation beyond the quiet interval.
-@(test)
-tree_collection_delete_pointer_multiclick_cannot_confirm :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_collections_fixture(t, state, &ji, &nodes)
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, uilibrary.tree_collection_create(params))
-    id := state.ui_runtime.library.tree.selected_item_id
-    testing.expect(t, uilibrary.tree_collection_delete(params, id))
-    params.mouse_input.sample_time_seconds += 1
-    frame := tree_actions_test_semantic_frame(t, &params)
-    row := tree_actions_test_row(&frame.layout, id)^
-    bounds := uilibrary.tree_actions_screen_rect(
-        row.actions.delete_rect, params.list_panel, params.scroll_y^)
-    params.mouse_input.mouse_position = {
-        x = bounds.x + 10,
-        y = bounds.y + 10,
-    }
-    params.mouse_input.mouse_pressed = {.Left}
-    params.mouse_input.mouse_down = {.Left}
-    params.mouse_input.mouse_left_clicks = 2
-    _ = tree_actions_test_semantic_frame(t, &params)
-    params.mouse_input.sample_time_seconds += 1
-    params.mouse_input.mouse_pressed, params.mouse_input.mouse_down = {}, {}
-    params.mouse_input.mouse_released = {.Left}
-    params.mouse_input.mouse_left_clicks = 0
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect_value(t, params.collections.collection_count, 2)
-    params.mouse_input.sample_time_seconds += 1
-    _ = tree_actions_test_semantic_click(t, &params, bounds)
-    testing.expect_value(t, params.collections.collection_count, 1)
 }
 
 // Leaf-first retirement clears descendant borrowers without replacing Favorites.

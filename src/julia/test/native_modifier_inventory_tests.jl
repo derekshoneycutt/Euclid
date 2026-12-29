@@ -77,9 +77,10 @@ const NATIVE_MODIFIER_SUPPORT_INVENTORY = (:normalized_progress, :curve_paramete
     :reflection_arc_point_below_surface,)
 
 const NATIVE_MODIFIER_NONEXPORT_INVENTORY = Set([
-    :TransformEps, :PenLength, :PenDrawLineAngle, :checked_curve_status,
+    :TransformEps, :PenLength, :PenDrawLineAngle,
     :segments_intersect_xy,
     :complete_point, :complete_line, :complete_circle,
+    :place_compass, :place_visible_compass, :advance_circle_compass_draw,
     :place_cycloid_tools, :place_trochoid_tools,
     :place_hyperbola_tool, :place_parabola_tool,])
 

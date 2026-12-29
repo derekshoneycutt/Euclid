@@ -191,10 +191,8 @@ function transform_translate_point(
         OdinJuliaBridge.NATIVE_MODIFIER_TRANSLATE_POINT;
         entity=point_id, elapsed=current_time, duration=total_duration,
         start_position=start_vec, displacement=displacement_vec)
-    status = OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK ||
-        return status
-    return OdinJuliaBridge.BRIDGE_STATUS_OK
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 
 
@@ -299,7 +297,8 @@ function transform_rotate_point(
         entity=point_id, elapsed=current_time, duration=total_duration,
         start_position=start_vec, axis_a=axis_a, axis_b=axis_b,
         angle=theta)
-    return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 
 
@@ -439,7 +438,8 @@ function transform_reflect2d_point(
         OdinJuliaBridge.NATIVE_MODIFIER_REFLECT_POINT_XY_ABOVE;
         entity=point_id, elapsed=current_time, duration=total_duration,
         start_position=start_vec, axis_a=line_a, axis_b=line_b)
-    return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 
 
@@ -488,7 +488,8 @@ function transform_reflect2d_point_negative(
         OdinJuliaBridge.NATIVE_MODIFIER_REFLECT_POINT_XY_BELOW;
         entity=point_id, elapsed=current_time, duration=total_duration,
         start_position=start_vec, axis_a=line_a, axis_b=line_b)
-    return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+    return nothing
 end
 
 
@@ -703,7 +704,8 @@ function animate_reflect2d_filled_angle_marker(
             start_position=start_center, second_position=start_point,
             third_position=end_point, axis_a=line_point_a, axis_b=line_point_b,
             flag=preserve_interior)
-        return OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+        OdinJuliaBridge.apply_native_modifier_request(state_ptr, request)
+        return nothing
     end
 
     reflected_center = reflected_arc_point_xy_progress(

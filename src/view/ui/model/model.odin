@@ -23,7 +23,6 @@ UI_SHARING_SELECTION_CAPACITY :: 256
 UI_SHARING_ACCESSIBLE_VALUE_CAPACITY :: 536
 
 LIBRARY_COLLECTION_NOTE_INPUT_ID :: 6421
-LIBRARY_COLLECTION_NOTE_DONE_ID :: 6422
 LIBRARY_COLLECTION_NOTE_ORDER_ID :: 6423
 PRESENTATION_NOTE_SPLITTER_ID :: 6423
 
@@ -89,6 +88,7 @@ Ui_Press_Owner_Kind :: enum {
     Splitter,
     Dynview_Selection,
     Builder_Placement,
+    World_Pan,
 }
 
 Ui_Press_Owner_State :: struct {
@@ -316,6 +316,10 @@ Ui_Focus_Command_Kind :: enum u8 {
     Tree_Child,
     Tree_First,
     Tree_Last,
+    Tree_Move_Up,
+    Tree_Move_Down,
+    Tree_Rename,
+    Library_New_Collection,
     Select,
     Expand,
     Collapse,
@@ -461,10 +465,14 @@ Ui_Cursor_Kind :: enum u8 {
 }
 
 UI_CONTEXT_MENU_CAPACITY :: 8
+UI_LIBRARY_VISIBLE_ROW_CAPACITY :: 512
 
 // Ui_Context_Command identifies an operation executed by the originating surface.
 Ui_Context_Command :: enum u8 {
     None, Copy, Select_All, Paste, Open_In_Builder, Open_In_Terminal,
+    Library_Open, Library_Toggle_Favorite, Library_Edit_Placement,
+    Library_Move_Up, Library_Move_Down, Library_Remove_Placement,
+    Library_Rename_Collection, Library_Delete_Collection, Library_New_Collection,
 }
 
 // Ui_Context_Menu_Item owns a bounded localized command label and availability.
@@ -473,6 +481,8 @@ Ui_Context_Menu_Item :: struct {
     enabled: bool,
     label: [128]u8,
     label_length: int,
+    shortcut: [24]u8,
+    shortcut_length: int,
 }
 
 // Ui_Context_Menu_State retains no borrowed text or display-resource pointers.
@@ -500,6 +510,22 @@ Ui_Context_Menu_State :: struct {
     focus_changed: bool,
     swallowed_activation_keys: u8,
     keyboard_anchor: geometry.Rectangle,
+    library_entry_id: uuid.Identifier,
+    library_edit_intent: bool,
+    library_activation_active: bool,
+    library_activation_popup_generation: u64,
+    library_activation_sample_time_seconds: f64,
+    library_reorder_commit_time_seconds: f64,
+    library_activation_press_click_count: u8,
+    library_removal_armed: bool,
+    library_removal_identity: collections.Placement_Identity,
+    library_removal_generation: u64,
+    library_removal_last_activation_seconds: f64,
+    library_delete_armed: bool,
+    library_delete_collection_id: uuid.Identifier,
+    library_delete_generation: u64,
+    library_delete_last_activation_seconds: f64,
+    library_delete_escalated: bool,
 }
 
 UI_TOOLTIP_TEXT_CAPACITY :: 128
@@ -597,6 +623,8 @@ Ui_Accordion_Transition :: struct {
     selected: Ui_Accordion_Section,
     start_seconds: f64,
     reveal_fraction: f32,
+    indicator_start_x: f32,
+    indicator_x: f32,
     heights: [4]f32,
     contents: [4]geometry.Rectangle,
     clips: [4]geometry.Rectangle,
@@ -701,24 +729,7 @@ Ui_Tree_Reorder_Row :: struct {
 // Ui_Tree_Actions_Layout stores geometry and eligibility for one placement's controls.
 Ui_Tree_Actions_Layout :: struct {
     eligible: bool,
-    open: bool,
-    height: f32,
-    toggle_rect: geometry.Rectangle,
     label_clip: geometry.Rectangle,
-    drawer_rect: geometry.Rectangle,
-    move_up_rect: geometry.Rectangle,
-    move_down_rect: geometry.Rectangle,
-    notes_rect: geometry.Rectangle,
-    delete_rect: geometry.Rectangle,
-    delete_enabled: bool,
-    move_up_enabled: bool,
-    move_down_enabled: bool,
-    notes_eligible: bool,
-    toggle_id: int,
-    move_up_id: int,
-    move_down_id: int,
-    notes_id: int,
-    delete_id: int,
 }
 
 // Ui_Tree_Prepared_Row is a compact frame borrow of one logical or closing row.
@@ -774,20 +785,9 @@ Ui_Tree_Reorder_Motion :: struct {
     generation: u64,
     topology_revision: u64,
     panel: geometry.Rectangle,
-    drawer_height: f32,
     start_seconds: f64,
     count: int,
     rows: []Ui_Tree_Reorder_Row,
-}
-
-// Ui_Tree_Actions_Motion retains one transient Favorites drawer by placement UUID.
-Ui_Tree_Actions_Motion :: struct {
-    entry_id: uuid.Identifier,
-    open: bool,
-    height: f32,
-    start_height: f32,
-    start_seconds: f64,
-    running: bool,
 }
 
 // Ui_Tree_Reveal_Reason distinguishes navigation from external topology replacement.
@@ -816,6 +816,7 @@ Ui_Layout_State :: struct {
 // Ui_Library_Tree_State retains the visible tree and its navigation state.
 Ui_Library_Tree_State :: struct {
     scroll_y: f32,
+    panel: geometry.Rectangle,
     reveal_pending: bool,
     reveal_stable_id: uuid.Identifier,
     reveal_reason: Ui_Tree_Reveal_Reason,
@@ -823,13 +824,22 @@ Ui_Library_Tree_State :: struct {
     projection: Ui_Tree_Projection,
     scroll_dragging: bool,
     scroll_drag_off: f32,
+    visible_row_count: int,
+    visible_row_overflow: bool,
+    visible_rows: [UI_LIBRARY_VISIBLE_ROW_CAPACITY]Ui_Library_Visible_Row,
 }
 
-// Ui_Library_Actions_State retains transient drawer and reorder interactions.
+// Ui_Library_Visible_Row retains one clipped visible row for exact Library targeting.
+Ui_Library_Visible_Row :: struct {
+    entry_id: uuid.Identifier,
+    bounds: geometry.Rectangle,
+    clip_bounds: geometry.Rectangle,
+}
+
+// Ui_Library_Actions_State retains transient reorder and destructive confirmation.
 Ui_Library_Actions_State :: struct {
     delete_confirmation: Ui_Collection_Delete_Confirmation,
     delete_pointer_clicks: u8,
-    drawer: Ui_Tree_Actions_Motion,
     reorder: Ui_Tree_Reorder_Motion,
     press_entry: uuid.Identifier,
     last_focus: Ui_Node_Id,
@@ -854,7 +864,6 @@ Ui_Library_Name_Target_Kind :: enum u8 {
 Ui_Library_Entry_Name_Draft :: struct {
     target_kind: Ui_Library_Name_Target_Kind,
     entry_id: uuid.Identifier,
-    placement: collections.Placement_Identity,
     rect: geometry.Rectangle,
     clip_rect: geometry.Rectangle,
     value: [collections.ENTRY_NAME_MAX_BYTES]u8,
@@ -863,7 +872,6 @@ Ui_Library_Entry_Name_Draft :: struct {
     accepted_name_length: int,
     input: Ui_Input_Box_State,
     revision: u64,
-    debounce_remaining_seconds: f64,
     last_admission_error: collections.Mutation_Error,
     active: bool,
     edit_intent: bool,
@@ -908,6 +916,38 @@ Ui_Library_Collection_Note :: struct {
     leave_editing_after_save: bool,
 }
 
+// Ui_Library_Placement_Edit_Draft owns one bounded World Board placement name transaction.
+Ui_Library_Placement_Edit_Draft :: struct {
+    active: bool,
+    entry_id: uuid.Identifier,
+    library_origin: bool,
+    name_focus_pending: bool,
+    name_input: Ui_Input_Box_State,
+    name_value: [64]u8,
+    name_length: int,
+    original_name: [64]u8,
+    original_name_length: int,
+    note_request_id: u64,
+    note_generation: u64,
+    note_revision: u64,
+    note_value: [animationmodel.ANIMATION_NOTE_BUFFER_CAPACITY]u8,
+    note_length: int,
+    notes_on_top: bool,
+    name_rect: geometry.Rectangle,
+    name_clip_rect: geometry.Rectangle,
+}
+
+// Ui_Library_Edit_Intent retains one exact placement Edit across selection and note loading.
+Ui_Library_Edit_Intent :: struct {
+    active: bool,
+    identity: collections.Placement_Identity,
+    selection_attempt: u64,
+    runtime_generation: u64,
+    content_generation: u64,
+    note_request_id: u64,
+    memory_generation: u64,
+}
+
 // Ui_Library_State composes bounded Library state under one owner.
 Ui_Library_State :: struct {
     tree: Ui_Library_Tree_State,
@@ -915,6 +955,11 @@ Ui_Library_State :: struct {
     actions: Ui_Library_Actions_State,
     entry_name: Ui_Library_Entry_Name_Draft,
     collection_note: Ui_Library_Collection_Note,
+    placement_edit: Ui_Library_Placement_Edit_Draft,
+    placement_edit_serial: u64,
+    placement_edit_return_focus: uuid.Identifier,
+    edit_selection_attempt: u64,
+    edit_intent: Ui_Library_Edit_Intent,
     search: Library_Search_State,
 }
 
@@ -1014,6 +1059,7 @@ Ui_Inspection_View_Continuation :: struct {
     kind: Ui_Inspection_View_Continuation_Kind,
     animation_id: uuid.Identifier,
     placement_id: uuid.Identifier,
+    selection_attempt: u64,
 }
 
 // Ui_Inspection_View_State owns the bounded automatic-return handoff.
@@ -1098,6 +1144,26 @@ Ui_Builder_Interaction_State :: struct {
 }
 
 // Euclid_Ui_Runtime_State composes persistent display-owned UI state.
+Ui_World_Zoom_State :: struct {
+    was_enabled: bool,
+    selection_observed: bool,
+    observed_animation_id: uuid.Identifier,
+    observed_node_kind: i32,
+    observed_placement_id: uuid.Identifier,
+    observed_null_selection: bool,
+    pan_gesture_active: bool,
+    pan_started: bool,
+    pan_requires_middle: bool,
+    pan_board_anchor: geometry.Vector2,
+    pan_cursor: geometry.Vector2,
+    pan_shake_enabled: bool,
+    pan_wasd_w: bool,
+    pan_wasd_a: bool,
+    pan_wasd_s: bool,
+    pan_wasd_d: bool,
+    pan_velocity: geometry.Vector2,
+}
+
 Euclid_Ui_Runtime_State :: struct {
     layout: Ui_Layout_State,
     library: Ui_Library_State,
@@ -1110,6 +1176,7 @@ Euclid_Ui_Runtime_State :: struct {
     rendering: Ui_Rendering_Control_State,
     playback: Ui_Playback_Control_State,
     inspection_view: Ui_Inspection_View_State,
+    world_zoom: Ui_World_Zoom_State,
     magnifier: Ui_Magnifier_State,
     platform_reduce_motion: bool,
     platform_increased_contrast: bool,
@@ -1120,6 +1187,8 @@ Euclid_Ui_Runtime_State :: struct {
     context_menu: Ui_Context_Menu_State,
     exercise_link_failure_generation: u64,
     membership: Ui_Collection_Membership_State,
+    recording_removal: Ui_Recording_Removal_Confirmation,
+    favorite_pointer_clicks: u8,
     semantic_focus: ^Ui_Semantic_Focus_State,
 }
 

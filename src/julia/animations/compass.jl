@@ -304,3 +304,23 @@ function animate_compass_arcmove(
         OdinJuliaBridge.emit_trailing_particle(state_ptr, use_point2, strikecolor)
     end
 end
+
+"""Place both compass joints at one circle point and elevation."""
+function place_compass(
+    state_ptr::Ptr{Cvoid}, center, parameter::Real, radius::Real, elevation::Real)
+
+    pivot = Float32[center[1], center[2], elevation]
+    pencil = Float32[
+        center[1] + radius * cos(parameter),
+        center[2] + radius * sin(parameter),
+        elevation]
+    OdinJuliaBridge.lock_compass_joint1(state_ptr, pivot; sweep=false)
+    OdinJuliaBridge.lock_compass_joint2(state_ptr, pencil; sweep=false)
+end
+
+"""Place both compass joints and show the compass at the supplied point."""
+function place_visible_compass(
+    state_ptr::Ptr{Cvoid}, center, parameter::Real, radius::Real, elevation::Real)
+    place_compass(state_ptr, center, parameter, radius, elevation)
+    OdinJuliaBridge.show_compass(state_ptr)
+end

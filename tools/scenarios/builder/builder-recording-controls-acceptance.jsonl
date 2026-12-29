@@ -1,0 +1,17 @@
+{"wait_state":"runtime_ready","timeout_ms":10000}
+{"select_animation":"Builder","as":"builder"}
+{"wait_event":"animation_selected","correlation":"builder","timeout_ms":10000}
+{"wait_state":"animation_idle","timeout_ms":10000}
+{"builder_control":{"name":"start_recording","action":"activate"}}
+{"wait_state":"builder_recording_active","timeout_ms":10000}
+{"builder_pointer":{"x":65,"y":530,"action":"press"}}
+{"builder_pointer":{"x":65,"y":530,"action":"release"}}
+{"builder_pointer":{"x":410,"y":330,"action":"press"}}
+{"builder_pointer":{"x":410,"y":330,"action":"release"}}
+{"wait_state":"simulation_running","timeout_ms":10000}
+{"builder_control":{"name":"stop_recording","action":"activate"}}
+{"wait_state":"builder_recording_stopped","timeout_ms":10000}
+{"allocation_checkpoint":"animation"}
+{"assert_allocation_baseline":"animation"}
+{"assert_no_bad_frees":true}
+{"shutdown":true}

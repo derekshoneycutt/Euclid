@@ -50,6 +50,22 @@ playback_stage_recording_load :: proc(
     return true
 }
 
+// Retarget an occurrence without restarting its definition or in-flight load.
+playback_rebind_recording_placement :: proc(
+    playback: ^Playback, old_id, new_id: uuid.Identifier) {
+    sync.mutex_lock(&playback^.mutex)
+    defer sync.mutex_unlock(&playback^.mutex)
+    if playback^.staged_recording_selection_id == old_id {
+        playback^.staged_recording_selection_id = new_id
+        if new_id == {} {
+            playback^.staged_recording_id = {}
+        }
+    }
+    if playback^.request.recording_selection_id == old_id && new_id != {} {
+        playback^.request.recording_selection_id = new_id
+    }
+}
+
 // Admit a staged recording with post-lifecycle runtime and animation generations.
 playback_admit_staged_recording_load :: proc(
     playback: ^Playback,

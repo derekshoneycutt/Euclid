@@ -193,16 +193,38 @@ function concise_analyzer_failure_output(output::String)
 end
 
 """Run all application test suites and aggregate their structured results."""
+function append_failed_test_details(output::String, results)
+    failed_records = [record for result in results
+        for record in result.records if record.status != "passed"]
+    if !isempty(failed_records)
+        output *= "\nFailed tests:\n"
+        for record in failed_records
+            location = isempty(record.file) ? record.name :
+                "$(record.name) ($(record.file):$(record.line))"
+            output *= "- $location\n"
+            record.message === nothing ||
+                (output *= "  " * replace(chomp(record.message), '\n' => "\n  ") * "\n")
+        end
+    end
+    return output
+end
+
+"""Run all application test suites and aggregate their structured results."""
 function run_application_tests_phase()
     started = time_ns()
-    results = [EuclidTestRunner.run_suite(suite)
-        for suite in EuclidTestRunner.suite_definitions()]
+    results = EuclidTestRunner.SuiteResult[]
+    for suite in EuclidTestRunner.suite_definitions()
+        result = EuclidTestRunner.run_suite(suite)
+        push!(results, result)
+        result.status == "PASS" || break
+    end
     elapsed_ns = UInt64(time_ns() - started)
     passed = all(result -> result.status == "PASS", results)
     tests = sum(something(result.tests, 0) for result in results)
     detail = all(result -> result.tests !== nothing, results) ?
         "$tests tests across Julia and Odin" : "test counts unavailable"
-    output = join((result.output for result in results), "")
+    output = append_failed_test_details(
+        join((result.output for result in results), ""), results)
     suites = [Dict(
         "name" => result.name,
         "language" => result.language,
@@ -531,6 +553,9 @@ function run_phases(
     policy::OutputPolicy; progress_io=stderr,
     build_phase::Union{PhaseResult, Nothing}=nothing,
     selection::Symbol=:full)
+    if build_phase !== nothing && build_phase.status != "PASS"
+        return [build_phase]
+    end
     progress_io === nothing || begin
         println(progress_io, "VERIFICATION PROGRESS")
         flush(progress_io)
@@ -539,12 +564,13 @@ function run_phases(
     settings_path = resolve_settings_path(policy.settings_path)
     specs = selected_phase_specs(
         selection, policy, report_path, settings_path, progress_io)
-    results = [run_progress_phase(
-        progress_io,
-        index,
-        length(specs),
-        name,
-        operation) for (index, (name, operation)) in enumerate(specs)]
+    results = PhaseResult[]
+    for (index, (name, operation)) in enumerate(specs)
+        result = run_progress_phase(
+            progress_io, index, length(specs), name, operation)
+        push!(results, result)
+        result.status == "PASS" || break
+    end
     build_phase === nothing || pushfirst!(results, build_phase)
     return results
 end

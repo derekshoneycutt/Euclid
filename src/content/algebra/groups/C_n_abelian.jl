@@ -175,7 +175,6 @@ function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
 
     status = OdinJuliaBridge.set_animation_value!(
         state_ptr, StateKey, with_timing(state, PhaseCompassDescend, 0f0))
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
 
     OdinJuliaBridge.notify_animation_cycle_boundary(state_ptr)
     return true
@@ -226,8 +225,7 @@ end
 
 """Perform an iteration of the animation loop for this animation"""
 function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     circle_hostid = state.circle.host
     point1id, point2id, point3id, point4id, point5id, point6id,
         point7id, point8id, point9id, point10id, point11id, point12id = state.points
@@ -699,8 +697,7 @@ end
 
 """Establish the authored final composition without replaying construction history."""
 function show_completed(state_ptr::Ptr{Cvoid})::Bool
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     complete_ink(state_ptr, state)
     complete_points(state_ptr, state)
     EuclidAnimations.complete_circle(state_ptr, CenterPoint, CircleStartPoint,

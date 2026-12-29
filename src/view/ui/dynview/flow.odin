@@ -246,18 +246,6 @@ pie_section_bounds :: #force_inline proc(
     end_n := normalize_angle_degrees(end_degrees)
     sweep := positive_sweep_degrees(start_n, end_n)
 
-    // Expand the running bounds to include the point at one degree angle.
-    include_bound_angle :: #force_inline proc(
-        angle_degrees: f32, radius: f32, bounds: ^Pie_Section_Bounds) {
-        radians := angle_degrees * math.PI / 180.0
-        x := radius * f32(math.cos(f64(radians)))
-        y := -radius * f32(math.sin(f64(radians)))
-        bounds.x_min = min(bounds.x_min, x)
-        bounds.x_max = max(bounds.x_max, x)
-        bounds.y_min = min(bounds.y_min, y)
-        bounds.y_max = max(bounds.y_max, y)
-    }
-
     bounds: Pie_Section_Bounds = {}
     include_bound_angle(start_n, radius, &bounds)
     include_bound_angle(end_n, radius, &bounds)
@@ -271,6 +259,18 @@ pie_section_bounds :: #force_inline proc(
     }
 
     return bounds
+}
+
+// Expand the running bounds to include the point at one degree angle.
+include_bound_angle :: #force_inline proc(
+    angle_degrees: f32, radius: f32, bounds: ^Pie_Section_Bounds) {
+    radians := angle_degrees * math.PI / 180.0
+    x := radius * f32(math.cos(f64(radians)))
+    y := -radius * f32(math.sin(f64(radians)))
+    bounds.x_min = min(bounds.x_min, x)
+    bounds.x_max = max(bounds.x_max, x)
+    bounds.y_min = min(bounds.y_min, y)
+    bounds.y_max = max(bounds.y_max, y)
 }
 
 //   Draw a filled pie section using a deterministic triangle fan.

@@ -874,7 +874,6 @@ shutdown_shared_user_data_prepare :: proc(
         note := &state^.ui_runtime.library.collection_note
         if note^.dirty {
             note^.leave_editing_after_save = true
-            note^.debounce_remaining_seconds = 0
             _ = viewpreferences.settings_save_collection_note_flush(state)
         }
     }

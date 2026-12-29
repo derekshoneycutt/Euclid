@@ -11,6 +11,8 @@ import evidence_session "../evidence/session"
 import evidence_trace "../evidence/trace"
 import app_files "../files"
 import contentdata "../core/content"
+import projection "world/projection"
+import viewzoom "zoom"
 
 // Pending PNG and all active GIF phases hold the inspection pose stable.
 @(test)
@@ -270,6 +272,50 @@ gif_capture_arm_waits_for_inspection_return :: proc(t: ^testing.T) {
     state^.iso_scale.view_target_progress = 0
     viewcapture.gif_capture_update_fixed_step(state, {})
     testing.expect(t, !state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Armed)
+}
+
+// Keep GIF arming blocked until a zoomed/panned pose reaches the full-board view.
+@(test)
+gif_capture_arm_waits_for_world_zoom_return :: proc(t: ^testing.T) {
+    state := new(app_core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    projection.fit_iso_scale_to_viewport(&state^.iso_scale, 900, 500)
+    projection.set_world_zoom_and_focus(&state^.iso_scale, 1, {0.25, 0.75})
+    state^.iso_scale.view_progress = 0
+    state^.iso_scale.view_target_progress = 0
+    state^.gif_capture_status.save_gif_requested = true
+    state^.ui_runtime.preferences.values.interface.enable_particle_effects = true
+
+    viewzoom.world_zoom_update(state, 0.05)
+    testing.expect(t, state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Idle)
+
+    for _ in 0..<5 {
+        viewzoom.world_zoom_update(state, 0.05)
+    }
+    testing.expect(t, viewzoom.world_zoom_return_ready(&state^.iso_scale))
+    viewcapture.gif_capture_update_fixed_step(state, {})
+    testing.expect(t, !state^.gif_capture_status.save_gif_requested)
+    testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Armed)
+}
+
+// Reduced Motion snaps zoom to zero before GIF arming.
+@(test)
+gif_capture_zoom_return_reduced_motion_snaps :: proc(t: ^testing.T) {
+    state := new(app_core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    projection.fit_iso_scale_to_viewport(&state^.iso_scale, 900, 500)
+    projection.set_world_zoom_and_focus(&state^.iso_scale, 1, {0.25, 0.75})
+    state^.iso_scale.view_progress = 0
+    state^.iso_scale.view_target_progress = 0
+    state^.gif_capture_status.save_gif_requested = true
+    state^.ui_runtime.preferences.values.interface.reduce_motion = true
+    state^.ui_runtime.preferences.values.interface.enable_particle_effects = true
+
+    viewzoom.world_zoom_update(state, 0.05)
+    testing.expect(t, viewzoom.world_zoom_return_ready(&state^.iso_scale))
+    viewcapture.gif_capture_update_fixed_step(state, {})
     testing.expect_value(t, state^.gif_capture_status.gif_capture_phase, .Armed)
 }
 

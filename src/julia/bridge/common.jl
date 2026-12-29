@@ -367,6 +367,31 @@ const BRIDGE_STATUS_NON_CONVERGED = Int32(7)
 const BRIDGE_STATUS_NOT_FOUND = Int32(8)
 const BRIDGE_STATUS_SCHEMA_MISMATCH = Int32(9)
 
+"""Report one rejected or illegal Julia-to-native bridge operation."""
+struct BridgeError <: Exception
+    operation::String
+    status::Int32
+end
+
+"""Throw with native operation context when a bridge status is not successful."""
+function checked_bridge_status(operation::AbstractString, status::Int32)
+    status == BRIDGE_STATUS_OK ||
+        throw(BridgeError(String(operation), status))
+    return nothing
+end
+
+"""Return a successful native constructor/query result or throw with context."""
+function checked_bridge_result(operation::AbstractString, result)
+    checked_bridge_status(operation, result.status)
+    return result
+end
+
+"""Return a textual native status for diagnostics and actor failure reporting."""
+function Base.showerror(io::IO, error::BridgeError)
+    print(io, "Euclid bridge operation ", error.operation,
+        " failed with status ", error.status)
+end
+
 """Canonical shape-view kinds; these are not renderer packet discriminants."""
 const SHAPE_KIND_POINT = Int32(0)
 const SHAPE_KIND_LINE = Int32(1)

@@ -215,9 +215,114 @@ persist_history_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
     snapshot := uisemantics.semantic_staging_snapshot(semantic)
     node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, id)]
     testing.expect_value(t, node.role, viewmodel.Ui_Node_Role.Checkbox)
-    testing.expect_value(t, node.traversal_order, u32(9))
+    testing.expect_value(t, node.traversal_order, u32(11))
     testing.expect(t, .Enabled in node.states && .Checked in node.states)
     testing.expect(t, .Toggle in node.actions && .Focus in node.actions)
+}
+
+// Zoom reset is available only while Enable zoom remains checked.
+@(test)
+reset_zoom_checkbox_requires_enable_zoom_and_retains_state :: proc(
+    t: ^testing.T) {
+    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    testing.expect(t, uisemantics.semantic_begin(semantic))
+    id := uisemantics.semantic_control_id(
+        .Settings_Control, SETTINGS_RESET_ZOOM_ON_ANIMATION_CHANGE_CHECKBOX_ID)
+    semantic^.commands[0] = {
+        target = id,
+        kind = .Toggle,
+    }
+    semantic^.command_count = 1
+    owner: viewmodel.Ui_Press_Owner_State
+    ctx: Settings_View_Context = {
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
+        semantic_focus = semantic,
+        press_owner = &owner,
+        preferences = setting_model.default_preferences(),
+        labels = {
+            enable_zoom = "Enable zoom",
+            enable_zoom_tooltip = "Enable world zoom.",
+            reset_zoom_on_animation_change =
+                "Reset zoom on animation change",
+            reset_zoom_on_animation_change_tooltip =
+                "Reset zoom when selecting an animation.",
+        },
+    }
+    ctx.preferences.interface.reset_zoom_on_animation_change = true
+    rows: Settings_View_Rows = {
+        enable_zoom_y = 110,
+        reset_zoom_on_animation_change_y = 140,
+    }
+    prepared: Settings_View_Preparation
+    prepare_settings_optional_controls(ctx, rows, true, &prepared)
+    testing.expect(t, !prepared.reset_zoom_on_animation_change.toggled)
+    snapshot := uisemantics.semantic_staging_snapshot(semantic)
+    node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, id)]
+    testing.expect(t, .Enabled not_in node.states)
+    testing.expect(t, prepared.reset_zoom_on_animation_change.checked_out)
+
+    testing.expect(t, uisemantics.semantic_begin(semantic))
+    ctx.preferences.interface.enable_zoom = true
+    semantic^.commands[0] = {
+        target = id,
+        kind = .Toggle,
+    }
+    semantic^.command_count = 1
+    prepare_settings_optional_controls(ctx, rows, true, &prepared)
+    testing.expect(t, prepared.reset_zoom_on_animation_change.toggled)
+    testing.expect(t, !prepared.reset_zoom_on_animation_change.checked_out)
+}
+
+// Enable zoom is a localized, focusable Settings toggle.
+@(test)
+enable_zoom_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
+    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    testing.expect(t, uisemantics.semantic_begin(semantic))
+    id := uisemantics.semantic_control_id(
+        .Settings_Control, SETTINGS_ENABLE_ZOOM_CHECKBOX_ID)
+    semantic^.commands[0] = {
+        target = id,
+        kind = .Toggle,
+    }
+    semantic^.command_count = 1
+    owner: viewmodel.Ui_Press_Owner_State
+    ctx: Settings_View_Context = {
+        panel = {
+            x = 0,
+            y = 0,
+            width = 600,
+            height = 700,
+        },
+        semantic_focus = semantic,
+        press_owner = &owner,
+        preferences = setting_model.default_preferences(),
+        labels = {
+            enable_zoom = "Enable zoom",
+            enable_zoom_tooltip = "Magnify and pan the world.",
+        },
+    }
+    rows: Settings_View_Rows = {
+        enable_zoom_y = 110,
+    }
+    prepared: Settings_View_Preparation
+    prepare_settings_optional_controls(ctx, rows, false, &prepared)
+    testing.expect(t, !prepared.enable_zoom.checked_out)
+    prepare_settings_optional_controls(ctx, rows, true, &prepared)
+    testing.expect(t, prepared.enable_zoom.toggled)
+    testing.expect(t, prepared.enable_zoom.checked_out)
+    snapshot := uisemantics.semantic_staging_snapshot(semantic)
+    node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, id)]
+    testing.expect_value(t, node.role, viewmodel.Ui_Node_Role.Checkbox)
+    testing.expect(t, .Enabled in node.states && .Checked in node.states)
 }
 
 // Monochrome remains an accessible persisted intent toggle without applying recoloring.
@@ -260,7 +365,7 @@ monochrome_checkbox_registers_and_consumes_toggle :: proc(t: ^testing.T) {
     snapshot := uisemantics.semantic_staging_snapshot(semantic)
     node := snapshot^.nodes[uisemantics.semantic_node_index(snapshot, id)]
     testing.expect_value(t, node.role, viewmodel.Ui_Node_Role.Checkbox)
-    testing.expect_value(t, node.traversal_order, u32(8))
+    testing.expect_value(t, node.traversal_order, u32(10))
     testing.expect(t, .Toggle in node.actions && .Focus in node.actions)
 }
 
@@ -599,6 +704,25 @@ magnifier_input_lock_programmatic_edit_queues_persisted_value :: proc(
     testing.expect(t, pending^.changes[0].value.boolean)
 }
 
+// Zoom preferences use the ordinary typed preference-save queue.
+@(test)
+zoom_programmatic_edits_queue_persisted_values :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    state^.ui_runtime.preferences.values = setting_model.default_preferences()
+    testing.expect(t, settings_apply_control_edit(state,
+        .Interface_Enable_Zoom, setting_model.boolean_value(true)))
+    testing.expect(t, settings_apply_control_edit(
+        state, .Interface_Reset_Zoom_On_Animation_Change,
+        setting_model.boolean_value(true)))
+    pending := &state^.preferences_runtime.settings_pending
+    testing.expect_value(t, pending^.count, 2)
+    testing.expect(t,
+        state^.ui_runtime.preferences.values.interface.enable_zoom)
+    testing.expect(t,
+        state^.ui_runtime.preferences.values.interface.reset_zoom_on_animation_change)
+}
+
 // Contrast stays next to reduced motion without overlapping either platform notice.
 @(test)
 increased_contrast_layout_and_platform_notices_are_independent :: proc(t: ^testing.T) {
@@ -676,7 +800,11 @@ settings_expect_accessibility_rows_in_order :: proc(
     testing.expect(t, rows.hover_focus_y > rows.increased_contrast_y)
     testing.expect(t, rows.show_magnifier_y > rows.hover_focus_y)
     testing.expect(t, rows.magnifier_input_lock_y > rows.show_magnifier_y)
-    testing.expect(t, rows.monochrome_y > rows.magnifier_input_lock_y)
+    testing.expect(t, rows.enable_zoom_y > rows.magnifier_input_lock_y)
+    testing.expect(t,
+        rows.reset_zoom_on_animation_change_y > rows.enable_zoom_y)
+    testing.expect(t, rows.monochrome_y >
+        rows.reset_zoom_on_animation_change_y)
     testing.expect(t, rows.text_size_y > rows.monochrome_y)
     testing.expect(t, rows.animation_scale_y > rows.text_size_y)
 }

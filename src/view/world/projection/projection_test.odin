@@ -7,6 +7,169 @@ import worldmodel "../model"
 
 TEST_EPSILON :: f32(1e-4)
 
+// Verify the inline zoom model starts at the unzoomed, centered contract.
+@(test)
+world_zoom_model_zero_initialization_and_constants :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+
+    testing.expect_value(t, worldmodel.WORLD_ZOOM_MAX_FACTOR, f32(2.5))
+    testing.expect_value(t, worldmodel.WORLD_ZOOM_TRANSITION_SECONDS, f32(0.25))
+    testing.expect_value(t, worldmodel.WORLD_ZOOM_MAX_FRAME_DELTA, f32(0.05))
+    testing.expect_value(t, scale.zoom, f32(0))
+    testing.expect_value(t, scale.zoom_focus, geometry.Vector2{})
+    testing.expect(t, !scale.zoom_focus_initialized)
+    testing.expect(t, !scale.zoom_transition_active)
+    testing.expect_value(t, scale.zoom_transition_elapsed, f32(0))
+}
+
+// Verify exponential zoom gain and effective focus compatibility.
+@(test)
+world_zoom_factor_and_effective_focus :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+
+    testing.expect_value(t, world_zoom_factor(-1), f32(1))
+    testing.expect_value(t, world_zoom_factor(0), f32(1))
+    testing.expect_value(t, world_zoom_factor(1), f32(2.5))
+    midpoint := f32(math.sqrt(f64(worldmodel.WORLD_ZOOM_MAX_FACTOR)))
+    testing.expect(t, math.abs(world_zoom_factor(0.5)-midpoint) <= TEST_EPSILON)
+    expect_vec2_close(t, world_zoom_effective_focus(scale), {0.5, 0.5},
+        "zero-initialized focus")
+}
+
+// Verify zoom focus clamps to the center at zero and all corners at maximum.
+@(test)
+world_zoom_focus_clamping_contract :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    scale.zoom = 0
+
+    testing.expect(t, clamp_world_zoom_focus(&scale, {0.2, 0.8}) == {0.5, 0.5})
+    scale.zoom = 1
+    expect_vec2_close(t,
+        clamp_world_zoom_focus(&scale, {0, 0}), {0, 0}, "bottom-left zoom corner")
+    expect_vec2_close(t,
+        clamp_world_zoom_focus(&scale, {1, 1}), {1, 1}, "top-right zoom corner")
+
+    scale.zoom = 0.5
+    midpoint := clamp_world_zoom_focus(&scale, {0, 1})
+    scale.zoom = 1
+    maximum := clamp_world_zoom_focus(&scale, {0, 1})
+    testing.expect(t, midpoint.x > 0)
+    testing.expect(t, midpoint.y < 1)
+    testing.expect(t, maximum.x == 0)
+    testing.expect(t, maximum.y == 1)
+}
+
+// Verify a focused board point remains anchored through pose and viewport changes.
+@(test)
+world_zoom_focus_pins_across_poses_and_resizes :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+    scale.zoom = 1
+    scale.zoom_focus = {0.25, 0.75}
+    scale.zoom_focus_initialized = true
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+
+    focus: geometry.Vector3 = {0.25, 0.75, 0}
+    expect_vec2_close(t, iso_to_cartesian(focus, scale),
+        scale.projection_anchor, "isometric zoom focus")
+
+    set_projection_progress(&scale, 0.5)
+    fit_iso_scale_to_viewport(&scale, 1100, 700)
+    expect_vec2_close(t, iso_to_cartesian(focus, scale),
+        scale.projection_anchor, "intermediate zoom focus")
+
+    set_projection_progress(&scale, 1)
+    fit_iso_scale_to_viewport(&scale, 1200, 650)
+    expect_vec2_close(t, iso_to_cartesian(focus, scale),
+        scale.projection_anchor, "top zoom focus")
+
+    set_projection_progress(&scale, 0)
+    fit_iso_scale_to_viewport(&scale, 600, 720)
+    expect_vec2_close(t, iso_to_cartesian(focus, scale),
+        scale.projection_anchor, "resized isometric zoom focus")
+}
+
+// Verify cursor-anchored zoom keeps the sampled board point under the cursor.
+@(test)
+zoom_world_at_screen_point_preserves_cursor_anchor :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+    cursor: geometry.Vector2 = {620, 270}
+    board_pt, ok := cartesian_to_iso_board(cursor, scale)
+    testing.expect(t, ok)
+
+    zoom_world_at_screen_point(&scale, 1, cursor)
+
+    projected := iso_to_cartesian({board_pt.x, board_pt.y, 0}, scale)
+    expect_vec2_close(t, projected, cursor, "cursor-anchored zoom")
+
+    zoom_world_at_screen_point(&scale, 0, cursor)
+    expect_vec2_close(t, world_zoom_effective_focus(scale), {0.5, 0.5},
+        "zoom-out focus")
+    testing.expect_value(t, scale.zoom, f32(0))
+}
+
+// Verify drag pan glues a grabbed board point beneath the cursor.
+@(test)
+pan_world_anchor_to_screen_point_has_no_cumulative_drift :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+    set_world_zoom_and_focus(&scale, 1, {0.25, 0.75})
+    anchor: geometry.Vector2 = {0.25, 0.75}
+    cursor: geometry.Vector2 = {720, 180}
+
+    pan_world_anchor_to_screen_point(&scale, anchor, cursor)
+    grabbed := iso_to_cartesian({anchor.x, anchor.y, 0}, scale)
+    expect_vec2_close(t, grabbed, cursor, "first pan")
+
+    pan_world_anchor_to_screen_point(&scale, anchor, grabbed)
+    grabbed_again := iso_to_cartesian({anchor.x, anchor.y, 0}, scale)
+    expect_vec2_close(t, grabbed_again, cursor, "second pan")
+}
+
+// Verify scalar and SIMD projection remain identical under zoom and pan.
+@(test)
+zoomed_panned_scalar_and_simd_batches_match :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&scale, 1000, 720)
+    set_world_zoom_and_focus(&scale, 0.75, {0.3, 0.7})
+    xs: []f32 = {0, 1, 0.3, 0.8, -0.2}
+    ys: []f32 = {0, 0, 0.7, 1.2, 0.5}
+    zs: []f32 = {0, 0.4, 1, -0.3, 2}
+    scalar: [5]geometry.Vector2
+    simd_output: [5]geometry.Vector2
+
+    scalar_count := iso_to_cartesian_components_batch(xs, ys, zs, scalar[:], scale)
+    simd_count := iso_to_cartesian_components_batch_simd(
+        xs, ys, zs, simd_output[:], scale)
+
+    testing.expect_value(t, simd_count, scalar_count)
+    for i in 0..<scalar_count {
+        expect_vec2_close(t, simd_output[i], scalar[i],
+            "zoomed/panned scalar/SIMD parity")
+    }
+}
+
+// Verify zoom and pan preserve board inverse accuracy under screen shake.
+@(test)
+cartesian_to_iso_board_round_trips_zoom_pan_and_shake :: proc(t: ^testing.T) {
+    scale: worldmodel.Iso_Scale
+    fit_iso_scale_to_viewport(&scale, 900, 500)
+    set_world_zoom_and_focus(&scale, 1, {0.35, 0.65})
+    screenshake_on_dust_kick(&scale)
+    screenshake_update(&scale, 0.01)
+    expected: geometry.Vector3 = {0.37, 0.64, 0}
+    base := screenshake_apply_origin(&scale, true)
+    screen := iso_to_cartesian(expected, scale)
+    screenshake_restore_origin(&scale, base)
+
+    actual, valid := cartesian_to_iso_board(screen, scale, true)
+
+    testing.expect(t, valid)
+    expect_vec2_close(t, {actual.x, actual.y}, {expected.x, expected.y},
+        "zoom/pan board inverse under shake")
+}
+
 //   Assert that two Vector2 values match component-wise within TEST_EPSILON.
 expect_vec2_close :: proc(
     t: ^testing.T,

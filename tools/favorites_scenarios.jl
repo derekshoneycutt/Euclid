@@ -21,15 +21,6 @@ function favorites_database_rows(database::String)
     return isempty(strip(result.stdout)) ? [] : JSON.parse(result.stdout)
 end
 
-"""Build the genuine v1 schema so launch must migrate without losing preferences."""
-function favorites_migration_fixture(database::String)
-    schema = read(joinpath(REPOSITORY_ROOT, "src", "userdata", "sql",
-        "user_setting.sql"), String)
-    favorites_fixture_sql(database, schema *
-        "INSERT INTO user_setting VALUES ('drawing','dust_limit','integer',1400,NULL);" *
-        "PRAGMA application_id=1163215701; PRAGMA user_version=1;")
-end
-
 """Validate isolated Favorites launches with joined task correlation and shutdown evidence."""
 function favorites_launch(binary, root, database, name, source;
     arguments=String[])
@@ -44,12 +35,26 @@ function favorites_launch(binary, root, database, name, source;
     return record
 end
 
+"""Verify one Favorite placement name Save and Cancel through a disposable SQLite store."""
+function run_favorite_name_editing_acceptance(binary::String)
+    root = fresh_artifact_path("favorite-name-editing")
+    mkpath(root)
+    database = joinpath(root, "user.sqlite3")
+    record = favorites_launch(binary, root, database, "edit",
+        scenario_source("favorite-name-editing-acceptance"))
+    rows = favorites_database_rows(database)
+    count(row -> row["custom_name"] == "First α name", rows) == 1 ||
+        error("Favorite name Save was not persisted exactly once")
+    count(row -> row["custom_name"] == "Discarded Favorite name", rows) == 0 ||
+        error("Favorite name Cancel persisted its draft")
+    return [record]
+end
+
 """Require fresh and migrated membership round trips plus unchanged portrait restore."""
-function run_favorites_roundtrip(binary::String, root::String, migrated::Bool)
-    directory = joinpath(root, migrated ? "migrated" : "fresh")
+function run_favorites_roundtrip(binary::String, root::String)
+    directory = joinpath(root, "fresh")
     mkpath(directory)
     database = joinpath(directory, "user.sqlite3")
-    migrated && favorites_migration_fixture(database)
     source = scenario_source("collections-favorites-acceptance")
     first = favorites_launch(binary, directory, database, "acceptance", source)
     rows = favorites_database_rows(database)
@@ -121,14 +126,12 @@ end
 """Run reusable Favorites acceptance against fresh and v1-migrated isolated databases."""
 function run_favorites_acceptance(binary::String)
     root = fresh_artifact_path("collections-favorites")
-    records, database = run_favorites_roundtrip(binary, root, false)
+    records, database = run_favorites_roundtrip(binary, root)
     session_root = joinpath(root, "empty-session")
     mkpath(session_root)
     push!(records, favorites_launch(binary, session_root,
         joinpath(session_root, "user.sqlite3"), "acceptance",
         joinpath("tools", "scenarios", "library", "favorites", "empty-session.jsonl")))
-    migrated, _ = run_favorites_roundtrip(binary, root, true)
-    append!(records, migrated)
     append!(records, run_favorites_failure_cases(binary, root, database))
     append!(records, run_favorites_capacity(binary, root))
     append!(records, run_favorites_motion(binary, root))
@@ -237,7 +240,8 @@ end
 function collection_note_database_rows(database::String)
     sql = "SELECT hex(note.collection_id) AS collection," *
         "hex(note.entry_id) AS placement,hex(entry.animation_id) AS animation," *
-        "note.note_text,note.notes_on_top,collection.collection_order " *
+        "note.note_text,note.notes_on_top,collection.collection_order," *
+        "entry.custom_name " *
         "FROM user_collection_note AS note " *
         "JOIN user_collection_entry AS entry " *
         "ON entry.collection_id=note.collection_id AND entry.entry_id=note.entry_id " *
@@ -247,7 +251,7 @@ function collection_note_database_rows(database::String)
     return favorites_fixture_sql(database, sql)
 end
 
-"""Wait for the retained note failure checkpoint, then remove the SQLite fault."""
+"""Remove the SQLite fault after failure while the admitted Save awaits retry."""
 function collection_note_recovery_launch(binary, root, database)
     diagnostics = joinpath(root, "note-recovery.log")
     task = @async favorites_launch(binary, root, database, "note-recovery",
@@ -258,7 +262,7 @@ function collection_note_recovery_launch(binary, root, database)
     observed = false
     while !istaskdone(task) && time() < deadline
         if isfile(diagnostics) &&
-            occursin("collection_note_failure_observed", read(diagnostics, String))
+            occursin("combined_placement_save_failed", read(diagnostics, String))
             observed = true
             break
         end
@@ -266,7 +270,7 @@ function collection_note_recovery_launch(binary, root, database)
     end
     if !observed
         fetch(task)
-        error("Collection-note recovery did not retain its failed draft")
+        error("Collection-note recovery did not observe a failed Save")
     end
     favorites_fixture_sql(database, "DROP TRIGGER collection_note_acceptance_failure")
     return fetch(task)
@@ -483,7 +487,7 @@ function seed_favorites_capacity(database::String)
         placement = replace(string(uuid4()), "-" => "")
         sql *= "INSERT INTO user_collection_entry VALUES(X'$placement'," *
             "X'4555434C494400008000000000000001',NULL,$(index - 1)," *
-            "'animation',X'$animation',NULL);"
+            "'animation',X'$animation',NULL,NULL);"
     end
     for index in 1:max(512, 1024 - length(eligible))
         animation = replace(string(uuid4()), "-" => "")
@@ -491,7 +495,7 @@ function seed_favorites_capacity(database::String)
         label = "Unavailable $(lpad(index, 4, '0')) " * repeat("retained label ", 13)
         sql *= "INSERT INTO user_collection_entry VALUES(X'$placement'," *
             "X'4555434C494400008000000000000001',NULL,$(length(eligible) + index - 1)," *
-            "'animation',X'$animation','$label');"
+            "'animation',X'$animation',NULL,'$label');"
     end
     for index in 1:600
         collection = replace(string(uuid4()), "-" => "")

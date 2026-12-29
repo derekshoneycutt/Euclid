@@ -85,6 +85,10 @@ Display :: struct {
     builder_has_selection: bool,
     builder_failed: bool,
     builder_generation: u64,
+    builder_recording_phase: int,
+    builder_take_step_count: int,
+    builder_recorded_shape_count: int,
+    builder_save_available: bool,
 
     // Preference intent and joined save evidence; no store or worker pointer escapes.
     settings_preferences: settings.Preferences,
@@ -547,9 +551,6 @@ observe_display_tree :: proc(
     result^.collection_note_notes_on_top =
         result^.collection_note_ready && note.notes_on_top
     if library^.actions.reorder.active {
-        result^.tree_transition_count += 1
-    }
-    if library^.actions.drawer.running {
         result^.tree_transition_count += 1
     }
     for index in 0..<library^.motion.count {

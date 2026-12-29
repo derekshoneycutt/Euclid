@@ -9,20 +9,21 @@
 {"library_placement":"expand:first_collection"}
 {"wait_state":"tree_settled","timeout_ms":10000}
 {"library_placement":"select:first_collection:Point"}
-{"library_placement":"actions_open:first_collection:Point"}
 {"wait_state":"tree_settled","timeout_ms":10000}
 {"wait_state":"collection_note_ready","timeout_ms":10000}
-{"library_placement":"notes_activate:first_collection:Point"}
+{"library_placement":"board_edit_press:first_collection:Point"}
+{"library_placement":"board_edit_release:first_collection:Point"}
 {"wait_state":"collection_note_editing","timeout_ms":10000}
+{"library_placement":"board_name_press:first_collection:Point"}
+{"library_placement":"board_name_release:first_collection:Point"}
 {"library_placement":"note_input_press:first_collection:Point"}
 {"library_placement":"note_input_release:first_collection:Point"}
 {"type_collection_note":"\\href{euclid:exercise/user/phase33-renamed}{Open the user exercise instructions from this saved collection note. Open the user exercise instructions from this saved collection note. Open the user exercise instructions from this saved collection note.}"}
-{"wait_state":"collection_note_dirty","timeout_ms":10000}
-{"library_placement":"note_done_press:first_collection:Point"}
-{"library_placement":"note_done_release:first_collection:Point"}
+{"library_placement":"board_save_press:first_collection:Point"}
+{"library_placement":"board_save_release:first_collection:Point"}
 {"wait_state":"collection_note_clean","timeout_ms":20000}
 {"wait_state":"presentation_idle","timeout_ms":10000}
-{"key":"tab"}
+{"library_placement":"presentation_link_focus:first_collection:Point"}
 {"assert_focus":"presentation_link"}
 {"key":"enter"}
 {"assert_focus":"exercise_menu_builder"}

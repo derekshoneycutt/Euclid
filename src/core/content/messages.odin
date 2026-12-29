@@ -79,7 +79,6 @@ Content_Message_Id :: enum u16 {
     Library_Move_Down = 1114,
     Library_Unicode_Completion = 1115,
     Library_Entry_Name = 1116,
-    Library_Create_Collection = 1117,
     Library_New_Collection = 1118,
     Library_Delete_Collection = 1119,
     Library_Confirm_Delete = 1120,
@@ -89,6 +88,16 @@ Content_Message_Id :: enum u16 {
     Library_Collection_Notes_Heading = 1124,
     Library_Notes_Loading = 1125,
     Library_Notes_Unavailable = 1126,
+    Board_Edit = 1127,
+    Board_Save = 1128,
+    Board_Cancel = 1129,
+    Library_Context_Open = 1130,
+    Library_Context_Remove_Placement = 1131,
+    Library_Context_Rename = 1132,
+    Library_Shortcut_Move_Up = 1133,
+    Library_Shortcut_Move_Down = 1134,
+    Library_Shortcut_Rename = 1135,
+    Library_Shortcut_New_Collection = 1117,
     Settings_Display_Fps = 1201,
     Settings_Limit_Fps = 1202,
     Settings_Drawing_Sound = 1203,
@@ -141,6 +150,10 @@ Content_Message_Id :: enum u16 {
     Settings_Open_Completed = 1250,
     Settings_Particle_Effects_Help = 1251,
     Settings_Open_Completed_Help = 1252,
+    Settings_Enable_Zoom = 1253,
+    Settings_Enable_Zoom_Tooltip = 1254,
+    Settings_Reset_Zoom_On_Animation_Change = 1255,
+    Settings_Reset_Zoom_On_Animation_Change_Tooltip = 1256,
     Gif_Output_Scale = 1301,
     Gif_Capture_Every = 1302,
     Gif_Playback_Timing = 1303,
@@ -197,6 +210,8 @@ Content_Message_Id :: enum u16 {
     Animation_Inspection_View_Isometric = 1418,
     Animation_Inspection_View_Returning = 1419,
     Animation_Inspection_View_Capture_Locked = 1420,
+    Animation_Zoom = 1421,
+    Animation_Confirm_Recording_Delete = 1422,
     Navigation_Sharing = 1501,
     Navigation_View = 1500,
     Png_Save = 1502,
@@ -266,6 +281,10 @@ Content_Message_Id :: enum u16 {
     Settings_Exercise_Links_Builder = 1566,
     Settings_Exercise_Links_Terminal = 1567,
     Exercise_Link_Open_Failed = 1568,
+    Builder_Record_Start = 1569,
+    Builder_Record_Stop = 1570,
+    Builder_Record_Save = 1571,
+    Library_New_Animation = 1572,
 }
 
 // One native ID/key identity shared by admission and runtime lookup.
@@ -274,7 +293,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 256
+CONTENT_SHIPPED_MESSAGE_COUNT :: 275
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -554,7 +573,7 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     },
     {
         native_id = 1117,
-        key = "ui.library.create_collection",
+        key = "ui.library.shortcut_new_collection",
     },
     {
         native_id = 1118,
@@ -591,6 +610,42 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1126,
         key = "ui.library.notes_unavailable",
+    },
+    {
+        native_id = 1127,
+        key = "ui.library.board_edit",
+    },
+    {
+        native_id = 1128,
+        key = "ui.library.board_save",
+    },
+    {
+        native_id = 1129,
+        key = "ui.library.board_cancel",
+    },
+    {
+        native_id = 1130,
+        key = "ui.library.context_open",
+    },
+    {
+        native_id = 1131,
+        key = "ui.library.context_remove_placement",
+    },
+    {
+        native_id = 1132,
+        key = "ui.library.context_rename",
+    },
+    {
+        native_id = 1133,
+        key = "ui.library.shortcut_move_up",
+    },
+    {
+        native_id = 1134,
+        key = "ui.library.shortcut_move_down",
+    },
+    {
+        native_id = 1135,
+        key = "ui.library.shortcut_rename",
     },
     {
         native_id = 1201,
@@ -799,6 +854,22 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1252,
         key = "ui.settings.open_completed_help",
+    },
+    {
+        native_id = 1253,
+        key = "ui.settings.enable_zoom",
+    },
+    {
+        native_id = 1254,
+        key = "ui.settings.enable_zoom.tooltip",
+    },
+    {
+        native_id = 1255,
+        key = "ui.settings.reset_zoom_on_animation_change",
+    },
+    {
+        native_id = 1256,
+        key = "ui.settings.reset_zoom_on_animation_change.tooltip",
     },
     {
         native_id = 1301,
@@ -1023,6 +1094,14 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1420,
         key = "ui.animation.inspection_view.capture_locked",
+    },
+    {
+        native_id = 1421,
+        key = "ui.animation.zoom",
+    },
+    {
+        native_id = 1422,
+        key = "ui.animation.confirm_recording_delete",
     },
     {
         native_id = 1500,
@@ -1299,6 +1378,22 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1568,
         key = "ui.exercise_link.open_failed",
+    },
+    {
+        native_id = 1569,
+        key = "ui.builder.record.start",
+    },
+    {
+        native_id = 1570,
+        key = "ui.builder.record.stop",
+    },
+    {
+        native_id = 1571,
+        key = "ui.builder.record.save",
+    },
+    {
+        native_id = 1572,
+        key = "ui.library.new_animation",
     },
 }
 

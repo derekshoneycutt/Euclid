@@ -17,12 +17,14 @@ import math "core:math"
 import log "core:log"
 import sync "core:sync"
 import utf8 "core:unicode/utf8"
+import uuid "core:encoding/uuid"
 
 RECORDING_PLAYBACK_OPERATION_PREFIX :: u64(1) << 62
 RECORDING_PLAYBACK_SEQUENCE_BITS :: 13
 RECORDING_PLAYBACK_REQUEST_ID_LIMIT :: u64(1) << 49
 RECORDING_PLAYBACK_POINT_RADIUS :: f32(0.35)
 RECORDING_PLAYBACK_CURVE_TOOL_TOP_Z :: f32(1.4)
+PERSISTENT_TOOL_OFF_BOARD_Z :: f32(100)
 RECORDING_PLAYBACK_TRANSFORM_EPS :: f32(1e-6)
 RECORDING_PLAYBACK_CYCLE_HOLD :: f32(1.0)
 
@@ -157,11 +159,28 @@ animation_recording_playback_prepare_library_step :: proc(
     return playback^.status == .Playing
 }
 
+// Retire a deleted selection on the display owner even with simulation paused.
+animation_recording_playback_retire_selection :: proc(
+    state: ^appcore.Euclid_General_State, placement_id: uuid.Identifier) {
+    playback := &state^.animation_recording_playback
+    recording.playback_rebind_recording_placement(playback, placement_id, {})
+    sync.mutex_lock(&playback^.mutex)
+    defer sync.mutex_unlock(&playback^.mutex)
+    if playback^.request.recording_selection_id == placement_id &&
+        playback^.status != .Idle && playback^.status != .Cancelled {
+        animation_recording_playback_cancel_on_display(state, playback)
+    }
+}
+
 // Retire the old action before starting over from the same immutable recording.
 animation_recording_playback_restart :: proc(
     state: ^appcore.Euclid_General_State,
     playback: ^recording.Playback) -> bool {
     if !animation_recording_playback_discard_operation(state, playback) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return false
+    }
+    if !animation_retire_persistent_tools(state) {
         animation_recording_playback_fail(playback, .Operation_Failed)
         return false
     }
@@ -237,16 +256,84 @@ animation_recording_playback_evaluate_completed :: proc(
 // Hide persistent construction tools; rewinding only removes animation-owned shapes.
 animation_recording_playback_hide_completed_tools :: proc(
     state: ^appcore.Euclid_General_State) -> bool {
+    return animation_retire_persistent_tools(state)
+}
+
+// Retire every permanent construction tool to a hidden, high-Z off-board pose.
+animation_retire_persistent_tools :: proc(
+    state: ^appcore.Euclid_General_State) -> bool {
+    if state == nil {
+        return false
+    }
+    return animation_retire_persistent_tool_hosts(state) &&
+        animation_retire_persistent_tool_parts(state)
+}
+
+// Retire the visible hosts of every permanent construction tool.
+animation_retire_persistent_tool_hosts :: proc(
+    state: ^appcore.Euclid_General_State) -> bool {
     tools := [?]shapemodel.Shape_Entity{
         state^.world_compass.shape, state^.world_pen.shape,
-        state^.world_cycloid_tool.shape, state^.world_trochoid_tool.shape,
+        state^.world_cycloid_tool.shape, state^.world_cycloid_tool.first,
+        state^.world_cycloid_tool.second, state^.world_trochoid_tool.shape,
         state^.world_parabola_tool, state^.world_hyperbola_tool,
     }
     for tool in tools {
-        if tool != {} && !animation_recording_playback_set_visibility(
-            state, shapemodel.shape_entity_pack(tool), false) {
+        if tool != {} && !animation_retire_persistent_tool_entity(state, tool) {
             return false
         }
+    }
+    return true
+}
+
+// Retire Pen, Compass, and Cycloid joint entities without requiring render styles.
+animation_retire_persistent_tool_parts :: proc(
+    state: ^appcore.Euclid_General_State) -> bool {
+    compass_entities := [?]shapemodel.Shape_Entity{
+        state^.world_compass.joint1, state^.world_compass.pivot,
+        state^.world_compass.joint2,
+    }
+    pen_entities := [?]shapemodel.Shape_Entity{
+        state^.world_pen.joint1, state^.world_pen.joint2,
+    }
+    for entity in compass_entities {
+        if entity != {} && !animation_retire_persistent_tool_entity(state, entity) {
+            return false
+        }
+    }
+    for entity in pen_entities {
+        if entity != {} && !animation_retire_persistent_tool_entity(state, entity) {
+            return false
+        }
+    }
+    return true
+}
+
+// Hide and off-board one permanent tool entity while clearing its active feature.
+animation_retire_persistent_tool_entity :: proc(
+    state: ^appcore.Euclid_General_State,
+    entity: shapemodel.Shape_Entity) -> bool {
+    style, found_style := shapemodel.shape_component_get_mut(
+        &state^.shape_world.render_styles, &state^.shape_world.registry, entity)
+    if found_style {
+        style^.visible = false
+    }
+    transform, found_transform := shapemodel.shape_component_get_mut(
+        &state^.shape_world.transforms, &state^.shape_world.registry, entity)
+    if found_transform {
+        if entity == state^.world_cycloid_tool.first {
+            transform^.position = {0.04, 0.38, PERSISTENT_TOOL_OFF_BOARD_Z}
+        } else if entity == state^.world_cycloid_tool.second {
+            transform^.position = {0.96, 0.38, PERSISTENT_TOOL_OFF_BOARD_Z}
+        } else {
+            transform^.position = {0.5, 0.5, PERSISTENT_TOOL_OFF_BOARD_Z}
+        }
+        transform^.previous_position = transform^.position
+    }
+    active, found_active := shapemodel.shape_component_get_mut(
+        &state^.shape_world.active_features, &state^.shape_world.registry, entity)
+    if found_active {
+        active^.index = 0
     }
     return true
 }
@@ -866,6 +953,9 @@ animation_recording_playback_advance_wait :: proc(
 animation_recording_playback_clear_initial :: proc(
     state: ^appcore.Euclid_General_State,
     playback: ^recording.Playback) -> bool {
+    if !animation_retire_persistent_tools(state) {
+        return false
+    }
     count := int(playback^.request.clear_host_count)
     identities := playback^.request.clear_host_ids[:count]
     for identity in identities {
@@ -2803,6 +2893,10 @@ animation_recording_playback_cancel_on_display :: proc(
     }
     for identity in playback^.host_identities[:playback^.host_identity_count] {
         _ = animation_recording_playback_set_visibility(state, identity, false)
+    }
+    if !animation_retire_persistent_tools(state) {
+        animation_recording_playback_fail(playback, .Operation_Failed)
+        return
     }
     playback^.action_active = false
     playback^.current_action_started = false

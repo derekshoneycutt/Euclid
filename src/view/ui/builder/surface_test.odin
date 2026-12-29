@@ -1128,7 +1128,8 @@ builder_selection_breathing_scales_radius_and_respects_reduced_motion :: proc(
     t: ^testing.T) {
     state := builder_surface_test_state_create()
     defer builder_surface_test_state_destroy(state)
-    before := state^.builder
+    before_selection := state^.builder.selection
+    before_selected_point := state^.builder.selected_point
     start := builder_selection_breathing_scale(0, false)
     expanded := builder_selection_breathing_scale(
         BUILDER_SELECTION_BREATH_PERIOD_SECONDS * 0.5, false)
@@ -1139,7 +1140,8 @@ builder_selection_breathing_scales_radius_and_respects_reduced_motion :: proc(
     testing.expect_value(t, expanded, f32(1) + BUILDER_SELECTION_BREATH_MAX_EXPANSION)
     testing.expect_value(t, returned, f32(1))
     testing.expect_value(t, reduced, f32(1))
-    testing.expect_value(t, state^.builder, before)
+    testing.expect_value(t, state^.builder.selection, before_selection)
+    testing.expect_value(t, state^.builder.selected_point, before_selected_point)
 }
 
 // Resolve overlapping points deterministically against the shaken screen projection.

@@ -153,7 +153,8 @@ function run_scenario(binary::String, name::String)
     artifacts = fresh_artifact_path(name)
     if name in ("presentation-surface-dust-acceptance",
         "presentation-surface-motion-acceptance",
-        "terminal-recording-reentry-acceptance")
+        "terminal-recording-reentry-acceptance",
+        "builder-recording-collections-acceptance")
         arguments = ["--user-db=$(joinpath(artifacts, "user.sqlite3"))"]
     end
     if name == "terminal-recording-reentry-acceptance"
@@ -957,6 +958,8 @@ function scenario_workflows()
         "completed-preferences-persistence-acceptance" =>
             run_completed_preferences_acceptance,
         "collections-favorites-acceptance" => run_favorites_acceptance,
+        "favorite-name-editing-acceptance" =>
+            run_favorite_name_editing_acceptance,
         "empty-collections-acceptance" => run_empty_collections_acceptance,
         "collection-heads-acceptance" => run_collection_heads_acceptance,
         "collection-delete-acceptance" => run_collection_delete_acceptance,

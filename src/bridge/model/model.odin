@@ -280,6 +280,7 @@ Euclid_Julia_Interface :: struct {
 
     current_animation: ^Euclid_Julia_Animation_Interface,
     selected_animation: ^Euclid_Julia_Animation_Interface,
+    failed_selection: ^Euclid_Julia_Animation_Interface,
     pending_animation_reset: bool,
     animation_reset_cooldown_remaining: f32,
 

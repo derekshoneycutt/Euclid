@@ -125,9 +125,9 @@ inspect_builder_reports_wrapped_fifo_and_previews :: proc(t: ^testing.T) {
     owner := owner_create()
     defer owner_stop_and_destroy(owner)
     state := inspect_builder_fill_wrapped_fixture(owner)
-    defer free(state.julia_interface.selected_animation)
-    defer free(state.julia_interface)
-    defer free(state)
+    defer free(state, context.allocator)
+    defer free(state.julia_interface, context.allocator)
+    defer free(state.julia_interface.selected_animation, context.allocator)
 
     reply := inspect_builder(owner, {
         builder_sections = protocol.BUILDER_SECTION_SUMMARY |

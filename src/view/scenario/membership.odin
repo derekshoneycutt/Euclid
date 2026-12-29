@@ -29,6 +29,11 @@ scenario_membership_control :: proc(
     }
     action := viewmodel.Ui_Focus_Command_Kind.Toggle
     if operation == "membership_open" {
+        if address == "builder_save" {
+            id = uisemantics.semantic_control_id(
+                .Animation_Control, uianimation.BUILDER_SAVE_BUTTON_ID)
+            found = true
+        }
         action = .Activate
     }
     if operation == "membership_focus" {

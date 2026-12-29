@@ -12,6 +12,69 @@ import uuid "core:encoding/uuid"
 import math "core:math"
 import testing "core:testing"
 
+// Retire persistent tools with hidden styles and off-board transform poses.
+@(test)
+animation_recording_playback_retires_persistent_tools :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    pen, pen_status := shapes.world_create_pen(&state^.shape_world, {
+        joint1 = {0.25, 0.3, 1.4},
+        joint2 = {0.25, 0.3, 1.75},
+        length = 0.35,
+    })
+    testing.expect_value(t, pen_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_pen = pen
+    compass, compass_status := shapes.world_create_compass(&state^.shape_world, {
+        joint1 = {0.5, 0.5, 1.4},
+        joint2 = {0.7, 0.5, 1.4},
+        limb_length = 0.2,
+    })
+    testing.expect_value(t, compass_status, shapemodel.Shape_World_Status.Ok)
+    state^.world_compass = compass
+    testing.expect(t, animation_retire_persistent_tools(state))
+    pen_style, pen_style_found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry,
+        state^.world_pen.shape)
+    testing.expect(t, pen_style_found && !pen_style.visible)
+    pen_joint, pen_joint_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry,
+        state^.world_pen.joint1)
+    testing.expect(t, pen_joint_found &&
+        pen_joint.position.z == PERSISTENT_TOOL_OFF_BOARD_Z)
+    compass_style, compass_style_found := shapemodel.shape_component_get(
+        &state^.shape_world.render_styles, &state^.shape_world.registry,
+        state^.world_compass.shape)
+    testing.expect(t, compass_style_found && !compass_style.visible)
+}
+
+// Verify cycloid retirement preserves a valid literal rail.
+@(test)
+animation_recording_playback_preserves_cycloid_rail :: proc(t: ^testing.T) {
+    state := active_operation_test_state()
+    defer active_operation_test_destroy(state)
+    handle, status := shapes.world_create_cycloid_tool(&state^.shape_world, {
+        first = {0.04, 0.38, 0},
+        second = {0.96, 0.38, 0},
+        rolling_radius = 0.06,
+        parameter_start = 0,
+        parameter_finish = 4 * math.PI,
+        parameter = 0,
+    })
+    testing.expect_value(t, status, shapemodel.Shape_World_Status.Ok)
+    state^.world_cycloid_tool = handle
+    testing.expect(t, animation_retire_persistent_tools(state))
+    first, first_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry, handle.first)
+    second, second_found := shapemodel.shape_component_get(
+        &state^.shape_world.transforms, &state^.shape_world.registry, handle.second)
+    testing.expect(t, first_found && second_found)
+    if first_found && second_found {
+        testing.expect(t, second.position.x > first.position.x)
+        testing.expect(t, first.position.z == PERSISTENT_TOOL_OFF_BOARD_Z)
+        testing.expect(t, second.position.z == PERSISTENT_TOOL_OFF_BOARD_Z)
+    }
+}
+
 // Rebuild the figure after playback without reacquiring the fixed-step mutex.
 @(test)
 native_recording_playback_completes_after_timed_run :: proc(t: ^testing.T) {

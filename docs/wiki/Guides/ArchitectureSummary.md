@@ -78,7 +78,7 @@ tables group code by the architectural question a contributor is likely to ask.
 | Core substrate | Bounded storage, animation-generation memory, protocols, portable values, shared grapheme text mechanics | [`src/core/storage/`](../../../src/core/storage/), [`src/core/animation/`](../../../src/core/animation/), [`src/core/protocol/`](../../../src/core/protocol/), [`src/core/text/`](../../../src/core/text/) |
 | Geometry and constraints | Shape world, curves, tools, constraints, render preparation | [`src/shapes/`](../../../src/shapes/) |
 | Particles | Loose dust/field physics plus bounded authored formation on accepted Julia/native scene commits; a display-owned monotonic endpoint reconciles overlapping producer intervals, while region targets attach to prepared triangles and label targets to crisp label ink in a dedicated pass above tools | [`src/particles/`](../../../src/particles/) |
-| UI and interaction | Regions, widgets, panels, focus, accessibility semantics | [`src/view/ui/`](../../../src/view/ui/) |
+| UI and interaction | Regions, splitters, widgets, bottom-tabbed sidebar (`ui/layout/accordion/`), focus, accessibility semantics | [`src/view/ui/`](../../../src/view/ui/) |
 | Terminal | Display-owned terminal surface and services, connected to Julia session policy | [`src/view/terminal/`](../../../src/view/terminal/) |
 | Dynview | Native semantic text model, compilation, math measurement, and layout | [`src/dynview/`](../../../src/dynview/) |
 | Fonts | Face loading, shaping support, worker preparation, display publication | [`src/view/font/`](../../../src/view/font/) |
@@ -202,6 +202,7 @@ the authority for current behavior.
 | Understand the UI, widgets, layout, and input | [UI System](UiSystem.md) | [`src/view/ui/`](../../../src/view/ui/) |
 | Understand Julia ownership, actors, messages, and ticks | [Julia Thread Architecture](JuliaThreadArchitecture.md) | [`src/bridge/`](../../../src/bridge/), [`src/julia/`](../../../src/julia/) |
 | Work on the Terminal surface and runtime | [Terminal Architecture](TerminalArchitecture.md) | [`src/view/terminal/`](../../../src/view/terminal/), [`src/julia/`](../../../src/julia/) |
+| Work on the native Builder construction surface | [Builder Architecture](BuilderArchitecture.md) | [`src/animation/builder/`](../../../src/animation/builder/), [`src/view/ui/builder/`](../../../src/view/ui/builder/), [`src/bridge/host/builder_scheduler.odin`](../../../src/bridge/host/builder_scheduler.odin) |
 | Change shapes, curves, or constraints | [Shape System](ShapeSystem.md) | [`src/shapes/`](../../../src/shapes/) |
 | Change particles or dust-field behavior | [Particle System](ParticleSystem.md) | [`src/particles/`](../../../src/particles/) |
 | Trace glyph preparation and rendering | [Font Rasterization](FontRasterization.md) | [`src/view/font/`](../../../src/view/font/) |
@@ -212,6 +213,7 @@ the authority for current behavior.
 | Author or modify mathematical presentation | [LaTeX Support](LaTeXSupport.md) | [`src/dynview/`](../../../src/dynview/) |
 | Change localized application/content messages | [Localization](Localization.md) | [`src/view/messages/`](../../../src/view/messages/), [`src/julia/localized_content.jl`](../../../src/julia/localized_content.jl) |
 | Decide how to validate a behavior change | [Testing Strategy](TestingStrategy.md) | [`tools/scenarios/`](../../../tools/scenarios/), owning subsystem tests |
+| Work on debug MCP tools, adapter, or display IPC | [Debug MCP Architecture](DebugMcpArchitecture.md) | [`tools/debug_mcp/`](../../../tools/debug_mcp/), [`src/debug_mcp/`](../../../src/debug_mcp/), [`src/view/debug_mcp/`](../../../src/view/debug_mcp/) |
 | Change repository rules | [Coding Standards](CodingStandards.md) | [`tools/analysis_settings.jl`](../../../tools/analysis_settings.jl) |
 
 `WikiComposition.md` documents a narrow wiki-generation convention rather than a
@@ -261,6 +263,10 @@ Terminal combines an Odin-owned interactive surface and native process resources
 Julia-owned evaluation and session policy. It is integrated into View but retains its
 own state and lifecycle. See [Terminal Architecture](TerminalArchitecture.md) for
 ownership, messaging, evaluation, rendering, and lifecycle.
+
+For native interactive geometric construction without Julia evaluation, see
+[Builder Architecture](BuilderArchitecture.md), which pairs `View`-pane tool controls
+and world-board gestures with a bounded native FIFO over `shape_world`.
 
 ## Odin-Julia Bridge: How the Boundary Works
 
@@ -320,17 +326,20 @@ verification procedures in the [Coding Standards](CodingStandards.md) and
 [Testing Strategy](TestingStrategy.md) guides, rather than duplicating command matrices
 here.
 
-SQLite validation preserves the dependency direction: the standalone analyzer owns
-the versioned process protocol, snapshots and evidence reconciliation; Euclid owns
-the [native runner](../../../tools/sqlite_validator/) and its exact-provider build
-through [build configuration](../../../tools/build_config.jl). The analyzer neither
-builds the runner nor selects a SQLite provider. Each configured case runs in a
-fresh in-memory child process, separate from application database ownership.
-Euclid's [analysis adapter](../../../tools/analyze.jl) prepares and publishes that
-runner before checks using production settings. Those settings require successful
-coverage of every discovered first-party SQL file through the
-[typed case manifest](../../../tools/sqlite_cases.jl). Standalone analyzer consumers,
-custom settings, help and statistics commands do not inherit this provider policy.
+Static analysis via [`OdinJuliaAnalysis`](../../../tools/analysis/README.md) and
+[`tools/analysis_settings.jl`](../../../tools/analysis_settings.jl) is part of the
+canonical gate, not an optional linter. It enforces architecture layers, native SDL
+import boundaries, explicit Odin allocator provenance, JET and call-root registration,
+drift-checked waivers, and strict source formatting across Odin, Julia, SQLite, HLSL,
+and Markdown.
+
+SQLite validation preserves the same dependency direction: the standalone analyzer owns
+the versioned process protocol, snapshots, and evidence reconciliation, while Euclid
+owns the [native runner](../../../tools/sqlite_validator/), its provider build through
+[build configuration](../../../tools/build_config.jl), and the
+[typed case manifest](../../../tools/sqlite_cases.jl) prepared by
+[`tools/analyze.jl`](../../../tools/analyze.jl). Every discovered first-party `.sql`
+file requires executed case coverage in an isolated in-memory child process.
 
 ## Practical Contributor Guide
 
@@ -343,10 +352,12 @@ Choose the owner first, then follow its focused guide and tests:
 | Shape or constraint behavior | [`src/shapes/`](../../../src/shapes/) | [Shape System](ShapeSystem.md) |
 | Dust or particle behavior | [`src/particles/`](../../../src/particles/) | [Particle System](ParticleSystem.md) |
 | Terminal feature | [`src/view/terminal/`](../../../src/view/terminal/) | [Terminal Architecture](TerminalArchitecture.md) |
+| Builder construction or gesture feature | [`src/animation/builder/`](../../../src/animation/builder/), [`src/view/ui/builder/`](../../../src/view/ui/builder/), [`src/bridge/host/builder_scheduler.odin`](../../../src/bridge/host/builder_scheduler.odin) | [Builder Architecture](BuilderArchitecture.md) |
 | Julia bridge or animation policy | [`src/bridge/`](../../../src/bridge/), [`src/julia/`](../../../src/julia/) | [Julia Thread Architecture](JuliaThreadArchitecture.md) |
 | Authored animation | [`src/content/`](../../../src/content/) | [Animations Style](AnimationsStyle.md) |
 | Presentation parsing or rendering | [`src/dynview/`](../../../src/dynview/) | [LaTeX Support](LaTeXSupport.md), [Font Rasterization](FontRasterization.md) |
 | Content database or saved preferences | [`src/view/content/`](../../../src/view/content/), [`src/persistence/userdata/`](../../../src/persistence/userdata/) | [SQLite Architecture](Sqlite3.md) |
+| Debug MCP tool, schema, or display handler | [`tools/debug_mcp/`](../../../tools/debug_mcp/), [`src/debug_mcp/`](../../../src/debug_mcp/), [`src/view/debug_mcp/`](../../../src/view/debug_mcp/) | [Debug MCP Architecture](DebugMcpArchitecture.md) |
 
 For a new animation, add its Julia implementation under `src/content/`, follow the
 `animation_entry` and view-content contracts in [Animations Style](AnimationsStyle.md),
@@ -384,12 +395,9 @@ application took shape separately from an Odin isometric kinematic stick-figure
 experiment. Its reusable shape system, pen, and compass grew from that work, initially
 using Raylib as the principal native dependency.
 
-The first desktop interface was a fixed-order set of controls: an animation sidebar,
-text along the bottom, and a small Library toolbar. Settings and GIF capture joined the
-right-hand area; GIF controls later became their own accordion section. Early
-particles supplied trails and flicker, then dust. The first particle model used
-cell-based collision detection and ordinary Newtonian motion. A custom GIF encoder
-provided the first capture path.
+The first desktop interface was a fixed-order set of controls: a Library sidebar,
+presentation text along the bottom, and early particle trails, flicker, and Newtonian
+cell-colliding dust, paired with a custom GIF encoder for capture.
 
 ### Julia moved from frame callback to owner thread
 
@@ -401,16 +409,12 @@ native task pool for finite parallel work. The owner thread established a single
 for Julia C API access and enabled more asynchronous workflows while keeping display
 state under Odin ownership.
 
-Initially, the separate Julia thread communicated with the display thread, and vice versa,
-via standard Odin `chan` messages with sender-owned TLSF ran buffers for message content.
-A slot mechanism was created for large world-update and lifecycle data updates
-inappropriate for the buffered channels. This required such tasks as notifying the sender
-when it was safe to destroy content packets in these buffers. To overcome this and achieve
-a more comfortable architecture overall, this was migrated instead to a new consumer-owned
-mailboxes backed by growing arena storage. This fits tighter with the actor model used
-within the Julia code, although it does not try to implement a full actor model on the
-Odin side. World-update and lifecycle slots remain separate data pipelines for their
-larger data.
+Initially, the Julia and display threads exchanged standard Odin `chan` messages using
+sender-owned TLSF buffers, with separate slots for large world-update and lifecycle
+payloads. Because sender-owned buffers required completion handshakes before reclamation,
+message transport migrated to consumer-owned mailboxes backed by growing arena storage.
+That aligns cleanly with the Julia actor model without imposing a full actor framework
+on Odin; large world-update and lifecycle slots remain separate pipelines.
 
 ### Content, tools, and native preparation expanded
 
@@ -436,12 +440,22 @@ shapes. It evolved into Terminal: an interactive emulator with Julia evaluation,
 completion and shell modes, session lifecycle, and terminal graphics protocols.
 Generation-scoped actors grew around Terminal policy and were later extended to
 animation supervision. The sysimage-based host and reloadable animation modules made
-startup and content replacement more deliberate.
+startup and content replacement more deliberate, while the build moved from standalone
+scripts and make wrappers to CMake presets backed by `tools/make.jl`.
 
-The Julia/Odin static-analysis tooling also grew into a project of its own, while
-continuing to enforce repository-specific rules for the mixed-language codebase.
-The build moved from early Julia scripts and make wrappers to a CMake preset entry
-point, retaining Julia tooling for domain-specific build and verification work.
+### Static analysis shaped code style and boundaries
+
+Static checking began as simple Julia build scripts and line-count reports, then grew
+into the standalone [`OdinJuliaAnalysis`](../../../tools/analysis/README.md) engine
+configured by [`tools/analysis_settings.jl`](../../../tools/analysis_settings.jl). As
+it gained a native Odin AST pass, Julia syntax and JET checks, SQLite case execution,
+architecture/SDL-boundary rules, and allocator-provenance tracking, tightening those
+checks into blocking gates reshaped repository style. That history explains why code
+throughout Euclid puts explicit types on compound-literal bindings (`x: T = {...}`),
+formats proven struct literals one named field per line (paired with aggregate line
+counting), uses multiline control and switch bodies (paired with flat-switch
+exemptions), orders types and constants above procedures, passes allocators explicitly,
+and records waivers centrally with drift detection rather than inline comments.
 
 ### Text and fonts became a native pipeline
 
@@ -464,10 +478,23 @@ translation. Image handling moved from stb and custom GIF code to SDL_image; dra
 audio was later reintroduced through SDL with a looping sound source.
 
 The UI evolved from fixed-order controls into reusable widgets, organized panels,
-accordion navigation, routed input and focus, localization, and accessibility
-integration. Portrait and landscape layouts and a startup presentation joined the
-display path. AccessKit support introduced semantic controls and native adapters, with
-platform limitations remaining an active area for evaluation.
+routed input and focus, localization, startup presentation, and AccessKit semantic
+adapters.
+
+### Sidebar evolution and "accordion" naming
+
+The auxiliary sidebar started with Library alone, then gained a top bar with animation
+controls and a button to switch the sidebar to Settings, with GIF capture (later
+broadened into Sharing alongside PNG export and collection exchange) splitting into its
+own view. Next, the sidebar moved to a vertical accordion with always-visible section
+headers and animated transitions; that layout pass also added portrait mode by folding
+the `View` surface (Dynview text, Terminal, and Builder) into an accordion section.
+
+The stacked headers were later replaced by the current sidebar with a single active
+header strip, bottom icon tabs, and animated pane/selection transitions. The code
+retains the earlier naming across [`src/view/ui/layout/accordion/`](../../../src/view/ui/layout/accordion/),
+`Ui_Accordion_Section` (including `.Save_Gif` for Sharing and `.View` for portrait),
+`accordion_rect`, and `Ui_Accordion_Transition`.
 
 ### Content data became explicit
 

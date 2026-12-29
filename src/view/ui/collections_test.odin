@@ -13,6 +13,42 @@ import uilibrary "library"
 import viewmodel "model"
 import uisemantics "semantics"
 import viewpreferences "../preferences"
+import input "../input"
+
+// Ctrl+N creates through the mouse-focused tree container and selected root descendant.
+@(test)
+tree_collections_ctrl_n_from_mouse_focused_tree :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    _ = tree_actions_test_semantic_frame(t, &params)
+    state^.ui_runtime.semantic_focus^.logical_focus = uilibrary.tree_semantic_id()
+    state^.ui_runtime.library.tree.selected_item_id =
+        viewmodel.TREE_COLLECTIONS_ROOT_ID
+    _ = tree_actions_test_semantic_frame(t, &params)
+    claims := uisemantics.semantic_route_keyboard(state^.ui_runtime.semantic_focus, {
+        window_focused = true,
+        events = []input.Input_Event{{
+            kind = .Press,
+            key = .N,
+            modifiers = {.Control},
+        }},
+    })
+    testing.expect(t, claims.claimed[0])
+    semantic := state^.ui_runtime.semantic_focus
+    testing.expect_value(t, semantic^.command_count, 1)
+    if semantic^.command_count == 1 {
+        testing.expect_value(t,
+            semantic^.commands[0].kind,
+            viewmodel.Ui_Focus_Command_Kind.Library_New_Collection)
+    }
+    _ = uilibrary.tree_apply_semantic_commands(params)
+    id := state^.ui_runtime.library.tree.selected_item_id
+    testing.expect(t, id != viewmodel.TREE_COLLECTIONS_ROOT_ID)
+    tree_collections_expect_created(t, params, id)
+}
 
 // Empty catalogue startup still prepares the root, while hover/expansion cannot create.
 @(test)
@@ -101,9 +137,8 @@ tree_collections_create_pointer_and_keyboard_without_playback :: proc(t: ^testin
         projection, viewmodel.TREE_COLLECTIONS_ROOT_ID)]
     row := tree_actions_test_row(&prepared.layout, root^.key)
     testing.expect(t, row != nil && row^.actions.eligible)
-    bounds := uilibrary.tree_actions_screen_rect(
-        row^.actions.toggle_rect, params.list_panel, params.scroll_y^)
-    _ = tree_actions_test_semantic_click(t, &params, bounds)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    _ = tree_actions_test_semantic_frame(t, &params)
     first := state^.ui_runtime.library.tree.selected_item_id
     tree_collections_expect_created(t, params, first)
     testing.expect_value(t, ji.selected_animation, &nodes[1])
@@ -112,9 +147,8 @@ tree_collections_create_pointer_and_keyboard_without_playback :: proc(t: ^testin
         uilibrary.tree_projection_find(projection, root^.key)], root)
     uilibrary.tree_select_item(params, root)
     _ = tree_actions_test_semantic_frame(t, &params)
-    state^.semantic_focus.logical_focus = uilibrary.tree_actions_semantic_id(
-        params, root^.key, uilibrary.TREE_COLLECTION_CREATE)
-    tree_actions_test_key(t, &params, .Enter)
+    testing.expect(t, uilibrary.tree_collection_create(params))
+    _ = tree_actions_test_semantic_frame(t, &params)
     second := state^.ui_runtime.library.tree.selected_item_id
     tree_collections_expect_created(t, params, second)
     testing.expect(t, first != second)
@@ -131,20 +165,14 @@ tree_collections_expect_created :: proc(
     testing.expect(t, index >= 0)
     testing.expect_value(t, string(params.collections^.collections[index].name),
         "New Collection")
-    testing.expect(t, runtime^.library.actions.drawer.open)
-    testing.expect_value(t, runtime^.library.actions.drawer.entry_id, id)
     testing.expect(t, runtime^.library.entry_name.active)
     testing.expect_value(t, runtime^.library.entry_name.target_kind,
         viewmodel.Ui_Library_Name_Target_Kind.Collection)
-    snapshot := uisemantics.semantic_snapshot(runtime^.semantic_focus)
-    testing.expect(t, uisemantics.semantic_node_index(snapshot,
-        uilibrary.tree_actions_semantic_id(
-            params, id, uilibrary.TREE_ENTRY_NAME_INPUT)) >= 0)
     testing.expect_value(t, uilibrary.tree_projection_find(
         &runtime^.library.tree.projection, collections.FAVORITES_COLLECTION_ID), -1)
 }
 
-// Native creation obeys clipping, search, selection, generation and drawer lifecycle.
+// Native creation obeys clipping, search, selection and branch disclosure.
 @(test)
 tree_collections_semantics_revalidate_context_and_disclosure :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
@@ -153,31 +181,16 @@ tree_collections_semantics_revalidate_context_and_disclosure :: proc(t: ^testing
     nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
     params := tree_collections_fixture(t, state, &ji, &nodes)
     _ = tree_actions_test_semantic_frame(t, &params)
-    create := uilibrary.tree_actions_semantic_id(
-        params, viewmodel.TREE_COLLECTIONS_ROOT_ID, uilibrary.TREE_COLLECTION_CREATE)
-    testing.expect(t, uisemantics.semantic_apply_external_action(
-        &state^.semantic_focus, create, .Activate))
+    testing.expect(t, uilibrary.tree_collection_create(params))
     _ = tree_actions_test_semantic_frame(t, &params)
     id := state^.ui_runtime.library.tree.selected_item_id
     tree_collections_expect_created(t, params, id)
-    toggle := uilibrary.tree_actions_semantic_id(params, id, uilibrary.TREE_ACTION_TOGGLE)
-    tree_collections_expect_disclosure_cycle(t, &params, toggle)
-    params.list_panel.height = 0
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !uilibrary.tree_actions_command_visible(
-        params, state^.ui_runtime.library.tree.projection.items[
-            uilibrary.tree_projection_find(
-                &state^.ui_runtime.library.tree.projection, id)],
-        uilibrary.TREE_ACTION_TOGGLE))
-    params.list_panel.height = 500
-    state^.ui_runtime.library.search.active = true
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state^.ui_runtime.library.actions.drawer.open)
-    testing.expect(t, uilibrary.tree_actions_command_item(params, toggle) == nil)
-    state^.ui_runtime.library.search.active = false
-    ji.content_generation += 1
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, uilibrary.tree_actions_command_item(params, toggle) == nil)
+    snapshot := uisemantics.semantic_snapshot(state^.ui_runtime.semantic_focus)
+    if testing.expect(t, snapshot != nil) {
+        for node in snapshot^.nodes[:snapshot^.node_count] {
+            testing.expect(t, node.role != .Button || node.id.domain != .Library_Action)
+        }
+    }
     testing.expect_value(t, params.collections^.collection_count, 2)
 }
 
@@ -188,14 +201,24 @@ tree_collections_expect_disclosure_cycle :: proc(
     testing.expect(t, uisemantics.semantic_apply_external_action(
         params^.ui_runtime^.semantic_focus, toggle, .Collapse))
     _ = tree_actions_test_semantic_frame(t, params)
-    testing.expect(t, !params^.ui_runtime^.library.actions.drawer.open)
+    index := uilibrary.tree_projection_find(
+        &params^.ui_runtime^.library.tree.projection, toggle.stable_id)
+    if index >= 0 {
+        testing.expect(t,
+            !params^.ui_runtime^.library.tree.projection.items[index].expanded)
+    }
     testing.expect(t, uisemantics.semantic_apply_external_action(
         params^.ui_runtime^.semantic_focus, toggle, .Expand))
     _ = tree_actions_test_semantic_frame(t, params)
-    testing.expect(t, params^.ui_runtime^.library.actions.drawer.open)
+    index = uilibrary.tree_projection_find(
+        &params^.ui_runtime^.library.tree.projection, toggle.stable_id)
+    if index >= 0 {
+        testing.expect(t,
+            params^.ui_runtime^.library.tree.projection.items[index].expanded)
+    }
 }
 
-// Failed queue admission preserves data, selection, playback, topology and drawer.
+// Failed queue admission preserves data, selection, playback, and topology.
 @(test)
 tree_collections_queue_rejection_is_transactional :: proc(t: ^testing.T) {
     state := make_shell_test_state(t)
@@ -217,7 +240,6 @@ tree_collections_queue_rejection_is_transactional :: proc(t: ^testing.T) {
     testing.expect_value(t, state^.ui_runtime.library.tree.selected_item_id,
         viewmodel.TREE_COLLECTIONS_ROOT_ID)
     testing.expect_value(t, ji.selected_animation, &nodes[1])
-    testing.expect(t, !state^.ui_runtime.library.actions.drawer.open)
     testing.expect_value(t, state^.ui_runtime.library.tree.projection.topology_revision,
         revision)
 }
@@ -361,36 +383,3 @@ tree_collections_model_rejection_retires_provisional_node :: proc(t: ^testing.T)
     testing.expect_value(t, params.collections^.collection_count, 1)
 }
 
-// The empty drawer uses ordinary motion in narrow panes and disappears on collapse.
-@(test)
-tree_collections_empty_drawer_motion_and_parent_collapse :: proc(t: ^testing.T) {
-    state := make_shell_test_state(t)
-    defer destroy_shell_test_state(state)
-    ji: bridgemodel.Euclid_Julia_Interface
-    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
-    params := tree_collections_fixture(t, state, &ji, &nodes)
-    params.reduce_motion = false
-    params.list_panel.width = 100
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, uilibrary.tree_collection_create(params))
-    testing.expect(t, state^.ui_runtime.library.actions.drawer.running)
-    params.mouse_input.sample_time_seconds += 1
-    prepared := tree_actions_test_semantic_frame(t, &params)
-    id := state^.ui_runtime.library.tree.selected_item_id
-    row := tree_actions_test_row(&prepared.layout, id)
-    testing.expect(t, row != nil && row^.actions.open)
-    testing.expect_value(t, row^.actions.height,
-        uilibrary.tree_actions_full_height(params.list_panel.width, row^.depth) +
-            uilibrary.TREE_ACTION_BUTTON_HEIGHT + uilibrary.TREE_ACTION_BUTTON_GAP)
-    testing.expect(t, row^.actions.move_up_rect.width > 0)
-    testing.expect(t, row^.actions.move_down_rect.y > row^.actions.move_up_rect.y)
-    testing.expect(t, !row^.actions.move_up_enabled && !row^.actions.move_down_enabled)
-    projection := &state^.ui_runtime.library.tree.projection
-    root := uilibrary.tree_projection_find(projection, viewmodel.TREE_COLLECTIONS_ROOT_ID)
-    projection^.items[root].expanded = false
-    params.mouse_input.sample_time_seconds += 1
-    _ = tree_actions_test_semantic_frame(t, &params)
-    testing.expect(t, !state^.ui_runtime.library.actions.drawer.open)
-    testing.expect_value(t, state^.semantic_focus.logical_focus,
-        uilibrary.tree_semantic_id())
-}

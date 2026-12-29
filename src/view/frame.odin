@@ -18,6 +18,7 @@ import evidence_profile "../evidence/profile"
 import evidence_session "../evidence/session"
 import log "core:log"
 import worldmodel "world/model"
+import viewzoom "zoom"
 import viewmodel "ui/model"
 import viewcapture "capture"
 import viewmessages "messages"
@@ -316,6 +317,7 @@ sdl_frame_composition_active :: proc(state: ^core.Euclid_General_State) -> bool 
     ui := &state^.ui_runtime
     return ui.library.search.input.preedit_active ||
         ui.library.entry_name.input.preedit_active || ui.gif_path_input.preedit_active ||
+        ui.library.placement_edit.name_input.preedit_active ||
         ui.png_path_input.preedit_active ||
         ui.library.collection_note.input.preedit_active ||
         (state^.terminal.history != nil && state^.terminal.history.preedit_active)
@@ -356,6 +358,7 @@ prepare_sdl_ui_input :: proc(
         ctx.input_runtime != nil && card(ctx.input_runtime^.mouse_captured) > 0)
     geometry := ui.prepare_ui_geometry(state, input_frame, frame_dt)
     ui.prepare_ui_static_interaction(state, input_frame, geometry.pointer_capture)
+    viewzoom.world_zoom_update_frame(state, frame_dt, input_frame)
     if state^.ui_runtime.context_menu.focus_changed {
         ui.ui_apply_semantic_focus(&state^.ui_runtime,
             input_frame, uiterminal.is_terminal_selected(state))
@@ -478,7 +481,6 @@ prepare_sdl_interactive_frame_services :: proc(
         prepared^.controls.builder.mcp_pointer_consumed)
     builder_submit_ui_command(state, prepared^.controls.builder.command)
     builder_submit_ui_placement(state, prepared^.controls.builder.placement)
-    uilibrary.library_entry_name_service(state, update.frame_dt)
     uilibrary.library_collection_note_service(state, update.frame_dt)
 }
 
@@ -938,6 +940,10 @@ sdl_frame_retire_preedit :: proc(
     if target.kind != .Input_Box || target.id != uilibrary.TREE_ENTRY_NAME_INPUT_ID {
         uiwidgets.input_box_clear_preedit(&ui.library.entry_name.input)
     }
+    if target.kind != .Input_Box ||
+        target.id != uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
+        uiwidgets.input_box_clear_preedit(&ui.library.placement_edit.name_input)
+    }
     if target.kind != .Input_Box || target.id != uigif.GIF_PATH_INPUT_BOX_ID {
         uiwidgets.input_box_clear_preedit(&ui.gif_path_input)
     }
@@ -975,8 +981,20 @@ sdl_frame_resolve_text_input_target :: proc(
 
 // Resolve the focused mutable semantic input node and its prepared caret clip.
 sdl_frame_input_box_caret_target :: proc(
-    state: ^core.Euclid_General_State, target_id: int) ->
-        Sdl_Text_Input_Target {
+    state: ^core.Euclid_General_State,
+    target_id: int) -> Sdl_Text_Input_Target {
+    if target_id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID &&
+        (!state^.ui_runtime.library.placement_edit.active ||
+         state^.ui_runtime.sharing.edit_admission_blocked ||
+         state^.ui_runtime.sharing.collection_edit_locked) {
+        return {}
+    }
+    if target_id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID &&
+        (!state^.ui_runtime.library.collection_note.editing ||
+         state^.ui_runtime.sharing.edit_admission_blocked ||
+         state^.ui_runtime.sharing.collection_edit_locked) {
+        return {}
+    }
     snapshot := uisemantics.semantic_snapshot(state^.ui_runtime.semantic_focus)
     if snapshot == nil {
         return {}
@@ -986,6 +1004,9 @@ sdl_frame_input_box_caret_target :: proc(
         return {}
     }
     semantic_id := state^.ui_runtime.semantic_focus^.logical_focus
+    if !sdl_frame_placement_edit_focus_is_current(state, target_id, semantic_id) {
+        return {}
+    }
     for node in snapshot^.nodes[:snapshot^.node_count] {
         if node.id == semantic_id && node.role == .Input &&
             .Visible in node.states && .Enabled in node.states &&
@@ -999,6 +1020,30 @@ sdl_frame_input_box_caret_target :: proc(
         }
     }
     return {}
+}
+
+// Do not reuse a native text area from an older placement editor.
+sdl_frame_placement_edit_focus_is_current :: proc(
+    state: ^core.Euclid_General_State, id: int,
+    semantic_id: viewmodel.Ui_Node_Id) -> bool {
+    library := &state^.ui_runtime.library
+    if id == uilibrary.TREE_ENTRY_NAME_INPUT_ID {
+        return semantic_id.domain == .Library_Action &&
+            semantic_id.local_id == uilibrary.TREE_ENTRY_NAME_INPUT &&
+            semantic_id.stable_id == library^.entry_name.entry_id &&
+            library^.entry_name.active
+    }
+    if id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
+        return semantic_id.domain == .Animation_Control &&
+            semantic_id.stable_id == library^.placement_edit.entry_id &&
+            semantic_id.generation == library^.placement_edit_serial
+    }
+    if id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID {
+        return semantic_id.domain == .Presentation &&
+            semantic_id.stable_id == library^.collection_note.identity.entry_id &&
+            semantic_id.generation == library^.collection_note.request_id
+    }
+    return true
 }
 
 // prepare_sdl_layout_and_effects resolves UI layout, then advances presentation

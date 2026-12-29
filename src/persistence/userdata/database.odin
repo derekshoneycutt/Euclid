@@ -123,6 +123,8 @@ store_recording_statements_closed :: proc(store: ^Store) -> bool {
         store^.user_recording_action_rows.handle == nil &&
         store^.user_terminal_recording_insert.handle == nil &&
         store^.user_collection_recording_insert.handle == nil &&
+        store^.user_collection_recording_upsert.handle == nil &&
+        store^.user_recording_action_upsert.handle == nil &&
         store^.user_recording_by_id.handle == nil &&
         store^.user_recording_action_rows_by_id.handle == nil &&
         store^.read_collection_by_name.handle == nil &&
@@ -513,6 +515,8 @@ store_finalize_recording_statements :: proc(
     store_finalize_owned(store, &store^.read_collection_by_name, failure)
     store_finalize_owned(store, &store^.user_recording_action_rows_by_id, failure)
     store_finalize_owned(store, &store^.user_recording_by_id, failure)
+    store_finalize_owned(store, &store^.user_recording_action_upsert, failure)
+    store_finalize_owned(store, &store^.user_collection_recording_upsert, failure)
     store_finalize_owned(store, &store^.user_collection_recording_insert, failure)
     store_finalize_owned(store, &store^.user_recording_action_rows, failure)
     store_finalize_owned(store, &store^.user_recording_by_name, failure)

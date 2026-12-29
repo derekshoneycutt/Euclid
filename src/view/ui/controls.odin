@@ -45,6 +45,16 @@ prepare_ui_static_interaction :: proc(
     frame: input.Input_Frame,
     capture: viewmodel.Ui_Press_Owner_State) {
     state.ui_runtime.sharing.png_path_available = state.png_capture_status.path_len > 0
+    draft := &state^.ui_runtime.library.placement_edit
+    if draft^.active {
+        selected := state^.ui_runtime.playback.recording_placement_id
+        if selected == {} {
+            selected = state^.ui_runtime.library.tree.selected_item_id
+        }
+        if selected != draft^.entry_id {
+            _ = uilibrary.library_collection_note_cancel_edit(state)
+        }
+    }
     header_layout: uianimation.Exercise_Header_Layout
     header_visible := state^.exercise_header.visible &&
         !state^.ui_runtime.playback.controls_hidden
@@ -56,27 +66,47 @@ prepare_ui_static_interaction :: proc(
             state^.exercise_header.expanded,
             preferences.control_size_percent, preferences.text_size_percent)
     }
+    controls := prepare_ui_animation_control_eligibility(
+        state, header_layout, header_visible)
     _ = ui_route_interaction_frame(&state^.ui_runtime, {
         frame = frame,
         terminal_present = uiterminal.is_terminal_selected(state),
         builder_present = builderui.is_builder_selected(state),
-        animation_controls = {
-            favorite = uianimation.animation_favorite_eligible(
-                state^.julia_interface),
-            membership = uianimation.animation_favorite_eligible(
-                state.julia_interface) && uioverlay.membership_available(state),
-            inspection_view =
-                uianimation.animation_inspection_view_status(state).visible,
-            exercise_header_visible = header_visible,
-            exercise_header = header_layout,
-            exercise_header_scroll_dragging =
-                state^.exercise_header.scroll_dragging,
-        },
+        animation_controls = controls,
         capture = capture,
         capture_view = capturemodel.gif_capture_view(&state^.gif_capture_status),
     })
     if uiwidgets.input_frame_left_pressed(frame) && !capture.active {
         uisemantics.semantic_clear_pointer_focus(state^.ui_runtime.semantic_focus)
+    }
+}
+
+// Resolve the shared world-control eligibility facts once per static frame.
+prepare_ui_animation_control_eligibility :: proc(
+    state: ^core.Euclid_General_State,
+    header_layout: uianimation.Exercise_Header_Layout,
+    header_visible: bool) -> Ui_Animation_Control_Eligibility {
+    favorite := uianimation.animation_favorite_available(state)
+    builder_present := builderui.is_builder_selected(state)
+    return {
+        favorite = favorite,
+        edit_visible = uianimation.animation_edit_available(state),
+        edit_active = state^.ui_runtime.library.placement_edit.active,
+        membership = favorite && uioverlay.membership_available(state),
+        inspection_view =
+            uianimation.animation_inspection_view_status(state).visible,
+        zoom = state^.ui_runtime.preferences.values.interface.enable_zoom &&
+            !state^.ui_runtime.playback.controls_hidden &&
+            state^.gif_capture_status.gif_capture_phase != .Recording,
+        exercise_header_visible = header_visible,
+        exercise_header = header_layout,
+        exercise_header_scroll_dragging =
+            state^.exercise_header.scroll_dragging,
+        builder_present = builder_present,
+        builder_save_visible =
+            builder_present &&
+            state^.builder.recording_phase == .Stopped &&
+            state^.builder.stopped_take.shape_count > 0,
     }
 }
 
@@ -124,6 +154,9 @@ ui_animation_control_input_frame :: proc(
             .Screen_Position, .Motion, .Press_Edges, .Release_Edges, .Levels,
         }
         if target.id == uianimation.EXERCISE_HEADER_PANEL_ID {
+            fields += {.Wheel}
+        }
+        if target.id == uianimation.ANIMATION_ZOOM_SLIDER_ID {
             fields += {.Wheel}
         }
         return input.input_frame_filter_pointer(frame, fields)
@@ -201,6 +234,7 @@ prepare_active_library_controls :: proc(
             state^.ui_runtime.preferences.values.interface.reduce_motion,
             state^.ui_runtime.platform_reduce_motion),
     }, &result^.tree)
+    state^.ui_runtime.library.tree.panel = result^.library_search.layout.tree
     if result^.tree.cancel_geometry_capture {
         ui_release_geometry_capture(&state^.ui_runtime)
     }
@@ -214,7 +248,7 @@ prepare_ui_controls :: proc(
     mcp_pointer: ^builderui.Builder_Mcp_Pointer_Sample,
     result: ^Ui_Control_Preparation) {
     uioverlay.membership_commands(state)
-    uioverlay.membership_commit(state)
+    uioverlay.membership_commit(state, frame.sample_time_seconds)
     _ = uisemantics.semantic_begin(state^.ui_runtime.semantic_focus)
     uioverlay.tooltip_frame_begin(&state^.ui_runtime.tooltip)
     uisplitter.register_splitter_semantics(state^.ui_runtime.semantic_focus, splitters)
@@ -265,9 +299,48 @@ ui_guard_library_entry_name_focus :: proc(
     runtime := &state^.ui_runtime
     draft := &runtime^.library.entry_name
     semantic := runtime^.semantic_focus
-    if !draft^.active || !draft^.dirty || semantic == nil {
+    if !draft^.active || semantic == nil {
         return frame
     }
+    escape_frame, escaped := ui_library_entry_name_escape_frame(state, frame)
+    if escaped {
+        return escape_frame
+    }
+    if !ui_library_entry_name_blur_requested(state, frame, draft, semantic) {
+        return frame
+    }
+    if !draft^.dirty {
+        uilibrary.library_entry_name_cancel(state)
+        return frame
+    }
+    if uilibrary.library_entry_name_flush(state, draft^.entry_id) {
+        return frame
+    }
+    return ui_retain_library_entry_name_focus(state, frame)
+}
+
+// Filter Escape before pointer blur so cancel commits no partial text.
+ui_library_entry_name_escape_frame :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame) -> (input.Input_Frame, bool) {
+    for event in frame.events {
+        if event.kind == .Press && event.key == .Escape &&
+            event.modifiers == {} {
+            uilibrary.library_entry_name_cancel(state)
+            filtered := frame
+            filtered.events = frame.events[:0]
+            return filtered, true
+        }
+    }
+    return frame, false
+}
+
+// Detect external focus or pointer blur for one active Library name draft.
+ui_library_entry_name_blur_requested :: proc(
+    state: ^core.Euclid_General_State,
+    frame: input.Input_Frame,
+    draft: ^viewmodel.Ui_Library_Entry_Name_Draft,
+    semantic: ^viewmodel.Ui_Semantic_Focus_State) -> bool {
     editor_id: viewmodel.Ui_Node_Id = {
         domain = .Library_Action,
         local_id = uilibrary.TREE_ENTRY_NAME_INPUT,
@@ -281,13 +354,7 @@ ui_guard_library_entry_name_focus :: proc(
         geometry.rectangle_contains(draft^.clip_rect, mouse)
     pointer_blur := pointer_pressed && !pointer_inside
     focus_blur := semantic^.logical_focus != editor_id && !pointer_inside
-    if !pointer_blur && !focus_blur {
-        return frame
-    }
-    if uilibrary.library_entry_name_flush(state, draft^.entry_id) {
-        return frame
-    }
-    return ui_retain_library_entry_name_focus(state, frame)
+    return pointer_blur || focus_blur
 }
 
 // Keep a rejected dirty edit focused until its save can be admitted.
@@ -336,8 +403,12 @@ ui_accordion_child_owns_capture :: proc(
             runtime^.layout.active_accordion_section == .View
     }
     #partial switch owner.kind {
-    case .List_Item, .Input_Box, .Checkbox, .Slider:
+    case .World_Pan:
+        return false
+    case .List_Item, .Input_Box, .Checkbox:
         return true
+    case .Slider:
+        return owner.id != uianimation.ANIMATION_ZOOM_SLIDER_ID
     case .Text_Button:
         return !uianimation.animation_control_id(owner.id) &&
             (owner.id < uiaccordion.ACCORDION_HEADER_ID_BASE ||
@@ -424,6 +495,64 @@ prepare_outgoing_accordion_section :: proc(
     }
 }
 
+// Resolve a cancel return against the Library rows prepared for this frame.
+ui_placement_edit_return_target :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> viewmodel.Ui_Node_Id {
+    library := &runtime^.library
+    entry_id := library^.placement_edit_return_focus
+    library^.placement_edit_return_focus = {}
+    if entry_id == {} || library^.placement_edit.active ||
+        runtime^.layout.active_accordion_section != .Library ||
+        library^.tree.visible_row_overflow {
+        return {}
+    }
+    for row in library^.tree.visible_rows[:library^.tree.visible_row_count] {
+        if row.entry_id == entry_id {
+            return {
+                domain = .Animation_Tree,
+                stable_id = entry_id,
+            }
+        }
+    }
+    return {}
+}
+
+// Move focus only to a freshly registered Library row or editable Board Name.
+ui_apply_placement_edit_focus :: proc(
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> bool {
+    target := ui_placement_edit_return_target(runtime)
+    draft := &runtime^.library.placement_edit
+    focus_name := draft^.active && draft^.name_focus_pending
+    if focus_name {
+        target = uianimation.animation_edit_name_id(&runtime^.library)
+    }
+    if target == (viewmodel.Ui_Node_Id{}) ||
+        runtime^.context_menu.active || runtime^.membership.active {
+        return false
+    }
+    semantic := runtime^.semantic_focus
+    staging := uisemantics.semantic_staging_snapshot(semantic)
+    index := uisemantics.semantic_node_index(staging, target)
+    if index < 0 || semantic^.staging_rejected {
+        return false
+    }
+    node := staging^.nodes[index]
+    if !uisemantics.semantic_node_is_focus_candidate(node) ||
+        focus_name && .Read_Only in node.states {
+        return false
+    }
+    semantic^.logical_focus = node.id
+    semantic^.focus_origin = .Keyboard
+    semantic^.last_region = node.region
+    semantic^.last_traversal_order = node.traversal_order
+    if focus_name {
+        draft^.name_focus_pending = false
+    } else {
+        semantic^.active_tree_item = target.stable_id
+    }
+    return true
+}
+
 // finish_ui_semantics publishes controls and admits owner-approved hover focus.
 finish_ui_semantics :: proc(
     state: ^core.Euclid_General_State, frame: input.Input_Frame) {
@@ -434,9 +563,10 @@ finish_ui_semantics :: proc(
     semantic := runtime^.semantic_focus
     previous_focus := semantic^.logical_focus
     previous_origin := semantic^.focus_origin
+    edit_focus := ui_apply_placement_edit_focus(runtime)
     interaction := runtime^.input.interaction_frame
     status := uisemantics.semantic_publish(semantic, {
-        enabled = runtime^.preferences.values.interface.hover_focus,
+        enabled = !edit_focus && runtime^.preferences.values.interface.hover_focus,
         window_focused = frame.window_focused,
         pointer_moved = frame.mouse_moved,
         pointer_captured = runtime^.input.press_owner.active ||
@@ -448,7 +578,7 @@ finish_ui_semantics :: proc(
             frame.mouse_position.y,
         },
     })
-    if status == .Ok && (semantic^.logical_focus != previous_focus ||
+    if status == .Ok && (edit_focus || semantic^.logical_focus != previous_focus ||
         semantic^.focus_origin != previous_origin) {
         ui_apply_semantic_focus(runtime, frame, uiterminal.is_terminal_selected(state))
     }
@@ -460,7 +590,7 @@ prepare_and_finish_ui_layout :: proc(
     frame: input.Input_Frame,
     terminal: uiterminal.Terminal_Prepared_Frame) -> Ui_Layout_Interaction_Preparation {
     result := prepare_ui_layout_interaction(state, frame, terminal)
-    uioverlay.context_menu_prepare(state)
+    uioverlay.context_menu_prepare(state, frame.sample_time_seconds)
     uioverlay.membership_prepare(state)
     finish_ui_semantics(state, frame)
     return result

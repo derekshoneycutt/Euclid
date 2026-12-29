@@ -176,6 +176,13 @@ evidence, not proof that the scenario passed.
 Scenarios are intentionally separate from `check`: headed scenarios require a display.
 Required evidence loss makes a scenario inconclusive, never passed.
 
+Persistence scenarios MUST use an isolated process-level `--user-db` path, never the
+developer's database. Settings scenarios use typed `set_setting` and `assert_setting`
+key/value payloads routed through ordinary control policy rather than startup-only
+controls or arbitrary SQL. A saved-state predicate alone does not prove a new commit:
+require a joined save event and inspect the committed rows. Orderly shutdown must drain
+settings writes before stopping the shared task pool.
+
 ### Native live-resize acceptance
 
 The desktop scheduler is SDL's main-callback interface, including loading. Unit
@@ -242,6 +249,9 @@ Large-store, save/reopen, and warmed-reuse coverage starts at the
 [Favorites runner](../../../tools/favorites_scenarios.jl) and owner-local storage tests.
 
 ## Debug MCP Testing
+
+See [Debug MCP Architecture](DebugMcpArchitecture.md) for the two-process stdio/IPC
+design, single-slot display handoff, and shared schema vocabulary.
 
 `julia tools/make.jl unit odin` includes the [adapter tests](../../../tools/debug_mcp/adapter_test.odin)
 against a local IPC stub. To verify the real adapter and application together, run

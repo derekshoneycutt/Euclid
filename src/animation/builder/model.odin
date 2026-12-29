@@ -3,6 +3,9 @@ package buildermodel
 import corecolor "../../core/color"
 import geometry "../../core/geometry"
 import operations "../operations"
+import recording "../recording"
+import storage "../../core/storage"
+import uuid "core:encoding/uuid"
 
 BUILDER_JOB_CAPACITY :: 32
 BUILDER_POINT_CAPACITY :: 128
@@ -13,6 +16,61 @@ BUILDER_DEFAULT_BRUSH_SIZE :: f32(5)
 BUILDER_LINE_MIN_LENGTH :: f32(0.025)
 BUILDER_LINE_MIN_LENGTH_GUARD :: f32(0.000001)
 BUILDER_CIRCLE_MIN_RADIUS :: f32(0.035)
+BUILDER_RECORDING_BYTE_BUDGET :: 1024 * 1024
+
+Recording_Phase :: enum u8 {
+    Idle,
+    Recording,
+    Stopped,
+}
+
+Take_Step_Kind :: enum u8 {
+    Construct_Point,
+    Construct_Line,
+    Construct_Circle,
+    Hide_Point,
+    Show_Point,
+    Hide_Line,
+    Show_Line,
+    Hide_Circle,
+    Show_Circle,
+}
+
+Take_Step :: struct {
+    kind: Take_Step_Kind,
+    object_id: u64,
+}
+
+Compact_Recorded_Action :: struct {
+    kind: recording.Action_Kind,
+    identity_count: u8,
+    identities: [3]u16,
+    first_position: geometry.Vector3,
+    second_position: geometry.Vector3,
+    radius: f32,
+    duration: f32,
+    brush: f32,
+    color_packed: u32,
+}
+
+Finalized_Take :: struct {
+    recording_id: uuid.Identifier,
+    memory_generation: u64,
+    builder_generation: u64,
+    serial: u64,
+    shape_count: u16,
+    actions: []Compact_Recorded_Action,
+}
+
+// Borrow one sealed Builder take until a covering user-data batch commits.
+Builder_Recording_Save_Ref :: struct {
+    recording_id: uuid.Identifier,
+    memory_generation: u64,
+    required_through_revision: u64,
+    title: [recording.RECORDING_NAME_MAX_BYTES]u8,
+    title_length: u16,
+    actions: []Compact_Recorded_Action,
+}
 
 Tool_Mode :: enum u8 {
     None,
@@ -317,4 +375,11 @@ Runtime :: struct {
     style_draft_brush_size: f32,
     style_draft_color_dirty: bool,
     style_draft_brush_dirty: bool,
+
+    recording_phase: Recording_Phase,
+    recording_memory_generation: u64,
+    next_take_serial: u64,
+    recording_sealed_bytes: int,
+    take_steps: storage.Bounded_Element_Builder(Take_Step),
+    stopped_take: Finalized_Take,
 }

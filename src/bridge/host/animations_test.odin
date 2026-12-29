@@ -11,6 +11,7 @@ import contentdata "../../core/content"
 import "../../core"
 import "../../shapes"
 import content "../../view/content"
+import buildermodel "../../animation/builder"
 
 import "core:encoding/uuid"
 import "core:strings"
@@ -292,6 +293,28 @@ programmatic_selection_rejects_unregistered_target :: proc(t: ^testing.T) {
     testing.expect(t, !state^.ui_runtime.library.tree.reveal_pending)
 }
 
+//   Verify a failed selection stops repeat lifecycle scheduling until selection changes.
+@(test)
+failed_animation_selection_is_latched :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state)
+    service := new(bridgemodel.Julia_Runtime_Service, context.allocator)
+    defer free(service)
+    ji := &state^.julia_interface_slots[0]
+    current: bridgemodel.Euclid_Julia_Animation_Interface
+    selected: bridgemodel.Euclid_Julia_Animation_Interface
+    state^.julia_interface = ji
+    state^.julia_runtime_service = service
+    ji^.current_animation = &current
+    ji^.selected_animation = &selected
+    ji^.failed_selection = &selected
+    state^.iso_scale.view_progress = 1
+    state^.iso_scale.view_target_progress = 1
+
+    testing.expect(t, !animation_lifecycle_update_needed(state))
+    testing.expect(t, !animation_lifecycle_work_pending(state))
+}
+
 //   Verify an explicit reload request schedules owner-thread lifecycle work.
 @(test)
 explicit_reload_requests_animation_lifecycle_update :: proc(t: ^testing.T) {
@@ -396,13 +419,28 @@ animation_retirement_emits_before_world_rewind :: proc(t: ^testing.T) {
     if found {
         style^.visible = true
     }
-
+    state^.builder.recording_memory_generation = 44
+    state^.builder.recording_sealed_bytes = 56
+    state^.builder.take_steps.count = 1
+    state^.builder.recording_phase = .Recording
     testing.expect(t, reset_animation_switch_state(state))
 
     testing.expect(t, particles^.low_particles.alive[0])
+    animation_test_assert_builder_recording_detached(t, state)
     testing.expect_value(t, world.registry.entity_count, u32(0))
     testing.expect_value(t, world.transforms.count, u16(0))
     testing.expect(t, !shapemodel.shape_registry_resolves(&world.registry, line.shape))
+}
+
+// Verify animation switching clears every Builder recording borrower.
+animation_test_assert_builder_recording_detached :: proc(
+    t: ^testing.T,
+    state: ^core.Euclid_General_State) {
+    testing.expect_value(t, state^.builder.recording_memory_generation, u64(0))
+    testing.expect_value(t, state^.builder.recording_sealed_bytes, 0)
+    testing.expect_value(t, state^.builder.take_steps.count, 0)
+    testing.expect_value(t, state^.builder.recording_phase,
+        buildermodel.Recording_Phase.Idle)
 }
 
 // Verify restart retains the header while committed navigation invalidates it.

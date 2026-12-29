@@ -34,12 +34,14 @@ Setting_Id :: enum u8 {
     Interface_Control_Size,
     Interface_Show_Magnifier,
     Interface_Magnifier_Input_Lock,
+    Interface_Enable_Zoom,
+    Interface_Reset_Zoom_On_Animation_Change,
     Interface_Enable_Particle_Effects,
     Animation_Open_Completed,
     Interface_Exercise_Link_Destination,
 }
 
-SETTING_COUNT :: 25
+SETTING_COUNT :: 27
 Setting_Set :: bit_set[Setting_Id; u32]
 ALL_SETTING_IDS :: [SETTING_COUNT]Setting_Id{
     .Window_Width,
@@ -64,6 +66,8 @@ ALL_SETTING_IDS :: [SETTING_COUNT]Setting_Id{
     .Interface_Control_Size,
     .Interface_Show_Magnifier,
     .Interface_Magnifier_Input_Lock,
+    .Interface_Enable_Zoom,
+    .Interface_Reset_Zoom_On_Animation_Change,
     .Interface_Enable_Particle_Effects,
     .Animation_Open_Completed,
     .Interface_Exercise_Link_Destination,
@@ -248,6 +252,18 @@ SETTING_DEFINITIONS :: [SETTING_COUNT]Setting_Definition{
         storage_kind = .Boolean,
     },
     {
+        id = .Interface_Enable_Zoom,
+        namespace = "interface",
+        key = "enable_zoom",
+        storage_kind = .Boolean,
+    },
+    {
+        id = .Interface_Reset_Zoom_On_Animation_Change,
+        namespace = "interface",
+        key = "reset_zoom_on_animation_change",
+        storage_kind = .Boolean,
+    },
+    {
         id = .Interface_Enable_Particle_Effects,
         namespace = "interface",
         key = "enable_particle_effects",
@@ -303,6 +319,8 @@ Interface_Preferences :: struct {
     control_size_percent: int,
     show_magnifier: bool,
     magnifier_input_lock: bool,
+    enable_zoom: bool,
+    reset_zoom_on_animation_change: bool,
     exercise_link_destination: Exercise_Link_Destination,
 }
 
@@ -373,6 +391,8 @@ default_preferences :: proc() -> Preferences {
             control_size_percent = 100,
             show_magnifier = false,
             magnifier_input_lock = false,
+            enable_zoom = false,
+            reset_zoom_on_animation_change = false,
         },
         animation = {
             scale_percent = 100,
@@ -444,6 +464,7 @@ valid_setting_id :: proc(id: Setting_Id) -> bool {
          .Animation_Scale_Percent, .Animation_Monochrome,
          .Interface_Hover_Focus, .Interface_Control_Size,
          .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+         .Interface_Enable_Zoom, .Interface_Reset_Zoom_On_Animation_Change,
          .Interface_Enable_Particle_Effects, .Animation_Open_Completed,
          .Interface_Exercise_Link_Destination:
         return true
@@ -503,6 +524,7 @@ valid_setting_value_range :: proc(id: Setting_Id, value: Setting_Value) -> bool 
          .Interface_Increased_Contrast, .Persist_Terminal_History,
          .Animation_Monochrome, .Interface_Hover_Focus,
          .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+         .Interface_Enable_Zoom, .Interface_Reset_Zoom_On_Animation_Change,
          .Interface_Enable_Particle_Effects, .Animation_Open_Completed:
         return true
     case .Drawing_Dust_Limit:
@@ -551,6 +573,10 @@ apply_boolean_preference :: proc(
         preferences^.interface.show_magnifier = value
     case .Interface_Magnifier_Input_Lock:
         preferences^.interface.magnifier_input_lock = value
+    case .Interface_Enable_Zoom:
+        preferences^.interface.enable_zoom = value
+    case .Interface_Reset_Zoom_On_Animation_Change:
+        preferences^.interface.reset_zoom_on_animation_change = value
     case .Animation_Monochrome:
         preferences^.animation.monochrome = value
     case .Persist_Terminal_History:
@@ -694,6 +720,10 @@ read_boolean_preference :: proc(
         return boolean_value(preferences.interface.show_magnifier)
     case .Interface_Magnifier_Input_Lock:
         return boolean_value(preferences.interface.magnifier_input_lock)
+    case .Interface_Enable_Zoom:
+        return boolean_value(preferences.interface.enable_zoom)
+    case .Interface_Reset_Zoom_On_Animation_Change:
+        return boolean_value(preferences.interface.reset_zoom_on_animation_change)
     case .Persist_Terminal_History:
         return boolean_value(preferences.terminal.persist_history)
     case .Animation_Monochrome:
@@ -715,6 +745,7 @@ setting_value :: proc(preferences: Preferences, id: Setting_Id) -> Setting_Value
          .Interface_Increased_Contrast, .Persist_Terminal_History,
          .Animation_Monochrome, .Interface_Hover_Focus,
          .Interface_Show_Magnifier, .Interface_Magnifier_Input_Lock,
+         .Interface_Enable_Zoom, .Interface_Reset_Zoom_On_Animation_Change,
          .Interface_Enable_Particle_Effects, .Animation_Open_Completed:
         return read_boolean_preference(preferences, id)
     case .Window_Mode:

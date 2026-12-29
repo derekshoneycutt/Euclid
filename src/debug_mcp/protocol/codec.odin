@@ -218,7 +218,7 @@ encode_request_payload :: proc(dst: []u8, request: Local_Request) -> bool {
         u8(request.search_action) > u8(Search_Action.Clear) ||
         u8(request.capture_target) > u8(Capture_Target.World) ||
         u8(request.min_level) > u8(Diagnostic_Level.Fatal) ||
-        u8(request.builder_control_action) > u8(Builder_Control_Action.Cancel_Gesture) ||
+        u8(request.builder_control_action) > u8(Builder_Control_Action.Stop_Recording) ||
         u8(request.builder_mode) > u8(Builder_Mode.Circle) ||
         u8(request.builder_tool) > u8(Builder_Mode.Circle) ||
         u8(request.builder_pointer_action) > u8(Builder_Pointer_Action.Drag) ||
@@ -431,7 +431,7 @@ decode_builder_expansion :: proc(
     control_value := src[1492]
     mode_value := src[1494]
     tool_value := src[1495]
-    if control_value > u8(Builder_Control_Action.Cancel_Gesture) ||
+    if control_value > u8(Builder_Control_Action.Stop_Recording) ||
         mode_value > u8(Builder_Mode.Circle) ||
         tool_value > u8(Builder_Mode.Circle) {
         return false

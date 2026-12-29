@@ -211,3 +211,54 @@ collections_membership_replay_rejects_changed_owner_policy :: proc(t: ^testing.T
     testing.expect_value(t, apply_mutation(set, add), Mutation_Error.Policy)
     testing.expect_value(t, apply_mutation(set, remove), Mutation_Error.Policy)
 }
+
+// Verify one recording can be placed in separate Collections with distinct aliases.
+@(test)
+collections_recording_membership_across_collections :: proc(t: ^testing.T) {
+    set := collections_test_membership_set(t)
+    defer collections_test_destroy(set)
+    first, first_error := make_collection_recording_add_mutation(
+        set, collections_test_id(70), collections_test_id(80),
+        collections_test_id(90), "New Animation")
+    testing.expect_value(t, first_error, Policy_Error.None)
+    testing.expect_value(t, apply_mutation(set, first), Mutation_Error.None)
+    second, second_error := make_collection_recording_add_mutation(
+        set, collections_test_id(71), collections_test_id(81),
+        collections_test_id(90), "New Animation")
+    testing.expect_value(t, second_error, Policy_Error.None)
+    testing.expect_value(t, apply_mutation(set, second), Mutation_Error.None)
+    identity, identity_error := collection_recording_identity(
+        set, collections_test_id(70), collections_test_id(90))
+    testing.expect_value(t, identity_error, Policy_Error.None)
+    testing.expect_value(t, identity.entry_id, collections_test_id(80))
+    testing.expect_value(t, set.entry_count, 2)
+    testing.expect_value(t, validate(set), Validation_Error.None)
+}
+
+// Reject duplicate recording membership and allow distinct recordings with equal titles.
+@(test)
+collections_recording_membership_duplicate_and_distinct_titles :: proc(
+    t: ^testing.T) {
+    set := collections_test_membership_set(t)
+    defer collections_test_destroy(set)
+    first, first_error := make_collection_recording_add_mutation(
+        set, collections_test_id(70), collections_test_id(80),
+        collections_test_id(90), "New Animation")
+    testing.expect_value(t, first_error, Policy_Error.None)
+    testing.expect_value(t, apply_mutation(set, first), Mutation_Error.None)
+    _, duplicate_error := make_collection_recording_add_mutation(
+        set, collections_test_id(70), collections_test_id(81),
+        collections_test_id(90), "New Animation")
+    testing.expect_value(t, duplicate_error, Policy_Error.Already_In_Collection)
+    second, second_error := make_collection_recording_add_mutation(
+        set, collections_test_id(70), collections_test_id(82),
+        collections_test_id(91), "New Animation")
+    testing.expect_value(t, second_error, Policy_Error.None)
+    testing.expect_value(t, apply_mutation(set, second), Mutation_Error.None)
+    remove, remove_error := make_collection_recording_remove_mutation(
+        set, second.placement)
+    testing.expect_value(t, remove_error, Policy_Error.None)
+    testing.expect_value(t, apply_mutation(set, remove), Mutation_Error.None)
+    testing.expect_value(t, set.entry_count, 1)
+    testing.expect_value(t, validate(set), Validation_Error.None)
+}

@@ -701,6 +701,26 @@ semantic_activation_command :: proc(
     return .None
 }
 
+// semantic_tree_command maps composite navigation to advertised tree actions.
+semantic_tree_command :: proc(
+    node: viewmodel.Ui_Semantic_Node,
+    key: input.Input_Key) -> viewmodel.Ui_Focus_Command_Kind {
+    if key == .F2 {
+        return .Tree_Rename
+    }
+    if key == .Left && (.Collapse in node.actions || .Select in node.actions) {
+        return .Tree_Parent
+    }
+    if key == .Right && (.Expand in node.actions || .Select in node.actions) {
+        return .Tree_Child
+    }
+    if key == .Space &&
+        (.Expand in node.actions || .Collapse in node.actions) {
+        return .Toggle
+    }
+    return semantic_tree_position_command(node, key)
+}
+
 // semantic_tab_arrow_target_index resolves an adjacent focusable tab with wraparound.
 semantic_tab_arrow_target_index :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
@@ -805,20 +825,10 @@ semantic_document_command :: proc(
     return .None, 0
 }
 
-// semantic_tree_command maps composite navigation to advertised tree actions.
-semantic_tree_command :: proc(
+// Map directional tree keys independently of position and selection commands.
+semantic_tree_position_command :: proc(
     node: viewmodel.Ui_Semantic_Node,
     key: input.Input_Key) -> viewmodel.Ui_Focus_Command_Kind {
-    if key == .Left && (.Collapse in node.actions || .Select in node.actions) {
-        return .Tree_Parent
-    }
-    if key == .Right && (.Expand in node.actions || .Select in node.actions) {
-        return .Tree_Child
-    }
-    if key == .Space &&
-        (.Expand in node.actions || .Collapse in node.actions) {
-        return .Toggle
-    }
     if .Select not_in node.actions {
         return .None
     }
@@ -837,12 +847,95 @@ semantic_tree_command :: proc(
     return .None
 }
 
+// Map an exact Alt+Up/Alt+Down chord only while the semantic Tree role owns focus.
+semantic_tree_move_command :: proc(
+    node: viewmodel.Ui_Semantic_Node,
+    event: input.Input_Event) -> (viewmodel.Ui_Focus_Command_Kind, bool) {
+    if event.modifiers != {.Alt} || (node.role != .Tree && node.role != .Tree_Item) {
+        return .None, false
+    }
+    if event.key == .Up {
+        return .Tree_Move_Up, true
+    }
+    if event.key == .Down {
+        return .Tree_Move_Down, true
+    }
+    return .None, false
+}
+
+// Map the primary-key shortcut only on the selected Collections root.
+semantic_library_new_collection_command :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    node: viewmodel.Ui_Semantic_Node,
+    event: input.Input_Event) -> (viewmodel.Ui_Focus_Command_Kind, bool) {
+    if event.kind != .Press || event.key != .N ||
+        (node.role != .Tree && node.role != .Tree_Item) {
+        return .None, false
+    }
+    descendant := node.id
+    if node.role == .Tree {
+        descendant = node.active_descendant
+    }
+    if snapshot == nil {
+        return .None, false
+    }
+    descendant_index := semantic_node_index(snapshot, descendant)
+    if descendant_index < 0 {
+        return .None, false
+    }
+    descendant_node := snapshot^.nodes[descendant_index]
+    if descendant_node.id.stable_id != viewmodel.TREE_COLLECTIONS_ROOT_ID ||
+        .Selected not_in descendant_node.states {
+        return .None, false
+    }
+    when ODIN_OS == .Darwin {
+        if event.modifiers != {.Super} {
+            return .None, false
+        }
+    } else {
+        if event.modifiers != {.Control} {
+            return .None, false
+        }
+    }
+    return .Library_New_Collection, true
+}
+
+// semantic_command_for_event maps one focused role and key to an owner command.
+semantic_role_command :: proc(
+    node: viewmodel.Ui_Semantic_Node,
+    event: input.Input_Event) -> (viewmodel.Ui_Focus_Command_Kind, i32) {
+    #partial switch node.role {
+    case .Button, .Accordion_Header, .Tab, .Menu_Item:
+        return semantic_activation_command(node, event), 0
+    case .Checkbox:
+        return semantic_activation_command(node, event), 0
+    case .Slider:
+        return semantic_slider_command(node, event.key)
+    case .Tree, .Tree_Item:
+        return semantic_tree_command(node, event.key), 0
+    case .Document, .Panel:
+        return semantic_document_command(node, event.key)
+    case:
+    }
+    return .None, 0
+}
+
 // semantic_command_for_event maps one focused role and key to an owner command.
 semantic_command_for_event :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     node: viewmodel.Ui_Semantic_Node,
     event: input.Input_Event) -> (viewmodel.Ui_Focus_Command_Kind, i32) {
     if event.kind != .Press && event.kind != .Repeat {
         return .None, 0
+    }
+    library_create, is_library_create :=
+        semantic_library_new_collection_command(snapshot, node, event)
+    if is_library_create {
+        return library_create, 0
+    }
+    move, moved := semantic_tree_move_command(node, event)
+    if moved {
+        return move, 0
     }
     if .Control in event.modifiers || .Alt in event.modifiers ||
         .Super in event.modifiers {
@@ -852,20 +945,7 @@ semantic_command_for_event :: proc(
         event.key == .Escape {
         return .Dismiss, 0
     }
-    #partial switch node.role {
-    case .Button, .Accordion_Header, .Tab, .Menu_Item:
-        return semantic_activation_command(node, event), 0
-    case .Checkbox:
-        return semantic_activation_command(node, event), 0
-    case .Slider:
-        return semantic_slider_command(node, event.key)
-    case .Tree:
-        return semantic_tree_command(node, event.key), 0
-    case .Document, .Panel:
-        return semantic_document_command(node, event.key)
-    case:
-    }
-    return .None, 0
+    return semantic_role_command(node, event)
 }
 
 // semantic_route_traversal applies one admitted directional traversal event.
@@ -917,10 +997,13 @@ semantic_route_focused_command :: proc(
         state, snapshot, frame, event_index, claims) {
         return
     }
-    kind, amount := semantic_command_for_event(
-        snapshot^.nodes[focused_index], frame.events[event_index])
+    node := snapshot^.nodes[focused_index]
+    kind, amount := semantic_command_for_event(snapshot, node, frame.events[event_index])
     if kind == .None || !input.input_event_claim(frame, event_index, claims) {
         return
+    }
+    if node.role == .Tree || node.role == .Tree_Item {
+        state^.focus_origin = .Keyboard
     }
     _ = semantic_append_command(state, {
         target = state^.logical_focus,
@@ -987,6 +1070,12 @@ semantic_legacy_focus :: proc(
             kind = .Terminal,
         }, true
     }
+    if node.role == .Input {
+        return {
+            kind = .Input_Box,
+            id = int(node.id.local_id),
+        }, true
+    }
     if node.role == .Document || node.id.domain == .Presentation {
         return {
             kind = .Presentation,
@@ -995,12 +1084,6 @@ semantic_legacy_focus :: proc(
     if node.id.domain == .Builder {
         return {
             kind = .Builder,
-        }, true
-    }
-    if node.role == .Input {
-        return {
-            kind = .Input_Box,
-            id = int(node.id.local_id),
         }, true
     }
     if node.id.domain == .Animation_Control {

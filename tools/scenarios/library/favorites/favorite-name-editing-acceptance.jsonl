@@ -21,42 +21,40 @@
 {"clear_library_search":true}
 {"wait_state":"tree_settled","timeout_ms":10000}
 {"library_placement":"focus:favorite:Point"}
-{"key":"tab"}
-{"key":"enter"}
-{"assert_favorites":"actions_open:favorite:Point"}
-{"assert_favorites":"name_editor_active"}
-{"wait_state":"tree_settled","timeout_ms":10000}
-{"library_placement":"name_press:favorite:Point"}
-{"library_placement":"name_release:favorite:Point"}
-{"assert_favorites":"name_editor_input_focus"}
-{"key":{"name":"a","ctrl":true}}
+{"key":"f2"}
+{"wait_event":"frame_presented","timeout_ms":10000}
+{"assert_favorites":"board_name_editor_input_focus"}
+{"library_placement":"board_name_press:favorite:Point"}
+{"library_placement":"board_name_release:favorite:Point"}
+{"wait_event":"frame_presented","timeout_ms":10000}
 {"type_library_name":"First α name"}
-{"assert_favorites":"draft:First α name"}
+{"screenshot":".build/favorite-name-first.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"assert_favorites":"board_name_draft:First α name"}
+{"library_placement":"board_save_press:favorite:Point"}
+{"library_placement":"board_save_release:favorite:Point"}
+{"wait_state":"settings_saved","timeout_ms":10000}
+{"assert_favorites":"name:favorite:Point|First α name"}
+{"assert_favorites":"order:Point:Line"}
 {"assert_favorites":"playing:Point"}
-{"library_placement":"press:favorite:Line"}
-{"library_placement":"release:favorite:Line"}
-{"wait_event":"animation_selected","timeout_ms":10000}
-{"assert_favorites":"name:favorite:Point|First α name"}
-{"assert_favorites":"selected:favorite:Line"}
-{"library_placement":"press:favorite:Point"}
-{"library_placement":"release:favorite:Point"}
-{"wait_event":"animation_selected","timeout_ms":10000}
-{"assert_favorites":"name:favorite:Point|First α name"}
-{"assert_favorites":"remember_playback:Point"}
 {"library_placement":"focus:favorite:Point"}
-{"key":"tab"}
-{"key":"enter"}
-{"wait_state":"tree_settled","timeout_ms":10000}
-{"library_placement":"name_press:favorite:Point"}
-{"library_placement":"name_release:favorite:Point"}
-{"key":{"name":"a","ctrl":true}}
-{"type_library_name":"Revised Ω name"}
-{"key":"enter"}
-{"assert_favorites":"name:favorite:Point|Revised Ω name"}
-{"key":{"name":"a","ctrl":true}}
-{"key":"backspace"}
-{"key":"enter"}
-{"assert_favorites":"name:favorite:Point|"}
+{"key":"f2"}
+{"screenshot":".build/favorite-name-reopen.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"assert_favorites":"board_name_editor_input_focus"}
+{"library_placement":"board_name_press:favorite:Point"}
+{"library_placement":"board_name_release:favorite:Point"}
+{"wait_event":"frame_presented","timeout_ms":10000}
+{"type_library_name":"Discarded Favorite name"}
+{"screenshot":".build/favorite-name-discard.png"}
+{"wait_event":"capture_completed","timeout_ms":10000}
+{"assert_favorites":"board_name_draft:Discarded Favorite name"}
+{"library_placement":"board_cancel_press:favorite:Point"}
+{"library_placement":"board_cancel_release:favorite:Point"}
+{"wait_event":"frame_presented","timeout_ms":10000}
+{"assert_favorites":"board_name_active:false"}
+{"assert_favorites":"name:favorite:Point|First α name"}
+{"assert_favorites":"order:Point:Line"}
 {"assert_favorites":"playing:Point"}
 {"assert_no_bad_frees":true}
 {"shutdown":true}

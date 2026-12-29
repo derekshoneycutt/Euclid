@@ -12,6 +12,97 @@ import log "core:log"
 
 UI_TREE_SCROLLBAR_ID :: 1003
 
+// tree_visible_row_snapshot_clear retires all exact Library row targeting state.
+tree_visible_row_snapshot_clear :: proc(
+    tree: ^viewmodel.Ui_Library_Tree_State) {
+    tree^.visible_row_count = 0
+    tree^.visible_row_overflow = false
+    tree^.visible_rows = {}
+}
+
+// tree_visible_row_snapshot_geometry rejects hidden, clipped, and occluded rows.
+tree_visible_row_snapshot_geometry :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation,
+    row: viewmodel.Ui_Tree_Prepared_Row) -> viewmodel.Ui_Control_Geometry {
+    if !row.logical || !tree_row_is_revealed(row) {
+        return {}
+    }
+    geometry_value := tree_reorder_visible_geometry(
+        &params.ui_runtime^.library.actions.reorder,
+        &prepared^.layout, row, prepared^.scroll.view_rect,
+        prepared^.scroll.scroll_y_out)
+    // Layout clips are inherited branch/tree reveal regions; hit-testing needs the row's own extent.
+    geometry_value.clip_bounds = tree_reveal_intersection(
+        geometry_value.bounds, geometry_value.clip_bounds)
+    if !geometry.rectangles_intersect(
+        geometry_value.bounds, geometry_value.clip_bounds) {
+        return {}
+    }
+    return geometry_value
+}
+
+// tree_visible_row_snapshot_count validates the complete snapshot before publication.
+tree_visible_row_snapshot_count :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation) -> (int, bool) {
+    count := 0
+    for row in prepared^.layout.rows[:prepared^.layout.count] {
+        snapshot := tree_visible_row_snapshot_geometry(params, prepared, row)
+        if snapshot.bounds.width <= 0 || snapshot.clip_bounds.width <= 0 ||
+            snapshot.clip_bounds.height <= 0 {
+            continue
+        }
+        count += 1
+        if count > viewmodel.UI_LIBRARY_VISIBLE_ROW_CAPACITY {
+            return count, true
+        }
+    }
+    return count, false
+}
+
+// tree_visible_row_snapshot_copy writes the complete validated snapshot.
+tree_visible_row_snapshot_copy :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation,
+    count: int) {
+    tree := &params.ui_runtime^.library.tree
+    tree^.visible_row_count = count
+    index := 0
+    for row in prepared^.layout.rows[:prepared^.layout.count] {
+        snapshot := tree_visible_row_snapshot_geometry(params, prepared, row)
+        if snapshot.bounds.width <= 0 || snapshot.clip_bounds.width <= 0 ||
+            snapshot.clip_bounds.height <= 0 {
+            continue
+        }
+        tree^.visible_rows[index] = {
+            entry_id = row.item^.key,
+            bounds = snapshot.bounds,
+            clip_bounds = snapshot.clip_bounds,
+        }
+        index += 1
+    }
+}
+
+// tree_visible_row_snapshot_publish publishes only a complete bounded snapshot.
+tree_visible_row_snapshot_publish :: proc(
+    params: Tree_List_Params,
+    prepared: ^Tree_List_Preparation) {
+    tree := &params.ui_runtime^.library.tree
+    tree_visible_row_snapshot_clear(tree)
+    if params.ji == nil ||
+        params.ui_runtime^.layout.active_accordion_section != .Library {
+        return
+    }
+    count, overflow := tree_visible_row_snapshot_count(params, prepared)
+    if overflow {
+        tree^.visible_row_overflow = true
+        log.error("library_visible_row_snapshot_overflow")
+        return
+    }
+    tree_visible_row_snapshot_copy(params, prepared, count)
+}
+
 // tree_layout_find locates a frame-borrowed row without confusing logical and visual order.
 tree_layout_find :: proc(
     layout: ^viewmodel.Ui_Tree_Prepared_Layout,
@@ -75,11 +166,6 @@ draw_encoded_prepared_tree :: proc(
         entry_name_input = &prepared^.entry_name_input,
         entry_name_params = &prepared^.entry_name_params,
         entry_name_prepared = prepared^.entry_name_prepared,
-        actions_toggle = prepared^.actions_toggle,
-        actions_up = prepared^.actions_up,
-        actions_down = prepared^.actions_down,
-        actions_notes = prepared^.actions_notes,
-        actions_delete = prepared^.actions_delete,
         scroll_y = prepared^.scroll.scroll_y_out,
         visibility = visibility,
     }
@@ -106,9 +192,7 @@ tree_draw_prepared_row :: proc(
     row_geometry := tree_row_screen_geometry(row, ctx.panel, ctx.scroll_y)
     bounds := geometry.Rectangle(row_geometry.bounds)
     clip := geometry.Rectangle(row_geometry.clip_bounds)
-    drawer := tree_actions_screen_rect(row.actions.drawer_rect, ctx.panel, ctx.scroll_y)
-    if !geometry.rectangles_intersect(bounds, clip) &&
-        !(row.actions.height > 0 && geometry.rectangles_intersect(drawer, clip)) {
+    if !geometry.rectangles_intersect(bounds, clip) {
         return
     }
     tree_draw_reorder_layer(ctx, row, row_geometry, text,
@@ -137,7 +221,7 @@ tree_draw_reorder_layer :: proc(
     }
 }
 
-// draw_encoded_prepared_tree_row shares one inherited clip between row and drawer.
+// draw_encoded_prepared_tree_row shares one inherited clip for the row.
 draw_encoded_prepared_tree_row :: proc(
     ctx: Encoded_Tree_Walk_Context, row: viewmodel.Ui_Tree_Prepared_Row,
     row_geometry: viewmodel.Ui_Control_Geometry, text: bool) {
@@ -146,16 +230,11 @@ draw_encoded_prepared_tree_row :: proc(
     _ = native.draw_encoder_push_scissor(ctx.encoder, clip)
     if text {
         draw_encoded_prepared_tree_label(ctx, row, row_geometry)
-        draw_encoded_tree_actions_text(
-            ctx.state, ctx.encoder, row, ctx.panel, ctx.scroll_y)
     } else {
         current := ctx
         current.panel.x += row.offset_x
         current.render_only = !row.logical
         draw_encoded_tree_row(current, row.item, row.depth, bounds.y, row.expanded)
-        draw_encoded_tree_actions_geometry(ctx, row)
-        tree_actions_draw_focus(
-            ctx.encoder, &ctx.state^.ui_runtime, row, ctx.panel, ctx.scroll_y)
     }
     _ = native.draw_encoder_pop_scissor(ctx.encoder)
 }
@@ -261,7 +340,6 @@ tree_update_prepared_rows :: proc(
             projection = &params.ui_runtime^.library.tree.projection,
         },
     }
-    tree_actions_cancel_hidden_capture(params, prepared)
     foreground := tree_reorder_foreground(
         &params.ui_runtime^.library.actions.reorder, &prepared^.layout)
     foreground_hit := tree_reorder_foreground_hit(params, ctx, prepared, foreground)
@@ -308,7 +386,7 @@ tree_cancel_occluded_row_capture :: proc(
     }
 }
 
-// tree_update_prepared_row keeps row capture and drawer admission on the same viewport.
+// tree_update_prepared_row keeps row capture on the same viewport.
 tree_update_prepared_row :: proc(
     params: Tree_List_Params, ctx: Tree_Walk_Context,
     row: ^viewmodel.Ui_Tree_Prepared_Row, prepared: ^Tree_List_Preparation,
@@ -326,7 +404,6 @@ tree_update_prepared_row :: proc(
             uiwidgets.input_frame_mouse_position(params.mouse_input))) {
         params.ui_runtime^.input.press_owner = {}
     }
-    tree_actions_prepare_controls(params, row, prepared, ctx, hit)
     if tree_prepare_entry_name_input(params, ctx, row, prepared) {
         return
     }
@@ -347,7 +424,7 @@ tree_prepare_entry_name_input :: proc(
     draft := &runtime^.library.entry_name
     if !draft^.active || draft^.entry_id != row^.item^.key ||
         runtime^.library.tree.selected_item_id != row^.item^.key ||
-        !row^.logical || !row^.actions.eligible || !row^.actions.open ||
+        !row^.logical || row^.item^.kind != .Collection ||
         params.visibility.search != nil && params.visibility.search^.active {
         return false
     }
@@ -394,14 +471,21 @@ tree_entry_name_input_geometry :: proc(
     params: Tree_List_Params, ctx: Tree_Walk_Context,
     row: viewmodel.Ui_Tree_Prepared_Row) -> Tree_Entry_Name_Input_Geometry {
     row_geometry := tree_row_screen_geometry(row, ctx.panel, ctx.scroll_y)
-    rect: geometry.Rectangle = {
+    label_rect: geometry.Rectangle = {
         x = row_geometry.bounds.x + row.actions.label_clip.x,
         y = row_geometry.bounds.y,
         width = row.actions.label_clip.width,
         height = row_geometry.bounds.height,
     }
-    clip := tree_actions_label_clip(
+    label_clip := tree_actions_label_clip(
         row.actions, row_geometry.bounds, row_geometry.clip_bounds)
+    rect: geometry.Rectangle = {
+        x = label_rect.x,
+        y = label_rect.y,
+        width = label_rect.width,
+        height = label_rect.height,
+    }
+    clip := label_clip
     return {
         rect = rect,
         clip = clip,
@@ -572,6 +656,7 @@ prepare_tree_visual :: proc(
     params: Tree_List_Params,
     prepared: ^Tree_List_Preparation) {
     prepared^ = {}
+    tree_visible_row_snapshot_clear(&params.ui_runtime^.library.tree)
     if !tree_actions_close_context(params.ui_runtime, params.general_state) {
         return
     }

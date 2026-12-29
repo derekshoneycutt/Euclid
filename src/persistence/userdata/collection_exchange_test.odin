@@ -95,13 +95,18 @@ userdata_exchange_expect_export_rows :: proc(t: ^testing.T, store: ^Store) {
         userdata_test_id(32),
         userdata_test_id(31),
     }
-    cursor: Collection_Export_Cursor
+    cursor := new(Collection_Export_Cursor, context.allocator)
+    if cursor == nil {
+        testing.expect(t, false)
+        return
+    }
+    defer free(cursor, context.allocator)
     testing.expect_value(t,
-        store_export_begin(store, selected[:], &cursor).kind, Store_Error_Kind.None)
+        store_export_begin(store, selected[:], cursor).kind, Store_Error_Kind.None)
     rows: [8]Collection_Export_Row
     row_count := 0
     for {
-        has_row, failure := store_export_next(&cursor, &rows[row_count])
+        has_row, failure := store_export_next(cursor, &rows[row_count])
         testing.expect_value(t, failure.kind, Store_Error_Kind.None)
         if !has_row || !store_error_is_clear(failure) {
             break
@@ -110,7 +115,7 @@ userdata_exchange_expect_export_rows :: proc(t: ^testing.T, store: ^Store) {
     }
     testing.expect_value(t, row_count, 6)
     userdata_exchange_expect_export_content(t, rows[:row_count])
-    testing.expect_value(t, store_export_end(&cursor).kind, Store_Error_Kind.None)
+    testing.expect_value(t, store_export_end(cursor).kind, Store_Error_Kind.None)
 }
 
 // Verify the export's entry depths, notes, custom names, and repeated labels.
@@ -189,13 +194,18 @@ userdata_exchange_insert_overlong_note :: proc(t: ^testing.T, store: ^Store) {
 userdata_exchange_expect_overlong_export_failure :: proc(
     t: ^testing.T, store: ^Store) {
     selected: [1]uuid.Identifier = {userdata_test_id(61)}
-    cursor: Collection_Export_Cursor
+    cursor := new(Collection_Export_Cursor, context.allocator)
+    if cursor == nil {
+        testing.expect(t, false)
+        return
+    }
+    defer free(cursor, context.allocator)
     testing.expect_value(t,
-        store_export_begin(store, selected[:], &cursor).kind, Store_Error_Kind.None)
+        store_export_begin(store, selected[:], cursor).kind, Store_Error_Kind.None)
     row: Collection_Export_Row
-    _, failure := store_export_next(&cursor, &row)
+    _, failure := store_export_next(cursor, &row)
     testing.expect_value(t, failure.kind, Store_Error_Kind.None)
-    _, failure = store_export_next(&cursor, &row)
+    _, failure = store_export_next(cursor, &row)
     testing.expect_value(t, failure.kind, Store_Error_Kind.Read)
     testing.expect_value(
         t, failure.sqlite_error.validation, sqlite.Validation_Error.Capacity)
@@ -214,8 +224,13 @@ userdata_collection_exchange_export_rejects_favorites :: proc(t: ^testing.T) {
     testing.expect_value(t, store_open(&store, fixture.path).kind, Store_Error_Kind.None)
     defer store_close(&store)
     selected: [1]uuid.Identifier = {collections.FAVORITES_COLLECTION_ID}
-    cursor: Collection_Export_Cursor
-    failure := store_export_begin(&store, selected[:], &cursor)
+    cursor := new(Collection_Export_Cursor, context.allocator)
+    if cursor == nil {
+        testing.expect(t, false)
+        return
+    }
+    defer free(cursor, context.allocator)
+    failure := store_export_begin(&store, selected[:], cursor)
     testing.expect_value(t, failure.kind, Store_Error_Kind.Invalid_Batch)
     testing.expect(t, !cursor.in_transaction)
     testing.expect(t, cursor.ended)

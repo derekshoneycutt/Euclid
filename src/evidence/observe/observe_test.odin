@@ -151,15 +151,14 @@ observe_tree_motion_is_pointer_free_and_bounded :: proc(t: ^testing.T) {
     testing.expect(t, library.motion.branches[0].running)
 }
 
-// Verify tree-settled evidence includes attached drawer and reorder transitions.
+// Verify tree-settled evidence includes reorder transitions.
 @(test)
-observe_tree_motion_includes_drawer_and_swap :: proc(t: ^testing.T) {
+observe_tree_motion_includes_swap :: proc(t: ^testing.T) {
     library: viewmodel.Ui_Library_State
     library.actions.reorder.active = true
-    library.actions.drawer.running = true
     result: Display
     observe_display_tree(&library, &result)
-    testing.expect_value(t, result.tree_transition_count, 2)
+    testing.expect_value(t, result.tree_transition_count, 1)
 }
 
 // Seed authoritative display scalars used by the observation contract test.

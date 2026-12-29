@@ -104,34 +104,3 @@ scenario_favorites_identity_assertions :: proc(t: ^testing.T) {
         &runtime, "same_placement:favorite:Point"))
 }
 
-// Treat a closing drawer tail as closed rather than exposing inactive controls.
-@(test)
-scenario_favorites_drawer_assertions :: proc(t: ^testing.T) {
-    node: bridgemodel.Euclid_Julia_Animation_Interface = {
-        name = "Point",
-    }
-    node.stable_id[0] = 1
-    ji: bridgemodel.Euclid_Julia_Interface = {
-        animation_head = &node,
-        animation_count = 1,
-    }
-    state := scenario_favorites_assertion_fixture(&ji)
-    defer scenario_favorites_assertion_destroy(state)
-    runtime: viewscenario.Scenario_Runtime = {
-        state = state,
-    }
-    state^.ui_runtime.library.actions.drawer = {
-        entry_id = node.stable_id,
-        open = true,
-    }
-    testing.expect(t, viewscenario.scenario_assert_favorites(
-        &runtime, "actions_open:favorite:Point"))
-    testing.expect(t, !viewscenario.scenario_assert_favorites(
-        &runtime, "actions_closed:favorite:Point"))
-    state^.ui_runtime.library.actions.drawer.open = false
-    state^.ui_runtime.library.actions.drawer.height = 16
-    testing.expect(t, viewscenario.scenario_assert_favorites(
-        &runtime, "actions_closed:favorite:Point"))
-    testing.expect(t, !viewscenario.scenario_assert_favorites(
-        &runtime, "actions_open:favorite:Point"))
-}

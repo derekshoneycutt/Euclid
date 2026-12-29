@@ -1,5 +1,6 @@
 package uilibrary
 
+import core "../../../core"
 import collections "../../../collections"
 import uuid "core:encoding/uuid"
 import crypto "core:crypto"
@@ -243,16 +244,46 @@ tree_collection_new_id :: proc(params: Tree_List_Params) -> (uuid.Identifier, bo
     return {}, false
 }
 
-// Accept one selected-root creation, then reveal its empty drawer without playback.
+// Accept one selected-root creation without playback.
 tree_collection_create :: proc(params: Tree_List_Params) -> bool {
     if params.general_state == nil || params.collections == nil ||
         params.ui_runtime^.layout.active_accordion_section != .Library ||
         params.ui_runtime^.library.tree.selected_item_id !=
             viewmodel.TREE_COLLECTIONS_ROOT_ID ||
+        params.ui_runtime^.sharing.edit_admission_blocked ||
+        params.ui_runtime^.sharing.collection_edit_locked ||
         params.visibility.search != nil && params.visibility.search^.active {
         log.error("library_collection_create_without_current_owner")
         return false
     }
+    return tree_collection_create_admitted(params)
+}
+
+// Admit root New Collection exactly without requiring a preselected root row.
+tree_context_collection_create :: proc(
+    state: ^core.Euclid_General_State) -> bool {
+    if state == nil ||
+        state^.ui_runtime.layout.active_accordion_section != .Library ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        state^.ui_runtime.library.search.active {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    params: Tree_List_Params = {
+        general_state = state,
+        collections = set,
+        ui_runtime = &state^.ui_runtime,
+        visibility = {
+            search = &state^.ui_runtime.library.search,
+            projection = &state^.ui_runtime.library.tree.projection,
+        },
+    }
+    return tree_collection_create_admitted(params)
+}
+
+// Admit and reveal one accepted Collection mutation through the persistent owner.
+tree_collection_create_admitted :: proc(params: Tree_List_Params) -> bool {
     id, ok := tree_collection_new_id(params)
     if !ok {
         log.error("library_collection_create_identity_failed")
@@ -271,6 +302,11 @@ tree_collection_create :: proc(params: Tree_List_Params) -> bool {
         log.errorf("library_collection_create_rejected error=%v", result)
         return false
     }
+    projection := &params.ui_runtime^.library.tree.projection
+    if !tree_projection_reconcile_custom_heads(projection, params.collections) {
+        log.error("library_tree_actions_projection_rejected")
+        return false
+    }
     tree_collection_reveal_created(params, id)
     return true
 }
@@ -286,10 +322,16 @@ tree_collection_reveal_created :: proc(params: Tree_List_Params, id: uuid.Identi
     runtime^.library.tree.reveal_pending = true
     index := tree_projection_find(projection, id)
     tree_set_active_item(runtime, projection^.items[index], true)
-    tree_actions_toggle(params, id)
+    name := ""
+    collection_name := library_collection_name_prefill(params.collections, id)
+    if collection_name.valid {
+        name = string(
+            collection_name.accepted_name[:collection_name.accepted_name_length])
+    }
+    if library_entry_name_begin(params.general_state, id, name) {
+        library_entry_name_focus_input(params.general_state)
+    }
     if runtime^.semantic_focus != nil {
-        runtime^.semantic_focus^.logical_focus = tree_actions_semantic_id(
-            params, id, TREE_ACTION_TOGGLE)
         runtime^.library.actions.reveal_pending = true
     }
 }

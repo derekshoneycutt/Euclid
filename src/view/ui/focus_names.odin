@@ -67,9 +67,44 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
         local_id = uianimation.ANIMATION_INSPECTION_VIEW_BUTTON_ID,
     },
     {
+        name = "animation_zoom",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_ZOOM_SLIDER_ID,
+    },
+    {
         name = "animation_favorite",
         domain = .Animation_Control,
         local_id = uianimation.ANIMATION_FAVORITE_BUTTON_ID,
+    },
+    {
+        name = "animation_edit",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_BUTTON_ID,
+    },
+    {
+        name = "animation_edit_save",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_SAVE_BUTTON_ID,
+    },
+    {
+        name = "animation_edit_cancel",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_CANCEL_BUTTON_ID,
+    },
+    {
+        name = "animation_edit_name",
+        domain = .Animation_Control,
+        local_id = uianimation.ANIMATION_EDIT_NAME_INPUT_ID,
+    },
+    {
+        name = "builder_record",
+        domain = .Animation_Control,
+        local_id = uianimation.BUILDER_RECORD_BUTTON_ID,
+    },
+    {
+        name = "builder_save",
+        domain = .Animation_Control,
+        local_id = uianimation.BUILDER_SAVE_BUTTON_ID,
     },
     {
         name = "accordion_view",
@@ -155,31 +190,6 @@ SCENARIO_FOCUS_NAMES :: [?]Scenario_Focus_Name{
         name = "library_tree",
         domain = .Animation_Tree,
         local_id = uilibrary.TREE_SEMANTIC_LOCAL_ID,
-    },
-    {
-        name = "library_actions",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_ACTION_TOGGLE,
-    },
-    {
-        name = "library_create_collection",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_COLLECTION_CREATE,
-    },
-    {
-        name = "library_move_up",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_ACTION_UP,
-    },
-    {
-        name = "library_move_down",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_ACTION_DOWN,
-    },
-    {
-        name = "library_delete_collection",
-        domain = .Library_Action,
-        local_id = uilibrary.TREE_COLLECTION_DELETE,
     },
     {
         name = "settings_max_dust",

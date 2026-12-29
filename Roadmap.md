@@ -7,12 +7,11 @@ there are some things that do need to start early.
 
 ## Current Backlog
 
-- Builder recording support
-- Full Builder shape and transformation suite
 - Improved accessibility system : Library, Sharing, Settings
 - Additional accessibility support : Dynview
 - Additional accessibility support : Builder
 - Additional accessibility support : Terminal
+- Full Builder shape and transformation suite
 
 -----------------
 
@@ -26,7 +25,6 @@ there are some things that do need to start early.
 
 -----------------
 
-- Animation movement speed adjustments (linear vs exponential vs whatever)
 - Runtime hardening
 - Release validation
 
@@ -242,8 +240,8 @@ General features:
   - [X] Initial Terminal animation recorder w/ playback & save (e.g. start_recording! ...
      end_recording! ... replay_recording!)
   - [X] Full Terminal animation recorder method support
+  - [X] Builder recording support
   - [ ] Full Builder shape and transformation suite
-  - [ ] Builder recording support
 - [ ] Accessibility Support
   - [X] Basic initial accesibility support
   - [X] Reduced motion support
@@ -255,6 +253,7 @@ General features:
   - [X] Mouse/cursor -following magnifier
   - [X] Independent particle-effects switch
   - [X] Open subsequent animations at their completed figure
+  - [X] Zoom-able animation space with scroll/drag
   - [ ] Improved accessibility system : Library, Sharing, Settings
   - [ ] Additional accessibility support : Dynview
   - [ ] Additional accessibility support : Builder
@@ -278,7 +277,6 @@ Final tasks:
   - [X] Core expand/collapse animations
   - [X] UI Shadows
   - [X] Major view text animations
-  - [ ] Animation movement speed adjustments (linear vs exponential vs whatever)
   - [ ] Extended overall look/feel animations
 - [ ] Semantic trace and deterministic animation test harness (default off)
   - [X] JSONL event tracing with runtime, animation, geometry, tool, and particle schemas
@@ -368,6 +366,7 @@ Core Features:
   - Shearing
   - Curve transformations (e.g. 3D rotations)
 - Smart history stuff
+- Animation movement speed adjustments (linear vs exponential vs whatever)
 
 ## Brainstorming
 

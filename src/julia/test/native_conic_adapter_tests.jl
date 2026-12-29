@@ -78,7 +78,7 @@ end
             entry, fixture, bridge.ANIMATION_OPERATION_EXIT, 0f0)
         fixture.rejected_call = :native_modifier
         set_native_conic_fixture_phase!(fixture, program.PhaseDraw, 0f0)
-        @test_throws ErrorException invoke_conic_test_entry(
+        @test_throws Main.OdinJuliaBridge.BridgeError invoke_conic_test_entry(
             entry, fixture, bridge.ANIMATION_OPERATION_TICK, 0.1f0)
     end
 end

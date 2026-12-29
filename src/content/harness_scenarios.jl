@@ -17,9 +17,8 @@ function scenario_point_after_eight_steps(
 
     point_module = getfield(
         generation.content, :ElementsOneDefinitionPoint)
-    point_state, status = OdinJuliaBridge.get_animation_value(
+    point_state = OdinJuliaBridge.get_animation_value(
         state_ptr, point_module.StateKey)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK || return false
     point_id = point_state.point_id
     point_id != 0 || return false
 

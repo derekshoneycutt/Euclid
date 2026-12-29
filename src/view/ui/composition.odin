@@ -57,6 +57,7 @@ ui_hide_presentation_interaction :: proc(
 // ui_release_geometry_capture coordinates owner-local cancellation after invalidation.
 ui_release_geometry_capture :: proc(runtime: ^viewmodel.Euclid_Ui_Runtime_State) {
     runtime^.input.press_owner = {}
+    runtime^.world_zoom.pan_gesture_active = false
     uilibrary.tree_cancel_geometry_capture(&runtime^.library.tree)
     uisettings.settings_cancel_geometry_capture(&runtime^.settings_panel)
     uipresentation.presentation_cancel_geometry_capture(&runtime^.presentation)

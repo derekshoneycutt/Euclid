@@ -73,6 +73,7 @@ observe_builder_state :: proc(
     result.builder_has_selection =
         builder_selected && state.builder.selection.kind != .None
     result.builder_failed = builder_selected && state.builder.failed
+    observe_builder_recording_state(state, result)
     if !builder_selected {
         return
     }
@@ -91,6 +92,19 @@ observe_builder_state :: proc(
         state.builder.job_count > 0 || state.builder.active_operation ||
         waiting_selection
     result.builder_idle = !result.builder_active
+}
+
+// Copy recording lifecycle facts without exposing owned slices.
+observe_builder_recording_state :: proc(
+    state: ^core.Euclid_General_State,
+    result: ^observe.Display) {
+    result.builder_recording_phase = int(state.builder.recording_phase)
+    result.builder_take_step_count = state.builder.take_steps.count
+    result.builder_recorded_shape_count = int(state.builder.stopped_take.shape_count)
+    result.builder_save_available =
+        state.builder.recording_phase == .Stopped &&
+        state.builder.stopped_take.shape_count > 0 &&
+        len(state.builder.stopped_take.actions) > 0
 }
 
 // Copy recording and exchange progress without exposing owner storage.

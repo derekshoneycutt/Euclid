@@ -28,11 +28,6 @@ Tree_Hit :: struct {
     toggled_node: ^viewmodel.Ui_Tree_Item,
     hovered_node: ^viewmodel.Ui_Tree_Item,
     hovered_expander_node: ^viewmodel.Ui_Tree_Item,
-    actions_toggle_id: uuid.Identifier,
-    actions_move_id: uuid.Identifier,
-    actions_move_direction: collectionmodel.Move_Direction,
-    actions_notes_id: uuid.Identifier,
-    actions_delete_id: uuid.Identifier,
 }
 
 // Tree_Visibility_Policy supplies one coherent ordinary or search-filtered topology.
@@ -102,11 +97,6 @@ Tree_List_Preparation :: struct {
     entry_name_input: uiwidgets.Input_Box_Result,
     entry_name_params: uiwidgets.Input_Box_Params,
     entry_name_prepared: bool,
-    actions_toggle: uiwidgets.Icon_Button_Result,
-    actions_up: uiwidgets.Text_Button_Result,
-    actions_down: uiwidgets.Text_Button_Result,
-    actions_notes: uiwidgets.Text_Button_Result,
-    actions_delete: uiwidgets.Text_Button_Result,
     layout: viewmodel.Ui_Tree_Prepared_Layout,
 }
 
@@ -160,11 +150,6 @@ Encoded_Tree_Walk_Context :: struct {
     entry_name_input: ^uiwidgets.Input_Box_Result,
     entry_name_params: ^uiwidgets.Input_Box_Params,
     entry_name_prepared: bool,
-    actions_toggle: uiwidgets.Icon_Button_Result,
-    actions_up: uiwidgets.Text_Button_Result,
-    actions_down: uiwidgets.Text_Button_Result,
-    actions_notes: uiwidgets.Text_Button_Result,
-    actions_delete: uiwidgets.Text_Button_Result,
     reorder_foreground_index: int,
     reorder_occlusion: geometry.Rectangle,
     render_only: bool,
@@ -313,11 +298,10 @@ tree_projection_add_favorite_entries :: proc(
     }
     for index in projection^.order_workspace[:count] {
         entry := snapshot^.entries[index]
-        target := tree_find_stable_id(ji, entry.animation_id)
-        canonical_name := target^.name if target != nil else ""
+        target_id, canonical_name := tree_placement_target(ji, entry)
         if tree_projection_add(projection, previous, {
             key = entry.id,
-            target_id = entry.animation_id,
+            target_id = target_id,
             kind = .Placement,
             parent = favorites_index,
             selectable = true,
@@ -667,11 +651,10 @@ tree_projection_reconcile_make_placements :: proc(
         if tree_projection_find(projection, entry.id) != TREE_NO_ITEM {
             continue
         }
-        target := tree_find_stable_id(params.ji, entry.animation_id)
-        canonical_name := target^.name if target != nil else ""
+        target_id, canonical_name := tree_placement_target(params.ji, entry)
         node, ok := viewmodel.ui_tree_projection_make_node({
             key = entry.id,
-            target_animation_id = entry.animation_id,
+            target_animation_id = target_id,
             kind = .Placement,
             parent = TREE_NO_ITEM,
             first_child = TREE_NO_ITEM,
@@ -1674,30 +1657,37 @@ tree_select_item :: proc(params: Tree_List_Params, item: ^viewmodel.Ui_Tree_Item
 tree_request_placement_selection :: proc(
     state: ^core.Euclid_General_State,
     item: ^viewmodel.Ui_Tree_Item,
-    reconcile_actions := false,
-    reveal_in_tree := true) -> viewmodel.Ui_Inspection_View_Admission {
+    reveal_in_tree := true,
+    count_selection_attempt := true) -> viewmodel.Ui_Inspection_View_Admission {
     if state == nil || item == nil {
         return .Rejected
     }
+    if count_selection_attempt {
+        attempt := &state^.ui_runtime.library.edit_selection_attempt
+        if attempt^ >= max(u64) {
+            attempt^ = 1
+        } else {
+            attempt^ += 1
+        }
+    }
     if tree_item_is_recording(state, item) {
-        return tree_request_recording_placement_selection(state, item, reconcile_actions)
+        return tree_request_recording_placement_selection(state, item)
     }
     if item^.target_animation_id == (uuid.Identifier{}) {
         if !tree_collection_note_select(state, item^.key, preserve_recording = true) {
             return .Rejected
         }
-        tree_commit_placement_selection(state, item, reconcile_actions)
+        tree_commit_placement_selection(state, item)
         return .Apply
     }
     return tree_request_animation_placement_selection(
-        state, item, reconcile_actions, reveal_in_tree)
+        state, item, reveal_in_tree)
 }
 
 // Admit a recorded placement and load it by recording UUID through the worker lane.
 tree_request_recording_placement_selection :: proc(
     state: ^core.Euclid_General_State,
-    item: ^viewmodel.Ui_Tree_Item,
-    reconcile_actions: bool) -> viewmodel.Ui_Inspection_View_Admission {
+    item: ^viewmodel.Ui_Tree_Item) -> viewmodel.Ui_Inspection_View_Admission {
     if state == nil || item == nil || state^.julia_runtime_service == nil {
         return .Rejected
     }
@@ -1721,9 +1711,12 @@ tree_request_recording_placement_selection :: proc(
         playback, entry.recording_id, item^.key) {
         return .Rejected
     }
+    if state^.ui_runtime.playback.recording_placement_id != item^.key {
+        state^.ui_runtime.recording_removal = {}
+    }
     state^.ui_runtime.playback.recording_placement_id = item^.key
     tree_prepare_recording_selection(state)
-    tree_commit_placement_selection(state, item, reconcile_actions)
+    tree_commit_placement_selection(state, item)
     return .Apply
 }
 
@@ -1752,7 +1745,6 @@ tree_prepare_recording_selection :: proc(state: ^core.Euclid_General_State) {
 tree_request_animation_placement_selection :: proc(
     state: ^core.Euclid_General_State,
     item: ^viewmodel.Ui_Tree_Item,
-    reconcile_actions: bool,
     reveal_in_tree: bool) -> viewmodel.Ui_Inspection_View_Admission {
     if !item^.selectable {
         return .Rejected
@@ -1778,7 +1770,7 @@ tree_request_animation_placement_selection :: proc(
     admission := julia.request_animation_selection(
         state, target, item^.key, reveal_in_tree)
     if admission == .Apply {
-        tree_commit_placement_selection(state, item, reconcile_actions)
+        tree_commit_placement_selection(state, item)
     }
     return admission
 }
@@ -1799,8 +1791,13 @@ set_selected_animation :: proc(
 // Revalidate and commit a placement after its copied continuation returns.
 tree_apply_inspection_selection :: proc(
     state: ^core.Euclid_General_State,
-    placement_id, animation_id: uuid.Identifier) -> bool {
+    placement_id, animation_id: uuid.Identifier,
+    selection_attempt: u64) -> bool {
     if state == nil {
+        return false
+    }
+    if selection_attempt !=
+        state^.ui_runtime.library.edit_selection_attempt {
         return false
     }
     index := tree_projection_find(
@@ -1814,23 +1811,14 @@ tree_apply_inspection_selection :: proc(
         log.warn("library_tree_inspection_destination_changed")
         return false
     }
-    return tree_request_placement_selection(state, item, true) == .Apply
+    return tree_request_placement_selection(state, item, true, false) == .Apply
 }
 
 // Apply tree-only presentation state after the canonical animation selection commits.
 tree_commit_placement_selection :: proc(
-    state: ^core.Euclid_General_State, item: ^viewmodel.Ui_Tree_Item,
-    reconcile_actions: bool) {
+    state: ^core.Euclid_General_State, item: ^viewmodel.Ui_Tree_Item) {
     runtime := &state^.ui_runtime
-    previous := runtime^.library.tree.selected_item_id
     runtime^.library.tree.selected_item_id = item^.key
-    if reconcile_actions && previous != item^.key {
-        if runtime^.library.actions.drawer.entry_id != (uuid.Identifier{}) &&
-           runtime^.library.actions.drawer.entry_id != item^.key {
-            _ = tree_actions_close_context(runtime, state)
-        }
-        tree_actions_repair_context_focus(runtime)
-    }
     runtime^.presentation.text_scroll_y = 0
     runtime^.presentation.scroll_dragging = false
     runtime^.presentation.scroll_drag_off = 0
@@ -1849,7 +1837,6 @@ tree_collection_note_prepare_selection :: proc(
     note^.pending_selection_entry_id = entry_id
     note^.pending_selection_revision = note^.revision
     note^.leave_editing_after_save = true
-    note^.debounce_remaining_seconds = 0
     _ = library_collection_note_done(state)
     return false
 }
@@ -1866,6 +1853,9 @@ tree_collection_note_select :: proc(
     }
     if preserve_recording && library_collection_note_owns_recording(&state^.ui_runtime) {
         return library_collection_note_done(state)
+    }
+    if state^.preferences_runtime.settings_store == nil {
+        return viewpreferences.settings_save_collection_note_clear(state)
     }
     set := &state^.preferences_runtime.collections_state
     identity, identity_error := collectionmodel.placement_identity_for_entry(
@@ -1911,7 +1901,7 @@ tree_collection_note_apply_pending_selection :: proc(
     }
     note^.pending_selection_entry_id = {}
     note^.pending_selection_revision = 0
-    if tree_request_placement_selection(state, item, true) == .Rejected {
+    if tree_request_placement_selection(state, item) == .Rejected {
         log.warn("collection_note_deferred_selection_rejected")
     }
 }
@@ -1927,28 +1917,90 @@ tree_item_is_recording :: proc(
             .Recording
 }
 
-// Apply one addressed command without conflating placement selection and playback.
-tree_apply_semantic_command :: proc(
+// Apply one exact Alt sibling reorder while preserving the moved tree identity.
+tree_apply_move_command :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item,
+    kind: viewmodel.Ui_Focus_Command_Kind) -> ^viewmodel.Ui_Tree_Item {
+    direction := collectionmodel.Move_Direction.Up
+    if kind == .Tree_Move_Down {
+        direction = .Down
+    }
+    if tree_keyboard_move(params, active^.key, direction) {
+        return tree_resolve_active_node(params)
+    }
+    return active
+}
+
+// Reject a reorder-sensitive selection before the command changes playback.
+tree_reorder_selection_occluded :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item,
+    command: viewmodel.Ui_Focus_Command) -> bool {
+    if command.kind != .Select || command.target.domain != .Animation_Tree {
+        return false
+    }
+    if tree_reorder_command_visible(params, active) {
+        return false
+    }
+    log.warn("library_tree_reorder_occluded_command")
+    return true
+}
+
+// Flush a Collection-name draft before its row branch is hidden or retired.
+tree_entry_name_hides_for_command :: proc(
+    params: Tree_List_Params,
+    target: ^viewmodel.Ui_Tree_Item,
+    kind: viewmodel.Ui_Focus_Command_Kind) -> bool {
+    draft := &params.ui_runtime^.library.entry_name
+    if !draft^.active || target == nil {
+        return false
+    }
+    hides_editor := target^.expanded &&
+        (kind == .Toggle || kind == .Collapse || kind == .Tree_Parent) &&
+        tree_entry_name_is_descendant(params, target, draft^.entry_id)
+    return hides_editor && !library_entry_name_flush(
+        params.general_state, draft^.entry_id)
+}
+
+// Begin an in-place Collection-folder rename and transfer native text focus.
+tree_apply_collection_rename :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item) -> ^viewmodel.Ui_Tree_Item {
+    state := params.general_state
+    if state == nil || active == nil || active^.kind != .Collection ||
+        active^.key == collectionmodel.FAVORITES_COLLECTION_ID ||
+        active^.key == viewmodel.TREE_COLLECTIONS_ROOT_ID ||
+        params.visibility.search != nil && params.visibility.search^.active ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked {
+        return active
+    }
+    prefill := library_collection_name_prefill(params.collections, active^.key)
+    if !prefill.valid {
+        return active
+    }
+    name := string(prefill.accepted_name[:prefill.accepted_name_length])
+    if !library_entry_name_begin(state, active^.key, name) {
+        return active
+    }
+    library_entry_name_focus_input(state)
+    return active
+}
+
+// Apply ordinary navigation and selection after scoped command dispatch.
+tree_apply_normal_semantic_command :: proc(
     params: Tree_List_Params,
     active: ^viewmodel.Ui_Tree_Item,
     command: viewmodel.Ui_Focus_Command) -> ^viewmodel.Ui_Tree_Item {
-    if active == nil || command.kind == .Scroll_Page ||
-        command.kind == .Set_Scroll_Value {
+    if active == nil {
         return active
     }
-    if command.kind == .Select && command.target.domain == .Animation_Tree &&
-        !tree_reorder_command_visible(params, active) {
-        log.warn("library_tree_reorder_occluded_command")
+    if tree_reorder_selection_occluded(params, active, command) {
         return active
     }
     target := tree_semantic_navigation_target(params, active, command.kind)
-    draft := &params.ui_runtime^.library.entry_name
-    hides_editor := draft^.active && target != nil &&
-        target^.expanded && (command.kind == .Toggle ||
-            command.kind == .Collapse || command.kind == .Tree_Parent) &&
-        tree_entry_name_is_descendant(params, target, draft^.entry_id)
-    if hides_editor && !library_entry_name_flush(
-        params.general_state, draft^.entry_id) {
+    if tree_entry_name_hides_for_command(params, target, command.kind) {
         return active
     }
     if command.kind == .Select && active^.selectable &&
@@ -1964,6 +2016,36 @@ tree_apply_semantic_command :: proc(
         tree_set_active_item(params.ui_runtime, target, true)
     }
     return target
+}
+
+// Dispatch addressed Library commands through their owning behavior.
+tree_apply_semantic_command :: proc(
+    params: Tree_List_Params,
+    active: ^viewmodel.Ui_Tree_Item,
+    command: viewmodel.Ui_Focus_Command) -> ^viewmodel.Ui_Tree_Item {
+    #partial switch command.kind {
+    case .Library_New_Collection:
+        _ = tree_collection_create(params)
+        return active
+    case .Tree_Move_Up, .Tree_Move_Down:
+        if active == nil {
+            return nil
+        }
+        return tree_apply_move_command(params, active, command.kind)
+    case .Tree_Rename:
+        if active == nil {
+            return nil
+        }
+        if active^.kind == .Placement {
+            _ = library_collection_note_admit_edit(params.general_state, active^.key)
+            return active
+        }
+        return tree_apply_collection_rename(params, active)
+    case .Scroll_Page, .Set_Scroll_Value:
+        return active
+    case:
+        return tree_apply_normal_semantic_command(params, active, command)
+    }
 }
 
 // tree_entry_name_is_descendant tests one bounded parent chain by placement UUID.
@@ -2307,7 +2389,7 @@ apply_tree_hit :: proc(
     }
     if hit.selected_node != nil {
         admission := tree_request_placement_selection(
-            params.general_state, hit.selected_node, false, false)
+            params.general_state, hit.selected_node, false)
         if admission == .Apply {
             tree_actions_reconcile(params)
         }
@@ -2421,16 +2503,11 @@ finish_tree_interaction :: proc(
     }
 
     apply_tree_hit(params, gated_hit)
-    gated_hit = tree_actions_apply_hit(params, gated_hit, prepared)
     tree_refresh_hit_preparation(params, gated_hit, prepared)
     active := tree_resolve_active_node(params)
     register_tree_semantics(params, prepared^.scroll, active, &prepared^.layout)
     tree_actions_publish(params, prepared)
-    owner := params.ui_runtime^.input.press_owner
-    if gated_hit.hovered_node != nil &&
-       uiwidgets.input_frame_left_pressed(params.mouse_input) &&
-       !(owner.active && tree_actions_control_id_owned(owner.id)) ||
-       gated_hit.selected_node != nil || gated_hit.toggled_node != nil {
+    if gated_hit.selected_node != nil || gated_hit.toggled_node != nil {
         _ = uisemantics.semantic_request_pointer_focus(
             params.ui_runtime^.semantic_focus, tree_semantic_id())
     }
@@ -2469,17 +2546,6 @@ tree_refresh_hit_preparation :: proc(
         tree_refresh_preparation(params, prepared)
         prepared^.cancel_geometry_capture = true
     }
-    if hit.actions_toggle_id != (uuid.Identifier{}) ||
-       hit.actions_move_id != (uuid.Identifier{}) ||
-       hit.actions_notes_id != (uuid.Identifier{}) ||
-       hit.actions_delete_id != (uuid.Identifier{}) {
-        tree_actions_prepare_focus(params)
-        if !tree_prepare_layout(params, &prepared^.layout) {
-            return
-        }
-        tree_actions_reveal_focus(params, &prepared^.layout)
-        tree_refresh_preparation(params, prepared)
-    }
 }
 
 // Return the hovered row only while it owns the held primary pointer press.
@@ -2495,11 +2561,142 @@ tree_pressed_item :: proc(
     return nil
 }
 
+// Admit one exact Alt+Up/Alt+Down reorder through the Library tree owner.
+tree_keyboard_move :: proc(
+    params: Tree_List_Params, entry_id: uuid.Identifier,
+    direction: collectionmodel.Move_Direction) -> bool {
+    state := params.general_state
+    if state == nil ||
+        state^.ui_runtime.layout.active_accordion_section != .Library ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        params.visibility.search != nil && params.visibility.search^.active {
+        return false
+    }
+    index := tree_projection_find(&params.ui_runtime^.library.tree.projection, entry_id)
+    if index == TREE_NO_ITEM {
+        return false
+    }
+    item := params.ui_runtime^.library.tree.projection.items[index]
+    if item^.kind != .Placement && item^.kind != .Collection {
+        return false
+    }
+    if item^.kind == .Collection &&
+        (entry_id == collectionmodel.FAVORITES_COLLECTION_ID ||
+         entry_id == viewmodel.TREE_COLLECTIONS_ROOT_ID) {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    _, failure := tree_actions_move_mutation(set, entry_id, direction)
+    if failure != .None {
+        return false
+    }
+    return tree_actions_submit_move(params, entry_id, direction)
+}
+
+// Move one exact addressed Library UUID without replacing playback or Notes identity.
+tree_context_move :: proc(
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier,
+    direction: collectionmodel.Move_Direction,
+    reorder_commit_time_seconds: f64 = 0) -> bool {
+    if !tree_context_move_available(state, entry_id, direction) {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    projection := &state^.ui_runtime.library.tree.projection
+    tree := &state^.ui_runtime.library.tree
+    mouse_input: input.Input_Frame
+    mouse_input.sample_time_seconds = reorder_commit_time_seconds
+    params: Tree_List_Params = {
+        general_state = state,
+        ji = state^.julia_interface,
+        collections = set,
+        ui_runtime = &state^.ui_runtime,
+        list_panel = tree^.panel,
+        mouse_input = mouse_input,
+        scroll_y = &tree^.scroll_y,
+        visibility = {
+            search = &state^.ui_runtime.library.search,
+            projection = projection,
+        },
+        reduce_motion =
+            state^.ui_runtime.preferences.values.interface.reduce_motion ||
+            state^.ui_runtime.platform_reduce_motion,
+    }
+    if !library_entry_name_flush(state, entry_id) {
+        return false
+    }
+    return tree_actions_submit_move_exact(params, entry_id, direction)
+}
+
+// Revalidate exact move ownership, type, sharing, search, and sibling policy.
+tree_context_move_available :: proc(
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier,
+    direction: collectionmodel.Move_Direction) -> bool {
+    if state == nil ||
+        state^.ui_runtime.layout.active_accordion_section != .Library ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        state^.ui_runtime.library.search.active {
+        return false
+    }
+    projection := &state^.ui_runtime.library.tree.projection
+    index := tree_projection_find(projection, entry_id)
+    if index == TREE_NO_ITEM {
+        return false
+    }
+    item := projection^.items[index]
+    if item^.kind != .Placement && item^.kind != .Collection ||
+        entry_id == collectionmodel.FAVORITES_COLLECTION_ID ||
+        entry_id == viewmodel.TREE_COLLECTIONS_ROOT_ID {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    _, failure := tree_actions_move_mutation(set, entry_id, direction)
+    return failure == .None
+}
+
+// Begin exact Collection-folder rename and hand text focus to the owner input.
+tree_context_collection_rename :: proc(
+    state: ^core.Euclid_General_State, entry_id: uuid.Identifier) -> bool {
+    if state == nil ||
+        state^.ui_runtime.layout.active_accordion_section != .Library ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        state^.ui_runtime.library.search.active {
+        return false
+    }
+    projection := &state^.ui_runtime.library.tree.projection
+    index := tree_projection_find(projection, entry_id)
+    if index == TREE_NO_ITEM {
+        return false
+    }
+    item := projection^.items[index]
+    if item^.kind != .Collection ||
+        entry_id == collectionmodel.FAVORITES_COLLECTION_ID ||
+        entry_id == viewmodel.TREE_COLLECTIONS_ROOT_ID {
+        return false
+    }
+    prefill := library_collection_name_prefill(
+        &state^.preferences_runtime.collections_state, entry_id)
+    if !prefill.valid {
+        return false
+    }
+    name := string(prefill.accepted_name[:prefill.accepted_name_length])
+    if !library_entry_name_begin(state, entry_id, name) {
+        return false
+    }
+    tree_set_active_item(&state^.ui_runtime, item, true)
+    library_entry_name_focus_input(state)
+    return true
+}
+
 // Resolve tree scrolling and row interaction into caller-owned frame storage.
 prepare_tree_list_panel :: proc(
     params: Tree_List_Params,
     prepared: ^Tree_List_Preparation) {
     prepared^ = {}
+    tree_visible_row_snapshot_clear(&params.ui_runtime^.library.tree)
     if params.ji == nil {
         params.ui_runtime^.library.motion = {}
         _ = tree_actions_close_context(params.ui_runtime, params.general_state)
@@ -2540,4 +2737,5 @@ tree_finalize_list_panel :: proc(
     prepared^.hovered_expander_node = hit.hovered_expander_node
     prepared^.pressed_node = tree_pressed_item(
         params.ui_runtime^.input.press_owner, params.mouse_input, hit.hovered_node)
+    tree_visible_row_snapshot_publish(params, prepared)
 }

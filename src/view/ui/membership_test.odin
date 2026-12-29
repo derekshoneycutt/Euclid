@@ -9,12 +9,17 @@ import testing "core:testing"
 import log "core:log"
 import uioverlay "overlay"
 import uianimation "animation"
+import builderui "builder"
 import uisemantics "semantics"
 import viewmodel "model"
 import viewpreferences "../preferences"
 import input "../input"
 import theme "theme"
 import userdata "../../persistence/userdata"
+import buildermodel "../../animation/builder"
+import geometry "../../core/geometry"
+import uilibrary "library"
+import recording "../../animation/recording"
 
 // Append a real durable destination through ordinary transactional display admission.
 membership_test_head :: proc(
@@ -209,6 +214,358 @@ membership_popup_pointer_and_semantic_routes_share_accepted_checkboxes :: proc(
     uioverlay.membership_commit(state)
     testing.expect(t, uioverlay.membership_checkbox(state, 0, {}).checked)
     membership_test_native_toggle(t, state, id)
+}
+
+// Prepare one stopped Builder take in the real shell fixture.
+membership_test_prepare_builder_take :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    animation: ^bridgemodel.Euclid_Julia_Animation_Interface) {
+    state.julia_interface = ji
+    ji.selected_animation = animation
+    animation.node_kind = .Builder
+    state.animation_memory.generation = 7
+    state.builder.recording_phase = .Stopped
+    recording_id: uuid.Identifier = {0x51, 0, 0, 0, 0, 0, 0x40,
+        0, 0, 0, 0, 0, 0, 0, 0, 0x01}
+    state.builder.stopped_take = {
+        recording_id = recording_id,
+        memory_generation = 7,
+        builder_generation = 3,
+        serial = 4,
+        shape_count = 1,
+        actions = make([]buildermodel.Compact_Recorded_Action, 1, context.allocator),
+    }
+    state.builder.stopped_take.actions[0].kind = .Point
+}
+
+// Seed a selected, renamed saved recording with no dependency on Builder's stopped take.
+membership_test_saved_selection :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    id: uuid.Identifier) -> uuid.Identifier {
+    set := &state^.preferences_runtime.collections_state
+    entry_id, recording_id := id, id
+    entry_id[1], recording_id[1] = 1, 2
+    title, alias := "Original take", "Renamed take"
+    testing.expect_value(t, collections.append_entry(set, {
+        id = entry_id,
+        collection_id = id,
+        kind = .Recording,
+        recording_id = recording_id,
+        canonical_name = transmute([]u8)title,
+        canonical_name_length = len(title),
+        custom_name = transmute([]u8)alias,
+        custom_name_length = len(alias),
+    }), collections.Policy_Error.None)
+    state^.julia_interface^.selected_animation = &state^.julia_interface^.null_animation
+    state^.ui_runtime.playback.recording_placement_id = entry_id
+    state^.ui_runtime.library.tree.selected_item_id = entry_id
+    return recording_id
+}
+
+// Activate and commit one accepted checkbox at an explicit monotonic sample.
+membership_test_saved_toggle :: proc(
+    state: ^core.Euclid_General_State, destination: uuid.Identifier, now: f64) {
+    uioverlay.membership_request(state, destination)
+    uioverlay.membership_commit(state, now)
+}
+
+// Last membership stays checked through a double-click; adding elsewhere disarms deletion.
+@(test)
+membership_saved_recording_confirms_only_last_removal :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    first := membership_test_head(t, state, 1)
+    second := membership_test_head(t, state, 2)
+    id := membership_test_saved_selection(t, state, first)
+    store: userdata.Store
+    state^.preferences_runtime.settings_store = &store
+    state^.animation_memory.generation = 1
+    defer state^.preferences_runtime.settings_store = nil
+    playback := &state^.animation_recording_playback
+    testing.expect(t, recording.playback_stage_recording_load(
+        playback, id, state^.ui_runtime.playback.recording_placement_id))
+    testing.expect(t, uioverlay.membership_open(state, {}))
+    testing.expect(t, uianimation.animation_favorite_available(state))
+    membership_test_saved_toggle(state, first, 1)
+    testing.expect(t, uioverlay.membership_confirming(state, first))
+    membership_test_saved_toggle(state, first, 1.25)
+    membership_test_saved_toggle(state, first, 1.75)
+    testing.expect(t, uioverlay.membership_checkbox(state, 0, {}).checked)
+    membership_test_saved_toggle(state, second, 1.8)
+    testing.expect(t, !uioverlay.membership_confirming(state, first))
+    membership_test_saved_toggle(state, first, 1.9)
+    membership_test_expect_saved_rebind(t, state, id, second)
+    nodes[1].node_kind = .Builder
+    membership_test_saved_toggle(state, second, 2)
+    membership_test_saved_toggle(state, second, 2.51)
+    testing.expect(t, !state^.ui_runtime.membership.active)
+    testing.expect(t, ji.selected_animation == &nodes[1])
+    testing.expect_value(t, playback^.staged_recording_id, uuid.Identifier{})
+}
+
+// Verify rebinding preserved the definition, alias and pending native load.
+membership_test_expect_saved_rebind :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State, id, destination: uuid.Identifier) {
+    active := uioverlay.saved_recording_selection(state)
+    if !testing.expect(t, active != nil, "removal did not rebind selection") {
+        return
+    }
+    testing.expect_value(t, active^.collection_id, destination)
+    testing.expect_value(t, string(active^.custom_name), "Renamed take")
+    testing.expect_value(t, string(active^.canonical_name), "Original take")
+    testing.expect_value(t, active^.recording_id, id)
+    testing.expect_value(t,
+        state^.animation_recording_playback.staged_recording_selection_id, active^.id)
+}
+
+// A recording Favorite projects as a playable placement and the last Star is guarded.
+@(test)
+membership_saved_recording_favorite_projects_and_confirms :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    params := tree_collections_fixture(t, state, &ji, &nodes)
+    first := membership_test_head(t, state, 1)
+    id := membership_test_saved_selection(t, state, first)
+    testing.expect(t, uilibrary.tree_projection_prepare(params))
+    active, added := uianimation.toggle_saved_recording_favorite(state, id, {})
+    testing.expect(t, active && added)
+    membership_test_expect_saved_favorite(t, state, id)
+    set := &state^.preferences_runtime.collections_state
+    source := uioverlay.saved_recording_selection(state)
+    if !testing.expect(t, source != nil) {
+        return
+    }
+    store: userdata.Store
+    state^.preferences_runtime.settings_store = &store
+    state^.animation_memory.generation = 1
+    defer state^.preferences_runtime.settings_store = nil
+    identity, _ := collections.placement_identity_for_entry(set, source^.id)
+    testing.expect_value(t, uioverlay.saved_recording_remove(state, identity),
+        collections.Mutation_Error.None)
+    _, removed := uianimation.toggle_saved_recording_favorite(state, id, {})
+    testing.expect(t, !removed && uianimation.animation_favorite_confirming(state))
+    _, removed = uianimation.toggle_saved_recording_favorite(state, id, {
+        sample_time_seconds = 0.51,
+    })
+    testing.expect(t, removed && set^.entry_count == 0)
+}
+
+// Verify the projected leaf is keyed by placement but plays the shared recording UUID.
+membership_test_expect_saved_favorite :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State, id: uuid.Identifier) {
+    set := &state^.preferences_runtime.collections_state
+    favorite, policy := collections.collection_recording_identity(
+        set, collections.FAVORITES_COLLECTION_ID, id)
+    testing.expect_value(t, policy, collections.Policy_Error.None)
+    projection := &state^.ui_runtime.library.tree.projection
+    index := viewmodel.ui_tree_projection_find(projection, favorite.entry_id)
+    if testing.expect(t, index >= 0, "recording Favorite is missing from projection") {
+        testing.expect_value(t, projection^.items[index].target_animation_id, id)
+    }
+    testing.expect_value(t, collections.validate(set), collections.Validation_Error.None)
+}
+
+// Empty and read-only-only stores auto-create one writable New Collection.
+@(test)
+membership_popup_builder_recording_auto_creates_collection :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    animation := &nodes[1]
+    membership_test_prepare_builder_take(t, state, &ji, animation)
+    defer delete(state.builder.stopped_take.actions, context.allocator)
+
+    anchor: geometry.Rectangle = {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }
+    testing.expect(t, uioverlay.membership_open_builder_recording(state, anchor))
+    menu := &state.ui_runtime.membership
+    testing.expect_value(t, menu.target_kind,
+        viewmodel.Ui_Collection_Membership_Target_Kind.Builder_Recording)
+    testing.expect_value(t, menu.take_serial, u64(4))
+    set := &state.preferences_runtime.collections_state
+    found_writable := false
+    for head in set.collections[:set.collection_count] {
+        if head.role == .User && !head.is_read_only {
+            found_writable = true
+            break
+        }
+    }
+    testing.expect(t, found_writable)
+    testing.expect_value(t, set.entry_count, 1)
+    if set.entry_count == 1 {
+        testing.expect_value(t, set.entries[0].kind, collections.Entry_Kind.Recording)
+        testing.expect_value(t,
+            set.entries[0].recording_id, state.builder.stopped_take.recording_id)
+    }
+
+    uioverlay.membership_close(state, true)
+    testing.expect_value(t,
+        state.semantic_focus.logical_focus, uisemantics.semantic_control_id(
+            .Animation_Control, uianimation.BUILDER_SAVE_BUTTON_ID))
+}
+
+// A read-only-only user store auto-creates a writable New Collection.
+@(test)
+membership_popup_builder_read_only_only_auto_creates :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    read_only_id := membership_test_head(t, state, 1)
+    set := &state.preferences_runtime.collections_state
+    set.collections[collections.find_collection(set, read_only_id)].is_read_only = true
+    animation := &nodes[1]
+    membership_test_prepare_builder_take(t, state, &ji, animation)
+    defer delete(state.builder.stopped_take.actions, context.allocator)
+
+    testing.expect(t, uioverlay.membership_open_builder_recording(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
+    found_writable := false
+    for head in set.collections[:set.collection_count] {
+        if head.role == .User && !head.is_read_only {
+            found_writable = true
+        }
+    }
+    testing.expect(t, found_writable)
+    identity, policy := collections.collection_recording_identity(
+        set, state.ui_runtime.membership.focused,
+        state.builder.stopped_take.recording_id)
+    testing.expect_value(t, policy, collections.Policy_Error.None)
+    testing.expect_value(t, identity.entry_id,
+        set.entries[set.entry_count - 1].id)
+}
+
+// Builder recordings can be placed in and removed from multiple Collections.
+@(test)
+membership_popup_builder_recording_multi_collection_check_uncheck :: proc(
+    t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    first := membership_test_head(t, state, 1)
+    second := membership_test_head(t, state, 2)
+    animation := &nodes[1]
+    membership_test_prepare_builder_take(t, state, &ji, animation)
+    defer delete(state.builder.stopped_take.actions, context.allocator)
+
+    testing.expect(t, uioverlay.membership_open_builder_recording(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
+    uioverlay.membership_request(state, first)
+    uioverlay.membership_commit(state)
+    uioverlay.membership_request(state, second)
+    uioverlay.membership_commit(state)
+    set := &state.preferences_runtime.collections_state
+    _, first_policy := collections.collection_recording_identity(
+        set, first, state.builder.stopped_take.recording_id)
+    _, second_policy := collections.collection_recording_identity(
+        set, second, state.builder.stopped_take.recording_id)
+    testing.expect_value(t, first_policy, collections.Policy_Error.None)
+    testing.expect_value(t, second_policy, collections.Policy_Error.None)
+    uioverlay.membership_request(state, first)
+    uioverlay.membership_commit(state)
+    _, first_policy = collections.collection_recording_identity(
+        set, first, state.builder.stopped_take.recording_id)
+    testing.expect_value(t, first_policy, collections.Policy_Error.Not_In_Collection)
+}
+
+// Escape on a Builder recording popup restores Save control focus.
+@(test)
+membership_popup_builder_escape_restores_save_focus :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    _ = membership_test_head(t, state, 1)
+    animation := &nodes[1]
+    membership_test_prepare_builder_take(t, state, &ji, animation)
+    defer delete(state.builder.stopped_take.actions, context.allocator)
+
+    testing.expect(t, uioverlay.membership_open_builder_recording(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
+    uioverlay.membership_key(state, {
+        kind = .Press,
+        key = .Escape,
+    })
+    testing.expect(t, !state.ui_runtime.membership.active)
+    testing.expect_value(t,
+        state.semantic_focus.logical_focus, uisemantics.semantic_control_id(
+            .Animation_Control, uianimation.BUILDER_SAVE_BUTTON_ID))
+}
+
+// Save semantic activation opens the same Builder recording popup as pointer activation.
+@(test)
+membership_popup_builder_recording_semantic_activation :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    animation := &nodes[1]
+    membership_test_prepare_builder_take(t, state, &ji, animation)
+    defer delete(state.builder.stopped_take.actions, context.allocator)
+
+    id := uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.BUILDER_SAVE_BUTTON_ID)
+    state.ui_runtime.presentation.visible = true
+    state.ui_runtime.layout.ui_regions.text_rect = {
+        x = 0,
+        y = 0,
+        width = 640,
+        height = 480,
+    }
+    testing.expect(t, uisemantics.semantic_begin(state.ui_runtime.semantic_focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    _ = builderui.prepare_builder_surface(state, {
+        window_focused = true,
+    })
+    testing.expect_value(t,
+        uisemantics.semantic_publish(state.ui_runtime.semantic_focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    snapshot := uisemantics.semantic_snapshot(state.ui_runtime.semantic_focus)
+    index := viewmodel.ui_semantic_snapshot_find(snapshot, id)
+    testing.expect(t, index >= 0)
+    if index < 0 {
+        return
+    }
+    testing.expect(t, uisemantics.semantic_apply_external_action(
+        state.ui_runtime.semantic_focus, id, .Activate))
+    testing.expect(t, uisemantics.semantic_begin(state.ui_runtime.semantic_focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    _ = builderui.prepare_builder_surface(state, {
+        window_focused = true,
+    })
+    testing.expect_value(t,
+        uisemantics.semantic_publish(state.ui_runtime.semantic_focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect(t, state.ui_runtime.membership.active)
 }
 
 // Verify native publication exposes accepted state before issuing its qualified toggle.

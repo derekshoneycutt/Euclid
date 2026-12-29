@@ -14,14 +14,12 @@
 {"key":"enter"}
 {"assert_favorites":"remember:favorite:Point"}
 {"assert_favorites":"remember_playback:Point"}
-{"library_placement":"actions_open:favorite:Point"}
-{"library_placement":"move_down:favorite:Point"}
+{"key":{"name":"down","alt":true}}
 {"wait_state":"settings_failed","timeout_ms":10000}
 {"assert_favorites":"order:Line:Circle:Point"}
 {"assert_favorites":"same_placement:favorite:Point"}
 {"assert_favorites":"selected:favorite:Point"}
 {"assert_favorites":"playing:Point"}
-{"assert_favorites":"actions_open:favorite:Point"}
 {"assert_favorites":"failure_retained"}
 {"assert_no_bad_frees":true}
 {"shutdown":true}

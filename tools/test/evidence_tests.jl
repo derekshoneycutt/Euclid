@@ -93,12 +93,10 @@ end
     @test "settings_worker_only" in EuclidEvidence.scenario_schema().states
     payloads = EuclidEvidence.scenario_schema().action_payloads
     @test payloads.confirm_terminal_history_delete.outcomes == ["cleared", "failed"]
-    @test all(operation -> operation in payloads.library_placement.operations,
-        ["actions_focus", "actions_open", "move_up", "move_down"])
     @test "scroll_top" in payloads.library_placement.special
     @test payloads.library_placement.swap_sample == ["hold", "start", "middle", "resume"]
     @test all(operation -> operation in payloads.assert_favorites.operations,
-        ["same_placement", "actions_open", "actions_closed"])
+        ["same_placement"])
     @test EuclidEvidence.EVENT_NAMES[UInt16(562)] == "settings_save_failed"
     @test EuclidEvidence.CORRELATION_KIND_NAMES[UInt8(12)] == "terminal_highlight"
     for (id, name) in (

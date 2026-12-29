@@ -74,6 +74,15 @@ inspect_builder_summary :: proc(
     inspect_bool_append(reply, " failed=", runtime.failed)
     inspect_bool_append(reply, " active_operation=", runtime.active_operation)
     inspect_int_append(reply, " fifo_count=", runtime.job_count)
+    inspect_field(reply, " recording_phase",
+        builder_recording_phase_name(runtime.recording_phase))
+    inspect_int_append(reply, " take_step_count=", runtime.take_steps.count)
+    inspect_int_append(reply, " recorded_shape_count=",
+        int(runtime.stopped_take.shape_count))
+    inspect_bool_append(reply, " save_available=",
+        runtime.recording_phase == .Stopped &&
+        runtime.stopped_take.shape_count > 0 &&
+        len(runtime.stopped_take.actions) > 0)
 }
 
 // Append current style and retained dirty style draft.
@@ -307,6 +316,20 @@ inspect_builder_job :: proc(reply: ^protocol.Local_Reply, job: ^builder.Job) {
     if job.kind == .Move_Line_Endpoint {
         inspect_field(reply, " endpoint", builder_endpoint_name(job.endpoint))
     }
+}
+
+// Return stable Builder tool spelling.
+builder_recording_phase_name :: proc(
+    phase: builder.Recording_Phase) -> string {
+    switch phase {
+    case .Idle:
+        return "idle"
+    case .Recording:
+        return "recording"
+    case .Stopped:
+        return "stopped"
+    }
+    return "idle"
 }
 
 // Return stable Builder tool spelling.

@@ -360,6 +360,30 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "Applies to the next animation you select. Play disperses its completed figure and starts construction at your remembered speed."),
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1253),
+            "ui.settings.enable_zoom",
+            "Opt-in checkbox label for world zoom and board panning.",
+            LocalizedContent.MessageArgument[]),
+        "Enable zoom"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1254),
+            "ui.settings.enable_zoom.tooltip",
+            "Explains the zoom slider and direct board panning controls.",
+            LocalizedContent.MessageArgument[]),
+        "Shows a zoom slider beside the playback controls. Zoomed boards can be moved by grabbing the world or using the mouse wheel."),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1255),
+            "ui.settings.reset_zoom_on_animation_change",
+            "Opt-in checkbox label for resetting zoom when the selected animation changes.",
+            LocalizedContent.MessageArgument[]),
+        "Reset zoom on animation change"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1256),
+            "ui.settings.reset_zoom_on_animation_change.tooltip",
+            "Explains that changing animations may reset the world zoom and focus.",
+            LocalizedContent.MessageArgument[]),
+        "Returns world zoom and focus to the full-board view when you select another animation."),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1249),
             "ui.settings.enable_particle_effects",
             "Application-wide particle accessibility switch. Disabling clears dust and makes reveals immediate.",
@@ -370,7 +394,7 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "ui.settings.open_completed",
             "Subsequent selections open completed and held; Play starts the construction.",
             LocalizedContent.MessageArgument[]),
-        "Open animations at their completed figure"),
+        "Open completed animations"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1413), "ui.animation.show_completed",
             "Paused fast-forward action.", LocalizedContent.MessageArgument[]),
@@ -412,6 +436,18 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "Status label while capture prevents inspection-view changes.",
             LocalizedContent.MessageArgument[]),
         "View locked during capture"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1421),
+            "ui.animation.zoom",
+            "Accessible name for the world zoom slider.",
+            LocalizedContent.MessageArgument[]),
+        "World zoom"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1422),
+            "ui.animation.confirm_recording_delete",
+            "Confirmation for permanently deleting a recording's last placement.",
+            LocalizedContent.MessageArgument[]),
+        "Confirm: permanently delete recording"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1001), "ui.navigation.library",
             "Portrait and landscape accordion header.",
@@ -752,7 +788,7 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         "Matching animations: {count} or more"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1112), "ui.library.actions_for",
-            "Accessible disclosure and drawer name for a selected Favorite.",
+            "Accessible disclosure name for a selected Favorite.",
             LocalizedContent.MessageArgument[
                 LocalizedContent.MessageArgument("name", LocalizedContent.TextArgument)]),
         "Actions for {name}"),
@@ -779,10 +815,11 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "Library name"),
     LocalizedContent.UiMessageSourceDeclaration(
-        LocalizedContent.UiMessageDeclaration(UInt16(1117), "ui.library.create_collection",
-            "Accessible name of the selected Collections root's plus button.",
+        LocalizedContent.UiMessageDeclaration(UInt16(1117),
+            "ui.library.shortcut_new_collection",
+            "Platform keyboard shortcut hint for creating a Collection.",
             LocalizedContent.MessageArgument[]),
-        "Create collection"),
+        "Ctrl+N / ⌘N"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1118), "ui.library.new_collection",
             "Initial durable name of a custom collection; duplicate names are permitted.",
@@ -792,12 +829,12 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
         LocalizedContent.UiMessageDeclaration(UInt16(1119), "ui.library.delete_collection",
             "First activation warns; collection deletion requires deliberate confirmation.",
             LocalizedContent.MessageArgument[]),
-        "Delete collection"),
+        "Delete Collection"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1120), "ui.library.confirm_delete",
             "Armed collection deletion warning; rapid repeated activation cannot confirm.",
             LocalizedContent.MessageArgument[]),
-        "Confirm delete"),
+        "Confirm Delete?"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1121), "ui.library.edit_notes",
             "Enter authoring mode for the selected user-collection animation placement.",
@@ -830,6 +867,55 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "Visible when a placement note could not be loaded.",
             LocalizedContent.MessageArgument[]),
         "Notes unavailable"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1127), "ui.library.board_edit",
+            "Enter placement editing on the World Board.",
+            LocalizedContent.MessageArgument[]),
+        "Edit"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1128), "ui.library.board_save",
+            "Save the placement name and notes transaction.",
+            LocalizedContent.MessageArgument[]),
+        "Save"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1129), "ui.library.board_cancel",
+            "Discard the placement name and notes draft.",
+            LocalizedContent.MessageArgument[]),
+        "Cancel"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1130), "ui.library.context_open",
+            "Open the addressed Library animation or placement.",
+            LocalizedContent.MessageArgument[]),
+        "Open"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1131),
+            "ui.library.context_remove_placement",
+            "Remove the addressed exact placement from its Collection.",
+            LocalizedContent.MessageArgument[]),
+        "Remove from Collection"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1132), "ui.library.context_rename",
+            "Rename the addressed Collection.",
+            LocalizedContent.MessageArgument[]),
+        "Rename"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1133),
+            "ui.library.shortcut_move_up",
+            "Keyboard shortcut hint for moving a Library row upward.",
+            LocalizedContent.MessageArgument[]),
+        "Alt+↑"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1134),
+            "ui.library.shortcut_move_down",
+            "Keyboard shortcut hint for moving a Library row downward.",
+            LocalizedContent.MessageArgument[]),
+        "Alt+↓"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1135),
+            "ui.library.shortcut_rename",
+            "Keyboard shortcut hint for renaming a Collection.",
+            LocalizedContent.MessageArgument[]),
+        "F2"),
     LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1219), "ui.settings.reduce_motion",
             "Interface-only reduced motion checkbox; system requests also apply.",
@@ -1385,4 +1471,24 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             "Disabled playback speed during GIF arming, recording, and finalization.",
             LocalizedContent.MessageArgument[]),
         "Playback speed: 1x. Locked during GIF capture"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1569),
+            "ui.builder.record.start", "Tooltip for starting Builder recording.",
+            LocalizedContent.MessageArgument[]),
+        "Start recording"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1570),
+            "ui.builder.record.stop", "Tooltip for stopping Builder recording.",
+            LocalizedContent.MessageArgument[]),
+        "Stop recording"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1571),
+            "ui.builder.record.save", "Tooltip for saving a stopped Builder recording.",
+            LocalizedContent.MessageArgument[]),
+        "Save to collections"),
+    LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1572),
+            "ui.library.new_animation", "Default name for a newly saved Builder animation.",
+            LocalizedContent.MessageArgument[]),
+        "New Animation"),
 ]

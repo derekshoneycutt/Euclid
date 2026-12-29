@@ -54,6 +54,50 @@ collections_delete_retires_only_the_exact_custom_owner :: proc(t: ^testing.T) {
     testing.expect_value(t, apply_mutation(set, mutation), Mutation_Error.Policy)
 }
 
+// Folder deletion warns for orphaned recordings and accepts outside/Favorites survivors.
+@(test)
+collections_delete_recording_survivors :: proc(t: ^testing.T) {
+    set := collections_test_heads(t)
+    defer collections_test_destroy(set)
+    owner := collections_test_id(2)
+    outside := collections_test_id(3)
+    recording := collections_test_id(71)
+    other_recording := collections_test_id(72)
+    testing.expect_value(t, append_entry(set, {
+        id = collections_test_id(21),
+        collection_id = owner,
+        kind = .Recording,
+        recording_id = recording,
+    }), Policy_Error.None)
+    testing.expect_value(t, append_entry(set, {
+        id = collections_test_id(22),
+        collection_id = owner,
+        kind = .Recording,
+        recording_id = recording,
+    }), Policy_Error.None)
+    testing.expect(t, collection_delete_loses_recording(set, owner))
+    testing.expect_value(t, append_entry(set, {
+        id = collections_test_id(23),
+        collection_id = FAVORITES_COLLECTION_ID,
+        kind = .Recording,
+        recording_id = recording,
+    }), Policy_Error.None)
+    testing.expect(t, !collection_delete_loses_recording(set, owner))
+    testing.expect_value(t, append_entry(set, {
+        id = collections_test_id(24),
+        collection_id = outside,
+        kind = .Recording,
+        recording_id = other_recording,
+    }), Policy_Error.None)
+    testing.expect_value(t, append_entry(set, {
+        id = collections_test_id(25),
+        collection_id = owner,
+        kind = .Recording,
+        recording_id = other_recording,
+    }), Policy_Error.None)
+    testing.expect(t, !collection_delete_loses_recording(set, owner))
+}
+
 // Protected, read-only and absent owners cannot delete; accepted removal never allocates.
 @(test)
 collections_delete_policy_and_allocation_free_commit :: proc(t: ^testing.T) {

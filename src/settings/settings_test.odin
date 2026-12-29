@@ -45,6 +45,9 @@ accessibility_defaults_match_existing_behavior :: proc(t: ^testing.T) {
     testing.expect(t, !setting_value(preferences, .Interface_Show_Magnifier).boolean)
     testing.expect(t, !setting_value(
         preferences, .Interface_Magnifier_Input_Lock).boolean)
+    testing.expect(t, !setting_value(preferences, .Interface_Enable_Zoom).boolean)
+    testing.expect(t, !setting_value(
+        preferences, .Interface_Reset_Zoom_On_Animation_Change).boolean)
     testing.expect(t, !setting_value(preferences, .Persist_Terminal_History).boolean)
     testing.expect_value(t,
         setting_value(preferences, .Animation_Scale_Percent).integer, 100)
@@ -131,6 +134,49 @@ magnifier_input_lock_uses_typed_persisted_preference :: proc(t: ^testing.T) {
     changes: Change_Set
     testing.expect(t,
         change_set_reset(&changes, .Interface_Magnifier_Input_Lock))
+}
+
+// Keep world zoom opt-in and persist it as a typed interface preference.
+@(test)
+enable_zoom_uses_typed_persisted_preference :: proc(t: ^testing.T) {
+    definition, valid := setting_definition(.Interface_Enable_Zoom)
+    testing.expect(t, valid)
+    testing.expect_value(t, definition.namespace, "interface")
+    testing.expect_value(t, definition.key, "enable_zoom")
+    testing.expect_value(t, definition.storage_kind, Setting_Storage_Kind.Boolean)
+
+    preferences := default_preferences()
+    testing.expect(t, !preferences.interface.enable_zoom)
+    testing.expect(t, apply_setting_value(
+        &preferences, .Interface_Enable_Zoom, boolean_value(true), .Saved))
+    testing.expect(t, preferences.interface.enable_zoom)
+    testing.expect(t, .Interface_Enable_Zoom in preferences.present)
+    changes: Change_Set
+    testing.expect(t, change_set_reset(&changes, .Interface_Enable_Zoom))
+}
+
+// Keep zoom reset-on-animation-change opt-in and persist it independently.
+@(test)
+reset_zoom_on_animation_change_uses_typed_persisted_preference :: proc(
+    t: ^testing.T) {
+    definition, valid := setting_definition(
+        .Interface_Reset_Zoom_On_Animation_Change)
+    testing.expect(t, valid)
+    testing.expect_value(t, definition.namespace, "interface")
+    testing.expect_value(t, definition.key, "reset_zoom_on_animation_change")
+    testing.expect_value(t, definition.storage_kind, Setting_Storage_Kind.Boolean)
+
+    preferences := default_preferences()
+    testing.expect(t, !preferences.interface.reset_zoom_on_animation_change)
+    testing.expect(t, apply_setting_value(
+        &preferences, .Interface_Reset_Zoom_On_Animation_Change,
+        boolean_value(true), .Saved))
+    testing.expect(t, preferences.interface.reset_zoom_on_animation_change)
+    testing.expect(t,
+        .Interface_Reset_Zoom_On_Animation_Change in preferences.present)
+    changes: Change_Set
+    testing.expect(t, change_set_reset(
+        &changes, .Interface_Reset_Zoom_On_Animation_Change))
 }
 
 // Keep control size bounded, discrete, persisted, and separate from text size.

@@ -21,6 +21,7 @@ import log "core:log"
 import os "core:os"
 import strings "core:strings"
 import time "core:time"
+import uuid "core:encoding/uuid"
 import viewcapture "../capture"
 import viewmodel "../ui/model"
 import builderui "../ui/builder"
@@ -90,6 +91,8 @@ Scenario_Runtime :: struct {
     reorder_sample_floor: f64,
     reorder_frame_time: f64,
     pending_reorder_command: viewmodel.Ui_Focus_Command,
+    collection_note_text_seeded: bool,
+    collection_note_text_entry: uuid.Identifier,
     native_memory: storage.Tlsf_Owner_Diagnostics,
     native_control_count: int,
     native_text_bytes: int,
@@ -115,6 +118,10 @@ SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
     {
         name = "c",
         key = .C,
+    },
+    {
+        name = "n",
+        key = .N,
     },
     {
         name = "r",
@@ -187,6 +194,10 @@ SCENARIO_KEY_NAMES :: [?]Scenario_Key_Name{
     {
         name = "f10",
         key = .F10,
+    },
+    {
+        name = "f2",
+        key = .F2,
     },
     {
         name = "menu",
@@ -354,6 +365,7 @@ scenario_issue_terminal_text :: proc(
         !scenario_terminal_input_available(runtime.state) {
         return false
     }
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Terminal, 0)
     return scenario_inject_text_events(runtime, text)
 }
 
@@ -365,15 +377,35 @@ scenario_issue_library_name_text :: proc(
     }
     ui := &runtime.state^.ui_runtime
     draft := &ui^.library.entry_name
-    if !scenario_favorites_name_editor_focused(&runtime.state^.ui_runtime) {
-        log.errorf(
-            "scenario_library_name_text_rejected_focus active=%v selected=%v drawer_open=%v",
-            draft^.active,
-            ui^.library.tree.selected_item_id == draft^.entry_id,
-            ui^.library.actions.drawer.open)
+    board := &ui^.library.placement_edit
+    focus := ui^.input.interaction_frame.effective_focus
+    if draft^.active && focus.kind == .Input_Box &&
+       focus.id == uilibrary.TREE_ENTRY_NAME_INPUT_ID &&
+       scenario_favorites_name_editor_focused(ui) {
+        return scenario_inject_text_events(runtime, text)
+    }
+    if board^.active && focus.kind == .Input_Box &&
+       focus.id == uianimation.ANIMATION_EDIT_NAME_INPUT_ID {
+        return scenario_issue_active_board_name_text(runtime, ui, board, text)
+    }
+    log.error("scenario_library_name_text_rejected_no_live_editor")
+    return false
+}
+
+// Inject text into the currently active and placement-qualified Board name field.
+scenario_issue_active_board_name_text :: proc(
+    runtime: ^Scenario_Runtime,
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    board: ^viewmodel.Ui_Library_Placement_Edit_Draft,
+    text: string) -> bool {
+    if board^.name_length < 0 ||
+        board^.name_length > len(board^.name_value) ||
+        !scenario_board_name_owner_current(ui, board) {
         return false
     }
-    return scenario_inject_text_events(runtime, text)
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
+        uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
+    return scenario_inject_commit_text_events(runtime, text)
 }
 
 // Inject note text only while its placement-qualified editor owns keyboard focus.
@@ -391,10 +423,24 @@ scenario_issue_collection_note_text :: proc(
         log.error("scenario_collection_note_text_rejected_focus")
         return false
     }
-    return scenario_inject_text_events(runtime, text)
+    _ = input.input_runtime_set_text_target(runtime.input_runtime, .Input_Box,
+        viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID)
+    draft := &ui^.library.placement_edit
+    if !draft^.active {
+        runtime^.collection_note_text_seeded = false
+        return false
+    }
+    replace := !runtime^.collection_note_text_seeded ||
+        runtime^.collection_note_text_entry != draft^.entry_id
+    accepted := scenario_inject_collection_note_commit_text_events(runtime, text, replace)
+    if accepted {
+        runtime^.collection_note_text_seeded = true
+        runtime^.collection_note_text_entry = draft^.entry_id
+    }
+    return accepted
 }
 
-// Convert one bounded UTF-8 payload to ordinary next-frame text events.
+// Convert a bounded UTF-8 payload into ordinary scenario text events.
 scenario_inject_text_events :: proc(
     runtime: ^Scenario_Runtime, text: string) -> bool {
     events: [scenario.SCENARIO_TEXT_CAPACITY]input.Input_Event
@@ -408,9 +454,72 @@ scenario_inject_text_events :: proc(
         events[count] = {
             kind = .Text,
             codepoint = codepoint,
+            text_target = runtime^.input_runtime^.text_target,
         }
         count += 1
         offset += width
+    }
+    return input.input_runtime_inject_events(
+        runtime.input_runtime, events[:count])
+}
+
+// Convert one bounded UTF-8 payload to native text commits.
+scenario_inject_commit_text_events :: proc(
+    runtime: ^Scenario_Runtime, text: string) -> bool {
+    return scenario_inject_collection_note_commit_text_events(runtime, text, true)
+}
+
+// Split one collection-note text action into bounded UTF-8 native commits.
+scenario_collection_note_text_chunk_end :: proc(
+    text: string, offset: int) -> (int, bool) {
+    end := offset
+    for end < len(text) &&
+        end-offset < input.INPUT_TEXT_EVENT_CAPACITY {
+        _, width := utf8.decode_rune(text[end:])
+        if width <= 0 {
+            return end, false
+        }
+        if end-offset+width > input.INPUT_TEXT_EVENT_CAPACITY {
+            break
+        }
+        end += width
+    }
+    return end, end > offset
+}
+
+// Inject a bounded collection-note text replacement or append as UTF-8 commits.
+scenario_inject_collection_note_commit_text_events :: proc(
+    runtime: ^Scenario_Runtime, text: string, replace: bool) -> bool {
+    if runtime == nil || runtime.input_runtime == nil ||
+        len(text) <= 0 || len(text) > scenario.SCENARIO_TEXT_CAPACITY {
+        return false
+    }
+    events: [25]input.Input_Event
+    count := 0
+    if replace {
+        events[count] = {
+            kind = .Press,
+            key = .A,
+            modifiers = {.Control},
+            text_target = runtime^.input_runtime^.text_target,
+        }
+        count += 1
+    }
+    offset := 0
+    for offset < len(text) {
+        end, valid := scenario_collection_note_text_chunk_end(text, offset)
+        if !valid || count >= len(events) {
+            return false
+        }
+        length := end-offset
+        events[count] = {
+            kind = .Text_Commit,
+            text_length = u8(length),
+            text_target = runtime^.input_runtime^.text_target,
+        }
+        copy(events[count].text[:], transmute([]u8)text[offset:end])
+        count += 1
+        offset = end
     }
     return input.input_runtime_inject_events(
         runtime.input_runtime, events[:count])
@@ -430,8 +539,33 @@ scenario_issue_key :: proc(
     if command.key_control {
         modifiers += {.Control}
     }
+    if command.key_alt {
+        modifiers += {.Alt}
+    }
+    if command.key_primary {
+        when ODIN_OS == .Darwin {
+            modifiers += {.Super}
+        } else {
+            modifiers += {.Control}
+        }
+    }
     for entry in SCENARIO_KEY_NAMES {
         if entry.name == name {
+            if entry.key == .Enter || entry.key == .Space {
+                events: [2]input.Input_Event = {
+                    {
+                        kind = .Press,
+                        key = entry.key,
+                        modifiers = modifiers,
+                    },
+                    {
+                        kind = .Release,
+                        key = entry.key,
+                        modifiers = modifiers,
+                    },
+                }
+                return input.input_runtime_inject_events(runtime.input_runtime, events[:])
+            }
             event: input.Input_Event = {
                 kind = .Press,
                 key = entry.key,
@@ -442,6 +576,21 @@ scenario_issue_key :: proc(
         }
     }
     return false
+}
+
+// Verify Board Name belongs to the live placement and edit-session generation.
+scenario_board_name_owner_current :: proc(
+    ui: ^viewmodel.Euclid_Ui_Runtime_State,
+    draft: ^viewmodel.Ui_Library_Placement_Edit_Draft) -> bool {
+    if ui == nil || draft == nil || !draft^.active ||
+        ui^.semantic_focus == nil {
+        return false
+    }
+    focus := ui^.semantic_focus^.logical_focus
+    return focus.domain == .Animation_Control &&
+        focus.local_id == u64(uianimation.ANIMATION_EDIT_NAME_INPUT_ID) &&
+        focus.stable_id == draft^.entry_id &&
+        focus.generation == ui^.library.placement_edit_serial
 }
 
 // Report whether retained Terminal cells contain one requested text fragment.
@@ -1265,6 +1414,15 @@ scenario_issue_builder_control :: proc(
         !builderui.is_builder_selected(runtime.state) {
         return false
     }
+    switch request.control {
+    case .Start_Recording:
+        return julia.builder_start_recording(runtime.state) == julia.Builder_Status.Ok
+    case .Stop_Recording:
+        return julia.builder_stop_recording(runtime.state) == julia.Builder_Status.Ok
+    case .Tool, .Line_Tool, .Circle_Tool, .Select,
+        .Palette0, .Palette1, .Palette2, .Palette3,
+        .Brush, .Hide, .Show, .Surface:
+    }
     control_id := scenario_builder_control_id(request.control)
     action, numeric_value := scenario_builder_focus_action(request.action)
     accepted := uisemantics.semantic_apply_external_action(
@@ -1290,6 +1448,7 @@ scenario_builder_control_id :: proc(
         control_id = builderui.BUILDER_LINE_TOOL_BUTTON_ID
     case .Circle_Tool:
         control_id = builderui.BUILDER_CIRCLE_TOOL_BUTTON_ID
+    case .Start_Recording, .Stop_Recording:
     case .Select:
         control_id = builderui.BUILDER_SELECT_BUTTON_ID
     case .Palette0, .Palette1, .Palette2, .Palette3:
@@ -1360,7 +1519,33 @@ scenario_builder_optional_observations_match :: proc(
     expected: scenario.Builder_Observation) -> bool {
     return scenario_builder_optional_counts_match(builder, expected) &&
         scenario_builder_optional_placement_match(builder, expected) &&
-        scenario_builder_optional_details_match(builder, expected)
+        scenario_builder_optional_details_match(builder, expected) &&
+        scenario_builder_optional_recording_match(builder, expected)
+}
+
+// Compare optional recording lifecycle and sealed-take observations.
+scenario_builder_optional_recording_match :: proc(
+    builder: ^buildermodel.Runtime,
+    expected: scenario.Builder_Observation) -> bool {
+    if expected.recording_phase_present &&
+        int(builder^.recording_phase) != int(expected.recording_phase) {
+        return false
+    }
+    if expected.take_step_count_present &&
+        builder^.take_steps.count != expected.take_step_count {
+        return false
+    }
+    if expected.recorded_shape_count_present &&
+        int(builder^.stopped_take.shape_count) != expected.recorded_shape_count {
+        return false
+    }
+    if expected.save_available_present &&
+        (builder^.recording_phase == .Stopped &&
+            builder^.stopped_take.shape_count > 0 &&
+            len(builder^.stopped_take.actions) > 0) != expected.save_available {
+        return false
+    }
+    return true
 }
 
 // Compare optional line count and selection identities.

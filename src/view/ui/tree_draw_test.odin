@@ -11,6 +11,29 @@ import uilibrary "library"
 import viewmodel "model"
 import uuid "core:encoding/uuid"
 import input "../input"
+import log "core:log"
+
+// Fixture structure for handling visible row overflow testing in tree
+Tree_Visible_Row_Overflow_Fixture :: struct {
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    items: []viewmodel.Ui_Tree_Item,
+    rows: []viewmodel.Ui_Tree_Prepared_Row,
+    params: uilibrary.Tree_List_Params,
+    prepared: uilibrary.Tree_List_Preparation,
+}
+
+// Owns bounded clipped-row test inputs.
+Tree_Visible_Row_Scrolled_Fixture :: struct {
+    runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    ji: ^bridgemodel.Euclid_Julia_Interface,
+    items: []viewmodel.Ui_Tree_Item,
+    rows: []viewmodel.Ui_Tree_Prepared_Row,
+    panel: geometry.Rectangle,
+    params: uilibrary.Tree_List_Params,
+    prepared: uilibrary.Tree_List_Preparation,
+}
+
 
 // Verify held feedback follows capture ownership, hover, and primary-button state.
 @(test)
@@ -190,4 +213,282 @@ tree_draw_prepared_geometry_is_observational :: proc(t: ^testing.T) {
     testing.expect_value(t, encoder.statistics.command_overflows, u32(0))
     testing.expect_value(t, state^.ui_runtime.library.tree.scroll_y, f32(400))
     testing.expect_value(t, state^.ui_runtime.library.motion.branches[0], before)
+}
+
+// Build scrolled rows that mix fully visible, partially visible, and excluded rows.
+tree_visible_row_snapshot_scroll_setup :: proc(
+    fixture: ^Tree_Visible_Row_Scrolled_Fixture) {
+    fixture.runtime^.layout.active_accordion_section = .Library
+    fixture.runtime^.library.tree.scroll_y = f32(20)
+    reveal: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    }
+    items := fixture.items
+    rows := fixture.rows
+    for index in 0..<len(items) {
+        items[index].key[0] = byte(index + 1)
+        rows[index] = {
+            item = &items[index],
+            content_y = f32(index * 80),
+            row_height = theme.TREE_ROW_HEIGHT,
+            reveal = reveal,
+            logical = index != 3,
+        }
+    }
+    fixture.panel = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 100,
+    }
+    fixture.params = {
+        ji = fixture.ji,
+        ui_runtime = fixture.runtime,
+        list_panel = fixture.panel,
+        scroll_y = &fixture.runtime^.library.tree.scroll_y,
+    }
+    fixture.prepared.scroll.view_rect = fixture.panel
+    fixture.prepared.scroll.scroll_y_out = f32(20)
+    fixture.prepared.layout.rows = rows[:]
+    fixture.prepared.layout.count = len(rows)
+}
+
+// Verify scrolled Library snapshots retain only revealed logical row geometry.
+@(test)
+tree_visible_row_snapshot_clips_scrolled_and_excluded_rows :: proc(t: ^testing.T) {
+    runtime: viewmodel.Euclid_Ui_Runtime_State
+    ji: bridgemodel.Euclid_Julia_Interface
+    items: [4]viewmodel.Ui_Tree_Item
+    rows: [4]viewmodel.Ui_Tree_Prepared_Row
+    fixture: Tree_Visible_Row_Scrolled_Fixture = {
+        runtime = &runtime,
+        ji = &ji,
+        items = items[:],
+        rows = rows[:],
+    }
+    tree_visible_row_snapshot_scroll_setup(&fixture)
+    uilibrary.tree_visible_row_snapshot_publish(
+        fixture.params, &fixture.prepared)
+    testing.expect_value(t, fixture.runtime^.library.tree.visible_row_count, 2)
+    testing.expect(t, !fixture.runtime^.library.tree.visible_row_overflow)
+    testing.expect_value(t,
+        fixture.runtime^.library.tree.visible_rows[0].entry_id, items[0].key)
+    visible_rows :=
+        fixture.runtime^.library.tree.visible_rows[
+            :fixture.runtime^.library.tree.visible_row_count]
+    for row in visible_rows {
+        testing.expect(t, row.clip_bounds.y >= fixture.panel.y)
+        testing.expect(t, row.clip_bounds.y + row.clip_bounds.height <=
+            fixture.panel.y + fixture.panel.height)
+    }
+}
+
+// Verify reorder foreground precedence removes an overlapping row behind the moving block.
+@(test)
+tree_visible_row_snapshot_reorder_overlap_precedence :: proc(t: ^testing.T) {
+    runtime: viewmodel.Euclid_Ui_Runtime_State
+    runtime.layout.active_accordion_section = .Library
+    ji: bridgemodel.Euclid_Julia_Interface
+    items: [2]viewmodel.Ui_Tree_Item
+    rows: [2]viewmodel.Ui_Tree_Prepared_Row
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 100,
+    }
+    reveal: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 100,
+    }
+    for index in 0..<2 {
+        items[index].key[0] = byte(index + 1)
+        rows[index] = {
+            item = &items[index],
+            content_y = f32(20),
+            row_height = theme.TREE_ROW_HEIGHT,
+            reveal = reveal,
+            logical = true,
+        }
+    }
+    runtime.library.actions.reorder.active = true
+    runtime.library.actions.reorder.owner = items[1].key
+    params: uilibrary.Tree_List_Params = {
+        ji = &ji,
+        ui_runtime = &runtime,
+        list_panel = panel,
+        scroll_y = &runtime.library.tree.scroll_y,
+    }
+    prepared: uilibrary.Tree_List_Preparation
+    prepared.scroll.view_rect = panel
+    prepared.scroll.scroll_y_out = f32(0)
+    prepared.layout.rows = rows[:]
+    prepared.layout.count = 2
+    uilibrary.tree_visible_row_snapshot_publish(params, &prepared)
+    testing.expect_value(t, runtime.library.tree.visible_row_count, 1)
+    testing.expect_value(t,
+        runtime.library.tree.visible_rows[0].entry_id, items[1].key)
+}
+
+// Verify rows sharing one inherited reveal clip publish disjoint per-row hit regions.
+@(test)
+tree_visible_row_snapshot_shared_reveal_clips_to_row :: proc(t: ^testing.T) {
+    runtime: viewmodel.Euclid_Ui_Runtime_State
+    runtime.layout.active_accordion_section = .Library
+    ji: bridgemodel.Euclid_Julia_Interface
+    items: [3]viewmodel.Ui_Tree_Item
+    rows: [3]viewmodel.Ui_Tree_Prepared_Row
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    }
+    reveal: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    }
+    for index in 0..<3 {
+        items[index].key[0] = byte(index + 1)
+        rows[index] = {
+            item = &items[index],
+            content_y = f32(index) * theme.TREE_ROW_HEIGHT,
+            row_height = theme.TREE_ROW_HEIGHT,
+            reveal = reveal,
+            logical = true,
+        }
+    }
+    params: uilibrary.Tree_List_Params = {
+        ji = &ji,
+        ui_runtime = &runtime,
+        list_panel = panel,
+        scroll_y = &runtime.library.tree.scroll_y,
+    }
+    prepared: uilibrary.Tree_List_Preparation
+    prepared.scroll.view_rect = panel
+    prepared.layout.rows = rows[:]
+    prepared.layout.count = 3
+    uilibrary.tree_visible_row_snapshot_publish(params, &prepared)
+    tree := &runtime.library.tree
+    testing.expect_value(t, tree.visible_row_count, 3)
+    target := tree.visible_rows[2].bounds
+    point: geometry.Vector2 = {
+        target.x + target.width * 0.5,
+        target.y + target.height * 0.5,
+    }
+    for row, index in tree.visible_rows[:tree.visible_row_count] {
+        testing.expect_value(t, row.clip_bounds.height, row.bounds.height)
+        testing.expect_value(t,
+            geometry.rectangle_contains(row.clip_bounds, point), index == 2)
+    }
+}
+
+// Set the overflow fixture without allocating or retaining fixture-local slices.
+tree_visible_row_snapshot_overflow_setup :: proc(
+    fixture: ^Tree_Visible_Row_Overflow_Fixture) {
+    fixture.runtime^.layout.active_accordion_section = .Library
+    reveal: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 10000,
+    }
+    for index in 0..<len(fixture.items) {
+        fixture.items[index].key[0] = byte(index + 1)
+        fixture.rows[index] = {
+            item = &fixture.items[index],
+            content_y = f32(0),
+            row_height = theme.TREE_ROW_HEIGHT,
+            reveal = reveal,
+            logical = true,
+        }
+    }
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    }
+    fixture.params = {
+        ji = fixture.ji,
+        ui_runtime = fixture.runtime,
+        list_panel = panel,
+        scroll_y = &fixture.runtime^.library.tree.scroll_y,
+    }
+    fixture.prepared.scroll.view_rect = panel
+    fixture.prepared.scroll.scroll_y_out = f32(0)
+    fixture.prepared.layout.rows = fixture.rows[:]
+    fixture.prepared.layout.count = len(fixture.rows)
+}
+
+// Verify overflow publishes no partial usable row snapshot.
+@(test)
+tree_visible_row_snapshot_overflow :: proc(t: ^testing.T) {
+    runtime: viewmodel.Euclid_Ui_Runtime_State
+    runtime.layout.active_accordion_section = .Library
+    ji: bridgemodel.Euclid_Julia_Interface
+    items: [viewmodel.UI_LIBRARY_VISIBLE_ROW_CAPACITY + 1]viewmodel.Ui_Tree_Item
+    rows: [viewmodel.UI_LIBRARY_VISIBLE_ROW_CAPACITY + 1]viewmodel.Ui_Tree_Prepared_Row
+    fixture: Tree_Visible_Row_Overflow_Fixture = {
+        runtime = &runtime,
+        ji = &ji,
+        items = items[:],
+        rows = rows[:],
+    }
+    tree_visible_row_snapshot_overflow_setup(&fixture)
+    prior_logger := context.logger
+    context.logger = log.nil_logger()
+    uilibrary.tree_visible_row_snapshot_publish(fixture.params, &fixture.prepared)
+    context.logger = prior_logger
+    testing.expect_value(t, runtime.library.tree.visible_row_count, 0)
+    testing.expect(t, runtime.library.tree.visible_row_overflow)
+}
+
+// Verify inactive Library preparation retires stale snapshot state.
+@(test)
+tree_visible_row_snapshot_retirement :: proc(t: ^testing.T) {
+    runtime: viewmodel.Euclid_Ui_Runtime_State
+    runtime.layout.active_accordion_section = .Settings
+    ji: bridgemodel.Euclid_Julia_Interface
+    item: viewmodel.Ui_Tree_Item
+    rows: [1]viewmodel.Ui_Tree_Prepared_Row
+    row: viewmodel.Ui_Tree_Prepared_Row = {
+        item = &item,
+        logical = true,
+        row_height = theme.TREE_ROW_HEIGHT,
+    }
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 200,
+        height = 200,
+    }
+    row.reveal = {
+        x = 0,
+        y = 0,
+        width = 200,
+        height = 200,
+    }
+    params: uilibrary.Tree_List_Params = {
+        ji = &ji,
+        ui_runtime = &runtime,
+        list_panel = panel,
+        scroll_y = &runtime.library.tree.scroll_y,
+    }
+    prepared: uilibrary.Tree_List_Preparation
+    prepared.scroll.view_rect = panel
+    prepared.layout.rows = rows[:1]
+    prepared.layout.rows[0] = row
+    prepared.layout.count = 1
+    runtime.library.tree.visible_row_count = 1
+    uilibrary.tree_visible_row_snapshot_publish(params, &prepared)
+    testing.expect_value(t, runtime.library.tree.visible_row_count, 0)
+    testing.expect(t, !runtime.library.tree.visible_row_overflow)
 }

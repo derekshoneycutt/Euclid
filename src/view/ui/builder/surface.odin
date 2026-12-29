@@ -23,6 +23,7 @@ import viewpresentation "../../presentation"
 import viewmessages "../../messages"
 import uioverlay "../overlay"
 import math "core:math"
+import viewzoom "../../zoom"
 
 Builder_Command_Kind :: enum u8 {
     None,
@@ -1009,7 +1010,7 @@ builder_prepare_palette_buttons :: proc(
             semantics = builder_button_semantics(runtime, {
                 id = id,
                 label = label,
-                order = u32(index + 2),
+                order = u32(index + 5),
                 clip = result^.layout.clip,
                 interactive = interactive,
                 selected = builder_palette_is_selected(builder, index),
@@ -1510,7 +1511,7 @@ builder_brush_slider_params :: proc(
         font = viewfont.cache_borrow(&state^.font_cache, .Regular),
         font_resolver = viewfont.cache_terminal_resolver(&state^.font_cache),
         semantic_domain = domain,
-        semantic_order = 6,
+        semantic_order = 9,
     }
 }
 
@@ -1586,13 +1587,13 @@ builder_prepare_visibility_button :: proc(
     id := BUILDER_HIDE_BUTTON_ID
     bounds := request.layout.hide
     message := contentdata.Content_Message_Id.Builder_Hide
-    order := u32(7)
+    order := u32(10)
     enabled := request.selected_visible
     if request.show {
         id = BUILDER_SHOW_BUTTON_ID
         bounds = request.layout.show
         message = .Builder_Show
-        order = 8
+        order = 11
         enabled = !request.selected_visible
     }
     label := viewmessages.shell_message(state, message)
@@ -1694,19 +1695,33 @@ builder_pending_style_request :: proc(
     return request
 }
 
+// builder_try_begin_world_middle_pan admits the Builder escape-hatch pan gesture.
+builder_try_begin_world_middle_pan :: proc(
+    state: ^core.Euclid_General_State, frame: input.Input_Frame,
+    mouse: geometry.Vector2, over_board: bool) -> bool {
+    if .Middle not_in frame.mouse_pressed || !over_board ||
+        state^.ui_runtime.input.press_owner.active {
+        return false
+    }
+    shake_enabled := state^.gif_capture_status.gif_capture_phase != .Recording &&
+        !viewpresentation.presentation_reduced_motion_enabled(state)
+    return viewzoom.world_zoom_start_pan(state, mouse, true, shake_enabled)
+}
+
 // Resolve a frame's selection, placement gesture, or one-shot placement.
 builder_prepare_board_gesture :: proc(
     state: ^core.Euclid_General_State, frame: input.Input_Frame,
     result: ^Builder_Surface_Preparation) {
-    runtime := &state^.ui_runtime
-    world_rect := geometry.Rectangle(runtime^.layout.ui_regions.world_rect)
     mouse := uiwidgets.input_frame_mouse_position(frame)
-    over_board := geometry.rectangle_contains(world_rect, mouse)
-    shake_enabled :=
-        state^.gif_capture_status.gif_capture_phase != .Recording &&
+    over_board := geometry.rectangle_contains(
+        state^.ui_runtime.layout.ui_regions.world_rect, mouse)
+    shake_enabled := state^.gif_capture_status.gif_capture_phase != .Recording &&
         !viewpresentation.presentation_reduced_motion_enabled(state)
     if builder_escape_pressed(frame) || !frame.window_focused {
         builder_cancel_gesture(state)
+        return
+    }
+    if builder_try_begin_world_middle_pan(state, frame, mouse, over_board) {
         return
     }
     gesture: Builder_Pointer_Gesture_Input = {
@@ -2119,6 +2134,9 @@ builder_begin_ordinary_pointer_gesture :: proc(
         hit := builder_hit_test(state, mouse)
         if hit.kind != .None {
             builder_handle_selection_press(state, hit, mouse, shake_enabled, result)
+        } else {
+            _ = viewzoom.world_zoom_start_pan(
+                state, mouse, false, shake_enabled)
         }
         return
     }

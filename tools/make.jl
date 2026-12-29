@@ -528,7 +528,7 @@ function parse_build_command(invocation::DriverInvocation)
         invocation.action == :vet &&
             "--with-analysis" in invocation.arguments && error(
                 "vet does not include the application gate; use test --with-analysis.")
-        return BuildCommand(invocation.action, false, false, invocation.arguments)
+        return BuildCommand(invocation.action, false, true, invocation.arguments)
     end
     if invocation.action in (:assets, :harness)
         require_no_arguments(invocation)
@@ -1767,6 +1767,8 @@ function run_plan_build(
             julia_flags, command.debug, command.strict)
         build_elapsed_ns = UInt64(time_ns() - build_started)
         println("Build exited $(build_result.exit_code)")
+        build_result.exit_code != 0 &&
+            report_odin_build_failure(build_result)
         return build_result, build_elapsed_ns
     end
     build_odin(julia_flags, command.debug, command.strict)
@@ -2013,6 +2015,7 @@ function execute_build_plan(command::BuildCommand, plan::BuildPlanToggles)
     julia_flags, runtime_dirs = prepare_build_plan(command, plan)
     build_result, build_elapsed_ns = run_plan_build(command, plan, julia_flags)
     build_ok = build_result === nothing || build_result.exit_code == 0
+    build_result !== nothing && !build_ok && return 1
     run_plan_packaging(command, plan, build_ok)
 
     gate_status = run_plan_gate(command, plan, build_result, build_elapsed_ns)

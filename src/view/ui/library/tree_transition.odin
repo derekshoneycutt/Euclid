@@ -29,7 +29,6 @@ Tree_Geometry_Context :: struct {
     ji: ^bridgemodel.Euclid_Julia_Interface,
     projection: ^viewmodel.Ui_Tree_Projection,
     motion: ^viewmodel.Ui_Tree_Motion,
-    drawer: ^viewmodel.Ui_Tree_Actions_Motion,
     collections: ^collections.Set,
     selected_item_id: uuid.Identifier,
     search_active: bool,
@@ -166,7 +165,7 @@ tree_motion_measure_step :: proc(
     assert(motion_index >= 0, "tree identity absent from admitted motion registry")
     branch := &ctx.motion^.branches[motion_index]
     tree_motion_sample_branch(branch, frame^.children_height, ctx.now_seconds)
-    extent := ctx.row_height + tree_actions_sample(ctx, item) + branch^.height
+    extent := ctx.row_height + branch^.height
     if stack_count == 1 {
         return {
             extent = extent,
@@ -234,9 +233,7 @@ tree_motion_measure_roots :: proc(ctx: Tree_Geometry_Context) -> (f32, bool) {
 tree_motion_item_extent :: proc(
     ctx: Tree_Geometry_Context, item: ^viewmodel.Ui_Tree_Item) -> f32 {
     index := tree_motion_index(ctx.motion, item^.key)
-    return ctx.row_height +
-        tree_actions_current_height(ctx.drawer, item^.key) +
-        ctx.motion^.branches[index].height
+    return ctx.row_height + ctx.motion^.branches[index].height
 }
 
 // tree_motion_admit retargets changed explicit topology from the last sampled geometry.
@@ -270,7 +267,6 @@ tree_frame_context :: proc(params: Tree_List_Params) -> Tree_Frame_Context {
         ji = params.ji,
         projection = projection,
         motion = &runtime^.library.motion,
-        drawer = &runtime^.library.actions.drawer,
         collections = params.collections,
         selected_item_id = runtime^.library.tree.selected_item_id,
         search_active = params.visibility.search != nil &&
@@ -370,7 +366,7 @@ tree_layout_enter_frame :: proc(
         return stack_count - 1, true
     }
     frame^.next_child = item^.first_child
-    frame^.child_y = frame^.content_y + ctx.geometry.row_height + actions.height
+    frame^.child_y = frame^.content_y + ctx.geometry.row_height
     frame^.reveal = tree_reveal_intersection({
         x = 0,
         y = frame^.child_y,
@@ -450,7 +446,6 @@ tree_prepare_layout :: proc(
     }
     tree_reorder_apply(
         &params.ui_runtime^.library.actions.reorder,
-        &params.ui_runtime^.library.actions.drawer,
         tree_reorder_admission(params),
         params.mouse_input.sample_time_seconds,
         layout)
@@ -468,7 +463,6 @@ tree_prepare_layout_scratch :: proc(
     }
     tree_reorder_apply(
         &params.ui_runtime^.library.actions.reorder,
-        &params.ui_runtime^.library.actions.drawer,
         tree_reorder_admission(params),
         params.mouse_input.sample_time_seconds,
         layout)

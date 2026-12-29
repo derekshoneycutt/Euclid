@@ -241,7 +241,9 @@ artifact_playback_state_json :: proc(state: observe.Display) -> string {
         "\"animation_effective_rate\":%d,\"recording_playback_status\":%d," +
         "\"recording_playback_action_count\":%d,\"recording_playback_cursor\":%d," +
         "\"exchange_phase\":%d,\"exported_collection_count\":%d," +
-        "\"imported_collection_count\":%d",
+        "\"imported_collection_count\":%d,\"builder_recording_phase\":%d," +
+        "\"builder_take_step_count\":%d,\"builder_recorded_shape_count\":%d," +
+        "\"builder_save_available\":%v",
         state.simulation_paused, state.animation_policy_paused,
         state.construction_paused, state.animation_completed,
         state.animation_completion_pending, state.animation_completion_failed,
@@ -249,7 +251,9 @@ artifact_playback_state_json :: proc(state: observe.Display) -> string {
         state.animation_effective_rate, state.recording_playback_status,
         state.recording_playback_action_count, state.recording_playback_cursor,
         int(state.exchange_phase), state.exported_collection_count,
-        state.imported_collection_count)
+        state.imported_collection_count, state.builder_recording_phase,
+        state.builder_take_step_count, state.builder_recorded_shape_count,
+        state.builder_save_available)
 }
 
 //   Serialize the synchronized display, host, and simulation observation snapshot.

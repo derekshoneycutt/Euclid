@@ -193,7 +193,8 @@ inspection_view_execute_selection :: proc(
     }
     if continuation.placement_id != {} {
         if !uilibrary.tree_apply_inspection_selection(
-            state, continuation.placement_id, continuation.animation_id) {
+            state, continuation.placement_id, continuation.animation_id,
+            continuation.selection_attempt) {
             log.warn("inspection_view_selection_placement_stale")
         }
         return

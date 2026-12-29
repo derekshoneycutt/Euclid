@@ -73,6 +73,7 @@ const RuleResponses = Dict(
     "ODIN-INFERRED-DECLARATION-SPACING" => Fail,
     "ODIN-CONSTANT-DECLARATION-SPACING" => Fail,
     "ODIN-SINGLE-LINE-CONTROL-BODY" => Fail,
+    "ODIN-EMBEDDED-PROCEDURE" => Fail,
     "ODIN-DO-CONTROL-BODY" => Fail,
     "ODIN-CASE-BODY-PLACEMENT" => Fail,
     "ODIN-NAMED-INITIALIZER-LAYOUT" => Fail,
@@ -82,7 +83,7 @@ const RuleResponses = Dict(
     "ODIN-NONCONST-GLOBAL" => Warn,
     "ODIN-DECLARATION-ORDER" => Fail,
     "ODIN-RETURN-TUPLE" => Fail,
-    "ODIN-PARAMETERS-WARN" => Warn,
+    "ODIN-PARAMETERS-WARN" => Fail,
     "ODIN-PARAMETERS-FAIL" => Fail,
     "ODIN-FUNCTION-LINES-REPORT" => Fail,
     "ODIN-FUNCTION-LINES-WARN" => Fail,
@@ -140,6 +141,8 @@ end
 
 # Modules whose exported `loop` drives one animation as a flat step sequence.
 const AnimationLoopFiles = [
+    "src/content/logic/and.jl",
+    "src/content/logic/not.jl",
     "src/content/algebra/groups/C_n.jl",
     "src/content/algebra/groups/C_n_abelian.jl",
     "src/content/algebra/groups/C_n_associative.jl",

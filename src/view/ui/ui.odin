@@ -122,6 +122,7 @@ draw_encoded_accordion_tabs :: proc(
     icon_atlas: native.Ui_Icon_Atlas) {
     sections := controls^.accordion.sections
     scale := state^.ui_runtime.layout.accordion_transition.scale
+    tint := theme.draw_color(encoder, .Text)
     for index in 0..<sections.count {
         tab := layout.tabs[index]
         selected := sections.items[index].section == layout.selected
@@ -131,20 +132,15 @@ draw_encoded_accordion_tabs :: proc(
         if button.hovered && !selected {
             _ = native.draw_encoder_rectangle(encoder, tab, theme.UI_HOVER_COLOR)
         }
-        tint := theme.draw_color(encoder, .Text)
         _ = native.draw_encoder_ui_icon(
             encoder, icon_atlas,
             uiaccordion.accordion_tab_icon(sections.items[index].section),
             button.icon_drawn_rect, tint)
-        if selected {
-            _ = native.draw_encoder_rectangle(encoder, {
-                x = tab.x + 4 * scale,
-                y = tab.y + 4 * scale,
-                width = tab.width - 8 * scale,
-                height = 2 * scale,
-            }, tint)
-        }
         draw_encoded_accordion_tab_badge(encoder, tab, sections.items[index], scale)
+    }
+    if sections.count > 0 && layout.selection_indicator.width > 0 &&
+        layout.selection_indicator.height > 0 {
+        _ = native.draw_encoder_rectangle(encoder, layout.selection_indicator, tint)
     }
     draw_encoded_accordion_tab_bar_outline(encoder, layout, sections.count, scale)
 }

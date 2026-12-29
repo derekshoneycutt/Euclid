@@ -9,6 +9,7 @@ import settings "../../settings"
 
 import "core:strings"
 import "core:testing"
+import os "core:os"
 
 // Flat scalar dispatch preserves transport acknowledgement and effects-only dispatch.
 @(test)
@@ -73,6 +74,13 @@ scenario_test_builder_state_dispatch :: proc(t: ^testing.T) {
     testing.expect(t, state_matches("builder_active", display))
     testing.expect(t, state_matches("builder_has_selection", display))
     testing.expect(t, !state_matches("builder_idle", display))
+    testing.expect(t, state_matches("builder_recording_idle", display))
+    testing.expect(t, !state_matches("builder_recording_active", display))
+    display.builder_recording_phase = 1
+    testing.expect(t, state_matches("builder_recording_active", display))
+    testing.expect(t, !state_matches("builder_recording_idle", display))
+    display.builder_recording_phase = 2
+    testing.expect(t, state_matches("builder_recording_stopped", display))
 }
 
 // Armed GIF state remains distinct from an active recording session.
@@ -445,19 +453,21 @@ scenario_test_parse_key_modifiers :: proc(t: ^testing.T) {
     result := parse(
         "{\"key\":\"tab\"}\n" +
         "{\"key\":{\"name\":\"tab\",\"shift\":true}}\n" +
-        "{\"key\":{\"name\":\"tab\",\"ctrl\":true,\"shift\":true}}\n",
+        "{\"key\":{\"name\":\"tab\",\"ctrl\":true,\"shift\":true}}\n" +
+        "{\"key\":{\"name\":\"up\",\"alt\":true}}\n",
         &program)
     testing.expect_value(t, result, Parse_Error.None)
-    testing.expect_value(t, program.count, 3)
+    testing.expect_value(t, program.count, 4)
     testing.expect_value(t, text_string(&program.commands[0].text), "tab")
     testing.expect(t, !program.commands[0].key_shift)
     testing.expect(t, program.commands[1].key_shift)
     testing.expect(t, program.commands[2].key_shift)
     testing.expect(t, program.commands[2].key_control)
+    testing.expect(t, program.commands[3].key_alt)
+    testing.expect_value(t, text_string(&program.commands[3].text), "up")
 
     invalid := [?]string{
         "{\"key\":{\"shift\":true}}\n",
-        "{\"key\":{\"name\":\"tab\",\"alt\":true}}\n",
         "{\"key\":{\"name\":\"tab\",\"ctrl\":1}}\n",
     }
     for source in invalid {
@@ -1188,6 +1198,32 @@ scenario_test_builder_circle_payload_validation :: proc(t: ^testing.T) {
         defer delete(source, context.allocator)
         testing.expect_value(t, parse(source, &program), Parse_Error.Invalid_Command)
     }
+}
+
+// Parse Builder recording controls and recording observation fields.
+@(test)
+scenario_test_builder_recording_payloads :: proc(t: ^testing.T) {
+    program: Program
+    testing.expect_value(t, parse(
+        "{\"builder_control\":{\"name\":\"start_recording\",\"action\":\"activate\"}}\n"+
+        "{\"builder_control\":{\"name\":\"stop_recording\",\"action\":\"activate\"}}\n"+
+        "{\"wait_builder\":{\"generation\":1,\"point_count\":0,"+
+        "\"queue_count\":0,\"selected_point\":0,\"failed\":false,"+
+        "\"recording_phase\":\"stopped\",\"take_step_count\":1,"+
+        "\"recorded_shape_count\":1,\"save_available\":true}}\n",
+        &program), Parse_Error.None)
+}
+
+// Parse the registered recording lifecycle JSONL from its real source file.
+@(test)
+scenario_test_builder_recording_lifecycle_file :: proc(t: ^testing.T) {
+    source, read_error := os.read_entire_file(
+        "tools/scenarios/builder/builder-recording-lifecycle-acceptance.jsonl",
+        context.allocator)
+    defer delete(source)
+    testing.expect(t, read_error == nil)
+    program: Program
+    testing.expect_value(t, parse(string(source), &program), Parse_Error.None)
 }
 
 // Reject malformed or out-of-range Builder observations before runtime execution.

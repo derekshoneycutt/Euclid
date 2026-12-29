@@ -93,6 +93,9 @@ Drawing sound drawing-looped.wav derived from a sound effect by darrenpasemko --
 [https://freesound.org/s/437315/](https://freesound.org/s/437315/) --
 License: Creative Commons 0
 
+Icons are primarily included from [lucide](https://lucide.dev/), under
+[ISC and MIT licenses](assets/icons/lucide/1.91.0/LICENSE).
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 

@@ -35,13 +35,6 @@ end
 
 const StateKey = OdinJuliaBridge.AnimationKey{AnimationState}(0x01)
 
-"""Surface rejected native work through the animation runtime's error reporting."""
-function checked(status::Int32)
-    status == OdinJuliaBridge.BRIDGE_STATUS_OK ||
-        error("Parabola bridge operation failed with status $status")
-    return nothing
-end
-
 """Return the pure content sidecar for the parabola presentation."""
 function get_view_content(_state_ptr::Ptr{Cvoid})
     return EuclidCurvesParabolaContent.get_view_content()
@@ -49,19 +42,19 @@ end
 
 """Deactivate and hide the permanent apparatus at selection and phase boundaries."""
 function clean(state_ptr::Ptr{Cvoid})
-    checked(OdinJuliaBridge.set_parabola_tool_active(state_ptr, 0, CurveColor))
-    checked(OdinJuliaBridge.hide_parabola_tool(state_ptr))
+    OdinJuliaBridge.set_parabola_tool_active(state_ptr, 0, CurveColor)
+    OdinJuliaBridge.hide_parabola_tool(state_ptr)
 end
 
 """Disperse old ink and restore the hidden instrument's initial elevated pose."""
 function reset_cycle_state(state_ptr::Ptr{Cvoid}, state::AnimationState)
-    checked(OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
-    checked(OdinJuliaBridge.set_parabola_frontier(
-        state_ptr, state.curve_id, StartParameter))
+    OdinJuliaBridge.hide_point(state_ptr, state.curve_id)
+    OdinJuliaBridge.set_parabola_frontier(
+        state_ptr, state.curve_id, StartParameter)
     clean(state_ptr)
     EuclidAnimations.place_parabola_tool(state_ptr, Vertex, StartParameter, TopZ)
-    checked(OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
-        AnimationState(state.curve_id, PhaseDescend, 0f0)))
+    OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
+        AnimationState(state.curve_id, PhaseDescend, 0f0))
 end
 
 """Construct one finite parabola and configure its permanent articulated guide."""
@@ -70,10 +63,9 @@ function initialize(state_ptr::Ptr{Cvoid})
         focal_distance=FocalDistance, parameter_start=StartParameter,
         parameter_finish=FinishParameter, draw_parameter=StartParameter,
         color=CurveColor, brush_size=5f0)
-    checked(curve.status)
-    checked(OdinJuliaBridge.set_parabola_tool_geometry(state_ptr;
+    OdinJuliaBridge.set_parabola_tool_geometry(state_ptr;
         focal_distance=FocalDistance, link_length=LinkLength,
-        parameter_start=StartParameter, parameter_finish=FinishParameter))
+        parameter_start=StartParameter, parameter_finish=FinishParameter)
     state = AnimationState(curve.host_id, PhaseDescend, 0f0)
     reset_cycle_state(state_ptr, state)
     OdinJuliaBridge.publish_view_content(state_ptr, get_view_content)
@@ -81,12 +73,11 @@ end
 
 """Publish the completed arc directly with no visible instrument."""
 function show_completed(state_ptr::Ptr{Cvoid})::Bool
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    checked(status)
-    checked(OdinJuliaBridge.hide_point(state_ptr, state.curve_id))
-    checked(OdinJuliaBridge.set_parabola_frontier(
-        state_ptr, state.curve_id, FinishParameter))
-    checked(OdinJuliaBridge.show_point(state_ptr, state.curve_id))
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
+    OdinJuliaBridge.hide_point(state_ptr, state.curve_id)
+    OdinJuliaBridge.set_parabola_frontier(
+        state_ptr, state.curve_id, FinishParameter)
+    OdinJuliaBridge.show_point(state_ptr, state.curve_id)
     clean(state_ptr)
     return true
 end
@@ -99,7 +90,7 @@ function advance_draw_phase(state_ptr::Ptr{Cvoid}, state::AnimationState,
         Vertex, FocalDistance, StartParameter, FinishParameter;
         curve_id=state.curve_id, color=CurveColor)
     next_timer < DrawDuration && return PhaseDraw, next_timer
-    checked(OdinJuliaBridge.set_parabola_tool_active(state_ptr, 0, CurveColor))
+    OdinJuliaBridge.set_parabola_tool_active(state_ptr, 0, CurveColor)
     return PhaseRise, 0f0
 end
 
@@ -109,7 +100,7 @@ function advance_descend_phase(state_ptr::Ptr{Cvoid}, timer::Float32, dt::Float3
     EuclidAnimations.animate_parabola_descend(state_ptr, next_timer,
         DescendDuration, TopZ, Vertex, StartParameter; color=CurveColor)
     next_timer < DescendDuration && return PhaseDescend, next_timer
-    checked(OdinJuliaBridge.set_parabola_tool_active(state_ptr, 1, CurveColor))
+    OdinJuliaBridge.set_parabola_tool_active(state_ptr, 1, CurveColor)
     return PhaseDraw, 0f0
 end
 
@@ -126,13 +117,12 @@ end
 
 """Drive the ordinary descend, draw, rise, and readable-hold cycle."""
 function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
-    state, status = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
-    checked(status)
+    state = OdinJuliaBridge.get_animation_value(state_ptr, StateKey)
     phase, timer = state.phase, state.timer
     if phase == PhaseDescend
         phase, timer = advance_descend_phase(state_ptr, timer, dt)
         phase == PhaseDraw &&
-            checked(OdinJuliaBridge.show_point(state_ptr, state.curve_id))
+            OdinJuliaBridge.show_point(state_ptr, state.curve_id)
     elseif phase == PhaseDraw
         phase, timer = advance_draw_phase(state_ptr, state, timer, dt)
     elseif phase == PhaseRise
@@ -143,8 +133,8 @@ function loop(state_ptr::Ptr{Cvoid}, dt::Float32)
     else
         timer += dt
     end
-    checked(OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
-        AnimationState(state.curve_id, phase, timer)))
+    OdinJuliaBridge.set_animation_value!(state_ptr, StateKey,
+        AnimationState(state.curve_id, phase, timer))
 end
 
 """Dispatch the complete native animation lifecycle for Parabola."""

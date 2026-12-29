@@ -214,6 +214,8 @@ Builder_Control_Action :: enum u8 {
     Set_Brush_Size,
     Set_Visibility,
     Cancel_Gesture,
+    Start_Recording,
+    Stop_Recording,
 }
 
 Builder_Pointer_Action :: enum u8 {

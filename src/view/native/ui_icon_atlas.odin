@@ -29,6 +29,11 @@ Ui_Icon :: enum u8 {
     Library,
     Share,
     Settings,
+    Video,
+    Video_Off,
+    Save,
+    Pen,
+    X,
 }
 
 UI_ICON_COUNT :: len(Ui_Icon)

@@ -85,6 +85,21 @@ function animate_draw_circle(
     submit_native_modifier(state_ptr, request)
 end
 
+"""Draw one circle-frame sweep with the compass and a trailing particle."""
+function advance_circle_compass_draw(
+    state_ptr::Ptr{Cvoid}, circle_id::UInt64,
+    center, radius::Real, sweep::Real, elevation::Real, color)
+
+    place_compass(state_ptr, center, sweep, radius, elevation)
+    OdinJuliaBridge.set_arc_geometry(
+        state_ptr, circle_id, radius, 0f0, sweep)
+    pencil = Float32[
+        center[1] + radius * cos(sweep),
+        center[2] + radius * sin(sweep),
+        elevation]
+    OdinJuliaBridge.emit_trailing_particle(state_ptr, pencil, color)
+end
+
 """
 Animate drawing a filled circular sector marker using compass motion.
 

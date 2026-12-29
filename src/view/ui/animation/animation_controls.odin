@@ -26,6 +26,11 @@ import animationmodel "../../../core/animation"
 import recording "../../../animation/recording"
 import exerciseheader "../../../core/exercise_header"
 import viewtext "../text"
+import projection "../../world/projection"
+import viewzoom "../../zoom"
+import builderui "../builder"
+import uilibrary "../library"
+import juliahost "../../../bridge/host"
 
 ANIMATION_REFRESH_BUTTON_ID :: 2101
 ANIMATION_PAUSE_BUTTON_ID :: 2102
@@ -34,6 +39,14 @@ ANIMATION_MEMBERSHIP_BUTTON_ID :: uioverlay.MEMBERSHIP_CONTROL_ID
 ANIMATION_VISIBILITY_BUTTON_ID :: 2105
 ANIMATION_SPEED_BUTTON_ID :: 2106
 ANIMATION_INSPECTION_VIEW_BUTTON_ID :: 2107
+ANIMATION_ZOOM_SLIDER_ID :: 2111
+ANIMATION_EDIT_BUTTON_ID :: 2114
+ANIMATION_EDIT_SAVE_BUTTON_ID :: 2115
+ANIMATION_EDIT_CANCEL_BUTTON_ID :: 2116
+ANIMATION_EDIT_NAME_INPUT_ID :: 2117
+ANIMATION_EDIT_NAME_TEXT_RUN_ID :: 2118
+BUILDER_RECORD_BUTTON_ID :: viewmodel.BUILDER_RECORD_BUTTON_ID
+BUILDER_SAVE_BUTTON_ID :: viewmodel.BUILDER_SAVE_BUTTON_ID
 
 // Fixed board-relative geometry for the animation controls.
 Animation_Control_Slots :: struct {
@@ -46,6 +59,15 @@ Animation_Control_Slots :: struct {
     eye: geometry.Rectangle,
     inspection_view: geometry.Rectangle,
     speed: geometry.Rectangle,
+    zoom_panel: geometry.Rectangle,
+    builder_panel: geometry.Rectangle,
+    builder_record: geometry.Rectangle,
+    builder_save: geometry.Rectangle,
+    edit: geometry.Rectangle,
+    edit_save: geometry.Rectangle,
+    edit_cancel: geometry.Rectangle,
+    edit_name: geometry.Rectangle,
+    edit_name_clip: geometry.Rectangle,
 }
 
 // Prepared interaction state for the world animation controls.
@@ -63,9 +85,22 @@ Animation_Control_Preparation :: struct {
     pause: uiwidgets.Icon_Button_Result,
     favorite_visible: bool,
     favorite_active: bool,
+    favorite_confirming: bool,
     favorite: uiwidgets.Icon_Button_Result,
+    edit_visible: bool,
+    edit: uiwidgets.Icon_Button_Result,
+    edit_save: uiwidgets.Icon_Button_Result,
+    edit_cancel: uiwidgets.Icon_Button_Result,
+    edit_name_params: uiwidgets.Input_Box_Params,
+    edit_name: uiwidgets.Input_Box_Result,
     membership_visible: bool,
     membership: uiwidgets.Icon_Button_Result,
+    zoom_visible: bool,
+    zoom: uiwidgets.Vertical_Integer_Slider_Result,
+    builder_record_visible: bool,
+    builder_save_visible: bool,
+    builder_record: uiwidgets.Icon_Button_Result,
+    builder_save: uiwidgets.Icon_Button_Result,
 }
 
 // Prepared board header layout and close-button interaction.
@@ -82,16 +117,53 @@ Animation_Control_Hit :: struct {
     refresh_requested: bool,
     toggle_pause_requested: bool,
     cycle_speed_requested: bool,
+    builder_record_requested: bool,
+    builder_save_requested: bool,
+}
+
+Animation_Overlay_Controls :: struct {
+    refresh: uiwidgets.Icon_Button_Result,
+    pause: uiwidgets.Icon_Button_Result,
+    speed: uiwidgets.Icon_Button_Result,
+    speed_locked: bool,
+    favorite: uiwidgets.Icon_Button_Result,
+    favorite_active: bool,
+    edit: Prepared_Edit_Controls,
+    membership: uiwidgets.Icon_Button_Result,
+    zoom: uiwidgets.Vertical_Integer_Slider_Result,
+    zoom_visible: bool,
+    builder_record: uiwidgets.Icon_Button_Result,
+    builder_save: uiwidgets.Icon_Button_Result,
+}
+
+Prepared_Edit_Controls :: struct {
+    edit: uiwidgets.Icon_Button_Result,
+    edit_save: uiwidgets.Icon_Button_Result,
+    edit_cancel: uiwidgets.Icon_Button_Result,
+    edit_name_params: uiwidgets.Input_Box_Params,
+    edit_name: uiwidgets.Input_Box_Result,
 }
 
 // Overlay eligibility and session visibility shared by pointer routing.
 Animation_Control_Visibility :: struct {
     favorite: bool,
     membership: bool,
+    edit_visible: bool,
+    edit_active: bool,
     inspection_view: bool,
+    zoom: bool,
     hidden: bool,
     exercise_header_visible: bool,
     exercise_header: Exercise_Header_Layout,
+    builder_present: bool,
+    builder_save_visible: bool,
+}
+
+Animation_Edit_Layout_Params :: struct {
+    favorite_visible: bool,
+    membership_visible: bool,
+    edit_active: bool,
+    scale: f32,
 }
 
 ANIMATION_CONTROL_CORNER_SEGMENTS :: native.DRAW_CIRCLE_SEGMENTS / 4
@@ -150,10 +222,63 @@ animation_favorite_target :: proc(
     return animation
 }
 
-// Report whether the current selection can be placed in Favorites.
-animation_favorite_eligible :: #force_inline proc(
-    ji: ^bridgemodel.Euclid_Julia_Interface) -> bool {
-    return animation_favorite_target(ji) != nil
+// Share target eligibility between input routing and painted controls.
+animation_favorite_available :: proc(state: ^core.Euclid_General_State) -> bool {
+    return animation_favorite_target(state^.julia_interface) != nil ||
+        uioverlay.saved_recording_selection(state) != nil
+}
+
+// Resolve whether the exact open placement supports Board name-and-note editing.
+animation_edit_available :: proc(state: ^core.Euclid_General_State) -> bool {
+    if state == nil || state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked ||
+        state^.preferences_runtime.combined_save_pending {
+        return false
+    }
+    entry_id := state^.ui_runtime.library.tree.selected_item_id
+    if state^.ui_runtime.playback.recording_placement_id != {} {
+        entry_id = state^.ui_runtime.playback.recording_placement_id
+    }
+    if entry_id == {} {
+        return false
+    }
+    set := &state^.preferences_runtime.collections_state
+    identity, failure := collections.placement_identity_for_entry(set, entry_id)
+    if failure != .None {
+        return false
+    }
+    placement, placement_failure := collections.placement_resolve(set, identity)
+    collection_index := collections.find_collection(set, identity.collection_id)
+    note := &state^.ui_runtime.library.collection_note
+    note_ready := note^.status == .Ready &&
+        note^.identity.collection_id == identity.collection_id &&
+        note^.identity.entry_id == identity.entry_id &&
+        note^.identity.parent_entry_id == identity.parent_entry_id &&
+        note^.generation == state^.animation_memory.generation
+    return placement_failure == .None &&
+        collection_index >= 0 &&
+        uilibrary.library_collection_note_matches_selection(state) &&
+        !set^.collections[collection_index].is_read_only && note_ready &&
+        ((placement.kind == .Animation && placement.animation_id != {}) ||
+         (placement.kind == .Recording && placement.recording_id != {}))
+}
+
+// Anchor top-right inspection slots from the shared world-control edge metrics.
+animation_layout_corner_slots :: proc(
+    world_rect: geometry.Rectangle, edge_inset, button_size, button_gap: f32,
+    result: ^Animation_Control_Slots) {
+    result^.eye = {
+        x = world_rect.x + world_rect.width - edge_inset - button_size,
+        y = world_rect.y + edge_inset,
+        width = button_size,
+        height = button_size,
+    }
+    result^.inspection_view = {
+        x = result^.eye.x,
+        y = result^.eye.y + button_size + button_gap,
+        width = button_size,
+        height = button_size,
+    }
 }
 
 // Anchor transport controls bottom-left and eligible Favorites bottom-right.
@@ -192,20 +317,16 @@ animation_control_layout_slots :: proc(
         pause = pause,
     }
     result.speed = pause
-    result.speed.x +=
-        button_size + button_gap
-    result.eye = {
-        x = world_rect.x + world_rect.width - edge_inset - button_size,
-        y = world_rect.y + edge_inset,
-        width = button_size,
-        height = button_size,
+    result.speed.x += button_size + button_gap
+    zoom_height := min(140*scale, max(button_size*2, world_rect.height*0.5))
+    result.zoom_panel = {
+        x = panel.x,
+        y = panel.y-button_gap-zoom_height,
+        width = padding*2+button_size,
+        height = zoom_height,
     }
-    result.inspection_view = {
-        x = result.eye.x,
-        y = result.eye.y + button_size + button_gap,
-        width = button_size,
-        height = button_size,
-    }
+    animation_layout_corner_slots(
+        world_rect, edge_inset, button_size, button_gap, &result)
     if favorite_visible {
         animation_collection_layout_slots(
             world_rect, membership_visible, scale, &result)
@@ -236,9 +357,134 @@ animation_collection_layout_slots :: proc(
         width = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
         height = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
     }
+    slots.edit = slots.favorite
     if membership {
         slots.membership = slots.favorite
         slots.membership.x += extra
+    }
+}
+
+// Reserve the Pen/Edit cluster and edit-mode Save/Cancel slots in the Board corner.
+animation_edit_layout_slots :: proc(
+    world: geometry.Rectangle, params: Animation_Edit_Layout_Params,
+    slots: ^Animation_Control_Slots) {
+    animation_edit_layout_panel(world, params, slots)
+    animation_edit_layout_name(world, params, slots)
+}
+
+// Reserve the bottom-right Pen/Edit or Save/Cancel slots.
+animation_edit_layout_panel :: proc(
+    world: geometry.Rectangle, params: Animation_Edit_Layout_Params,
+    slots: ^Animation_Control_Slots) {
+    button_size := theme.ANIMATION_CONTROL_BUTTON_SIZE * params.scale
+    padding := theme.ANIMATION_CONTROL_PADDING * params.scale
+    gap := theme.ANIMATION_CONTROL_BUTTON_GAP * params.scale
+    slot_count := 2
+    if params.edit_active == false && params.favorite_visible {
+        slot_count = 1
+        if params.membership_visible {
+            slot_count = 3
+        } else {
+            slot_count = 2
+        }
+    }
+    panel_width := padding * 2 + button_size * f32(slot_count) +
+        gap * f32(slot_count - 1)
+    panel_height := padding * 2 + button_size
+    slots.favorite_panel = {
+        x = world.x + world.width -
+            theme.ANIMATION_CONTROL_EDGE_INSET * params.scale - panel_width,
+        y = slots.panel.y,
+        width = panel_width,
+        height = panel_height,
+    }
+    if params.edit_active {
+        animation_edit_layout_active_slots(
+            padding, button_size, gap, slots)
+    } else {
+        animation_edit_layout_view_slots(
+            params, padding, button_size, gap, slots)
+    }
+}
+
+// Reserve the active Save and Cancel slots in the Board corner.
+animation_edit_layout_active_slots :: proc(
+    padding, button_size, gap: f32,
+    slots: ^Animation_Control_Slots) {
+    slots.edit_save = {
+        x = slots.favorite_panel.x + padding,
+        y = slots.panel.y + padding,
+        width = button_size,
+        height = button_size,
+    }
+    slots.edit_cancel = slots.edit_save
+    slots.edit_cancel.x += button_size + gap
+}
+
+// Reserve Pen, Star, and Ellipsis slots in the Board corner.
+animation_edit_layout_view_slots :: proc(
+    params: Animation_Edit_Layout_Params,
+    padding, button_size, gap: f32,
+    slots: ^Animation_Control_Slots) {
+    slots.edit = {
+        x = slots.favorite_panel.x + padding,
+        y = slots.panel.y + padding,
+        width = button_size,
+        height = button_size,
+    }
+    if params.favorite_visible {
+        slots.favorite = slots.edit
+        slots.favorite.x += button_size + gap
+    }
+    if params.membership_visible {
+        slots.membership = slots.favorite
+        slots.membership.x += button_size + gap
+    }
+}
+
+// Reserve the compact Board Name input directly above the edit cluster.
+animation_edit_layout_name :: proc(
+    world: geometry.Rectangle, params: Animation_Edit_Layout_Params,
+    slots: ^Animation_Control_Slots) {
+    gap := theme.ANIMATION_CONTROL_BUTTON_GAP * params.scale
+    name_width := min(f32(240) * params.scale,
+        world.width - theme.ANIMATION_CONTROL_EDGE_INSET * params.scale)
+    name_height := theme.ANIMATION_CONTROL_BUTTON_SIZE * params.scale * 0.75
+    slots.edit_name = {
+        x = slots.favorite_panel.x + slots.favorite_panel.width - name_width,
+        y = slots.favorite_panel.y - gap - name_height,
+        width = name_width,
+        height = name_height,
+    }
+    slots.edit_name_clip = slots.edit_name
+}
+
+// Reuse the bottom-right collection panel geometry for Builder record/save slots.
+animation_builder_layout_slots :: proc(
+    world: geometry.Rectangle, save_visible: bool, scale: f32,
+    slots: ^Animation_Control_Slots) {
+    height := slots.panel.height
+    extra :=
+        (theme.ANIMATION_CONTROL_BUTTON_SIZE + theme.ANIMATION_CONTROL_BUTTON_GAP) * scale
+    width := height
+    if save_visible {
+        width += extra
+    }
+    slots.builder_panel = {
+        x = world.x + world.width - theme.ANIMATION_CONTROL_EDGE_INSET * scale - width,
+        y = slots.panel.y,
+        width = width,
+        height = height,
+    }
+    slots.builder_record = {
+        x = slots.builder_panel.x + theme.ANIMATION_CONTROL_PADDING,
+        y = slots.panel.y + theme.ANIMATION_CONTROL_PADDING,
+        width = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
+        height = theme.ANIMATION_CONTROL_BUTTON_SIZE * scale,
+    }
+    if save_visible {
+        slots.builder_save = slots.builder_record
+        slots.builder_save.x += extra
     }
 }
 
@@ -249,22 +495,9 @@ animation_control_hit_test :: proc(
     point: geometry.Vector2,
     visibility: Animation_Control_Visibility,
     control_size_percent := theme.CONTROL_SIZE_DEFAULT_PERCENT) -> (int, bool) {
-    if !visibility.hidden && visibility.exercise_header_visible {
-        header := visibility.exercise_header
-        if header.slots.panel.width <= 0 {
-            header.slots = exercise_header_layout_slots(
-                world_rect, control_size_percent)
-        }
-        if geometry.rectangle_contains(header.slots.close, point) {
-            return EXERCISE_HEADER_CLOSE_BUTTON_ID, true
-        }
-        if header.overflow &&
-            geometry.rectangle_contains(header.slots.disclosure, point) {
-            return EXERCISE_HEADER_DISCLOSURE_BUTTON_ID, true
-        }
-        if geometry.rectangle_contains(header.slots.panel, point) {
-            return EXERCISE_HEADER_PANEL_ID, true
-        }
+    if id, hit := animation_control_hit_test_exercise_header(
+        world_rect, point, visibility, control_size_percent); hit {
+        return id, true
     }
     if !animation_controls_visible(phase) {
         return 0, false
@@ -272,10 +505,49 @@ animation_control_hit_test :: proc(
     slots := animation_control_layout_slots(
         world_rect, visibility.favorite, visibility.membership,
         control_size_percent)
+    if visibility.edit_visible || visibility.edit_active {
+        animation_edit_layout_slots(world_rect, {
+            favorite_visible = visibility.favorite,
+            membership_visible = visibility.membership,
+            edit_active = visibility.edit_active,
+            scale = theme.ui_control_size_scale(control_size_percent),
+        }, &slots)
+    }
+    if visibility.builder_present {
+        animation_builder_layout_slots(world_rect, visibility.builder_save_visible,
+            theme.ui_control_size_scale(control_size_percent), &slots)
+    }
     if geometry.rectangle_contains(slots.eye, point) {
         return ANIMATION_VISIBILITY_BUTTON_ID, true
     }
     return animation_control_hit_test_remaining(slots, point, visibility)
+}
+
+// Resolve exercise-header overlay hits before ordinary animation controls.
+animation_control_hit_test_exercise_header :: proc(
+    world_rect: geometry.Rectangle,
+    point: geometry.Vector2,
+    visibility: Animation_Control_Visibility,
+    control_size_percent: int) -> (int, bool) {
+    if visibility.hidden || !visibility.exercise_header_visible {
+        return 0, false
+    }
+    header := visibility.exercise_header
+    if header.slots.panel.width <= 0 {
+        header.slots = exercise_header_layout_slots(
+            world_rect, control_size_percent)
+    }
+    if geometry.rectangle_contains(header.slots.close, point) {
+        return EXERCISE_HEADER_CLOSE_BUTTON_ID, true
+    }
+    if header.overflow &&
+        geometry.rectangle_contains(header.slots.disclosure, point) {
+        return EXERCISE_HEADER_DISCLOSURE_BUTTON_ID, true
+    }
+    if geometry.rectangle_contains(header.slots.panel, point) {
+        return EXERCISE_HEADER_PANEL_ID, true
+    }
+    return 0, false
 }
 
 // Resolve visible non-eye controls after visibility and layout have been established.
@@ -290,23 +562,76 @@ animation_control_hit_test_remaining :: proc(
     if visibility.hidden {
         return 0, false
     }
+    if id, hit := animation_control_hit_test_builder(slots, point, visibility); hit {
+        return id, true
+    }
+    if visibility.zoom && geometry.rectangle_contains(slots.zoom_panel, point) {
+        return ANIMATION_ZOOM_SLIDER_ID, true
+    }
     if geometry.rectangle_contains(slots.speed, point) {
         return ANIMATION_SPEED_BUTTON_ID, true
     }
-    if visibility.membership && geometry.rectangle_contains(slots.membership, point) {
-        return ANIMATION_MEMBERSHIP_BUTTON_ID, true
+    if id, hit := animation_control_hit_test_collection(slots, point, visibility); hit {
+        return id, true
     }
-    if geometry.rectangle_contains(
-        geometry.Rectangle(slots.refresh), point) {
+    if geometry.rectangle_contains(slots.refresh, point) {
         return ANIMATION_REFRESH_BUTTON_ID, true
     }
-    if geometry.rectangle_contains(
-        geometry.Rectangle(slots.pause), point) {
+    if geometry.rectangle_contains(slots.pause, point) {
         return ANIMATION_PAUSE_BUTTON_ID, true
     }
-    if visibility.favorite && geometry.rectangle_contains(
-        geometry.Rectangle(slots.favorite), point) {
+    return 0, false
+}
+
+// Resolve Star, Ellipsis, Pen, Save, Cancel and Board Name bottom-right hits.
+animation_control_hit_test_collection :: proc(
+    slots: Animation_Control_Slots,
+    point: geometry.Vector2,
+    visibility: Animation_Control_Visibility) -> (int, bool) {
+    if visibility.membership && !visibility.edit_active &&
+        geometry.rectangle_contains(slots.membership, point) {
+        return ANIMATION_MEMBERSHIP_BUTTON_ID, true
+    }
+    if visibility.favorite && !visibility.edit_active &&
+        geometry.rectangle_contains(slots.favorite, point) {
         return ANIMATION_FAVORITE_BUTTON_ID, true
+    }
+    if visibility.edit_active &&
+        geometry.rectangle_contains(slots.edit_save, point) {
+        return ANIMATION_EDIT_SAVE_BUTTON_ID, true
+    }
+    if visibility.edit_active &&
+        geometry.rectangle_contains(slots.edit_cancel, point) {
+        return ANIMATION_EDIT_CANCEL_BUTTON_ID, true
+    }
+    if visibility.edit_visible && !visibility.edit_active &&
+        geometry.rectangle_contains(slots.edit, point) {
+        return ANIMATION_EDIT_BUTTON_ID, true
+    }
+    if visibility.edit_active &&
+        geometry.rectangle_contains(slots.edit_name, point) {
+        return ANIMATION_EDIT_NAME_INPUT_ID, true
+    }
+    return 0, false
+}
+
+// Resolve bottom-right Builder record/save/panel hits.
+animation_control_hit_test_builder :: proc(
+    slots: Animation_Control_Slots,
+    point: geometry.Vector2,
+    visibility: Animation_Control_Visibility) -> (int, bool) {
+    if !visibility.builder_present {
+        return 0, false
+    }
+    if geometry.rectangle_contains(slots.builder_record, point) {
+        return BUILDER_RECORD_BUTTON_ID, true
+    }
+    if visibility.builder_save_visible &&
+        geometry.rectangle_contains(slots.builder_save, point) {
+        return BUILDER_SAVE_BUTTON_ID, true
+    }
+    if geometry.rectangle_contains(slots.builder_panel, point) {
+        return BUILDER_RECORD_BUTTON_ID, true
     }
     return 0, false
 }
@@ -342,9 +667,13 @@ animation_control_hover_geometry :: proc(
 // Report whether one widget identity belongs to the animation overlay.
 animation_control_id :: #force_inline proc(id: int) -> bool {
     return id == ANIMATION_REFRESH_BUTTON_ID || id == ANIMATION_PAUSE_BUTTON_ID ||
+        id == ANIMATION_EDIT_BUTTON_ID || id == ANIMATION_EDIT_SAVE_BUTTON_ID ||
+        id == ANIMATION_EDIT_CANCEL_BUTTON_ID || id == ANIMATION_EDIT_NAME_INPUT_ID ||
         id == ANIMATION_FAVORITE_BUTTON_ID || id == ANIMATION_MEMBERSHIP_BUTTON_ID ||
         id == ANIMATION_VISIBILITY_BUTTON_ID || id == ANIMATION_SPEED_BUTTON_ID ||
         id == ANIMATION_INSPECTION_VIEW_BUTTON_ID ||
+        id == ANIMATION_ZOOM_SLIDER_ID ||
+        id == BUILDER_RECORD_BUTTON_ID || id == BUILDER_SAVE_BUTTON_ID ||
         id == EXERCISE_HEADER_PANEL_ID ||
         id == EXERCISE_HEADER_CLOSE_BUTTON_ID ||
         id == EXERCISE_HEADER_DISCLOSURE_BUTTON_ID
@@ -386,7 +715,7 @@ animation_control_button_params :: #force_inline proc(
             states = states,
             region = .Animation_Overlay,
             traversal_order = descriptor.order,
-            clip_bounds = geometry.Rectangle(clip),
+            clip_bounds = clip,
             label = descriptor.label,
         },
     }
@@ -422,7 +751,7 @@ prepare_animation_control_button :: proc(
 animation_favorite_entry :: proc(
     set: ^collections.Set,
     animation_id: uuid.Identifier) -> (uuid.Identifier, bool) {
-    if set == nil || animation_id == (uuid.Identifier{}) ||
+    if set == nil || animation_id == {} ||
         set^.entry_count < 0 || set^.entry_count > len(set^.entries) {
         return {}, false
     }
@@ -447,29 +776,30 @@ animation_favorite_new_entry_id :: proc(
             context.random_generator = crypto.random_generator()
             candidate = uuid.generate_v4()
         }
-        if candidate != (uuid.Identifier{}) &&
-            collections.find_entry(set, candidate) < 0 {
+        if candidate != {} && collections.find_entry(set, candidate) < 0 {
             return candidate, true
         }
     }
     return {}, false
 }
 
-// Prepare the Favorites control only for a canonical eligible selection.
+// Prepare the Favorites control for an eligible canonical animation or recording.
 prepare_animation_favorite_control :: proc(
     state: ^core.Euclid_General_State,
     target: ^bridgemodel.Euclid_Julia_Animation_Interface,
     slots: Animation_Control_Slots,
-    mouse_input: input.Input_Frame) ->
-    (uiwidgets.Icon_Button_Result, bool) {
-    if target == nil {
+    mouse_input: input.Input_Frame) -> (uiwidgets.Icon_Button_Result, bool) {
+    saved := uioverlay.saved_recording_selection(state)
+    if target == nil && saved == nil {
         return {}, false
     }
-    _, active := animation_favorite_entry(
-        &state^.preferences_runtime.collections_state, target^.stable_id)
+    active := animation_favorite_is_active(state, target, saved)
     label_id := contentdata.Content_Message_Id.Animation_Add_Favorite
     if active {
         label_id = .Animation_Remove_Favorite
+    }
+    if animation_favorite_confirming(state) {
+        label_id = .Animation_Confirm_Recording_Delete
     }
     result := prepare_animation_control_button(&state^.ui_runtime, {
         id = ANIMATION_FAVORITE_BUTTON_ID,
@@ -482,12 +812,60 @@ prepare_animation_favorite_control :: proc(
     return result, active
 }
 
+// Resolve checked state by definition identity, not the current placement ID.
+animation_favorite_is_active :: proc(
+    state: ^core.Euclid_General_State,
+    target: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    saved: ^collections.Entry) -> bool {
+    set := &state^.preferences_runtime.collections_state
+    if saved != nil {
+        _, policy := collections.collection_recording_identity(
+            set, collections.FAVORITES_COLLECTION_ID, saved^.recording_id)
+        return policy == .None
+    }
+    _, active := animation_favorite_entry(set, target^.stable_id)
+    return active
+}
+
+// Expose destructive intent only when it belongs to the Favorites control.
+animation_favorite_confirming :: proc(state: ^core.Euclid_General_State) -> bool {
+    favorites := collections.FAVORITES_COLLECTION_ID
+    return state^.ui_runtime.recording_removal.placement.collection_id == favorites &&
+        uioverlay.saved_recording_confirmation(state).collection_id == favorites
+}
+
+// Apply the same Star action to a stored recording without accessing Builder state.
+toggle_saved_recording_favorite :: proc(
+    state: ^core.Euclid_General_State, id: uuid.Identifier,
+    frame: input.Input_Frame) -> (bool, bool) {
+    set := &state^.preferences_runtime.collections_state
+    favorites := collections.FAVORITES_COLLECTION_ID
+    identity, policy := collections.collection_recording_identity(set, favorites, id)
+    result: collections.Mutation_Error
+    if policy == .Not_In_Collection {
+        result = uioverlay.saved_recording_add(state, favorites)
+    } else if policy == .None {
+        if !uioverlay.saved_recording_confirm_removal(
+            state, identity, id, frame.sample_time_seconds, frame.mouse_left_clicks > 1) {
+            return true, false
+        }
+        result = uioverlay.saved_recording_remove(state, identity)
+    } else {
+        log.warnf("saved_recording_favorite_query_rejected policy=%v", policy)
+        return false, false
+    }
+    if result != .None {
+        log.warnf("saved_recording_favorite_rejected error=%v", result)
+    }
+    return policy == .Not_In_Collection, result == .None
+}
+
 // Prepare refresh and pause while the animation overlay is expanded.
 prepare_animation_transport_controls :: proc(
     state: ^core.Euclid_General_State,
     slots: Animation_Control_Slots,
-    mouse_input: input.Input_Frame) ->
-    (uiwidgets.Icon_Button_Result, uiwidgets.Icon_Button_Result) {
+    mouse_input: input.Input_Frame) -> (
+        uiwidgets.Icon_Button_Result, uiwidgets.Icon_Button_Result) {
     runtime := &state^.ui_runtime
     pause_icon :=
         uiwidgets.Icon_Button_Id.Play if runtime^.playback.construction_paused else .Pause
@@ -544,6 +922,30 @@ toggle_animation_favorite :: proc(
     return !active, true
 }
 
+// Toggle an addressed canonical animation without borrowing current playback.
+toggle_animation_favorite_id :: proc(
+    state: ^core.Euclid_General_State,
+    animation_id: uuid.Identifier) -> (bool, bool) {
+    if state == nil || animation_id == {} {
+        return false, false
+    }
+    set := &state^.preferences_runtime.collections_state
+    if collections.validate(set) != .None {
+        return false, false
+    }
+    entry_id, active := animation_favorite_entry(set, animation_id)
+    mutation, mutation_valid := animation_favorite_make_mutation(
+        set, animation_id, entry_id, active)
+    if !mutation_valid {
+        return active, false
+    }
+    result := viewpreferences.settings_save_collection_mutation(state, mutation)
+    if result != .None {
+        return active, false
+    }
+    return !active, true
+}
+
 // Build an identity-qualified mutation for the current favorite membership.
 animation_favorite_make_mutation :: proc(
     set: ^collections.Set,
@@ -581,28 +983,72 @@ animation_favorite_make_mutation :: proc(
 }
 
 // Resolve animation-control interaction and commit its actions before simulation.
+prepare_animation_builder_layout :: proc(
+    state: ^core.Euclid_General_State,
+    ui_runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    slots: ^Animation_Control_Slots) -> (bool, bool) {
+    builder_present := builderui.is_builder_selected(state)
+    builder_save_visible := builder_present &&
+        state^.builder.recording_phase == .Stopped &&
+        state^.builder.stopped_take.shape_count > 0
+    if builder_present {
+        scale := theme.ui_control_size_scale(
+            ui_runtime^.preferences.values.interface.control_size_percent)
+        animation_builder_layout_slots(ui_runtime^.layout.ui_regions.world_rect,
+            builder_save_visible, scale, slots)
+    }
+    return builder_present, builder_save_visible
+}
+
+// Compute one bottom-right and overlay slot table for interaction and drawing.
+prepare_animation_control_slots :: proc(
+    state: ^core.Euclid_General_State,
+    favorite_visible, membership_visible: bool) -> Animation_Control_Slots {
+    ui_runtime := &state^.ui_runtime
+    slots := animation_control_layout_slots(ui_runtime^.layout.ui_regions.world_rect,
+        favorite_visible, membership_visible,
+        ui_runtime^.preferences.values.interface.control_size_percent)
+    if animation_edit_available(state) || ui_runtime^.library.placement_edit.active {
+        animation_edit_layout_slots(ui_runtime^.layout.ui_regions.world_rect, {
+            favorite_visible = favorite_visible,
+            membership_visible = membership_visible,
+            edit_active = ui_runtime^.library.placement_edit.active,
+            scale = theme.ui_control_size_scale(
+                ui_runtime^.preferences.values.interface.control_size_percent),
+        }, &slots)
+    }
+    return slots
+}
+
+// Retire hidden controls and prepare only the surviving exercise header.
+prepare_animation_controls_hidden :: proc(
+    state: ^core.Euclid_General_State,
+    ui_runtime: ^viewmodel.Euclid_Ui_Runtime_State,
+    mouse_input: input.Input_Frame) -> Animation_Control_Preparation {
+    animation_inspection_view_retire(state, false)
+    header_prepared: Exercise_Header_Preparation
+    if !ui_runtime^.playback.controls_hidden {
+        header_prepared = prepare_exercise_header(state, mouse_input)
+    }
+    return {
+        exercise_header = header_prepared,
+    }
+}
+
+// Resolve animation-control interaction and commit its actions before simulation.
 prepare_animation_controls :: proc(
     state: ^core.Euclid_General_State,
     mouse_input: input.Input_Frame) -> Animation_Control_Preparation {
     ui_runtime := &state^.ui_runtime
     inspection_status := animation_inspection_view_status(state)
     if !animation_controls_visible(state^.gif_capture_status.gif_capture_phase) {
-        animation_inspection_view_retire(state, false)
-        header_prepared: Exercise_Header_Preparation
-        if !ui_runtime^.playback.controls_hidden {
-            header_prepared = prepare_exercise_header(state, mouse_input)
-        }
-        return {
-            exercise_header = header_prepared,
-        }
+        return prepare_animation_controls_hidden(state, ui_runtime, mouse_input)
     }
     favorite_target := animation_favorite_target(state^.julia_interface)
-    favorite_visible := favorite_target != nil
+    favorite_visible := animation_favorite_available(state)
     membership_visible := favorite_visible && uioverlay.membership_available(state)
-    slots := animation_control_layout_slots(
-        geometry.Rectangle(ui_runtime^.layout.ui_regions.world_rect),
-        favorite_visible, membership_visible,
-        ui_runtime^.preferences.values.interface.control_size_percent)
+    edit_visible := animation_edit_available(state)
+    slots := prepare_animation_control_slots(state, favorite_visible, membership_visible)
     eye := prepare_animation_visibility_control(state, slots, mouse_input)
     if !inspection_status.visible {
         animation_inspection_view_retire(state, true)
@@ -618,6 +1064,8 @@ prepare_animation_controls :: proc(
             inspection_view_status = inspection_status,
         }
     }
+    builder_present, builder_save_visible :=
+        prepare_animation_builder_layout(state, ui_runtime, &slots)
     header_prepared := prepare_exercise_header(state, mouse_input)
     prepared: Animation_Control_Preparation = {
         visible = true,
@@ -627,8 +1075,12 @@ prepare_animation_controls :: proc(
         eye = eye,
         inspection_view = inspection_view,
         inspection_view_status = inspection_status,
-        favorite_visible = favorite_visible,
-        membership_visible = membership_visible,
+        favorite_visible = favorite_visible && !ui_runtime^.library.placement_edit.active,
+        edit_visible = edit_visible || ui_runtime^.library.placement_edit.active,
+        membership_visible = membership_visible &&
+            !ui_runtime^.library.placement_edit.active,
+        builder_record_visible = builder_present,
+        builder_save_visible = builder_save_visible,
     }
     prepare_animation_overlay(state, mouse_input, favorite_target, &prepared)
     return prepared
@@ -870,8 +1322,7 @@ exercise_header_register_prompt :: proc(
             actions = actions,
             region = .Animation_Overlay,
             bounds = layout.slots.panel,
-            clip_bounds = geometry.Rectangle(
-                state^.ui_runtime.layout.ui_regions.world_rect),
+            clip_bounds = state^.ui_runtime.layout.ui_regions.world_rect,
             numeric_range = {
                 minimum = f64(scroll.minimum),
                 maximum = f64(scroll.maximum),
@@ -885,7 +1336,264 @@ exercise_header_register_prompt :: proc(
         })
 }
 
-// Prepare expanded controls and commit their transport and collection actions.
+// Build the fixed vertical track and range contract for the world zoom overlay.
+prepare_animation_zoom_params :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots, mouse_input: input.Input_Frame,
+    locked: bool) -> uiwidgets.Vertical_Integer_Slider_Params {
+    scale := theme.ui_control_size_scale(
+        state^.ui_runtime.preferences.values.interface.control_size_percent)
+    padding := theme.ANIMATION_CONTROL_PADDING*scale
+    track_width := theme.SETTINGS_TRACK_HEIGHT*scale
+    track: geometry.Rectangle = {
+        x = slots.zoom_panel.x+slots.zoom_panel.width*0.5-track_width*0.5,
+        y = slots.zoom_panel.y+padding,
+        width = track_width,
+        height = slots.zoom_panel.height-padding*2,
+    }
+    return {
+        panel = slots.zoom_panel,
+        track = track,
+        mouse_input = mouse_input,
+        press_owner = &state^.ui_runtime.input.press_owner,
+        semantic_focus = state^.ui_runtime.semantic_focus,
+        press_id = ANIMATION_ZOOM_SLIDER_ID,
+        label = viewmessages.shell_message(state, .Animation_Zoom),
+        value = int(state^.iso_scale.zoom*f32(100)),
+        min_value = 0,
+        max_value = 100,
+        drag_step = 1,
+        key_wheel_step = 5,
+        value_suffix = "%",
+        control_size_percent =
+            state^.ui_runtime.preferences.values.interface.control_size_percent,
+        enabled = !locked,
+        semantic_domain = .Animation_Control,
+        semantic_region = .Animation_Overlay,
+        semantic_order = 20,
+    }
+}
+
+// Offer the localized zoom tooltip through the shared overlay tooltip owner.
+offer_animation_zoom_tooltip :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots) {
+    owner := uisemantics.semantic_control_id(
+        .Animation_Control, ANIMATION_ZOOM_SLIDER_ID)
+    uioverlay.tooltip_offer(&state^.ui_runtime.tooltip, {
+        owner = owner,
+        source = uioverlay.tooltip_control_source(
+            &state^.ui_runtime.input, state^.ui_runtime.semantic_focus,
+            owner, ANIMATION_ZOOM_SLIDER_ID),
+        anchor = slots.zoom_panel,
+        prefer_above = true,
+        text = viewmessages.shell_message(state, .Animation_Zoom),
+    })
+}
+
+// Prepare the live zoom slider and commit only admitted normalized changes.
+prepare_animation_zoom_control :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    mouse_input: input.Input_Frame) -> (uiwidgets.Vertical_Integer_Slider_Result, bool) {
+    if !state^.ui_runtime.preferences.values.interface.enable_zoom {
+        return {}, false
+    }
+    locked := capturemodel.inspection_view_change_locked(
+        &state^.png_capture_status, &state^.gif_capture_status)
+    params := prepare_animation_zoom_params(state, slots, mouse_input, locked)
+    result := uiwidgets.prepare_vertical_integer_slider(params, true)
+    if result.changed && !locked {
+        viewzoom.world_zoom_cancel_transition(state)
+        projection.set_world_zoom_and_focus(&state^.iso_scale, f32(result.value)*0.01,
+            projection.world_zoom_effective_focus(state^.iso_scale))
+    }
+    offer_animation_zoom_tooltip(state, slots)
+    return result, true
+}
+
+// Prepare bottom-right Builder record/save controls.
+prepare_builder_recording_controls :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    mouse_input: input.Input_Frame) -> (
+        uiwidgets.Icon_Button_Result, uiwidgets.Icon_Button_Result) {
+    if !builderui.is_builder_selected(state) {
+        return {}, {}
+    }
+    recording := state^.builder.recording_phase == .Recording
+    record_icon := uiwidgets.Icon_Button_Id.Video
+    record_label := contentdata.Content_Message_Id.Builder_Record_Start
+    if recording {
+        record_icon = .Video_Off
+        record_label = .Builder_Record_Stop
+    }
+    record := prepare_animation_control_button(&state^.ui_runtime, {
+        id = BUILDER_RECORD_BUTTON_ID,
+        rect = slots.builder_record,
+        icon_id = record_icon,
+        toggle = true,
+        label = viewmessages.shell_message(state, record_label),
+        order = 3,
+    }, mouse_input, slots.builder_panel)
+    save: uiwidgets.Icon_Button_Result = {}
+    if state^.builder.recording_phase == .Stopped &&
+        state^.builder.stopped_take.shape_count > 0 {
+        save = prepare_animation_control_button(&state^.ui_runtime, {
+            id = BUILDER_SAVE_BUTTON_ID,
+            rect = slots.builder_save,
+            icon_id = .Save,
+            label = viewmessages.shell_message(state, .Builder_Record_Save),
+            order = 4,
+        }, mouse_input, slots.builder_panel)
+    }
+    return record, save
+}
+
+// Prepare one Board Edit cluster for viewing or active draft state.
+prepare_animation_edit_controls :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    frame: input.Input_Frame,
+    edit_visible: bool) -> Prepared_Edit_Controls {
+    draft := &state^.ui_runtime.library.placement_edit
+    if draft^.active {
+        return prepare_animation_edit_active(state, slots, frame)
+    }
+    if edit_visible {
+        return prepare_animation_edit_view(state, slots, frame)
+    }
+    return {}
+}
+
+// Prepare Save, Cancel, and the Board Name input for an active draft.
+prepare_animation_edit_active :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    frame: input.Input_Frame) -> Prepared_Edit_Controls {
+    for event in frame.events {
+        if event.kind == .Press && event.key == .Escape {
+            uilibrary.library_collection_note_cancel_edit_from_input(state)
+            return {}
+        }
+    }
+    save := prepare_animation_control_button(&state^.ui_runtime, {
+        id = ANIMATION_EDIT_SAVE_BUTTON_ID,
+        rect = slots.edit_save,
+        icon_id = .Save,
+        label = viewmessages.shell_message(state, .Board_Save),
+        order = 10,
+    }, frame, slots.favorite_panel)
+    cancel := prepare_animation_control_button(&state^.ui_runtime, {
+        id = ANIMATION_EDIT_CANCEL_BUTTON_ID,
+        rect = slots.edit_cancel,
+        icon_id = .X,
+        label = viewmessages.shell_message(state, .Board_Cancel),
+        order = 11,
+    }, frame, slots.favorite_panel)
+    if save.action.activated {
+        if uilibrary.library_collection_note_save_edit(state) {
+            return {}
+        }
+    }
+    if cancel.action.activated {
+        uilibrary.library_collection_note_cancel_edit_from_input(state)
+        return {}
+    }
+    params := prepare_animation_edit_name_params(state, slots, frame)
+    name := uiwidgets.input_box_prepare(
+        params, &state^.ui_runtime.input.press_owner)
+    params.descriptor = name.descriptor
+    return {
+        edit_save = save,
+        edit_cancel = cancel,
+        edit_name_params = params,
+        edit_name = name,
+    }
+}
+
+// Resolve the generation-qualified semantic identity of the current Board Name input.
+animation_edit_name_id :: proc(
+    library: ^viewmodel.Ui_Library_State) -> viewmodel.Ui_Node_Id {
+    return {
+        domain = .Animation_Control,
+        local_id = ANIMATION_EDIT_NAME_INPUT_ID,
+        stable_id = library^.placement_edit.entry_id,
+        generation = library^.placement_edit_serial,
+    }
+}
+
+// Build the bounded semantic and keyboard parameters for Board Name.
+prepare_animation_edit_name_params :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    frame: input.Input_Frame) -> uiwidgets.Input_Box_Params {
+    draft := &state^.ui_runtime.library.placement_edit
+    draft^.name_rect = slots.edit_name
+    draft^.name_clip_rect = slots.edit_name_clip
+    id := animation_edit_name_id(&state^.ui_runtime.library)
+    text_id := id
+    text_id.local_id = ANIMATION_EDIT_NAME_TEXT_RUN_ID
+    return {
+        rect = slots.edit_name,
+        clip_rect = slots.edit_name_clip,
+        descriptor = {
+            id = id,
+            text_run_id = text_id,
+            region = .Animation_Overlay,
+            traversal_order = 9,
+            label = viewmessages.shell_message(state, .Library_Entry_Name),
+            text = string(draft^.name_value[:draft^.name_length]),
+            mode = .Editable if
+                !state^.ui_runtime.sharing.edit_admission_blocked &&
+                !state^.ui_runtime.sharing.collection_edit_locked else .Read_Only,
+            content_revision = u64(1),
+        },
+        semantic_focus = state^.ui_runtime.semantic_focus,
+        state = &draft^.name_input,
+        frame = frame,
+        text_input_id = ANIMATION_EDIT_NAME_INPUT_ID,
+        focused = state^.ui_runtime.semantic_focus^.logical_focus == id,
+        pointer_routed = true,
+        padding = .Compact,
+        column_advance = theme.ui_scaled_metric(theme.TEXT_WRAP_ADVANCE,
+            state^.ui_runtime.preferences.values.interface.text_size_percent),
+        font_size = theme.ui_font_size(
+            state^.ui_runtime.preferences.values.interface.text_size_percent),
+        font = view_font.cache_borrow(&state^.font_cache, .Regular),
+        resolver = view_font.cache_terminal_resolver(&state^.font_cache),
+        edit_target = {
+            bytes = draft^.name_value[:],
+            length = &draft^.name_length,
+        },
+    }
+}
+
+// Prepare one Pen action for an exact editable placement.
+prepare_animation_edit_view :: proc(
+    state: ^core.Euclid_General_State,
+    slots: Animation_Control_Slots,
+    frame: input.Input_Frame) -> Prepared_Edit_Controls {
+    edit := prepare_animation_control_button(&state^.ui_runtime, {
+        id = ANIMATION_EDIT_BUTTON_ID,
+        rect = slots.edit,
+        icon_id = .Pen,
+        label = viewmessages.shell_message(state, .Board_Edit),
+        order = 9,
+    }, frame, slots.favorite_panel)
+    if edit.action.activated {
+        entry_id := state^.ui_runtime.playback.recording_placement_id
+        if entry_id == {} {
+            entry_id = state^.ui_runtime.library.tree.selected_item_id
+        }
+        _ = uilibrary.library_collection_note_enter_edit(state, entry_id)
+    }
+    return {
+        edit = edit,
+    }
+}
+
+// Prepare and publish one frame of the expanded animation overlay.
 prepare_animation_overlay :: proc(
     state: ^core.Euclid_General_State, mouse_input: input.Input_Frame,
     favorite_target: ^bridgemodel.Euclid_Julia_Animation_Interface,
@@ -894,29 +1602,99 @@ prepare_animation_overlay :: proc(
     refresh, pause := prepare_animation_transport_controls(
         state, slots, mouse_input)
     speed, speed_locked := prepare_animation_speed_control(state, slots, mouse_input)
-    favorite, favorite_active := prepare_animation_favorite_control(
-        state, favorite_target, slots, mouse_input)
+    favorite: uiwidgets.Icon_Button_Result
+    favorite_active := false
+    if prepared.favorite_visible {
+        favorite, favorite_active = prepare_animation_favorite_control(
+            state, favorite_target, slots, mouse_input)
+    }
+    edit_controls := prepare_animation_edit_controls(
+        state, slots, mouse_input, prepared.edit_visible)
     membership := prepare_animation_membership_control(
         state, slots, mouse_input, prepared.membership_visible)
+    zoom, zoom_visible := prepare_animation_zoom_control(state, slots, mouse_input)
+    builder_record, builder_save :=
+        prepare_builder_recording_controls(state, slots, mouse_input)
     hit: Animation_Control_Hit = {
         refresh_requested = refresh.action.activated,
         toggle_pause_requested = pause.action.activated,
         cycle_speed_requested = speed.action.activated,
+        builder_record_requested = builder_record.action.activated,
+        builder_save_requested = builder_save.action.activated,
     }
     apply_animation_control_hit(state, hit)
-    if favorite.action.activated {
-        if updated, accepted := toggle_animation_favorite(state, favorite_target);
-            accepted {
-            favorite_active = updated
-        }
+    favorite_active = update_animation_favorite(
+        state, favorite_target, mouse_input, favorite, favorite_active)
+    prepared_controls: Animation_Overlay_Controls = {
+        refresh = refresh,
+        pause = pause,
+        speed = speed,
+        speed_locked = speed_locked,
+        favorite = favorite,
+        favorite_active = favorite_active,
+        edit = edit_controls,
+        membership = membership,
+        zoom = zoom,
+        zoom_visible = zoom_visible,
+        builder_record = builder_record,
+        builder_save = builder_save,
     }
-    prepared.refresh = refresh
-    prepared.pause = pause
-    prepared.speed = speed
-    prepared.speed_locked = speed_locked
-    prepared.favorite_active = favorite_active
-    prepared.favorite = favorite
-    prepared.membership = membership
+    prepare_animation_overlay_publish(state, prepared, prepared_controls)
+}
+
+// Publish prepared overlay controls into the frame-owned result.
+prepare_animation_overlay_publish :: proc(
+    state: ^core.Euclid_General_State,
+    prepared: ^Animation_Control_Preparation,
+    controls: Animation_Overlay_Controls) {
+    prepared.refresh = controls.refresh
+    prepared.pause = controls.pause
+    prepared.speed = controls.speed
+    prepared.speed_locked = controls.speed_locked
+    prepared.favorite_active = controls.favorite_active
+    prepared.favorite_confirming = animation_favorite_confirming(state)
+    prepared.favorite = controls.favorite
+    prepared.edit = controls.edit.edit
+    prepared.edit_save = controls.edit.edit_save
+    prepared.edit_cancel = controls.edit.edit_cancel
+    prepared.edit_name_params = controls.edit.edit_name_params
+    prepared.edit_name = controls.edit.edit_name
+    prepared.edit_visible = prepared.edit_visible || animation_edit_available(state)
+    prepared.membership = controls.membership
+    prepared.zoom = controls.zoom
+    prepared.zoom_visible = controls.zoom_visible
+    prepared.builder_record = controls.builder_record
+    prepared.builder_save = controls.builder_save
+}
+
+// Preserve the click count from press until release, as for collection deletion.
+update_animation_favorite :: proc(
+    state: ^core.Euclid_General_State,
+    target: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    frame: input.Input_Frame, button: uiwidgets.Icon_Button_Result,
+    active: bool) -> bool {
+    if button.pressed && uiwidgets.input_frame_left_pressed(frame) {
+        state^.ui_runtime.favorite_pointer_clicks = frame.mouse_left_clicks
+    }
+    if !button.action.activated {
+        return active
+    }
+    activation := frame
+    activation.mouse_left_clicks = state^.ui_runtime.favorite_pointer_clicks if
+        button.clicked else 0
+    updated, accepted := apply_animation_favorite(state, target, activation)
+    return updated if accepted else active
+}
+
+// Use the active playback source at activation, after transport actions are applied.
+apply_animation_favorite :: proc(
+    state: ^core.Euclid_General_State,
+    target: ^bridgemodel.Euclid_Julia_Animation_Interface,
+    frame: input.Input_Frame) -> (bool, bool) {
+    if saved := uioverlay.saved_recording_selection(state); saved != nil {
+        return toggle_saved_recording_favorite(state, saved^.recording_id, frame)
+    }
+    return toggle_animation_favorite(state, target)
 }
 
 // Toggle overlay visibility without changing playback or collection membership.
@@ -1090,9 +1868,46 @@ animation_control_admit_continuation :: proc(
 apply_animation_control_hit :: proc(
     state: ^core.Euclid_General_State,
     hit: Animation_Control_Hit) {
+    apply_builder_recording_control_hit(state, hit)
+    if hit.refresh_requested && builderui.is_builder_selected(state) {
+        _ = juliahost.builder_reset_all_and_recording(state)
+        return
+    }
     if !animation_control_admit_continuation(state, hit) {
         return
     }
+    apply_animation_control_hit_continuation(state, hit)
+}
+
+// Apply Builder recording actions before ordinary animation controls.
+apply_builder_recording_control_hit :: proc(
+    state: ^core.Euclid_General_State,
+    hit: Animation_Control_Hit) {
+    if hit.builder_record_requested {
+        if state^.builder.recording_phase == .Recording {
+            _ = juliahost.builder_stop_recording(state)
+        } else {
+            _ = juliahost.builder_start_recording(state)
+        }
+    }
+    if hit.builder_save_requested &&
+        state^.builder.recording_phase == .Stopped &&
+        state^.builder.stopped_take.shape_count > 0 {
+        slots := animation_control_layout_slots(
+            state^.ui_runtime.layout.ui_regions.world_rect, false, false,
+            state^.ui_runtime.preferences.values.interface.control_size_percent)
+        scale := theme.ui_control_size_scale(
+            state^.ui_runtime.preferences.values.interface.control_size_percent)
+        animation_builder_layout_slots(
+            state^.ui_runtime.layout.ui_regions.world_rect, true, scale, &slots)
+        _ = uioverlay.membership_open_builder_recording(state, slots.builder_save)
+    }
+}
+
+// Apply refresh, pause, and speed actions for ordinary animations.
+apply_animation_control_hit_continuation :: proc(
+    state: ^core.Euclid_General_State,
+    hit: Animation_Control_Hit) {
     ui_runtime := &state^.ui_runtime
     if hit.refresh_requested {
         cancel_gif_capture_if_paused_mid_capture(state, ui_runtime)
@@ -1206,33 +2021,26 @@ draw_encoded_animation_control_panel :: proc(
         encoder, panel, scale, theme.UI_BORDER_COLOR)
 }
 
-// Encode the prepared overlay with packaged transport and visibility glyphs.
-draw_encoded_animation_controls :: proc(
+// Draw favorite and membership slots from an already prepared animation overlay.
+draw_encoded_animation_favorites :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
-    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
-    draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
-    if !prepared.visible {
-        return
-    }
-    control_scale := theme.ui_control_size_scale(
-        state.ui_runtime.preferences.values.interface.control_size_percent)
-    draw_encoded_animation_eye(encoder, atlas, prepared.eye,
-        state.ui_runtime.playback.controls_hidden)
-    draw_encoded_animation_inspection_view(state, encoder, prepared)
-    if !prepared.overlay_visible {
-        return
-    }
-    draw_encoded_animation_transport(state, encoder, prepared, atlas)
-    if prepared.favorite_visible {
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas,
+    control_scale: f32) {
+    if prepared.favorite_visible || prepared.edit_visible {
         draw_encoded_animation_control_panel(
             encoder, prepared.slots.favorite_panel, control_scale)
+    }
+    if prepared.favorite_visible && !state^.ui_runtime.library.placement_edit.active {
         _ = draw_encoded_animation_control_backing(
             encoder, prepared.slots.favorite, prepared.favorite.hovered,
-            prepared.favorite.pressed, false)
+            prepared.favorite.pressed && !prepared.favorite_confirming, false)
         favorite_icon := animation_favorite_icon(prepared.favorite_active)
         favorite_tint := theme.draw_color(encoder, .Text)
         if prepared.favorite_active {
             favorite_tint = theme.ANIMATION_FAVORITE_COLOR
+        }
+        if prepared.favorite_confirming {
+            favorite_tint = theme.draw_color(encoder, .Recording_Delete_Star)
         }
         _ = native.draw_encoder_ui_icon(
             encoder, atlas, favorite_icon, prepared.favorite.icon_drawn_rect,
@@ -1241,6 +2049,79 @@ draw_encoded_animation_controls :: proc(
     if prepared.membership_visible {
         draw_encoded_membership_control(encoder, prepared, atlas)
     }
+    if prepared.edit_visible {
+        draw_encoded_animation_edit(
+            state, encoder, prepared, atlas)
+    }
+}
+
+// Draw active Save/Cancel/Name or the viewing Pen glyph.
+draw_encoded_animation_edit :: proc(
+    state: ^core.Euclid_General_State,
+    encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation,
+    atlas: native.Ui_Icon_Atlas) {
+    draft := &state^.ui_runtime.library.placement_edit
+    if draft^.active {
+        draw_encoded_animation_edit_active(encoder, prepared, atlas)
+        return
+    }
+    tint := draw_encoded_animation_control_backing(
+        encoder, prepared.slots.edit, prepared.edit.hovered,
+        prepared.edit.pressed, false)
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, .Pen, prepared.edit.icon_drawn_rect, tint)
+}
+
+// Draw one active Board edit button pair and Name input.
+draw_encoded_animation_edit_active :: proc(
+    encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation,
+    atlas: native.Ui_Icon_Atlas) {
+    for index in 0..<2 {
+        rect := prepared.slots.edit_save if index == 0 else
+            prepared.slots.edit_cancel
+        result := prepared.edit_save if index == 0 else prepared.edit_cancel
+        tint := draw_encoded_animation_control_backing(
+            encoder, rect, result.hovered, result.pressed, false)
+        icon := native.Ui_Icon.Save if index == 0 else .X
+        _ = native.draw_encoder_ui_icon(
+            encoder, atlas, icon, result.icon_drawn_rect, tint)
+    }
+    uiwidgets.draw_encoded_input_box(
+        encoder, prepared.edit_name_params, prepared.edit_name)
+}
+
+// Encode the prepared overlay with packaged transport and visibility glyphs.
+draw_encoded_animation_controls :: proc(
+    state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation, atlas: native.Ui_Icon_Atlas) {
+    if !prepared.visible {
+        draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
+        return
+    }
+    control_scale := theme.ui_control_size_scale(
+        state.ui_runtime.preferences.values.interface.control_size_percent)
+    draw_encoded_animation_eye(encoder, atlas, prepared.eye,
+        state.ui_runtime.playback.controls_hidden)
+    draw_encoded_animation_inspection_view(state, encoder, prepared)
+    if !prepared.overlay_visible {
+        draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
+        return
+    }
+    if prepared.zoom_visible {
+        draw_encoded_animation_control_panel(
+            encoder, prepared.slots.zoom_panel, control_scale)
+        locked := capturemodel.inspection_view_change_locked(
+            &state^.png_capture_status, &state^.gif_capture_status)
+        uiwidgets.draw_encoded_vertical_slider(encoder, prepared.zoom, !locked,
+            state^.ui_runtime.preferences.values.interface.control_size_percent)
+    }
+    draw_encoded_animation_transport(state, encoder, prepared, atlas)
+    draw_encoded_builder_recording_controls(state, encoder, prepared, atlas)
+    draw_encoded_animation_favorites(
+        state, encoder, prepared, atlas, control_scale)
+    draw_encoded_exercise_header(state, encoder, prepared.exercise_header)
 }
 
 // Draw the completed-figure view control before any hidden-overlay return.
@@ -1469,6 +2350,57 @@ draw_encoded_animation_speed :: proc(
         draw_encoded_speed_glyph(
             encoder, atlas, prepared.speed.icon_drawn_rect, tint, rate)
     }
+}
+
+// Draw the bottom-right Builder record/save panel and glyphs.
+draw_encoded_builder_recording_controls :: proc(
+    state: ^core.Euclid_General_State,
+    encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation,
+    atlas: native.Ui_Icon_Atlas) {
+    if !prepared.builder_record_visible {
+        return
+    }
+    control_scale := theme.ui_control_size_scale(
+        state^.ui_runtime.preferences.values.interface.control_size_percent)
+    draw_encoded_animation_control_panel(
+        encoder, prepared.slots.builder_panel, control_scale)
+    draw_encoded_builder_record_control(state, encoder, prepared, atlas)
+    if prepared.builder_save_visible {
+        draw_encoded_builder_save_control(encoder, prepared, atlas)
+    }
+}
+
+// Draw one Builder record glyph in idle or active recording tint.
+draw_encoded_builder_record_control :: proc(
+    state: ^core.Euclid_General_State,
+    encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation,
+    atlas: native.Ui_Icon_Atlas) {
+    tint := draw_encoded_animation_control_backing(
+        encoder, prepared.slots.builder_record,
+        prepared.builder_record.hovered, prepared.builder_record.pressed, false)
+    icon := native.Ui_Icon.Video
+    if state^.builder.recording_phase == .Recording {
+        tint = theme.BUILDER_RECORDING_ACTIVE_COLOR
+        icon = .Video_Off
+    } else {
+        tint = theme.draw_color(encoder, .Text)
+    }
+    _ = native.draw_encoder_ui_icon(
+        encoder, atlas, icon,
+        prepared.builder_record.icon_drawn_rect, tint)
+}
+
+// Draw the stopped-take Builder save glyph.
+draw_encoded_builder_save_control :: proc(
+    encoder: ^native.Draw_Encoder,
+    prepared: Animation_Control_Preparation,
+    atlas: native.Ui_Icon_Atlas) {
+    _ = draw_encoded_animation_control_backing(encoder, prepared.slots.builder_save,
+        prepared.builder_save.hovered, prepared.builder_save.pressed, false)
+    _ = native.draw_encoder_ui_icon(encoder, atlas, .Save,
+        prepared.builder_save.icon_drawn_rect, theme.draw_color(encoder, .Text))
 }
 
 // Show the forward-to-completion glyph while the control offers completion.
