@@ -61,11 +61,11 @@ const ScenarioRunner = EuclidScenarioRunner
     end
 
     sources = ScenarioRunner.scenario_sources()
-    @test length(sources) == 129
+    @test length(sources) == 151
     @test all(source -> occursin('/', source), values(sources))
     @test isempty(filter(endswith(".jsonl"), readdir(ScenarioRunner.SCENARIO_ROOT)))
     workflows = first.(ScenarioRunner.scenario_workflows())
-    @test length(workflows) == 13
+    @test length(workflows) == 15
     @test all(name -> haskey(sources, name), workflows)
     @test ScenarioRunner.scenario_source("keyboard-focus-acceptance") ==
         joinpath("tools", "scenarios", "ui", "keyboard-focus-acceptance.jsonl")

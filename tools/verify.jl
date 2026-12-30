@@ -48,6 +48,7 @@ struct OutputPolicy
     report_path::Union{Nothing, String}
     settings_path::Union{Nothing, String}
     with_analysis::Bool
+    force::Bool
 end
 
 mutable struct OptionParseState
@@ -57,15 +58,16 @@ mutable struct OptionParseState
     report_path::Union{Nothing, String}
     settings_path::Union{Nothing, String}
     with_analysis::Bool
+    force::Bool
 end
 
 """Construct the default mutable state used while parsing verification options."""
 OptionParseState() =
-    OptionParseState(Summary, :auto, "text", nothing, nothing, false)
+    OptionParseState(Summary, :auto, "text", nothing, nothing, false, false)
 
 """Construct an output policy without report or settings overrides."""
 OutputPolicy(verbosity::Verbosity, color::Symbol, format::String) =
-    OutputPolicy(verbosity, color, format, nothing, nothing, false)
+    OutputPolicy(verbosity, color, format, nothing, nothing, false, false)
 
 struct PhaseResult
     name::String
@@ -88,6 +90,7 @@ function usage(io::IO=stdout)
     println(io, "  --settings=PATH         Load Euclid analyzer settings from PATH")
     println(io, "  --report=PATH           Write the comprehensive analysis report")
     println(io, "  --with-analysis         Include analyzer tests and self-analysis")
+    println(io, "  --force                 Run Julia tests even on a cache hit")
 end
 
 """Parse a numeric verbosity value or return its validation error."""
@@ -126,8 +129,9 @@ function parse_option!(state::OptionParseState, argument::String)
     elseif startswith(argument, "--settings=") ||
             startswith(argument, "--report=")
         return parse_path_option!(state, argument)
-    elseif argument == "--with-analysis"
-        state.with_analysis = true
+    elseif argument in ("--with-analysis", "--force")
+        field = Symbol(replace(argument[3:end], "-" => "_"))
+        setproperty!(state, field, true)
     else
         return "unknown option: $argument"
     end
@@ -143,16 +147,17 @@ function parse_options(arguments::Vector{String})
     end
     return validated_output_policy(
         state.verbosity, state.color, state.format,
-        state.report_path, state.settings_path, state.with_analysis)
+        state.report_path, state.settings_path, state.with_analysis, state.force)
 end
 
 """Validate parsed presentation modes and construct the output policy."""
 function validated_output_policy(
-    verbosity, color, format, report_path, settings_path, with_analysis=false)
+    verbosity, color, format, report_path, settings_path,
+    with_analysis=false, force=false)
     color in (:auto, :always, :never) || return "unsupported color mode: $color"
     format in ("text", "json") || return "unsupported format: $format"
     return OutputPolicy(
-        verbosity, color, format, report_path, settings_path, with_analysis)
+        verbosity, color, format, report_path, settings_path, with_analysis, force)
 end
 
 """Resolve a requested report path from the repository root."""
@@ -210,19 +215,22 @@ function append_failed_test_details(output::String, results)
 end
 
 """Run all application test suites and aggregate their structured results."""
-function run_application_tests_phase()
+function run_application_tests_phase(; force::Bool=false)
     started = time_ns()
     results = EuclidTestRunner.SuiteResult[]
     for suite in EuclidTestRunner.suite_definitions()
-        result = EuclidTestRunner.run_suite(suite)
+        result = EuclidTestRunner.run_suite(suite; force)
         push!(results, result)
-        result.status == "PASS" || break
+        EuclidTestRunner.suite_succeeded(result) || break
     end
     elapsed_ns = UInt64(time_ns() - started)
-    passed = all(result -> result.status == "PASS", results)
-    tests = sum(something(result.tests, 0) for result in results)
+    passed = all(EuclidTestRunner.suite_succeeded, results)
+    tests = sum(something(result.tests, 0) for result in results
+        if result.status != "CACHED"; init=0)
+    cached = sum(something(result.tests, 0) for result in results
+        if result.status == "CACHED"; init=0)
     detail = all(result -> result.tests !== nothing, results) ?
-        "$tests tests across Julia and Odin" : "test counts unavailable"
+        "$tests tests executed, $cached cached" : "test counts unavailable"
     output = append_failed_test_details(
         join((result.output for result in results), ""), results)
     suites = [Dict(
@@ -232,10 +240,30 @@ function run_application_tests_phase()
         "elapsed_ns" => result.elapsed_ns,
         "status" => lowercase(result.status),
         "output" => result.output) for result in results]
-    metadata = Dict{String, Any}("tests" => tests, "suites" => suites)
+    metadata = Dict{String, Any}("tests" => tests, "cached_tests" => cached,
+        "suites" => suites)
     return PhaseResult(
         "Application tests", detail, elapsed_ns,
         passed ? "PASS" : "FAIL", output, metadata)
+end
+
+"""Generate and validate the Wiki without modifying the published artifact."""
+function run_wiki_phase()
+    bin = joinpath(REPOSITORY_ROOT, "bin")
+    mkpath(bin)
+    return mktempdir(bin) do directory
+        command = Cmd(Cmd([
+            JULIA_EXE, "--project=" * joinpath(REPOSITORY_ROOT, "src", "julia"),
+            joinpath(REPOSITORY_ROOT, "tools", "code_wiki.jl"),
+        ]); dir=REPOSITORY_ROOT)
+        result = capture_command(addenv(command,
+            "EUCLID_WIKI_OUTPUT_ROOT" => joinpath(directory, "wiki")))
+        passed = result.exit_code == 0
+        detail = passed ? "generated and validated" : "generation or validation failed"
+        return PhaseResult("Wiki", detail, result.elapsed_ns,
+            passed ? "PASS" : "FAIL", result.output,
+            Dict{String, Any}("exit_code" => result.exit_code))
+    end
 end
 
 """Run analyzer regression tests and extract structured Julia test counts."""
@@ -528,8 +556,10 @@ function selected_phase_specs(
         error("unsupported phase selection: $selection")
     specs = Tuple{String, Function}[]
     if selection in (:tests, :full)
-        push!(specs, ("Run application tests", run_application_tests_phase))
+        push!(specs, ("Run application tests",
+            () -> run_application_tests_phase(; force=policy.force)))
     end
+    selection == :full && push!(specs, ("Generate and validate Wiki", run_wiki_phase))
     if selection in (:tests, :full) && policy.with_analysis
         push!(specs, ("Run analyzer regression tests",
             () -> run_analyzer_test_phase(policy.verbosity == Trace)))

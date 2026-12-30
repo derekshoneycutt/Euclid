@@ -15,6 +15,7 @@ end
     @test "animations/trochoids.jl" in relative_inputs
     @test "animations/cycloids.jl" in relative_inputs
     @test "animations/conics.jl" in relative_inputs
+    @test "search/search_content.jl" in relative_inputs
     animation_inputs = filter(path -> startswith(path, "animations/"), relative_inputs)
     @test !isempty(animation_inputs)
     @test all(path -> path in relative_inputs,
@@ -56,6 +57,11 @@ end
         @test child in sysimage_stable_input_paths(root)
         first = sysimage_input_fingerprint(root)
         write(child, "second")
+        @test sysimage_input_fingerprint(root) != first
+        search = joinpath(root, "search", "search_content.jl")
+        write(search, "first")
+        first = sysimage_input_fingerprint(root)
+        write(search, "second")
         @test sysimage_input_fingerprint(root) != first
     end
 end

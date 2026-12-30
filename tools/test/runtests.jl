@@ -21,6 +21,7 @@ const JuliaTestReporter = Main.EuclidJuliaTestReporter
 
 include(joinpath(@__DIR__, "verification_statistics_tests.jl"))
 include(joinpath(@__DIR__, "sqlite_analysis_tests.jl"))
+include(joinpath(@__DIR__, "test_cache_tests.jl"))
 
 @testset "Favorites durable reorder inspection" begin
     baseline = [Dict("animation" => animation, "placement" => placement,
@@ -520,7 +521,7 @@ end
     @testset "fail-fast verification" begin
         policy = Verification.OutputPolicy(
             Verification.Summary, :never, "text",
-            nothing, nothing, false)
+            nothing, nothing, false, false)
         build_phase = Verification.make_build_phase(
             "Euclid application", UInt64(1), 1, "compiler failed\n")
         results = Verification.run_phases(
@@ -841,10 +842,12 @@ reflection_sha256 = "reflection"
             :full, with_analysis, nothing, nothing, nothing))
         @test default_names == [
             "Run application tests",
+            "Generate and validate Wiki",
             "Analyze the Euclid repository",
         ]
         @test analysis_names == [
             "Run application tests",
+            "Generate and validate Wiki",
             "Run analyzer regression tests",
             "Run analyzer self-analysis",
             "Analyze the Euclid repository",

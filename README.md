@@ -211,7 +211,8 @@ cmake --build --preset default --target check-wiki
 ```
 
 `check` is the canonical product verification gate. It runs the validated build,
-application tests, and repository analysis. When changing the analysis engine, use
+application tests, Wiki validation, and repository analysis. Julia test passes are
+cached locally; use `--force` to rerun them. When changing the analysis engine, use
 `julia tools/make.jl test --with-analysis` to additionally run analyzer regression
 tests and analyzer self-analysis. CMake reserves `test` for CTest's selectable suites:
 
