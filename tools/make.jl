@@ -54,6 +54,7 @@ Verification options (forwarded by vet and test):
     --report=PATH       Write the compact Markdown analysis report.
     --full-report=PATH  Write the comprehensive Markdown analysis report.
     --with-analysis     Include analyzer tests and self-analysis (test only).
+    --force             Run Julia tests even on a cache hit (unit and test only).
 
 Targeted statistics examples:
     julia tools/make.jl stats src/view/view.odin
@@ -87,6 +88,8 @@ using SHA
 using TOML
 using UUIDs
 
+include(joinpath(@__DIR__, "input_fingerprint.jl"))
+using .EuclidInputFingerprint: sysimage_toolchain_identity, fingerprint_sysimage_inputs
 include(joinpath(@__DIR__, "build_config.jl"))
 using .EuclidBuildConfiguration: accesskit_artifact_path,
     accesskit_provider_identity,
@@ -204,6 +207,7 @@ const SYSIMAGE_STABLE_INPUTS = String[
     "eval",
     "policy",
     "host",
+    "search",
 ]
 
 """Return canonical stable files whose bytes determine the Euclid sysimage."""
@@ -223,29 +227,6 @@ function sysimage_stable_input_paths(root::String=JULIA_TEST_PROJECT)
     end
     sort!(paths; by=path -> replace(relpath(path, root), '\\' => '/'))
     return paths
-end
-
-"""Return the toolchain identity that prevents incompatible image reuse."""
-function sysimage_toolchain_identity()
-    commit = string(Base.GIT_VERSION_INFO.commit)
-    cpu_target = get(ENV, "JULIA_CPU_TARGET", "native")
-    return "julia=$(VERSION);commit=$commit;kernel=$(Sys.KERNEL);arch=$(Sys.ARCH);" *
-        "cpu_target=$cpu_target"
-end
-
-"""Hash named files and toolchain identity using an unambiguous byte framing."""
-function fingerprint_sysimage_inputs(
-    paths::Vector{String}, root::String; identity::String=sysimage_toolchain_identity())
-    framed = IOBuffer()
-    identity_bytes = codeunits(identity)
-    write(framed, "identity\0", string(length(identity_bytes)), '\0', identity_bytes)
-    for path in paths
-        relative = replace(relpath(path, root), '\\' => '/')
-        contents = read(path)
-        write(framed, "file\0", string(ncodeunits(relative)), '\0', relative,
-            '\0', string(length(contents)), '\0', contents)
-    end
-    return bytes2hex(sha256(take!(framed)))
 end
 
 """Return the deterministic identity of the current stable Julia image inputs."""
@@ -493,7 +474,7 @@ function is_verification_option(arg::String)
         startswith(arg, "--settings=") ||
         startswith(arg, "--report=") ||
         startswith(arg, "--full-report=") ||
-        arg == "--with-analysis"
+        arg in ("--with-analysis", "--force")
 end
 
 """Split build options from application arguments following `--`."""
@@ -528,6 +509,8 @@ function parse_build_command(invocation::DriverInvocation)
         invocation.action == :vet &&
             "--with-analysis" in invocation.arguments && error(
                 "vet does not include the application gate; use test --with-analysis.")
+        invocation.action == :vet && "--force" in invocation.arguments && error(
+            "vet does not run application tests; use test --force.")
         return BuildCommand(invocation.action, false, true, invocation.arguments)
     end
     if invocation.action in (:assets, :harness)
@@ -1634,6 +1617,7 @@ function clean_build_files()
         joinpath(SCRIPT_DIR, ".build", "scenarios"),
         joinpath(SCRIPT_DIR, ".build", "sdl3-probe"),
         SYSIMAGE_CACHE_ROOT,
+        joinpath(SCRIPT_DIR, ".build", "test-cache"),
         joinpath(SCRIPT_DIR, "__pycache__"),
     ]
 

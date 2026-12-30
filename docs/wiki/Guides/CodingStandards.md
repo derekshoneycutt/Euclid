@@ -436,9 +436,10 @@ the canonical gate before delivery:
 cmake --build --preset default --target check
 ```
 
-`check` runs the validated build, Odin and Julia unit suites, SQLite case validation,
-JET analysis, and repository static analysis (`vet` omits unit tests; `ctest` alone
-omits the analytical build and analyzer). Use `julia tools/make.jl test --with-analysis`
+`check` runs the validated build, Odin and Julia unit suites, Wiki validation,
+SQLite case validation, JET analysis, and repository static analysis (`vet` omits unit
+tests; `ctest` alone omits the analytical build and analyzer). Use
+`julia tools/make.jl test --with-analysis`
 when changing [`tools/analysis/`](../../../tools/analysis/README.md) or
 [`tools/analysis_settings.jl`](../../../tools/analysis_settings.jl), and see
 [Testing Strategy](TestingStrategy.md) for scenarios, persistence acceptance, and

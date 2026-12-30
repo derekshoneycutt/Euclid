@@ -6,6 +6,8 @@ include("build_config.jl")
 using .EuclidBuildConfiguration: native_linker_flags, native_runtime_environment,
     native_test_linker_flags
 using Serialization
+include("test_cache.jl")
+using .EuclidTestCache
 
 pushfirst!(LOAD_PATH, joinpath(@__DIR__, "analysis"))
 using JSON
@@ -57,6 +59,7 @@ mutable struct RunnerOptions
     color::Symbol
     selected_test::Union{Nothing,String}
     selected_package::Union{Nothing,String}
+    force::Bool
 end
 
 const RUNNER_OPTION_FIELDS = Dict(
@@ -145,6 +148,10 @@ end
 
 """Apply one recognized named command-line option to mutable parser state."""
 function apply_named_option!(options::RunnerOptions, argument::String)
+    if argument == "--force"
+        options.force = true
+        return true
+    end
     parts = split(argument, "="; limit=2)
     length(parts) == 2 || return false
     field = get(RUNNER_OPTION_FIELDS, parts[1], nothing)
@@ -181,6 +188,7 @@ function usage(io::IO=stdout)
     println(io, "  --color=auto|always|never  Control text report colors")
     println(io, "  --test=NAME                Run one named Odin test")
     println(io, "  --package=PATH             Run one Odin package beneath src/")
+    println(io, "  --force                    Run Julia tests even on a cache hit")
     println(io, "  -h, --help                 Show this help")
     println(io)
     println(io, "Suites:")
@@ -191,7 +199,7 @@ end
 
 """Parse test-runner suite and output options."""
 function parse_options(arguments::Vector{String})
-    options = RunnerOptions(nothing, "text", :auto, nothing, nothing)
+    options = RunnerOptions(nothing, "text", :auto, nothing, nothing, false)
 
     for argument in arguments
         if argument in ("-h", "--help")
@@ -243,8 +251,8 @@ function julia_test_records(values)
         value.status, value.elapsed_ns, value.message) for value in values]
 end
 
-"""Run the Julia application test suite with structured leaf reporting."""
-function run_julia_suite(suite::SuiteDefinition)
+"""Execute the Julia application test suite with structured leaf reporting."""
+function execute_julia_suite(suite::SuiteDefinition)
     return mktempdir() do directory
         report_path = joinpath(directory, "julia-tests.bin")
         command = Cmd(Cmd([
@@ -261,6 +269,27 @@ function run_julia_suite(suite::SuiteDefinition)
         return SuiteResult(suite.name, suite.language, length(records),
             result.elapsed_ns, status, result.output, records)
     end
+end
+
+"""Reuse a complete matching Julia pass or execute and publish a fresh one."""
+function run_julia_suite(suite::SuiteDefinition; force::Bool=false,
+    root::String=REPOSITORY_ROOT, execute=execute_julia_suite,
+    fingerprint=EuclidTestCache.julia_test_fingerprint)
+    stamp = joinpath(root, ".build", "test-cache", "julia.toml")
+    before = fingerprint(root)
+    count = EuclidTestCache.bypass_cache(force) ? nothing :
+        EuclidTestCache.cached_test_count(stamp, before)
+    if count !== nothing
+        return SuiteResult(suite.name, suite.language, count, 0,
+            "CACHED", "", TestResult[])
+    end
+    rm(stamp; force=true)
+    result = execute(suite)
+    if result.status == "PASS" && result.tests !== nothing &&
+            result.tests > 0 && fingerprint(root) == before
+        EuclidTestCache.write_test_stamp(stamp, before, result.tests)
+    end
+    return result
 end
 
 """Convert one Odin JSON report into source-located public test records."""
@@ -451,10 +480,13 @@ end
 
 """Run the requested language suite with optional Odin selection."""
 function run_suite(suite::SuiteDefinition; selected_package=nothing,
-    selected_test=nothing)
-    suite.language == "Julia" && return run_julia_suite(suite)
+    selected_test=nothing, force::Bool=false)
+    suite.language == "Julia" && return run_julia_suite(suite; force)
     return run_odin_suite(suite; selected_package, selected_test)
 end
+
+"""Return whether a suite either passed now or has a valid cached pass."""
+suite_succeeded(result::SuiteResult) = result.status in ("PASS", "CACHED")
 
 """Return whether selection options are valid for one explicit Odin suite."""
 function selection_valid(options)
@@ -554,7 +586,7 @@ function write_text_report(io::IO, results::Vector{SuiteResult}, color::Symbol)
     println(io)
     write_table(io, results, use_color)
 
-    failed = filter(result -> result.status != "PASS", results)
+    failed = filter(result -> !suite_succeeded(result), results)
     for result in failed
         println(io)
         println(io, styled("FAILURE: $(result.name)", ANSI_BOLD_RED, use_color))
@@ -562,11 +594,14 @@ function write_text_report(io::IO, results::Vector{SuiteResult}, color::Symbol)
         endswith(result.output, '\n') || println(io)
     end
 
-    known_tests = sum(something(result.tests, 0) for result in results)
-    passed_suites = count(result -> result.status == "PASS", results)
+    executed = sum(something(result.tests, 0) for result in results
+        if result.status != "CACHED"; init=0)
+    cached = sum(something(result.tests, 0) for result in results
+        if result.status == "CACHED"; init=0)
+    passed_suites = count(suite_succeeded, results)
     println(io)
     println(io, "Suites: $passed_suites/$(length(results)) passed")
-    println(io, "Tests:  $known_tests reported")
+    println(io, "Tests:  $executed executed, $cached cached")
     overall = isempty(failed) ? "PASS" : "FAIL"
     println(io, styled(overall, status_style(overall), use_color))
 end
@@ -583,7 +618,7 @@ end
 
 """Write per-test records and suite summaries as JSON."""
 function write_json_report(io::IO, results::Vector{SuiteResult})
-    passed = all(result -> result.status == "PASS", results)
+    passed = all(suite_succeeded, results)
     records = reduce(vcat, (result.records for result in results); init=TestResult[])
     JSON.print(io, (
         schema_version="2.0.0",
@@ -618,16 +653,16 @@ function main(arguments::Vector{String})
     for suite in suites
         result = run_suite(suite;
             selected_package=options.selected_package,
-            selected_test=options.selected_test)
+            selected_test=options.selected_test, force=options.force)
         push!(results, result)
-        result.status == "PASS" || break
+        suite_succeeded(result) || break
     end
     if options.format == "json"
         write_json_report(stdout, results)
     else
         write_text_report(stdout, results, options.color)
     end
-    return all(result -> result.status == "PASS", results) ? 0 : 1
+    return all(suite_succeeded, results) ? 0 : 1
 end
 
 end

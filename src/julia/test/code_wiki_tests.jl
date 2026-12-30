@@ -110,28 +110,3 @@ documented :: proc "c" (value: int) -> bool {
         @test !occursin("UNDOCUMENTED", rendered)
     end
 end
-
-@testset "live Odin compiler extraction" begin
-    repository_root = abspath(joinpath(@__DIR__, "..", "..", ".."))
-    config = OdinWikiConfig(
-        repository_root=repository_root,
-        excluded_roots=["libs/julia/bindings"])
-    packages = discover_odin_packages(config)
-
-    @test "src/core" in packages
-    @test !("libs/julia/bindings" in packages)
-
-    package = extract_odin_package(config, "src/view/font/model")
-    symbol = only(filter(item -> item.name == "font_weight_rank", package.symbols))
-    @test symbol.source_path == "src/view/font/model/styles.odin"
-    @test symbol.source_line > 0
-    @test occursin("canonical weight ordering", symbol.doc_markdown)
-
-    root_package = extract_odin_package(config, "src")
-    @test "odin:src:core" in root_package.child_package_ids
-
-    extracted = CodeWiki.extract_default_wiki_packages(repository_root)
-    odin_packages = filter(item -> item.language == :odin, extracted)
-    @test sort([package.source_root for package in odin_packages]) == packages
-    @test "julia:EuclidLatex" in [package.stable_id for package in extracted]
-end
