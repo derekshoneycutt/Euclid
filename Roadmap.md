@@ -12,6 +12,7 @@ there are some things that do need to start early.
 - Additional accessibility support : Builder
 - Additional accessibility support : Terminal
 - Full Builder shape and transformation suite
+- Tutorial Mode
 
 -----------------
 
@@ -209,6 +210,7 @@ General features:
 - [X] Authored completed forms
 - [X] PNG Saving
 - [X] Dedicated Odin animation motion system
+- [ ] Tutorial mode
 - [X] Sqlite backend
   - [X] Initial creation and access
   - [X] Full-text search tables

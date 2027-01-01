@@ -512,7 +512,7 @@ unix_terminal_register_parent :: proc(
     master: posix.FD) -> Backend_Start_Status {
     flags := posix.fcntl(master, .GETFL)
     if flags < 0 || posix.fcntl(
-        master, .SETFL, flags | c.int(posix.O_Flags{.NONBLOCK})) < 0 {
+        master, .SETFL, flags | transmute(c.int)posix.O_Flags{.NONBLOCK}) < 0 {
         unix_terminal_abort_child(backend, child, master)
         return .Internal_Failure
     }
