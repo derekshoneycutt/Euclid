@@ -8,6 +8,7 @@ import storage "../../core/storage"
 import viewmodel "model"
 import uisemantics "semantics"
 import uiwidgets "widgets"
+import accessibility "../../accessibility"
 
 // Populate both reusable slots with widened facts and deterministic qualified IDs.
 semantic_test_publish_scaled :: proc(
@@ -1073,6 +1074,53 @@ semantic_external_button_actions_validate_and_coalesce :: proc(t: ^testing.T) {
     })
     testing.expect(t, action.activated)
     testing.expect(t, .Pointer in action.sources && .Semantic in action.sources)
+}
+
+// Verify native focus commits immediately while ordinary owner consumption commits later.
+@(test)
+semantic_external_completion_tracks_exact_owner_tokens :: proc(t: ^testing.T) {
+    state := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(state, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(state)
+    button := semantic_test_id(.Animation_Control, 2101)
+    testing.expect(t, uisemantics.semantic_begin(state))
+    testing.expect_value(t, uisemantics.semantic_register_control(state, {
+        id = button,
+        role = .Button,
+        states = {.Visible, .Enabled, .Focusable},
+        actions = {.Focus, .Activate},
+    }), viewmodel.Ui_Semantic_Status.Ok)
+    testing.expect_value(t,
+        uisemantics.semantic_publish(state), viewmodel.Ui_Semantic_Status.Ok)
+    request: accessibility.Action_Request = {
+        token = {
+            session_generation = 1,
+            value = 10,
+        },
+        target = {
+            native_id = 2,
+            publication_generation = 1,
+        },
+        kind = .Focus,
+        completion = .Commit,
+        deadline_ns = 100,
+    }
+    testing.expect_value(t, uisemantics.semantic_external_action_result(
+        state, button, .Focus, 0, request), accessibility.Action_Outcome.Applied)
+    request.token.value += 1
+    request.kind = .Activate
+    testing.expect_value(t, uisemantics.semantic_external_action_result(
+        state, button, .Activate, 0, request), accessibility.Action_Outcome.Accepted)
+    receipt: accessibility.Action_Receipt
+    testing.expect(t, !uisemantics.semantic_accessibility_commit(state, &receipt))
+    testing.expect(t, uisemantics.semantic_command_requested(state, button, .Activate))
+    testing.expect(t, uisemantics.semantic_accessibility_commit(state, &receipt))
+    testing.expect_value(t, receipt.token, request.token)
+    testing.expect_value(t, receipt.outcome, accessibility.Action_Outcome.Applied)
+    testing.expect(t, !uisemantics.semantic_accessibility_commit(state, &receipt))
+    request.token.value += 1
+    testing.expect_value(t, uisemantics.semantic_external_action_result(
+        state, button, .Toggle, 0, request), accessibility.Action_Outcome.Rejected)
 }
 
 // Verify native ranged values retain their exact payload for the current owner.

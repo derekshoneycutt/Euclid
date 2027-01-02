@@ -9,6 +9,7 @@ import uuid "core:encoding/uuid"
 import preferencesmodel "../../preferences/model"
 import worldmodel "../../world/model"
 import animationmodel "../../../core/animation"
+import accessibility "../../../accessibility"
 
 WINDOW_HEIGHT :: 720
 WINDOW_WIDTH :: 1280
@@ -33,6 +34,8 @@ TREE_COLLECTIONS_ROOT_ID :: uuid.Identifier{
 }
 
 UI_FOCUS_COMMAND_CAPACITY :: 128
+ANIMATION_EDIT_SAVE_BUTTON_ID :: 2115
+ANIMATION_EDIT_NAME_INPUT_ID :: 2117
 
 UI_FOCUS_COMMAND_PAYLOAD_CAPACITY :: LIBRARY_SEARCH_QUERY_BYTE_CAPACITY
 
@@ -282,6 +285,7 @@ Ui_Editable_Text_Descriptor :: struct {
     traversal_order: u32,
     label: string,
     placeholder: string,
+    help: string,
     text: string,
     mode: Ui_Editable_Text_Mode,
     cursor_byte: int,
@@ -326,9 +330,14 @@ Ui_Focus_Command_Kind :: enum u8 {
     Copy,
     Scroll_Page,
     Set_Scroll_Value,
+    Scroll_Into_View,
     Replace_Selected_Text,
     Replace_Text,
     Set_Text_Selection,
+    Insert_Text,
+    Delete_Text,
+    Cut,
+    Paste,
     Show_Context_Menu,
     Dismiss,
 }
@@ -337,6 +346,9 @@ Ui_Focus_Command_Kind :: enum u8 {
 Ui_Focus_Command :: struct {
     target: Ui_Node_Id,
     kind: Ui_Focus_Command_Kind,
+    accessibility_outcome: accessibility.Action_Outcome,
+    accessibility: accessibility.Action_Request,
+    accessibility_applied: bool,
     amount: i32,
     numeric_value: f64,
     payload: [UI_FOCUS_COMMAND_PAYLOAD_CAPACITY]u8,
@@ -362,6 +374,8 @@ Ui_Semantic_Node :: struct {
     parent: Ui_Node_Id,
     active_descendant: Ui_Node_Id,
     controls: Ui_Node_Id,
+    facts: accessibility.Action_Facts,
+    relation_targets: [accessibility.ACTION_RELATION_CAPACITY]Ui_Node_Id,
     role: Ui_Node_Role,
     states: Ui_Node_State,
     actions: Ui_Node_Action_Set,
@@ -370,6 +384,7 @@ Ui_Semantic_Node :: struct {
     bounds: geometry.Rectangle,
     clip_bounds: geometry.Rectangle,
     text_input_area: geometry.Rectangle,
+    text_character_width: f32,
     numeric_range: Ui_Numeric_Range,
     label_offset: u32,
     label_length: u32,
@@ -514,6 +529,7 @@ Ui_Context_Menu_State :: struct {
     library_edit_intent: bool,
     library_activation_active: bool,
     library_activation_popup_generation: u64,
+    library_activation_token: accessibility.Action_Token,
     library_activation_sample_time_seconds: f64,
     library_reorder_commit_time_seconds: f64,
     library_activation_press_click_count: u8,
@@ -958,6 +974,7 @@ Ui_Library_State :: struct {
     placement_edit: Ui_Library_Placement_Edit_Draft,
     placement_edit_serial: u64,
     placement_edit_return_focus: uuid.Identifier,
+    placement_edit_return_board: bool,
     edit_selection_attempt: u64,
     edit_intent: Ui_Library_Edit_Intent,
     search: Library_Search_State,
@@ -1218,6 +1235,7 @@ Ui_Sharing_State :: struct {
     import_selected: [UI_SHARING_SELECTION_CAPACITY]bool,
     import_selected_count: int,
     import_selection_initialized: bool,
+    import_generation: u64,
     exchange_dialog_request: Ui_Sharing_Dialog_Kind,
     exchange_dialog_intent: Ui_Sharing_Dialog_Kind,
     exchange_error: Ui_Sharing_Error_Kind,

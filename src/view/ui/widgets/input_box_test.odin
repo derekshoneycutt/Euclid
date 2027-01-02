@@ -1003,6 +1003,58 @@ input_box_semantic_full_text_action_replaces_all :: proc(t: ^testing.T) {
     testing.expect_value(t, string(buffer[:length]), "new")
 }
 
+// Verify granular owner commands use Unicode offsets and ordinary bounded edit storage.
+@(test)
+input_box_semantic_granular_unicode_edits :: proc(t: ^testing.T) {
+    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    id: viewmodel.Ui_Node_Id = {
+        domain = .Library_Control,
+        local_id = 11,
+    }
+    buffer: [32]u8
+    copy(buffer[:], "Aé🦉")
+    length := len("Aé🦉")
+    state: viewmodel.Ui_Input_Box_State = {
+        content_revision = 1,
+        cursor_byte = length,
+        anchor_byte = length,
+    }
+    semantic^.commands[0] = {
+        target = id,
+        kind = .Insert_Text,
+        selection_anchor = 2,
+        selection_focus = 2,
+        payload_length = u16(len("界")),
+    }
+    copy(semantic^.commands[0].payload[:], "界")
+    semantic^.commands[1] = {
+        target = id,
+        kind = .Delete_Text,
+        selection_anchor = 1,
+        selection_focus = 2,
+    }
+    semantic^.command_count = 2
+    owner: viewmodel.Ui_Press_Owner_State
+    result := input_box_prepare({
+        descriptor = {
+            id = id,
+            text = string(buffer[:length]),
+            mode = .Editable,
+            content_revision = 1,
+        },
+        state = &state,
+        semantic_focus = semantic,
+        edit_target = {
+            bytes = buffer[:],
+            length = &length,
+        },
+    }, &owner)
+    testing.expect(t, result.changed)
+    testing.expect_value(t, string(buffer[:length]), "A界🦉")
+}
+
 // Verify read-only descriptor policy wins even when mutable storage is supplied.
 @(test)
 input_box_descriptor_rejects_read_only_mutation :: proc(t: ^testing.T) {

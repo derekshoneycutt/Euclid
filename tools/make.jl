@@ -29,7 +29,9 @@ Commands:
     scenario --list [--format=text|json]
                                  List public names, categories, and workflows without building.
     accesskit-abi                Validate the pinned AccessKit C host ABI.
-    accessibility-tree           Validate Linux AT-SPI controls and interfaces.
+    accessibility-tree           Validate headed Linux AccessKit rollback.
+    accessibility-gio            Run private-bus GIO reconnect and protocol checks.
+    accessibility-workflow       Run the headed Linux GIO workflow on a private bus.
     accessibility-macos          Validate macOS Phase 3 AX controls.
     accessibility-windows        Validate Windows Phase 1 UIA root and button.
     analyzer-test                Run the analyzer's own test suite.
@@ -72,7 +74,7 @@ const DRIVER_COMMANDS = Set([
     "harness",
     "unit", "vet", "test", "check", "stats", "evidence", "scenario",
     "accesskit-abi", "accessibility-tree", "accessibility-macos",
-    "accessibility-windows",
+    "accessibility-windows", "accessibility-gio", "accessibility-workflow",
     "analyzer-test", "sqlite-runner", "sqlite-runner-test", "sqlite-adoption-test",
     "wiki", "check-wiki", "wiki-guides", "check-guides", "check-bridge", "clean"])
 
@@ -967,20 +969,33 @@ function runtime_library_component(lib, julia_packages::Vector{JuliaPackageDep})
                 artifact.include_dir),
         ]
     elseif occursin("pcre2-8", lowercase(basename(String(lib))))
-        pcre2_packages = filter(
-            package -> package.name == "PCRE2_jll", julia_packages)
-        length(pcre2_packages) == 1 || error(
-            "Runtime PCRE2 library has no unique PCRE2_jll dependency.")
-        library_path, _ = EuclidBuildConfiguration.pcre2_jll_paths()
-        component["version"] = only(pcre2_packages).version
-        component["hashes"] = [component_hash(library_path)]
-        component["licenses"] = [Dict(
-            "expression" => "BSD-3-Clause WITH PCRE2-exception")]
-        component["properties"] = [
-            Dict("name" => "euclid:provider", "value" => "PCRE2_jll"),
-        ]
+        runtime_pcre2_component!(component, julia_packages)
     end
     return component
+end
+
+"""Describe the Linux system or portable JLL PCRE2 runtime provider."""
+function runtime_pcre2_component!(component, julia_packages::Vector{JuliaPackageDep})
+    system_linux = Sys.islinux()
+    library_path = system_linux ? EuclidBuildConfiguration.linux_pcre2_library() :
+        EuclidBuildConfiguration.pcre2_jll_paths()[1]
+    if system_linux
+        result = EuclidBuildConfiguration.capture_command(
+            Cmd(["pkg-config", "--modversion", "libpcre2-8"]))
+        result.exit_code == 0 || error("Could not resolve system Linux PCRE2 version.")
+        component["version"] = strip(result.output)
+    else
+        pcre2_packages = filter(package -> package.name == "PCRE2_jll", julia_packages)
+        length(pcre2_packages) == 1 || error(
+            "Runtime PCRE2 library has no unique PCRE2_jll dependency.")
+        component["version"] = only(pcre2_packages).version
+    end
+    component["hashes"] = [component_hash(library_path)]
+    component["licenses"] = [Dict("expression" => "BSD-3-Clause WITH PCRE2-exception")]
+    component["properties"] = [
+        Dict("name" => "euclid:provider",
+            "value" => system_linux ? "system" : "PCRE2_jll"),
+    ]
 end
 
 """Build the CycloneDX component list from the binary, assets, libs, and packages."""
@@ -1952,21 +1967,40 @@ function run_accesskit_abi_command(arguments::Vector{String})
     return run_command(Cmd([JULIA_EXE, script]); cwd=SCRIPT_DIR).exit_code
 end
 
-"""Validate the real Linux accessibility button on the desktop bus."""
+"""Validate the explicit AccessKit rollback on a private bus."""
 function run_accessibility_tree_command(arguments::Vector{String})
     isempty(arguments) || error("accessibility-tree does not accept arguments.")
     Sys.islinux() || error("accessibility-tree is supported only on Linux.")
     python = Sys.which("python3")
     python === nothing && error("accessibility-tree requires python3 and pyatspi.")
     test_script = joinpath(SCRIPT_DIR, "tools", "accessibility",
-        "accesskit_tree_probe_test.py")
+        "workflow_probe_test.py")
     test_command = Cmd([python, test_script])
     test_status = run_command(test_command; cwd=SCRIPT_DIR).exit_code
     test_status == 0 || return test_status
-    script = joinpath(SCRIPT_DIR, "tools", "accessibility",
-        "accesskit_tree_probe.py")
-    command = Cmd([python, script])
+    script = joinpath(SCRIPT_DIR, "tools", "accessibility", "workflow_probe.py")
+    command = Cmd([python, script, "--rollback"])
     return run_command(command; cwd=SCRIPT_DIR).exit_code
+end
+
+"""Run the reproducible Linux GIO protocol fixture on private buses only."""
+function run_accessibility_gio_command(arguments::Vector{String})
+    isempty(arguments) || error("accessibility-gio does not accept arguments.")
+    script = joinpath(SCRIPT_DIR, "tools", "accessibility", "run_gio_protocol.jl")
+    return run_command(Cmd([JULIA_EXE, script]); cwd=SCRIPT_DIR).exit_code
+end
+
+"""Run the headed Linux GIO workflow after its focused Python tests."""
+function run_accessibility_workflow_command(arguments::Vector{String})
+    isempty(arguments) || error("accessibility-workflow does not accept arguments.")
+    Sys.islinux() || error("accessibility-workflow is supported only on Linux.")
+    python = Sys.which("python3")
+    python === nothing && error("accessibility-workflow requires python3 and PyGObject.")
+    tests = joinpath(SCRIPT_DIR, "tools", "accessibility", "workflow_probe_test.py")
+    status = run_command(Cmd([python, tests]); cwd=SCRIPT_DIR).exit_code
+    status == 0 || return status
+    script = joinpath(SCRIPT_DIR, "tools", "accessibility", "workflow_probe.py")
+    return run_command(Cmd([python, script]); cwd=SCRIPT_DIR).exit_code
 end
 
 """Validate Phase 3 controls through the logged-in macOS AX API."""
@@ -2086,18 +2120,30 @@ function run_sqlite_adoption_tests(executable::String)
     return 0
 end
 
+"""Dispatch the accessibility provider commands without widening build-plan routing."""
+function execute_accessibility_action(invocation::DriverInvocation)
+    invocation.action == :accessibility_tree &&
+        return run_accessibility_tree_command(invocation.arguments)
+    invocation.action == :accessibility_gio &&
+        return run_accessibility_gio_command(invocation.arguments)
+    invocation.action == :accessibility_workflow &&
+        return run_accessibility_workflow_command(invocation.arguments)
+    invocation.action == :accessibility_macos &&
+        return run_accessibility_macos_command(invocation.arguments)
+    invocation.action == :accessibility_windows &&
+        return run_accessibility_windows_command(invocation.arguments)
+    error("Unsupported accessibility command: $(invocation.action)")
+end
+
 """Execute analyzer, documentation, cleanup, and build-plan actions."""
 function execute_project_action(invocation::DriverInvocation)
     invocation.action in (:sqlite_runner, :sqlite_runner_test, :sqlite_adoption_test) &&
         return run_sqlite_runner_command(invocation)
     invocation.action == :accesskit_abi &&
         return run_accesskit_abi_command(invocation.arguments)
-    invocation.action == :accessibility_tree &&
-        return run_accessibility_tree_command(invocation.arguments)
-    invocation.action == :accessibility_macos &&
-        return run_accessibility_macos_command(invocation.arguments)
-    invocation.action == :accessibility_windows &&
-        return run_accessibility_windows_command(invocation.arguments)
+    invocation.action in (:accessibility_tree, :accessibility_gio,
+        :accessibility_workflow, :accessibility_macos, :accessibility_windows) &&
+        return execute_accessibility_action(invocation)
     invocation.action == :analyzer_test &&
         return run_analyzer_test_command(invocation.arguments)
     invocation.action in (

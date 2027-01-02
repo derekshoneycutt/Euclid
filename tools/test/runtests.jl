@@ -408,6 +408,11 @@ end
         @test parse_driver_invocation(["evidence", "capabilities"]).action == :evidence
         @test parse_driver_invocation(["scenario", "example"]).action == :scenario
         @test parse_driver_invocation(["accesskit-abi"]).action == :accesskit_abi
+        @test parse_driver_invocation(["accessibility-gio"]).action == :accessibility_gio
+        @test occursin("accessibility-gio", show_help())
+        @test parse_driver_invocation(["accessibility-workflow"]).action ==
+            :accessibility_workflow
+        @test occursin("accessibility-workflow", show_help())
         @test parse_driver_invocation(["accessibility-macos"]).action ==
             :accessibility_macos
         @test parse_driver_invocation(["accessibility-windows"]).action ==
@@ -620,8 +625,11 @@ reflection_sha256 = "reflection"
             @test components["native:sqlite3"]["scope"] == "required"
             @test "native:sqlite3" in dependencies
             pcre2 = components["runtime:$pcre2_runtime"]
-            @test pcre2["version"] == "test-version"
-            @test pcre2["properties"][1]["value"] == "PCRE2_jll"
+            @test pcre2["version"] == (Sys.islinux() ?
+                strip(BuildConfiguration.capture_command(Cmd(["pkg-config", "--modversion",
+                    "libpcre2-8"])).output) : "test-version")
+            @test pcre2["properties"][1]["value"] == (
+                Sys.islinux() ? "system" : "PCRE2_jll")
             @test pcre2["licenses"][1]["expression"] ==
                 "BSD-3-Clause WITH PCRE2-exception"
             @test components["pkg:julia/PCRE2_jll"]["licenses"][1][

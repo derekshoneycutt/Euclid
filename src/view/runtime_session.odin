@@ -718,7 +718,8 @@ when core.SCENARIOS_ENABLED {
     //   Write the terminal scenario artifact when one was requested.
     write_scenario_artifact :: proc(
         session: Euclid_Runtime_Session, runtime: ^viewscenario.Scenario_Runtime,
-        simulation: observe.Simulation, output: string) -> bool {
+        simulation: observe.Simulation, presentation: observe.Presentation_Effects,
+        output: string) -> bool {
         if runtime == nil || len(output) == 0 {
             return true
         }
@@ -744,8 +745,7 @@ when core.SCENARIOS_ENABLED {
                 last_trace_sequence = last_trace_sequence,
             },
             events = events,
-            state = viewevidence.observe_display_state(session.state,
-                viewpresentation.presentation_effects_observe(session.presentation)),
+            state = viewevidence.observe_display_state(session.state, presentation),
             julia_host = observe.julia_host(session.julia_service),
             simulation = simulation,
             allocations = observe.allocation(session.state.evidence_allocations),
@@ -765,11 +765,11 @@ write_session_evidence :: proc(session: ^evidence_session.Session) -> bool {
     return evidence_artifact.write_trace(path, events)
 }
 
-//   Shut down one runtime session in reverse ownership order.
+// Export final evidence from observations captured before their owners were destroyed.
 finish_runtime_evidence :: proc(
     session: Euclid_Runtime_Session, scenario_runtime: ^viewscenario.Scenario_Runtime,
-    simulation: observe.Simulation, artifact_output: string) -> (
-    artifact_succeeded, evidence_exit_failed: bool) {
+    simulation: observe.Simulation, presentation: observe.Presentation_Effects,
+    artifact_output: string) -> (artifact_succeeded, evidence_exit_failed: bool) {
     _ = evidence_session.session_record(
         &session.state^.evidence_session, &session.state^.evidence_ring, {
             lane = .Lifecycle,
@@ -780,7 +780,7 @@ finish_runtime_evidence :: proc(
         &session.state^.evidence_session, &session.state^.evidence_ring)
     when core.SCENARIOS_ENABLED {
         artifact_succeeded = write_scenario_artifact(
-            session, scenario_runtime, simulation, artifact_output)
+            session, scenario_runtime, simulation, presentation, artifact_output)
     } else {
         artifact_succeeded = true
     }
@@ -793,6 +793,23 @@ finish_runtime_evidence :: proc(
     return
 }
 
+// Quiesce and release presentation, copying its final facts only for scenario export.
+shutdown_runtime_presentation :: proc(
+    session: Euclid_Runtime_Session,
+    capture_evidence: bool) -> observe.Presentation_Effects {
+    viewpresentation.quiesce_presentation_runtime(session.state, session.presentation)
+    julia_egress_router_detach(session.state, session.presentation)
+    presentation: observe.Presentation_Effects
+    when core.SCENARIOS_ENABLED {
+        if capture_evidence {
+            presentation = viewpresentation.presentation_effects_observe(
+                session.presentation)
+        }
+    }
+    viewpresentation.destroy_presentation_runtime(session.presentation)
+    return presentation
+}
+
 //   Shut down one runtime session in reverse ownership order.
 shutdown_runtime_session :: proc(
     session: Euclid_Runtime_Session,
@@ -802,9 +819,8 @@ shutdown_runtime_session :: proc(
         return 0
     }
 
-    viewpresentation.quiesce_presentation_runtime(session.state, session.presentation)
-    julia_egress_router_detach(session.state, session.presentation)
-    viewpresentation.destroy_presentation_runtime(session.presentation)
+    presentation := shutdown_runtime_presentation(
+        session, scenario_runtime != nil && len(artifact_output) > 0)
     terminalservice.terminal_graphics_runtime_destroy(session.state)
     if session.state^.simulation_executor != nil &&
         !viewsharing.exchange_runtime_shutdown(
@@ -822,7 +838,7 @@ shutdown_runtime_session :: proc(
     shutdown_julia_runtime(session.state, session.julia_service)
     session_retire_content(session)
     artifact_succeeded, evidence_exit_failed := finish_runtime_evidence(
-        session, scenario_runtime, simulation, artifact_output)
+        session, scenario_runtime, simulation, presentation, artifact_output)
     julia.release_published_view_snapshot(session.state, session.julia_service)
     julia.destroy_julia_runtime_service(session.julia_service)
     session.state^.julia_runtime_service = nil

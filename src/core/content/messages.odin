@@ -97,6 +97,7 @@ Content_Message_Id :: enum u16 {
     Library_Shortcut_Move_Up = 1133,
     Library_Shortcut_Move_Down = 1134,
     Library_Shortcut_Rename = 1135,
+    Board_Save_Help = 1136,
     Library_Shortcut_New_Collection = 1117,
     Settings_Display_Fps = 1201,
     Settings_Limit_Fps = 1202,
@@ -293,7 +294,7 @@ Content_Required_Message :: struct {
     key: string,
 }
 
-CONTENT_SHIPPED_MESSAGE_COUNT :: 275
+CONTENT_SHIPPED_MESSAGE_COUNT :: 276
 CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Message{
     {
         native_id = 1001,
@@ -646,6 +647,10 @@ CONTENT_REQUIRED_MESSAGES :: [CONTENT_SHIPPED_MESSAGE_COUNT]Content_Required_Mes
     {
         native_id = 1135,
         key = "ui.library.shortcut_rename",
+    },
+    {
+        native_id = 1136,
+        key = "ui.library.board_save_help",
     },
     {
         native_id = 1201,

@@ -41,9 +41,9 @@ ANIMATION_SPEED_BUTTON_ID :: 2106
 ANIMATION_INSPECTION_VIEW_BUTTON_ID :: 2107
 ANIMATION_ZOOM_SLIDER_ID :: 2111
 ANIMATION_EDIT_BUTTON_ID :: 2114
-ANIMATION_EDIT_SAVE_BUTTON_ID :: 2115
+ANIMATION_EDIT_SAVE_BUTTON_ID :: viewmodel.ANIMATION_EDIT_SAVE_BUTTON_ID
 ANIMATION_EDIT_CANCEL_BUTTON_ID :: 2116
-ANIMATION_EDIT_NAME_INPUT_ID :: 2117
+ANIMATION_EDIT_NAME_INPUT_ID :: viewmodel.ANIMATION_EDIT_NAME_INPUT_ID
 ANIMATION_EDIT_NAME_TEXT_RUN_ID :: 2118
 BUILDER_RECORD_BUTTON_ID :: viewmodel.BUILDER_RECORD_BUTTON_ID
 BUILDER_SAVE_BUTTON_ID :: viewmodel.BUILDER_SAVE_BUTTON_ID
@@ -183,6 +183,8 @@ Animation_Control_Descriptor :: struct {
     icon_id: uiwidgets.Icon_Button_Id,
     toggle: bool,
     label: string,
+    help: string,
+    stable_id: uuid.Identifier,
     order: u32,
     expanded: bool,
     selected: bool,
@@ -698,6 +700,8 @@ animation_control_button_params :: #force_inline proc(
     if !enabled {
         states -= {.Enabled}
     }
+    id := uisemantics.semantic_control_id(.Animation_Control, descriptor.id)
+    id.stable_id = descriptor.stable_id
     return {
         id = descriptor.id,
         rect = descriptor.rect,
@@ -710,13 +714,14 @@ animation_control_button_params :: #force_inline proc(
         semantics = {
             publish = true,
             focus = runtime^.semantic_focus,
-            id = uisemantics.semantic_control_id(.Animation_Control, descriptor.id),
+            id = id,
             role = .Button,
             states = states,
             region = .Animation_Overlay,
             traversal_order = descriptor.order,
             clip_bounds = clip,
             label = descriptor.label,
+            help = descriptor.help,
         },
     }
 }
@@ -733,6 +738,7 @@ prepare_animation_control_button :: proc(
         animation_control_button_params(runtime, descriptor, mouse_input, clip, enabled),
         &runtime^.input.press_owner)
     owner := uisemantics.semantic_control_id(.Animation_Control, descriptor.id)
+    owner.stable_id = descriptor.stable_id
     if result.pressed || result.action.activated {
         uioverlay.tooltip_dismiss(&runtime^.tooltip, owner)
     }
@@ -742,7 +748,7 @@ prepare_animation_control_button :: proc(
             &runtime^.input, runtime^.semantic_focus, owner, descriptor.id),
         anchor = descriptor.rect,
         prefer_above = true,
-        text = descriptor.label,
+        text = descriptor.help if descriptor.help != "" else descriptor.label,
     })
     return result
 }
@@ -1482,6 +1488,8 @@ prepare_animation_edit_active :: proc(
         rect = slots.edit_save,
         icon_id = .Save,
         label = viewmessages.shell_message(state, .Board_Save),
+        help = viewmessages.shell_message(state, .Board_Save_Help),
+        stable_id = state^.ui_runtime.library.placement_edit.entry_id,
         order = 10,
     }, frame, slots.favorite_panel)
     cancel := prepare_animation_control_button(&state^.ui_runtime, {
@@ -1543,6 +1551,7 @@ prepare_animation_edit_name_params :: proc(
             region = .Animation_Overlay,
             traversal_order = 9,
             label = viewmessages.shell_message(state, .Library_Entry_Name),
+            help = viewmessages.shell_message(state, .Board_Save_Help),
             text = string(draft^.name_value[:draft^.name_length]),
             mode = .Editable if
                 !state^.ui_runtime.sharing.edit_admission_blocked &&

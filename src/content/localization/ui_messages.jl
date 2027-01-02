@@ -917,6 +917,11 @@ const UiMessageSources = LocalizedContent.UiMessageSourceDeclaration[
             LocalizedContent.MessageArgument[]),
         "F2"),
     LocalizedContent.UiMessageSourceDeclaration(
+        LocalizedContent.UiMessageDeclaration(UInt16(1136), "ui.library.board_save_help",
+            "Help for the World Board transaction and its Name and Notes editors.",
+            LocalizedContent.MessageArgument[]),
+        "Save applies to both Name and Notes."),
+    LocalizedContent.UiMessageSourceDeclaration(
         LocalizedContent.UiMessageDeclaration(UInt16(1219), "ui.settings.reduce_motion",
             "Interface-only reduced motion checkbox; system requests also apply.",
             LocalizedContent.MessageArgument[]),

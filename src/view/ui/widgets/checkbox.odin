@@ -6,6 +6,7 @@ import viewmodel "../model"
 import viewtext "../text"
 import input "../../input"
 import uisemantics "../semantics"
+import uuid "core:encoding/uuid"
 
 Checkbox_Params :: struct {
     id: int,
@@ -24,9 +25,15 @@ Checkbox_Params :: struct {
     font_resolver: view_font.Font_Resolver,
     semantic_focus: ^viewmodel.Ui_Semantic_Focus_State,
     semantic_domain: viewmodel.Ui_Node_Domain,
+    semantic_parent: viewmodel.Ui_Node_Id,
+    semantic_local_id: int,
+    semantic_stable_id: uuid.Identifier,
+    semantic_generation: u64,
     semantic_order: u32,
     semantic_clip: geometry.Rectangle,
     semantic_value: string,
+    semantic_read_only: bool,
+    semantic_scroll: bool,
 }
 
 Checkbox_Result :: struct {
@@ -202,6 +209,11 @@ checkbox_apply_semantics :: proc(
     press_owner: ^viewmodel.Ui_Press_Owner_State,
     result: ^Checkbox_Result) {
     id := uisemantics.semantic_control_id(params.semantic_domain, params.id)
+    if params.semantic_local_id != 0 {
+        id.local_id = u64(params.semantic_local_id)
+    }
+    id.stable_id = params.semantic_stable_id
+    id.generation = params.semantic_generation
     if params.enabled && !result^.toggled && uisemantics.semantic_command_requested(
         params.semantic_focus, id, .Toggle) {
         result^.toggled = true
@@ -214,11 +226,19 @@ checkbox_apply_semantics :: proc(
     if result^.checked_out {
         states += {.Checked}
     }
+    if params.semantic_read_only {
+        states += {.Read_Only}
+    }
+    actions: viewmodel.Ui_Node_Action_Set = {.Focus, .Toggle}
+    if params.semantic_scroll {
+        actions += {.Scroll}
+    }
     _ = uisemantics.semantic_register_control(params.semantic_focus, {
         id = id,
+        parent = params.semantic_parent,
         role = .Checkbox,
         states = states,
-        actions = {.Focus, .Toggle},
+        actions = actions,
         region = .Accordion_Content,
         traversal_order = params.semantic_order,
         bounds = result^.control_geometry.bounds,

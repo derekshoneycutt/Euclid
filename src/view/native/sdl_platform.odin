@@ -2,6 +2,7 @@ package native
 
 import "core:log"
 import "core:math"
+import "core:os"
 
 import sdl "vendor:sdl3"
 import native_accessibility "accessibility"
@@ -11,6 +12,7 @@ Sdl_Accessibility_Action_Kind :: native_accessibility.Adapter_Action_Kind
 Sdl_Accessibility_Action_Status :: native_accessibility.Adapter_Action_Status
 Sdl_Accessibility_Control_Input :: native_accessibility.Adapter_Control_Input
 Sdl_Accessibility_Tree_Input :: native_accessibility.Adapter_Tree_Input
+Sdl_Accessibility_Provider :: native_accessibility.Adapter_Provider
 
 when ODIN_OS == .Linux {
     SDL_GPU_DRIVER :: "vulkan"
@@ -173,6 +175,8 @@ Sdl_Platform_Options :: struct {
     resizable: bool,
     vsync: bool,
     antialiasing: bool,
+    accessibility_provider: Sdl_Accessibility_Provider,
+    accessibility_address: string,
 }
 
 // Sdl_Windows_Accessibility_Operations isolates HWND admission ordering for tests.
@@ -762,7 +766,7 @@ sdl_platform_destroy :: proc(platform: ^Sdl_Platform) {
         _ = sdl.StopTextInput(platform^.window)
     }
     when ODIN_OS == .Linux {
-        native_accessibility.unix_adapter_destroy(&platform^.accessibility)
+        sdl_platform_destroy_linux_accessibility(platform)
     } else when ODIN_OS == .Darwin {
         native_accessibility.macos_adapter_destroy(&platform^.accessibility)
     } else when ODIN_OS == .Windows {
@@ -776,6 +780,18 @@ sdl_platform_destroy :: proc(platform: ^Sdl_Platform) {
     platform^ = {}
 }
 
+// sdl_platform_destroy_linux_accessibility dispatches only the selected Linux owner.
+sdl_platform_destroy_linux_accessibility :: proc(platform: ^Sdl_Platform) {
+    when ODIN_OS == .Linux {
+        owner := &platform^.accessibility
+        if native_accessibility.adapter_provider(owner) == .Gio {
+            native_accessibility.adapter_destroy_provider(owner)
+        } else {
+            native_accessibility.unix_adapter_destroy(owner)
+        }
+    }
+}
+
 // sdl_platform_service_accessibility retains and forwards native host focus.
 sdl_platform_service_accessibility :: proc(
     platform: ^Sdl_Platform, focused: bool) {
@@ -784,7 +800,7 @@ sdl_platform_service_accessibility :: proc(
     }
     platform^.window_focused = focused
     when ODIN_OS == .Linux {
-        if platform^.accessibility.native == nil {
+        if !sdl_platform_linux_accessibility_active(platform) {
             return
         }
         width := f64(platform^.metrics.logical_width)
@@ -811,6 +827,17 @@ sdl_platform_service_accessibility :: proc(
         native_accessibility.macos_adapter_update_focus(
             &platform^.accessibility, focused)
     }
+}
+
+// sdl_platform_linux_accessibility_active services direct startup and gates legacy focus.
+sdl_platform_linux_accessibility_active :: proc(platform: ^Sdl_Platform) -> bool {
+    when ODIN_OS == .Linux {
+        owner := &platform^.accessibility
+        native_accessibility.adapter_provider_service(owner)
+        return native_accessibility.adapter_provider(owner) != .Gio &&
+            owner^.native != nil
+    }
+    return false
 }
 
 // sdl_platform_cocoa_window returns SDL's borrowed NSWindow property.
@@ -901,8 +928,19 @@ sdl_platform_publish_accessibility_controls :: proc(
        return false
     }
     when ODIN_OS == .Linux {
+        owner := &platform^.accessibility
+        if native_accessibility.adapter_provider(owner) == .Gio {
+            if !native_accessibility.adapter_publish_controls(owner, input) {
+                return false
+            }
+            if !owner^.gio_started && !owner^.provider_failed {
+                _ = native_accessibility.adapter_start_gio(owner)
+            }
+            return true
+        }
+        native_accessibility.adapter_provider_lock(owner)
         return native_accessibility.unix_adapter_publish_controls(
-            &platform^.accessibility, input)
+            owner, input)
     } else when ODIN_OS == .Darwin {
         return native_accessibility.macos_adapter_publish_controls(
             &platform^.accessibility, &platform^.accessibility_process_state,
@@ -922,6 +960,10 @@ sdl_platform_drain_accessibility_action :: proc(
        return .Closing
     }
     when ODIN_OS == .Linux {
+        if native_accessibility.adapter_provider(&platform^.accessibility) == .Gio {
+            return native_accessibility.adapter_drain_action(
+                &platform^.accessibility, destination)
+        }
         return native_accessibility.unix_adapter_drain_action(
             &platform^.accessibility, destination)
     } else when ODIN_OS == .Darwin {
@@ -932,6 +974,85 @@ sdl_platform_drain_accessibility_action :: proc(
             &platform^.accessibility, destination)
     }
     return .Empty
+}
+
+// sdl_platform_select_accessibility_provider selects one export before admission.
+sdl_platform_select_accessibility_provider :: proc(
+    platform: ^Sdl_Platform, provider: Sdl_Accessibility_Provider) -> bool {
+    if platform == nil {
+        return false
+    }
+    return native_accessibility.adapter_select_provider(
+        &platform^.accessibility, provider)
+}
+
+// sdl_platform_accessibility_provider resolves explicit selection, environment, or default.
+sdl_platform_accessibility_provider :: proc(
+    provider: Sdl_Accessibility_Provider) -> Sdl_Accessibility_Provider {
+    if provider != .Default {
+        return provider
+    }
+    when ODIN_OS == .Linux {
+        storage: [32]u8
+        value, error := os.lookup_env(storage[:], "EUCLID_ACCESSIBILITY_PROVIDER")
+        if error != nil || len(value) == 0 {
+            return .Gio
+        }
+        parsed, valid := sdl_accessibility_provider_value(value)
+        if valid {
+            return parsed
+        }
+        log.warn("sdl_accessibility_provider_invalid")
+        return .Gio
+    }
+    return .Accesskit
+}
+
+// sdl_accessibility_provider_value parses explicit Linux provider vocabulary.
+sdl_accessibility_provider_value :: proc(
+    value: string) -> (Sdl_Accessibility_Provider, bool) {
+    if value == "accesskit" {
+        return .Accesskit, true
+    }
+    if value == "gio" {
+        return .Gio, true
+    }
+    return native_accessibility.adapter_default_provider(), false
+}
+
+// sdl_platform_configure_accessibility copies optional direct-bus setup without SDL I/O.
+sdl_platform_configure_accessibility :: proc(
+    platform: ^Sdl_Platform, options: Sdl_Platform_Options) {
+    if platform == nil {
+        return
+    }
+    provider := sdl_platform_accessibility_provider(options.accessibility_provider)
+    if !sdl_platform_select_accessibility_provider(platform, provider) {
+        log.warn("sdl_accessibility_provider_unavailable")
+        _ = sdl_platform_select_accessibility_provider(platform, .Accesskit)
+    }
+    when ODIN_OS == .Linux {
+        if options.title != nil {
+            title := string(options.title)
+            owner := &platform^.accessibility
+            owner^.gio_window_name_length = min(len(title), len(owner^.gio_window_name))
+            copy(owner^.gio_window_name[:],
+                transmute([]u8)title[:owner^.gio_window_name_length])
+        }
+        if len(options.accessibility_address) > 0 {
+            if !native_accessibility.adapter_set_gio_address(
+                &platform^.accessibility, options.accessibility_address) {
+                log.warn("sdl_accessibility_address_invalid")
+            }
+            return
+        }
+        storage: [native_accessibility.ADAPTER_GIO_ADDRESS_CAPACITY]u8
+        address, error := os.lookup_env(storage[:], "AT_SPI_BUS_ADDRESS")
+        if error == nil && len(address) > 0 {
+            _ = native_accessibility.adapter_set_gio_address(
+                &platform^.accessibility, address)
+        }
+    }
 }
 
 // sdl_platform_admit_gpu creates, claims, and configures the native GPU device.
@@ -1012,6 +1133,7 @@ sdl_platform_create :: proc(
        !sdl.Init({.VIDEO, .EVENTS}) {
         return false
     }
+    sdl_platform_configure_accessibility(platform, options)
     if !sdl_platform_admit_window(platform, options) {
         sdl_platform_destroy(platform)
         return false

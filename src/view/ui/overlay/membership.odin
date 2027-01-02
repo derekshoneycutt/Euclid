@@ -432,31 +432,35 @@ membership_place :: proc(state: ^core.Euclid_General_State) {
 
 // Capture the exact accepted placement at activation so later stale removal cannot retarget.
 membership_request :: proc(
-    state: ^core.Euclid_General_State, id: uuid.Identifier, multiple_click := false) {
+    state: ^core.Euclid_General_State, id: uuid.Identifier,
+    multiple_click := false) -> bool {
     menu := &state.ui_runtime.membership
     index, failure := collections.collection_edit_index(
         &state.preferences_runtime.collections_state, id)
-    if !menu.active || !membership_valid(state) || failure != .None || index < 0 {
+    if !menu.active || !membership_valid(state) || failure != .None || index < 0 ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked {
         log.warn("collection_membership_stale_action")
-        return
+        return false
     }
     if menu.pending_valid {
         log.warn("collection_membership_pending_action_rejected")
-        return
+        return false
     }
     menu.pending_multiple_click = multiple_click
     if menu.target_kind != .Canonical_Animation {
         membership_recording_request(state, id)
-        return
+        return menu.pending_valid
     }
     identity, policy := collections.collection_animation_identity(
         &state.preferences_runtime.collections_state, id, menu.animation_id)
     if policy != .None && policy != .Not_In_Collection {
         log.warnf("collection_membership_query_rejected policy=%v", policy)
-        return
+        return false
     }
     menu.pending, menu.pending_placement = id, identity
     menu.pending_checked, menu.pending_valid = policy == .None, true
+    return true
 }
 
 // Capture exact Builder recording membership for one collection checkbox.

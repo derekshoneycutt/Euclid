@@ -243,6 +243,9 @@ tree_actions_publish :: proc(
     }
     if prepared^.entry_name_prepared {
         draft := &params.ui_runtime^.library.entry_name
+        if !draft^.active {
+            return
+        }
         input_params := library_entry_name_input_params(
             params, draft^.entry_id, draft^.rect, draft^.clip_rect, {})
         uiwidgets.input_box_publish_prepared_semantics(

@@ -149,6 +149,286 @@ protected_control_growth_failure_preserves_predecessor :: proc(t: ^testing.T) {
     testing.expect_value(t, memory.live_allocation_count, uint(0))
 }
 
+// Verify live, retired and leased bytes match exact TLSF ownership and collection.
+@(test)
+protected_control_reports_generation_and_reader_pressure :: proc(t: ^testing.T) {
+    memory: storage.Tlsf_Owner
+    testing.expect_value(t, storage.tlsf_owner_init(&memory, context.allocator),
+        storage.Tlsf_Owner_Status.Ok)
+    defer storage.tlsf_owner_destroy(&memory)
+    protected: Protected_Control_Publication = {
+        memory = &memory,
+    }
+    controls: [1]Control_Publication_Input = {{
+        native_id = 2,
+        label = "one",
+    }}
+    input: Tree_Publication_Input = {
+        controls = controls[:],
+    }
+    testing.expect_value(t, protected_control_diagnostics(nil), {})
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    first := protected_control_acquire(&protected)
+    initial := protected_control_diagnostics(&protected)
+    publication_expect_initial_pressure(t, &memory, initial)
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    testing.expect_value(t,
+        protected_control_diagnostics(&protected).published_generations, u64(1))
+    controls[0].label = "second"
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    current := protected_control_acquire(&protected)
+    second := protected_control_acquire(&protected)
+    pressure := protected_control_diagnostics(&protected)
+    publication_expect_overlapping_pressure(t, &memory, pressure)
+    protected_control_release(&protected, first)
+    publication_expect_closing_pressure(t, &protected, &memory, current, second)
+    publication_expect_collected_pressure(t, &memory, &protected, pressure)
+}
+
+// Assert close retains outstanding readers without offering new leases.
+publication_expect_closing_pressure :: proc(
+    t: ^testing.T, protected: ^Protected_Control_Publication, memory: ^storage.Tlsf_Owner,
+    current, second: ^Control_Publication_Lease) {
+    testing.expect_value(t,
+        protected_control_diagnostics(protected).leased_generations, 1)
+    testing.expect(t, protected_control_collect(protected))
+    testing.expect_value(t,
+        protected_control_diagnostics(protected).collected_generations, u64(1))
+    testing.expect_value(t, protected_control_diagnostics(protected).retained_bytes,
+        memory^.current_live_bytes)
+    protected_control_close(protected)
+    closing := protected_control_diagnostics(protected)
+    testing.expect_value(t, closing.active_generations, 0)
+    testing.expect_value(t, closing.retired_generations, 1)
+    testing.expect_value(t, closing.reader_leases, 2)
+    testing.expect(t, !protected_control_collect(protected))
+    protected_control_release(protected, current)
+    protected_control_release(protected, second)
+    testing.expect(t, protected_control_collect(protected))
+}
+
+// Assert exact initial bytes and reader state for one immutable publication.
+publication_expect_initial_pressure :: proc(
+    t: ^testing.T, memory: ^storage.Tlsf_Owner,
+    initial: Control_Publication_Diagnostics) {
+    testing.expect_value(t, initial.live_generations, 1)
+    testing.expect_value(t, initial.active_generations, 1)
+    testing.expect_value(t, initial.leased_generations, 1)
+    testing.expect_value(t, initial.reader_leases, 1)
+    testing.expect_value(t, initial.active_reader_leases, 1)
+    testing.expect_value(t, initial.retained_bytes, memory^.current_live_bytes)
+    testing.expect_value(t, initial.active_bytes, initial.retained_bytes)
+    testing.expect_value(t, initial.leased_bytes, initial.retained_bytes)
+    testing.expect_value(t, initial.published_generations, u64(1))
+}
+
+// Assert overlapping leases account for active and retired backing without scratch.
+publication_expect_overlapping_pressure :: proc(
+    t: ^testing.T, memory: ^storage.Tlsf_Owner,
+    pressure: Control_Publication_Diagnostics) {
+    testing.expect_value(t, pressure.live_generations, 2)
+    testing.expect_value(t, pressure.retired_generations, 1)
+    testing.expect_value(t, pressure.leased_generations, 2)
+    testing.expect_value(t, pressure.reader_leases, 3)
+    testing.expect_value(t, pressure.active_reader_leases, 2)
+    testing.expect_value(t, pressure.retired_reader_leases, 1)
+    testing.expect_value(t, pressure.peak_reader_leases, 3)
+    testing.expect_value(t, pressure.retained_bytes, memory^.current_live_bytes)
+    testing.expect_value(t, pressure.leased_bytes, pressure.retained_bytes)
+}
+
+// Assert collection returns backing to baseline while preserving pressure high waters.
+publication_expect_collected_pressure :: proc(
+    t: ^testing.T, memory: ^storage.Tlsf_Owner,
+    protected: ^Protected_Control_Publication,
+    pressure: Control_Publication_Diagnostics) {
+    final := protected_control_diagnostics(protected)
+    testing.expect_value(t, final.retained_bytes, uint(0))
+    testing.expect_value(t, final.live_generations, 0)
+    testing.expect_value(t, final.collected_generations, u64(2))
+    testing.expect_value(t, final.peak_live_generations, 2)
+    testing.expect_value(t, final.peak_retired_generations, 1)
+    testing.expect_value(t, final.peak_retained_bytes, pressure.retained_bytes)
+    testing.expect_value(t, memory^.live_allocation_count, uint(0))
+}
+
+// Verify failed candidates retain leases and diagnostics without allocating replacements.
+@(test)
+protected_control_failure_pressure_preserves_predecessor :: proc(t: ^testing.T) {
+    memory: storage.Tlsf_Owner
+    testing.expect_value(t, storage.tlsf_owner_init(&memory, context.allocator),
+        storage.Tlsf_Owner_Status.Ok)
+    defer storage.tlsf_owner_destroy(&memory)
+    protected: Protected_Control_Publication = {
+        memory = &memory,
+    }
+    controls: [1]Control_Publication_Input = {{
+        native_id = 2,
+        label = "before",
+    }}
+    input: Tree_Publication_Input = {
+        controls = controls[:],
+    }
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    lease := protected_control_acquire(&protected)
+    initial := protected_control_diagnostics(&protected)
+    controls[0].facts.relation_count = -1
+    testing.expect_value(t, protected_publish_controls(&protected, input),
+        Publication_Status.Invalid_Facts)
+    controls[0].facts.relation_count = 0
+    huge := make([]u8, 1024 * 1024, context.allocator)
+    defer delete(huge, context.allocator)
+    for &byte in huge {
+        byte = 'z'
+    }
+    controls[0].label = string(huge)
+    original_backing := memory.backing_allocator
+    memory.backing_allocator = {
+        procedure = publication_fail_allocate,
+    }
+    testing.expect_value(t, protected_publish_controls(&protected, input),
+        Publication_Status.Capacity)
+    memory.backing_allocator = original_backing
+    after := protected_control_diagnostics(&protected)
+    testing.expect(t, lease == protected.active)
+    publication_expect_failed_pressure(t, initial, after)
+    protected_control_release(&protected, lease)
+    protected_control_close(&protected)
+    testing.expect(t, protected_control_collect(&protected))
+    testing.expect_value(t, memory.live_allocation_count, uint(0))
+}
+
+// Assert failures retain predecessor counters and backing without resetting peaks.
+publication_expect_failed_pressure :: proc(
+    t: ^testing.T, initial, after: Control_Publication_Diagnostics) {
+    testing.expect_value(t, after.failed_publications, u64(2))
+    testing.expect_value(t, after.published_generations, u64(1))
+    testing.expect_value(t, after.retained_bytes, initial.retained_bytes)
+    testing.expect_value(t, after.peak_retained_bytes, initial.peak_retained_bytes)
+    testing.expect_value(t, after.reader_leases, 1)
+}
+
+// Verify actual demand and copied facts survive publication and unchanged reuse.
+@(test)
+control_tree_publishes_bounded_facts_and_actual_policy :: proc(t: ^testing.T) {
+    memory: storage.Tlsf_Owner
+    testing.expect_value(t, storage.tlsf_owner_init(&memory, context.allocator),
+        storage.Tlsf_Owner_Status.Ok)
+    defer storage.tlsf_owner_destroy(&memory)
+    protected: Protected_Control_Publication = {
+        memory = &memory,
+    }
+    controls := publication_fact_controls(t)
+    input: Tree_Publication_Input = {
+        controls = controls[:],
+    }
+    policy, fits := control_publication_policy(input)
+    testing.expect(t, fits)
+    testing.expect_value(t, policy.control_count, 2)
+    testing.expect_value(t, policy.text_bytes, len("Search") + len("Tree"))
+    testing.expect_value(t, policy.character_bytes, 0)
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    initial := protected_control_diagnostics(&protected)
+    publication_dirty_unused_facts(t,
+        &controls[0].facts, &protected.current.controls[0].facts)
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    testing.expect_value(t, protected_control_diagnostics(&protected).retained_bytes,
+        initial.retained_bytes)
+    testing.expect_value(t,
+        protected_control_diagnostics(&protected).published_generations, u64(1))
+    publication_expect_copied_facts(t, &protected.current.controls[0].facts)
+    controls[0].facts.description.bytes[0] = 'd'
+    testing.expect_value(t,
+        protected_publish_controls(&protected, input), Publication_Status.Ok)
+    testing.expect_value(t, protected.current.generation, u64(2))
+    publication_expect_invalid_facts(t, &protected, &controls[0], input)
+    protected_control_close(&protected)
+    testing.expect(t, protected_control_collect(&protected))
+}
+
+// Change unused backing without changing the semantic facts of a publication.
+publication_dirty_unused_facts :: proc(
+    t: ^testing.T, facts, published: ^Action_Facts) {
+    facts^.description.bytes[0] = 'd'
+    testing.expect_value(t, action_text_value(&published^.description), "Description")
+    facts^.description.bytes[0] = 'D'
+    facts^.description.bytes[ACTION_TEXT_CAPACITY - 1] = 'x'
+    facts^.relations[ACTION_RELATION_CAPACITY - 1] = {
+        kind = .Details,
+        target_native_id = 99,
+    }
+}
+
+// Assert copied fact values, flags and typed relation remain immutable.
+publication_expect_copied_facts :: proc(t: ^testing.T, facts: ^Action_Facts) {
+    testing.expect_value(t, action_text_value(&facts^.description), "Description")
+    testing.expect_value(t, action_text_value(&facts^.help), "Help")
+    testing.expect_value(t, action_text_value(&facts^.menu.shortcut), "Ctrl+F")
+    testing.expect(t, facts^.read_only && facts^.modal && facts^.menu.has_popup)
+    testing.expect_value(t, facts^.live, Live_Kind.Polite)
+    testing.expect_value(t, facts^.relations[0].kind, Relation_Kind.Controller_For)
+}
+
+// Assert malformed facts fail whole candidates instead of replacing a publication.
+publication_expect_invalid_facts :: proc(
+    t: ^testing.T, protected: ^Protected_Control_Publication,
+    control: ^Control_Publication_Input, input: Tree_Publication_Input) {
+    control^.facts.relations[0].target_native_id = 99
+    testing.expect_value(t, protected_publish_controls(protected, input),
+        Publication_Status.Unreachable_Node)
+    control^.facts.relations[0].target_native_id = 2
+    testing.expect_value(t, protected_publish_controls(protected, input),
+        Publication_Status.Unreachable_Node)
+    control^.facts.relations[0].target_native_id = 3
+    control^.facts.menu.shortcut.bytes[0] = 0xff
+    testing.expect_value(t, protected_publish_controls(protected, input),
+        Publication_Status.Invalid_Utf8)
+}
+
+// Build reciprocal portable relations and bounded copied facts for publication tests.
+publication_fact_controls :: proc(t: ^testing.T) -> [2]Control_Publication_Input {
+    controls: [2]Control_Publication_Input = {
+        {
+            native_id = 2,
+            label = "Search",
+            facts = {
+                read_only = true,
+                modal = true,
+                live = .Polite,
+                menu = {
+                    position_in_set = 1,
+                    set_size = 2,
+                    has_popup = true,
+                },
+                relation_count = 1,
+            },
+        },
+        {
+            native_id = 3,
+            label = "Tree",
+        },
+    }
+    testing.expect(t, action_text_set(&controls[0].facts.description, "Description"))
+    testing.expect(t, action_text_set(&controls[0].facts.help, "Help"))
+    testing.expect(t, action_text_set(&controls[0].facts.menu.shortcut, "Ctrl+F"))
+    controls[0].facts.relations[0] = {
+        kind = .Controller_For,
+        target_native_id = 3,
+    }
+    controls[1].facts.relation_count = 1
+    controls[1].facts.relations[0] = {
+        kind = .Controlled_By,
+        target_native_id = 2,
+    }
+    return controls
+}
+
 // phase_two_control_fixture returns representative ordinary-control facts.
 phase_two_control_fixture :: proc() -> [6]Control_Publication_Input {
     return {

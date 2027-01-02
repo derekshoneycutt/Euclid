@@ -21,6 +21,17 @@ will continue to improve it in future development.
 - **Visual presentation or platform-native events:** Review the rendered result or
   perform the platform acceptance check; unit tests alone do not establish these claims.
 
+Linux GIO protocol qualification uses private buses only:
+`julia tools/make.jl accessibility-gio`. It retains output in
+`.build/accessibility/gio-protocol.log`; it does not modify desktop accessibility
+services.
+
+The headed Linux workflow is `julia tools/make.jl accessibility-workflow` after
+`julia tools/make.jl build --debug`. It retains isolated setup and native evidence under
+`.build/accessibility/workflow/<run>/`; the separate
+[stock Orca checklist](../../../tools/accessibility/orca-workflow.md) records manual
+speech and physical-key evidence without inferring it from protocol events.
+
 Tests live beside the behavior they exercise: Odin package tests are `*_test.odin`
 files under `src/`, and Julia tests live under `src/julia/test/`. Add focused coverage
 for changed behavior, then use the repository gate before

@@ -1,6 +1,7 @@
 package uiwidgets
 
 import coretext "../../../core/text"
+import accessibility "../../../accessibility"
 import geometry "../../../core/geometry"
 import input "../../input"
 import native "../../native"
@@ -946,32 +947,151 @@ input_box_apply_semantic_text :: proc(
         }
         text := string(params.edit_target.bytes[:params.edit_target.length^])
         if command.kind == .Set_Text_Selection {
-            params.state^.anchor_byte = input_box_column_boundary(
+            anchor, anchor_valid := accessibility.control_text_offset(
                 text, int(command.selection_anchor))
-            params.state^.cursor_byte = input_box_column_boundary(
+            focus, focus_valid := accessibility.control_text_offset(
                 text, int(command.selection_focus))
-        } else if command.kind == .Replace_Selected_Text ||
-                  command.kind == .Replace_Text {
-            replacement := string(command.payload[:command.payload_length])
-            if command.kind == .Replace_Text {
-                changed = input_box_replace_range(params.state, params.edit_target, {
-                    range = {
-                        first = 0,
-                        last = len(text),
-                    },
-                    text = replacement,
-                    multiline = params.multiline,
-                }, update) || changed
-            } else {
-                changed = input_box_replace_selection(
-                        params.state, params.edit_target, replacement, update,
-                        params.multiline) || changed
+            if anchor_valid && focus_valid {
+                params.state^.anchor_byte = anchor
+                params.state^.cursor_byte = focus
+                uisemantics.semantic_command_consumed(
+                    params.semantic_focus, command.accessibility.token)
             }
+        } else if command.kind == .Replace_Selected_Text ||
+                  command.kind == .Replace_Text || command.kind == .Insert_Text ||
+                  command.kind == .Delete_Text || command.kind == .Copy ||
+                  command.kind == .Cut || command.kind == .Paste {
+            applied := input_box_semantic_replacement(params, &command, text, update)
+            changed = applied || changed
         }
     }
     resolved^.descriptor.text = string(
         params.edit_target.bytes[:params.edit_target.length^])
     return changed
+}
+
+// input_box_semantic_replacement reports owner commit, not merely admission.
+input_box_semantic_replacement :: proc(
+    params: Input_Box_Params, command: ^viewmodel.Ui_Focus_Command,
+    text: string, update: ^Input_Box_Update) -> bool {
+    replacement := string(command^.payload[:command^.payload_length])
+    applied := false
+    if command^.kind == .Insert_Text || command^.kind == .Delete_Text ||
+       command^.kind == .Copy || command^.kind == .Cut || command^.kind == .Paste {
+        return input_box_semantic_granular(params, command, text, update)
+    } else if command^.kind == .Replace_Text {
+        unchanged := text == replacement
+        applied = input_box_replace_range(params.state, params.edit_target, {
+            range = {
+                first = 0,
+                last = len(text),
+            },
+            text = replacement,
+            multiline = params.multiline,
+        }, update)
+        if unchanged {
+            uisemantics.semantic_command_consumed(
+                params.semantic_focus, command^.accessibility.token)
+        }
+    } else {
+        first := min(params.state^.anchor_byte, params.state^.cursor_byte)
+        last := max(params.state^.anchor_byte, params.state^.cursor_byte)
+        unchanged := text[first:last] == replacement
+        applied = input_box_replace_selection(
+            params.state, params.edit_target, replacement, update, params.multiline)
+        if unchanged {
+            uisemantics.semantic_command_consumed(
+                params.semantic_focus, command^.accessibility.token)
+        }
+    }
+    if applied {
+        uisemantics.semantic_command_consumed(
+            params.semantic_focus, command^.accessibility.token)
+    }
+    return applied
+}
+
+// input_box_semantic_granular applies explicit Unicode ranges and clipboard owner work.
+input_box_semantic_granular :: proc(
+    params: Input_Box_Params, command: ^viewmodel.Ui_Focus_Command,
+    text: string, update: ^Input_Box_Update) -> bool {
+    first, first_valid := accessibility.control_text_offset(
+        text, int(command^.selection_anchor))
+    last, last_valid := accessibility.control_text_offset(
+        text, int(command^.selection_focus))
+    if !first_valid || !last_valid || last < first {
+        uisemantics.semantic_command_rejected(
+            params.semantic_focus, command^.accessibility.token)
+        return false
+    }
+    if command^.kind == .Copy || command^.kind == .Cut {
+        if !input_box_semantic_copy(params, command, text[first:last]) {
+            return false
+        }
+        if command^.kind == .Copy {
+            uisemantics.semantic_command_consumed(
+                params.semantic_focus, command^.accessibility.token)
+            return false
+        }
+    }
+    replacement := string(command^.payload[:command^.payload_length])
+    if command^.kind == .Paste {
+        clipboard, valid := input.input_read_clipboard_text()
+        if !valid {
+            uisemantics.semantic_command_rejected(
+                params.semantic_focus, command^.accessibility.token)
+            return false
+        }
+        replacement = clipboard
+    } else if command^.kind == .Delete_Text || command^.kind == .Cut {
+        replacement = ""
+    }
+    return input_box_semantic_granular_replace(params, command, text, {
+        range = {
+            first = first,
+            last = last,
+        },
+        text = replacement,
+    }, update)
+}
+
+// input_box_semantic_copy reports clipboard failures as explicit owner rejections.
+input_box_semantic_copy :: proc(
+    params: Input_Box_Params, command: ^viewmodel.Ui_Focus_Command,
+    text: string) -> bool {
+    if input.input_set_clipboard_text(text) {
+        return true
+    }
+    uisemantics.semantic_command_rejected(
+        params.semantic_focus, command^.accessibility.token)
+    return false
+}
+
+// input_box_semantic_granular_replace commits a validated range, including exact no-ops.
+input_box_semantic_granular_replace :: proc(
+    params: Input_Box_Params, command: ^viewmodel.Ui_Focus_Command, text: string,
+    edit: Input_Box_Replacement, update: ^Input_Box_Update) -> bool {
+    range, replacement := edit.range, edit.text
+    if !input_box_edit_is_admissible(text, range, replacement, params.multiline) {
+        update^.edit_rejected = true
+        uisemantics.semantic_command_rejected(
+            params.semantic_focus, command^.accessibility.token)
+        return false
+    }
+    unchanged := text[range.first:range.last] == replacement
+    applied := input_box_replace_range(params.state, params.edit_target, {
+        range = {
+            first = range.first,
+            last = range.last,
+        },
+        text = replacement,
+        multiline = params.multiline,
+    }, update)
+    if applied || unchanged {
+        uisemantics.semantic_command_consumed(
+            params.semantic_focus, command^.accessibility.token)
+    }
+    return applied
 }
 
 // input_box_hit_boundary maps one screen x coordinate to a borrowed-text boundary.
@@ -1419,9 +1539,11 @@ input_box_publish_semantics :: proc(
         bounds = result^.text_geometry.control.bounds,
         clip_bounds = result^.text_geometry.control.clip_bounds,
         text_input_area = result^.caret,
+        text_character_width = params.column_advance,
         label = descriptor.label,
         value = descriptor.text,
         placeholder = descriptor.placeholder,
+        help = descriptor.help,
         text_cursor_byte = descriptor.cursor_byte,
         text_anchor_byte = descriptor.anchor_byte,
         text_present = true,

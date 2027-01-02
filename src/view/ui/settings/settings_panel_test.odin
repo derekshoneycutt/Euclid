@@ -11,6 +11,55 @@ import theme "../theme"
 import uiwidgets "../widgets"
 import native "../../native"
 import "core:testing"
+import preferencesmodel "../../preferences/model"
+import portable "../../../accessibility"
+import contentdata "../../../core/content"
+
+// Durability status is localized, polite and busy only while pending or saving.
+@(test)
+settings_save_status_publishes_busy_and_terminal_facts :: proc(t: ^testing.T) {
+    state := new(core.Euclid_General_State, context.allocator)
+    defer free(state, context.allocator)
+    service := new(contentdata.Content_Service, context.allocator)
+    defer free(service, context.allocator)
+    service^.active_generation = contentdata.content_message_test_generation(t)
+    defer contentdata.content_message_test_destroy(service^.active_generation)
+    service^.running = true
+    service^.index_generation = service^.active_generation^.generation
+    state^.content_service = service
+    state^.ui_runtime.preferences.values = setting_model.default_preferences()
+    semantic := new(viewmodel.Ui_Semantic_Focus_State, context.allocator)
+    defer free(semantic, context.allocator)
+    defer viewmodel.ui_semantic_focus_destroy(semantic)
+    ctx: Settings_View_Context = {
+        state = state,
+        panel = {
+            width = 320,
+            height = 500,
+        },
+        semantic_focus = semantic,
+        preferences = state^.ui_runtime.preferences.values,
+    }
+    statuses := [?]preferencesmodel.Settings_Save_Status{
+        .Pending, .Saving, .Saved, .Failed, .Unavailable,
+    }
+    for status, index in statuses {
+        state^.ui_runtime.preferences.save_status = status
+        testing.expect(t, uisemantics.semantic_begin(semantic))
+        settings_publish_save_status(ctx, {})
+        snapshot := uisemantics.semantic_staging_snapshot(semantic)
+        id := uisemantics.semantic_control_id(.Settings_Control, SETTINGS_SAVE_STATUS_ID)
+        node := uisemantics.semantic_node_index(snapshot, id)
+        testing.expect(t, node >= 0)
+        if node < 0 {
+            continue
+        }
+        testing.expect_value(t, .Busy in snapshot^.nodes[node].states, index < 2)
+        testing.expect_value(t,
+            snapshot^.nodes[node].facts.live, portable.Live_Kind.Polite)
+        testing.expect(t, snapshot^.nodes[node].label_length > 0)
+    }
+}
 
 // Activating a destination updates the interface policy and stages exactly one edit.
 @(test)

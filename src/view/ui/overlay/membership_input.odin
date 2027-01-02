@@ -93,6 +93,10 @@ membership_checkbox :: proc(
     set := &state.preferences_runtime.collections_state
     head := &set.collections[menu.order[index]]
     _, failure := collections.collection_edit_index(set, head.id)
+    if state^.ui_runtime.sharing.edit_admission_blocked ||
+       state^.ui_runtime.sharing.collection_edit_locked {
+        failure = .Read_Only
+    }
     policy: collections.Policy_Error
     if menu.target_kind != .Canonical_Animation {
         _, policy = collections.collection_recording_identity(

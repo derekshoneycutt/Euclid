@@ -1632,7 +1632,8 @@ tree_apply_structure_command :: proc(
 }
 
 // Select one placement while resolving playback only through its canonical target.
-tree_select_item :: proc(params: Tree_List_Params, item: ^viewmodel.Ui_Tree_Item) {
+tree_select_item :: proc(
+    params: Tree_List_Params, item: ^viewmodel.Ui_Tree_Item) -> bool {
     if params.general_state == nil {
         params.ui_runtime^.library.tree.selected_item_id = item^.key
         target := tree_find_stable_id(params.ji, item^.target_animation_id)
@@ -1640,17 +1641,18 @@ tree_select_item :: proc(params: Tree_List_Params, item: ^viewmodel.Ui_Tree_Item
             set_selected_animation(params.ji, target)
             params.ui_runtime^.presentation.text_scroll_y = 0
         }
-        return
+        return true
     }
     draft := &params.ui_runtime^.library.entry_name
     if draft^.active && draft^.entry_id != item^.key &&
         !library_entry_name_flush(params.general_state, draft^.entry_id) {
-        return
+        return false
     }
     admission := tree_request_placement_selection(params.general_state, item)
     if admission == .Apply {
         tree_actions_reconcile(params)
     }
+    return admission == .Apply
 }
 
 // Route one placement selection without replacing display state during automatic return.
@@ -2009,7 +2011,14 @@ tree_apply_normal_semantic_command :: proc(
     }
     target = tree_apply_structure_command(params, target, command.kind)
     if command.kind == .Select && active^.selectable {
-        tree_select_item(params, active)
+        if tree_select_item(params, active) {
+            uisemantics.semantic_command_consumed(
+                params.ui_runtime^.semantic_focus, command.accessibility.token)
+        }
+    } else if target != nil && (command.kind == .Toggle ||
+        command.kind == .Expand || command.kind == .Collapse) {
+        uisemantics.semantic_command_consumed(
+            params.ui_runtime^.semantic_focus, command.accessibility.token)
     }
 
     if target != nil {
@@ -2043,9 +2052,24 @@ tree_apply_semantic_command :: proc(
         return tree_apply_collection_rename(params, active)
     case .Scroll_Page, .Set_Scroll_Value:
         return active
+    case .Scroll_Into_View:
+        return tree_apply_reveal_command(params, active)
     case:
         return tree_apply_normal_semantic_command(params, active, command)
     }
+}
+
+// tree_apply_reveal_command requests owner scrolling without changing active selection.
+tree_apply_reveal_command :: proc(
+    params: Tree_List_Params,
+    target: ^viewmodel.Ui_Tree_Item) -> ^viewmodel.Ui_Tree_Item {
+    if target != nil {
+        tree := &params.ui_runtime^.library.tree
+        tree^.reveal_stable_id = target^.key
+        tree^.reveal_pending = true
+        tree^.reveal_reason = .Navigation
+    }
+    return tree_resolve_active_node(params)
 }
 
 // tree_entry_name_is_descendant tests one bounded parent chain by placement UUID.
@@ -2104,6 +2128,11 @@ tree_apply_semantic_commands :: proc(params: Tree_List_Params) ->
         target := tree_semantic_command_target(params, active, command.target)
         if target != nil {
             active = tree_apply_semantic_command(params, target, command)
+        } else if command.target.domain == .Animation_Tree &&
+                  command.target.stable_id != {} &&
+                  command.accessibility.token.value != 0 {
+            uisemantics.semantic_command_outcome(
+                semantic, command.accessibility.token, .Stale)
         }
     }
     if active != nil {
@@ -2200,6 +2229,12 @@ tree_item_semantic_publication :: proc(
     if item^.first_child != TREE_NO_ITEM {
         actions += {.Expand, .Collapse, .Toggle}
     }
+    if item^.selectable || item^.first_child != TREE_NO_ITEM {
+        actions += {.Scroll}
+    }
+    if item^.selectable {
+        actions += {.Show_Context_Menu}
+    }
     parent_id := ctx.tree_id
     if item^.parent != TREE_NO_ITEM {
         parent_id = tree_placement_semantic_id(projection^.items[item^.parent])
@@ -2290,7 +2325,7 @@ tree_register_semantic_control :: proc(
         active_descendant = active_id,
         role = .Tree,
         states = {.Visible, .Enabled, .Focusable, .Tab_Stop},
-        actions = {.Focus, .Select, .Expand, .Collapse, .Scroll},
+        actions = {.Focus, .Select, .Expand, .Collapse, .Scroll, .Show_Context_Menu},
         region = .Accordion_Content,
         traversal_order = 3,
         bounds = scroll.control_geometry.bounds,

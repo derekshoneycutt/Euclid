@@ -52,7 +52,7 @@ CONTENT_MESSAGE_TEST_TEMPLATES :: [CONTENT_SHIPPED_MESSAGE_COUNT]string{
     "Delete Collection", "Confirm Delete?", "Edit notes", "Done editing",
     "Notes on top", "Collection notes: {name}", "Loading notes...", "Notes unavailable",
     "Edit", "Save", "Cancel", "Open", "Remove from Collection", "Rename",
-    "Alt+↑", "Alt+↓", "F2",
+    "Alt+↑", "Alt+↓", "F2", "Save applies to both Name and Notes.",
     "Display FPS", "Limit FPS",
     "Enable Drawing Sound", "Use SIMD Projection", "Use SIMD Projection (Unavailable)",
     "GPU Dust Instancing", "GPU Dust Instancing (Unavailable)", "Maximum Dust particles",

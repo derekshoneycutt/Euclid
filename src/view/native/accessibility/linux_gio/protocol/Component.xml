@@ -1,0 +1,14 @@
+<node><interface name="org.a11y.atspi.Component">
+<property name="version" type="u" access="read"/>
+<method name="Contains"><arg direction="in" type="i"/><arg direction="in" type="i"/><arg direction="in" type="u"/><arg direction="out" type="b"/></method>
+<method name="GetAccessibleAtPoint"><arg direction="in" type="i"/><arg direction="in" type="i"/><arg direction="in" type="u"/><arg direction="out" type="(so)"/></method>
+<method name="GetExtents"><arg direction="in" type="u"/><arg direction="out" type="(iiii)"/></method>
+<method name="GetPosition"><arg direction="in" type="u"/><arg direction="out" type="i"/><arg direction="out" type="i"/></method>
+<method name="GetSize"><arg direction="out" type="i"/><arg direction="out" type="i"/></method>
+<method name="GetLayer"><arg direction="out" type="u"/></method>
+<method name="GetMDIZOrder"><arg direction="out" type="n"/></method>
+<method name="GrabFocus"><arg direction="out" type="b"/></method>
+<method name="ScrollTo"><arg direction="in" type="u"/><arg direction="out" type="b"/></method>
+<method name="EnsureVisible"><arg direction="out" type="b"/></method>
+<method name="GetAlpha"><arg direction="out" type="d"/></method>
+</interface></node>

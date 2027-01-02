@@ -132,6 +132,14 @@ presentation_note_is_current :: proc(state: ^core.Euclid_General_State) -> bool 
         uilibrary.library_collection_note_matches_selection(state)
 }
 
+// presentation_note_help scopes transaction help to the active World Board edit.
+presentation_note_help :: proc(state: ^core.Euclid_General_State) -> string {
+    if state^.ui_runtime.library.placement_edit.active {
+        return viewmessages.shell_message(state, .Board_Save_Help)
+    }
+    return ""
+}
+
 // presentation_note_text borrows only the selected placement's animation-owned bytes.
 presentation_note_text :: proc(state: ^core.Euclid_General_State) -> string {
     if !presentation_note_is_current(state) ||
@@ -932,6 +940,7 @@ presentation_register_note_editor_panel :: proc(
         clip_bounds = uiaccordion.ui_presentation_clip(
             &state^.ui_runtime.layout, layout.editor_clip),
         label = label,
+        help = presentation_note_help(state),
     })
     return id
 }
@@ -1086,6 +1095,7 @@ presentation_note_input_params :: proc(
             region = .Presentation,
             traversal_order = 3,
             label = viewmessages.shell_message(state, .Library_Edit_Notes),
+            help = presentation_note_help(state),
             text = string(target.bytes[:target.length^]),
             mode = .Read_Only if edit_locked else .Editable,
             content_revision = note^.revision,

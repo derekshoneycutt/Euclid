@@ -166,6 +166,8 @@ accesskit_control_role :: proc(role: portable.Publication_Role) -> accesskit.Rol
     #partial switch role {
     case .Search_Input:
         return .Search_Input
+    case .Multiline_Input:
+        return .Text_Input
     case .Text_Run:
         return .Text_Run
     case .Tree:
@@ -332,17 +334,19 @@ accesskit_configure_control_text :: proc(
         accesskit.accesskit_node_set_placeholder_with_length(
             node, cast(cstring)raw_data(placeholder), uintptr(len(placeholder)))
     }
-    if control.role != .Search_Input && control.character_count > 0 {
+    if control.role != .Search_Input && control.role != .Multiline_Input &&
+       control.character_count > 0 {
         first := int(control.character_offset)
         accesskit.accesskit_node_set_character_lengths(node,
             uintptr(control.character_count), &publication^.character_lengths[first])
     }
-    if control.role != .Search_Input && control.word_start_count > 0 {
+    if control.role != .Search_Input && control.role != .Multiline_Input &&
+       control.word_start_count > 0 {
         first := int(control.word_start_offset)
         accesskit.accesskit_node_set_word_starts(node,
             uintptr(control.word_start_count), &publication^.word_starts[first])
     }
-    if control.role != .Search_Input {
+    if control.role != .Search_Input && control.role != .Multiline_Input {
        return
     }
     selection_id := accesskit_control_selection_id(publication, control)
@@ -370,7 +374,8 @@ accesskit_configure_control :: proc(
     accesskit.accesskit_node_set_label_with_length(
         node, cast(cstring)raw_data(label), uintptr(len(label)))
     if control.role == .Text_Run ||
-       control.role != .Search_Input && len(value) > 0 {
+       control.role != .Search_Input && control.role != .Multiline_Input &&
+       len(value) > 0 {
         accesskit.accesskit_node_set_value_with_length(
             node, cast(cstring)raw_data(value), uintptr(len(value)))
     }

@@ -165,6 +165,7 @@ library_collection_note_enter_edit :: proc(
     library_collection_note_initialize_edit(
         draft, entry_id, placement, state^.julia_interface)
     library^.placement_edit_serial += 1
+    draft^.name_focus_pending = true
     note^.request_id += 1
     draft^.note_request_id = note^.request_id
     draft^.note_generation = note^.generation
@@ -370,7 +371,6 @@ library_collection_note_enter_library_edit :: proc(
     }
     draft := &state^.ui_runtime.library.placement_edit
     draft^.library_origin = true
-    draft^.name_focus_pending = true
     return true
 }
 
@@ -446,6 +446,8 @@ library_collection_note_cancel_edit_from_input :: proc(
     library := &state^.ui_runtime.library
     if library^.placement_edit.active && library^.placement_edit.library_origin {
         library^.placement_edit_return_focus = library^.placement_edit.entry_id
+    } else if library^.placement_edit.active {
+        library^.placement_edit_return_board = true
     }
     _ = library_collection_note_cancel_edit(state)
 }
@@ -495,7 +497,8 @@ library_collection_note_save_edit :: proc(
         state, identity, name, string(draft^.note_value[:draft^.note_length]),
         draft^.notes_on_top)
     if admitted {
-        return library_collection_note_cancel_edit(state)
+        library_collection_note_cancel_edit_from_input(state)
+        return true
     }
     log.warn("board_save_admission_rejected")
     return admitted

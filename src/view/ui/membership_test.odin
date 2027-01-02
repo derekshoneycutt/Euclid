@@ -871,3 +871,73 @@ membership_popup_revalidates_writable_destination :: proc(t: ^testing.T) {
     testing.expect(t, params.checked)
     testing.expect(t, !params.enabled)
 }
+
+// Modal native focus stays inside the popup and global edit locks publish read-only rows.
+@(test)
+membership_native_modal_focus_and_edit_locks :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    ji: bridgemodel.Euclid_Julia_Interface
+    nodes: [3]bridgemodel.Euclid_Julia_Animation_Interface
+    membership_test_fixture(t, state, &ji, &nodes)
+    id := membership_test_head(t, state, 1)
+    testing.expect(t, uioverlay.membership_open(state, {
+        x = 580,
+        y = 430,
+        width = 30,
+        height = 30,
+    }))
+    focus := state^.ui_runtime.semantic_focus
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    _ = uianimation.prepare_animation_controls(state, {})
+    uioverlay.membership_prepare(state)
+    testing.expect_value(t, uisemantics.semantic_publish(focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    snapshot := uisemantics.semantic_snapshot(focus)
+    panel := uioverlay.membership_id(&state^.ui_runtime.membership)
+    row := uioverlay.membership_id(&state^.ui_runtime.membership, id)
+    membership_native_modal_facts(t, state, panel, row)
+    outside := uisemantics.semantic_control_id(
+        .Animation_Control, uioverlay.MEMBERSHIP_CONTROL_ID)
+    state^.ui_runtime.sharing.collection_edit_locked = true
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    uioverlay.membership_prepare(state)
+    testing.expect_value(t, uisemantics.semantic_publish(focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    snapshot = uisemantics.semantic_snapshot(focus)
+    row_index := uisemantics.semantic_node_index(snapshot, row)
+    testing.expect(t, row_index >= 0)
+    if row_index >= 0 {
+        testing.expect(t, snapshot^.nodes[row_index].facts.read_only)
+        testing.expect(t, .Enabled not_in snapshot^.nodes[row_index].states)
+    }
+    testing.expect(t, !uioverlay.membership_request(state, id))
+    uioverlay.membership_key(state, {
+        kind = .Press,
+        key = .Escape,
+    })
+    testing.expect(t, !state^.ui_runtime.membership.active)
+    testing.expect_value(t, focus^.logical_focus, outside)
+}
+
+// Check native modal ancestry and immediate focus admission without crossing the popup.
+membership_native_modal_facts :: proc(
+    t: ^testing.T, state: ^core.Euclid_General_State,
+    panel, row: viewmodel.Ui_Node_Id) {
+    focus := state^.ui_runtime.semantic_focus
+    snapshot := uisemantics.semantic_snapshot(focus)
+    panel_index := uisemantics.semantic_node_index(snapshot, panel)
+    row_index := uisemantics.semantic_node_index(snapshot, row)
+    testing.expect(t, panel_index >= 0 && row_index >= 0)
+    if panel_index < 0 || row_index < 0 {
+        return
+    }
+    testing.expect(t, snapshot^.nodes[panel_index].facts.modal)
+    testing.expect_value(t, snapshot^.nodes[row_index].parent, panel)
+    testing.expect_value(t, focus^.logical_focus, row)
+    outside := uisemantics.semantic_control_id(
+        .Animation_Control, uioverlay.MEMBERSHIP_CONTROL_ID)
+    testing.expect(t, !uisemantics.semantic_apply_external_action(focus, outside, .Focus))
+    testing.expect_value(t, focus^.logical_focus, row)
+    testing.expect(t, uisemantics.semantic_apply_external_action(focus, row, .Focus))
+}

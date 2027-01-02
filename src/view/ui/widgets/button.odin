@@ -18,6 +18,7 @@ Button_Semantics :: struct {
     clip_bounds: geometry.Rectangle,
     label: string,
     value: string,
+    help: string,
 }
 
 // Button_Action_Result reports one activation after all admitted routes converge.
@@ -62,6 +63,7 @@ button_publish_semantics :: proc(input: Button_Action_Input) {
         clip_bounds = semantics.clip_bounds,
         label = semantics.label,
         value = semantics.value,
+        help = semantics.help,
     })
     _ = uisemantics.semantic_focus_for_press(semantics.focus, input.press_owner,
         input.press_kind, input.press_id, semantics.id)

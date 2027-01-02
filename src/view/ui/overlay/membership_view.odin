@@ -37,7 +37,11 @@ membership_commands :: proc(state: ^core.Euclid_General_State) {
             continue
         }
         if command.kind == .Toggle {
-            membership_request(state, command.target.stable_id)
+            if membership_request(state, command.target.stable_id) {
+                uisemantics.semantic_command_consumed(focus, command.accessibility.token)
+            } else {
+                uisemantics.semantic_command_rejected(focus, command.accessibility.token)
+            }
         }
         if command.kind == .Focus {
             membership_focus(state, command.target.stable_id)
@@ -57,6 +61,11 @@ membership_publish_row :: proc(state: ^core.Euclid_General_State, index: int) {
     }
     if params.checked {
         states += {.Checked}
+    }
+    if !params.enabled && (head.is_read_only ||
+        state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked) {
+        states += {.Read_Only}
     }
     _ = uisemantics.semantic_register_control(state.ui_runtime.semantic_focus, {
         id = membership_id(menu, head.id),
@@ -92,6 +101,7 @@ membership_prepare :: proc(state: ^core.Euclid_General_State) {
         id = membership_id(menu),
         role = .Panel,
         states = {.Visible, .Enabled},
+        modal = true,
         bounds = menu.bounds,
         clip_bounds = menu.bounds,
         label = viewmessages.shell_message(state, .Animation_Add_Collections),

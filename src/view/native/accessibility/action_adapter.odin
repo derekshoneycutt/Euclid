@@ -174,6 +174,28 @@ adapter_stage_validation_control :: proc(
     if controls_index >= 0 {
         controls[index].controls_native_id = u64(controls_index + 2)
     }
+    return adapter_stage_fact_relations(input, source, &controls[index], nil)
+}
+
+// adapter_stage_fact_relations resolves typed relations without allocating native IDs.
+adapter_stage_fact_relations :: proc(
+    input: Adapter_Tree_Input, source: Adapter_Control_Input,
+    destination: ^portable.Control_Publication_Input, native_ids: []u64) -> bool {
+    for index in 0..<destination^.facts.relation_count {
+        if index >= len(source.relation_targets) {
+            return false
+        }
+        identity := source.relation_targets[index]
+        if identity == {} {
+            continue
+        }
+        if target, found := input.identity_index[identity]; found {
+            destination^.facts.relations[index].target_native_id =
+                u64(target + 2) if native_ids == nil else native_ids[target]
+        } else {
+            return false
+        }
+    }
     return true
 }
 
@@ -259,7 +281,7 @@ adapter_stage_control :: proc(
     destination^.parent_native_id = parent_id
     destination^.active_descendant_native_id = active_id
     destination^.controls_native_id = controls_id
-    return true
+    return adapter_stage_fact_relations(input, source, destination, native_ids)
 }
 
 // adapter_stage_controls resolves native IDs into complete portable records.
@@ -393,6 +415,7 @@ adapter_commit_controls :: proc(owner: ^Adapter, input: Adapter_Tree_Input) -> b
     }
 
     slice := controls[:control_count]
+    previous := owner^.control_publication.current
     status := portable.protected_publish_controls(&owner^.control_publication, {
         root_bounds = input.root_bounds,
         bounds_scale = input.bounds_scale,
@@ -404,6 +427,7 @@ adapter_commit_controls :: proc(owner: ^Adapter, input: Adapter_Tree_Input) -> b
             status, control_count)
         return false
     }
+    adapter_event_diff(owner, &previous, &owner^.control_publication.current)
     adapter_retire_absent_controls(owner, slice)
     accepted = true
     _ = portable.protected_control_collect(&owner^.control_publication)
@@ -505,15 +529,18 @@ adapter_validate_action :: proc(
     if !publication.child_present || request.target_native_id != publication.child_id {
         return .Removed_Target
     }
-    if request.kind == u16(accesskit.Action.Focus) &&
+    kind := adapter_static_action_kind(request)
+    if kind == .Focus &&
        publication.child_supports_focus {
         destination^ = {
             kind = .Focus,
             identity = identity,
+            request = request.request,
+            qualified = request.qualified,
         }
         return .Ok
     }
-    if request.kind == u16(accesskit.Action.Click) &&
+    if kind == .Activate &&
        publication.child_supports_activate {
         if !publication.child_enabled {
            return .Disabled_Target
@@ -521,10 +548,27 @@ adapter_validate_action :: proc(
         destination^ = {
             kind = .Activate,
             identity = identity,
+            request = request.request,
+            qualified = request.qualified,
         }
         return .Ok
     }
     return .Unsupported_Action
+}
+
+// adapter_static_action_kind preserves legacy static button wire behavior.
+adapter_static_action_kind :: proc(
+    request: portable.Queued_Action) -> portable.Action_Kind {
+    if request.qualified {
+        return request.request.kind
+    }
+    if request.kind == u16(portable.Accesskit_Action.Focus) {
+        return .Focus
+    }
+    if request.kind == u16(portable.Accesskit_Action.Click) {
+        return .Activate
+    }
+    return .None
 }
 
 // adapter_control_by_native_id finds one current complete publication record.
@@ -576,13 +620,48 @@ adapter_validate_text_action :: proc(
     }
     payload := request.payload
     text := string(payload[:request.payload_length])
-    if !utf8.valid_string(text) {
+    if !utf8.valid_string(text) ||
+       request.qualified && control^.role == .Search_Input &&
+       !portable.control_text_edit_valid(text) {
        return .Invalid_Value
     }
     destination^.kind = .Replace_Selected_Text
-    if request.replace_entire_text {
+    if request.replace_entire_text ||
+       (request.qualified && request.request.kind == .Replace_Text) {
        destination^.kind = .Replace_Text
     }
+    destination^.payload_length = request.payload_length
+    copy(destination^.payload[:request.payload_length],
+        payload[:request.payload_length])
+    return .Ok
+}
+
+// adapter_validate_granular_text checks range and copied payload at the portable boundary.
+adapter_validate_granular_text :: proc(
+    control: ^portable.Control_Publication, request: portable.Queued_Action,
+    destination: ^Adapter_Action) -> Adapter_Action_Status {
+    kind := request.request.kind
+    if .Replace_Selected_Text not_in control^.actions || !control^.text_present ||
+       int(request.selection_anchor) > control^.character_count ||
+       int(request.selection_focus) > control^.character_count ||
+       kind != .Paste && kind != .Insert_Text &&
+       request.selection_anchor > request.selection_focus {
+        return .Invalid_Value
+    }
+    if kind == .Insert_Text && request.selection_anchor != request.selection_focus {
+        return .Invalid_Value
+    }
+    if kind == .Paste && request.selection_anchor != request.selection_focus {
+        return .Invalid_Value
+    }
+    payload := request.payload
+    if kind == .Insert_Text && !portable.control_text_edit_valid(
+        string(payload[:request.payload_length])) {
+        return .Invalid_Value
+    }
+    destination^.kind = kind
+    destination^.selection_anchor = request.selection_anchor
+    destination^.selection_focus = request.selection_focus
     destination^.payload_length = request.payload_length
     copy(destination^.payload[:request.payload_length],
         payload[:request.payload_length])
@@ -608,18 +687,10 @@ adapter_validate_selection_action :: proc(
 adapter_map_click_action :: proc(
     control: ^portable.Control_Publication,
     destination: ^Adapter_Action) -> Adapter_Action_Status {
-    if control^.role == .Tree_Item && .Toggle in control^.actions {
-        destination^.kind = .Toggle
+    kind, supported := portable.accesskit_click_action(control^.role, control^.actions)
+    if supported {
+        destination^.kind = kind
         return .Ok
-    }
-    if .Select in control^.actions {
-       destination^.kind = .Select; return .Ok
-    }
-    if .Toggle in control^.actions {
-       destination^.kind = .Toggle; return .Ok
-    }
-    if .Activate in control^.actions {
-       destination^.kind = .Activate; return .Ok
     }
     return .Unsupported_Action
 }
@@ -627,66 +698,92 @@ adapter_map_click_action :: proc(
 // adapter_simple_action_mapping maps one payload-free native action.
 adapter_simple_action_mapping :: proc(
     action: accesskit.Action) -> Adapter_Action_Mapping {
-    #partial switch action {
+    mapping := portable.accesskit_action_mapping(u16(action))
+    return {
+        required = mapping.required,
+        mapped = mapping.kind,
+        numeric_value = mapping.numeric_value,
+        supported = mapping.supported && !mapping.click,
+    }
+}
+
+// adapter_portable_action maps provider-independent actions to advertised capabilities.
+adapter_portable_action :: proc(
+    control: ^portable.Control_Publication,
+    kind: portable.Action_Kind) -> Adapter_Action_Mapping {
+    switch kind {
     case .Focus:
         return {
             required = .Focus,
-            mapped = .Focus,
-            numeric_value = 0,
+            mapped = kind,
             supported = true,
         }
-    case .Show_Context_Menu:
+    case .Activate:
         return {
-            required = .Show_Context_Menu,
-            mapped = .Show_Context_Menu,
-            numeric_value = 0,
+            required = .Activate,
+            mapped = kind,
+            supported = true,
+        }
+    case .Toggle:
+        return {
+            required = .Toggle,
+            mapped = kind,
             supported = true,
         }
     case .Increment:
         return {
             required = .Increment,
-            mapped = .Increment,
-            numeric_value = 0,
+            mapped = kind,
             supported = true,
         }
     case .Decrement:
         return {
             required = .Decrement,
-            mapped = .Decrement,
-            numeric_value = 0,
+            mapped = kind,
+            supported = true,
+        }
+    case .Select:
+        return {
+            required = .Select,
+            mapped = kind,
             supported = true,
         }
     case .Expand:
         return {
             required = .Expand,
-            mapped = .Expand,
-            numeric_value = 0,
+            mapped = kind,
             supported = true,
         }
     case .Collapse:
         return {
             required = .Collapse,
-            mapped = .Collapse,
-            numeric_value = 0,
+            mapped = kind,
             supported = true,
         }
-    case .Scroll_Up:
+    case .Show_Context_Menu:
+        return {
+            required = .Show_Context_Menu,
+            mapped = kind,
+            supported = true,
+        }
+    case .Scroll, .Scroll_Into_View:
         return {
             required = .Scroll,
-            mapped = .Scroll,
-            numeric_value = -1,
+            mapped = kind,
             supported = true,
         }
-    case .Scroll_Down:
+    case .Set_Scroll_Value:
         return {
             required = .Scroll,
-            mapped = .Scroll,
-            numeric_value = 1,
+            mapped = kind,
             supported = true,
         }
-    case:
+    case .Set_Value, .Replace_Selected_Text, .Replace_Text, .Set_Text_Selection:
+        return {}
+    case .None, .Set_To_Bound, .Insert_Text, .Delete_Text, .Copy, .Cut, .Paste:
         return {}
     }
+    return {}
 }
 
 // adapter_map_control_action maps one supported native action to its owner command.
@@ -694,6 +791,9 @@ adapter_map_control_action :: proc(
     control: ^portable.Control_Publication,
     request: portable.Queued_Action,
     destination: ^Adapter_Action) -> Adapter_Action_Status {
+    if request.qualified {
+        return adapter_map_portable_control_action(control, request, destination)
+    }
     action := accesskit.Action(request.kind)
     if action == .Click {
        return adapter_map_click_action(control, destination)
@@ -716,6 +816,35 @@ adapter_map_control_action :: proc(
     return .Ok
 }
 
+// adapter_map_portable_control_action validates direct portable actions separately.
+adapter_map_portable_control_action :: proc(
+    control: ^portable.Control_Publication, request: portable.Queued_Action,
+    destination: ^Adapter_Action) -> Adapter_Action_Status {
+    kind := request.request.kind
+    if kind == .Set_Value || kind == .Set_Scroll_Value && control^.role == .Tree {
+        return adapter_validate_numeric_action(control, request, destination)
+    }
+    if kind == .Replace_Selected_Text || kind == .Replace_Text {
+        return adapter_validate_text_action(control, request, destination)
+    }
+    if kind == .Set_Text_Selection {
+        return adapter_validate_selection_action(control, request, destination)
+    }
+    if kind == .Insert_Text || kind == .Delete_Text || kind == .Copy ||
+       kind == .Cut || kind == .Paste {
+        return adapter_validate_granular_text(control, request, destination)
+    }
+    mapping := adapter_portable_action(control, kind)
+    if !mapping.supported || mapping.required not_in control^.actions {
+        return .Unsupported_Action
+    }
+    destination^.kind = mapping.mapped
+    if kind == .Scroll || kind == .Scroll_Into_View {
+        destination^.numeric_value = request.numeric_value
+    }
+    return .Ok
+}
+
 // adapter_validate_control_action resolves one current ordinary-control request.
 adapter_validate_control_action :: proc(
     owner: ^Adapter, request: portable.Queued_Action,
@@ -731,13 +860,62 @@ adapter_validate_control_action :: proc(
     }
     control := adapter_control_by_native_id(publication, request.target_native_id)
     if control == nil {
+        if request.qualified && request.target_native_id == publication^.root_id &&
+           request.request.kind == .Focus {
+            destination^ = {
+                kind = .Focus,
+                identity = identity,
+                request = request.request,
+                qualified = true,
+            }
+            return .Ok
+        }
        return .Removed_Target
     }
     if !control^.enabled {
        return .Disabled_Target
     }
     destination^.identity = identity
+    destination^.request = request.request
+    destination^.qualified = request.qualified
     return adapter_map_control_action(control, request, destination)
+}
+
+// adapter_complete_action publishes one exact display outcome to native receipt storage.
+adapter_complete_action :: proc(
+    owner: ^Adapter, action: Adapter_Action, outcome: portable.Action_Outcome) -> bool {
+    if owner == nil || !action.qualified {
+        return false
+    }
+    return portable.action_queue_complete(&owner^.actions, {
+        token = action.request.token,
+        target = action.request.target,
+        outcome = outcome,
+    })
+}
+
+// adapter_reject_action translates a display drain failure into an exact receipt.
+adapter_reject_action :: proc(
+    owner: ^Adapter, request: portable.Queued_Action, status: Adapter_Action_Status) {
+    if !request.qualified || status == .Ok || status == .Empty {
+        return
+    }
+    outcome := portable.Action_Outcome.Rejected
+    switch status {
+    case .Stale_Generation, .Unknown_Target, .Removed_Target:
+        outcome = .Stale
+    case .Closing:
+        outcome = .Closing
+    case .Expired:
+        outcome = .Expired
+    case .Ok, .Empty, .Unsupported_Action, .Disabled_Target, .Invalid_Value:
+        outcome = .Rejected
+    }
+    _ = portable.action_queue_complete(&owner^.actions, {
+        token = request.request.token,
+        target = request.request.target,
+        outcome = outcome,
+    })
 }
 
 // adapter_drain_action validates one copied request against current publication.
@@ -755,15 +933,18 @@ adapter_drain_action :: proc(
             &owner^.control_publication, &control_publication) {
         status := adapter_validate_control_action(
             owner, request, &control_publication, destination)
+        adapter_reject_action(owner, request, status)
         adapter_record_action_rejection(owner, status)
         return status
     }
     publication: portable.Static_Publication
     if !portable.protected_snapshot(&owner^.publication, &publication) {
         adapter_record_action_rejection(owner, .Closing)
+        adapter_reject_action(owner, request, .Closing)
         return .Closing
     }
     status := adapter_validate_action(owner, request, publication, destination)
+    adapter_reject_action(owner, request, status)
     adapter_record_action_rejection(owner, status)
     return status
 }
@@ -796,14 +977,7 @@ accesskit_activation_callback :: proc "c" (user_data: rawptr) -> ^accesskit.Tree
 
 // accesskit_action_supported admits only actions translated by the shared adapter.
 accesskit_action_supported :: proc(action: accesskit.Action) -> bool {
-    #partial switch action {
-    case .Click, .Focus, .Increment, .Decrement, .Set_Value,
-         .Replace_Selected_Text, .Set_Text_Selection, .Expand, .Collapse,
-         .Scroll_Up, .Scroll_Down:
-        return true
-    case:
-        return false
-    }
+    return portable.accesskit_action_admitted(u16(action))
 }
 
 // accesskit_copy_text_value copies one native string into bounded owner storage.
@@ -954,7 +1128,7 @@ adapter_close_admission :: proc(owner: ^Adapter) {
     portable.protected_close(&owner^.publication)
     portable.protected_control_close(&owner^.control_publication)
     portable.action_queue_close(&owner^.actions)
-    if owner^.native == nil {
+    if owner^.native == nil && !owner^.gio_started {
         _ = adapter_drain_memory(owner)
     }
 }

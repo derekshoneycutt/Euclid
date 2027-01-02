@@ -473,10 +473,9 @@ function harfbuzz_pkg_config_arguments(kernel::Symbol=Sys.KERNEL)
     error("System HarfBuzz linkage is unsupported on $kernel.")
 end
 
-"""Keep system HarfBuzz dependencies on the selected Julia PCRE2 runtime."""
+"""Keep system HarfBuzz and GLib on one symbol-versioned Linux PCRE2 provider."""
 function linux_harfbuzz_linker_flags(flags::Vector{String})
-    pcre2_library, _ = pcre2_jll_paths()
-    replace!(flags, "-lpcre2-8" => pcre2_library)
+    replace!(flags, "-lpcre2-8" => linux_pcre2_library())
     return join(flags, " ")
 end
 
@@ -901,8 +900,30 @@ function pcre2_jll_linker_flags()
         return "$library_path -L$(dirname(library_path)) " *
             "-Wl,-rpath-link,$(join(runtime_dirs, ':'))"
     end
+
     rpaths = ["-Wl,-rpath,$directory" for directory in runtime_dirs]
     return join([library_path; "-L$(dirname(library_path))"; rpaths], " ")
+end
+
+"""Resolve the system PCRE2 library that supplies GLib's versioned symbols on Linux."""
+function linux_pcre2_library()
+    result = capture_command(Cmd(["pkg-config", "--variable=libdir", "libpcre2-8"]))
+    result.exit_code == 0 || error(
+        "Could not resolve system Linux PCRE2 through pkg-config.")
+    directory = strip(result.output)
+    for name in ["libpcre2-8.so", "libpcre2-8.so.0"]
+        path = joinpath(directory, name)
+        isfile(path) && return path
+    end
+    error("System Linux PCRE2 is missing from $directory.")
+end
+
+"""Link system PCRE2 ahead of Julia's unversioned JLL for Linux GLib compatibility."""
+function linux_pcre2_linker_flags()
+    library = linux_pcre2_library()
+    sqlite = sqlite3_artifact()
+    return "$library -L$(dirname(sqlite.archive_path)) " *
+        "-L$(dirname(library)) -Wl,-rpath,$(dirname(library))"
 end
 
 """Generate the Windows import libraries required by the Odin application."""
@@ -958,8 +979,10 @@ function native_runtime_dirs(provider::Symbol=harfbuzz_provider())
         _, jll_paths = harfbuzz_jll_paths()
         Sys.iswindows() ? [Sys.BINDIR; jll_paths] : jll_paths
     end
-    pcre2_library, pcre2_paths = pcre2_jll_paths()
-    append!(paths, [dirname(pcre2_library); pcre2_paths])
+    if !Sys.islinux()
+        pcre2_library, pcre2_paths = pcre2_jll_paths()
+        append!(paths, [dirname(pcre2_library); pcre2_paths])
+    end
     native_libraries = [
         accesskit_provider_identity().library_path,
         sdl3_provider_identity().library_path,
@@ -998,7 +1021,7 @@ function native_linker_flags(provider::Symbol=harfbuzz_provider())
         "SDL3 application linkage is unsupported on $(Sys.KERNEL).")
     harfbuzz_flags = provider == :jll ? unix_harfbuzz_jll_linker_flags() :
         system_harfbuzz_linker_flags()
-    pcre2_flags = pcre2_jll_linker_flags()
+    pcre2_flags = Sys.islinux() ? linux_pcre2_linker_flags() : pcre2_jll_linker_flags()
     freetype_flags = freetype_linker_flags()
     return "$harfbuzz_flags $pcre2_flags $(julia_linker_flags()) " *
         "$(sdl3_linker_flags()) " *

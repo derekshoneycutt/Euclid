@@ -30,6 +30,7 @@ import uiterminal "terminal"
 import uisplitter "layout/splitter"
 import uipresentation "presentation"
 import native "../native"
+import portable "../../accessibility"
 
 // make_baseline_layout_state builds only the default landscape layout component.
 make_baseline_layout_state :: proc() -> viewmodel.Ui_Layout_State {
@@ -565,6 +566,54 @@ gif_status_labels_cover_capture_phases :: proc(t: ^testing.T) {
     for phase, index in phases {
         testing.expect_value(t,
             uigif.gif_accessibility_status_label(state, phase), milestones[index])
+    }
+
+}
+
+// GIF button and status busy clear on completion and error while progress stays separate.
+@(test)
+gif_accessibility_busy_progress_and_terminal_status :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    focus := &state^.semantic_focus
+    state^.ui_runtime.semantic_focus = focus
+    panel: geometry.Rectangle = {
+        x = 0,
+        y = 0,
+        width = 320,
+        height = 500,
+    }
+    phases := [?]capturemodel.Gif_Capture_Phase{
+        .Armed, .Recording, .Finalizing, .Saved, .Error,
+    }
+    for phase, index in phases {
+        state^.gif_capture_status.gif_capture_phase = phase
+        state^.gif_capture_status.gif_captured_frames = 12
+        testing.expect(t, uisemantics.semantic_begin(focus))
+        _ = uigif.prepare_gif_view(state, panel, {})
+        snapshot := uisemantics.semantic_staging_snapshot(focus)
+        button := uisemantics.semantic_control_id(
+            .Gif_Control, uigif.GIF_SAVE_BUTTON_ID)
+        status := uisemantics.semantic_control_id(
+            .Gif_Control, uigif.GIF_STATUS_NODE_ID)
+        button_index := uisemantics.semantic_node_index(snapshot, button)
+        status_index := uisemantics.semantic_node_index(snapshot, status)
+        testing.expect(t, button_index >= 0 && status_index >= 0)
+        if button_index < 0 || status_index < 0 {
+            continue
+        }
+        testing.expect_value(t,
+            .Busy in snapshot^.nodes[button_index].states, index < 3)
+        testing.expect_value(t,
+            .Busy in snapshot^.nodes[status_index].states, index < 3)
+        testing.expect_value(t, snapshot^.nodes[status_index].facts.live,
+            portable.Live_Kind.Polite)
+        if phase == .Recording {
+            testing.expect_value(t, uisemantics.semantic_node_text(
+                snapshot, snapshot^.nodes[status_index].value_offset,
+                snapshot^.nodes[status_index].value_length),
+                "Status: Recording (12 frames)")
+        }
     }
 }
 

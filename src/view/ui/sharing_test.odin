@@ -2,6 +2,8 @@
 package ui
 
 import testing "core:testing"
+import uuid "core:encoding/uuid"
+import collections "../../collections"
 import capturemodel "../capture/model"
 import viewmodel "model"
 import uisharing "sharing"
@@ -228,6 +230,7 @@ sharing_collection_buttons_publish_enabled_accessible_states :: proc(
         width = 320,
         height = 500,
     }
+
     layout := sharinglayout.sharing_layout(panel, {
         text_percent = 100,
         control_percent = 100,
@@ -243,6 +246,9 @@ sharing_collection_buttons_publish_enabled_accessible_states :: proc(
     export_index := uisemantics.semantic_node_index(snapshot, export_id)
     import_index := uisemantics.semantic_node_index(snapshot, import_id)
     testing.expect(t, export_index >= 0 && import_index >= 0)
+    list_id := uisemantics.semantic_control_id(
+        .Sharing_Control, uisharing.SHARE_COLLECTION_LIST_ID)
+    testing.expect(t, uisemantics.semantic_node_index(snapshot, list_id) >= 0)
     testing.expect(t, !prepared.export_enabled && prepared.import_enabled)
     indexes := [?]int{export_index, import_index}
     labels := [?]string{"Export…", "Import…"}
@@ -258,6 +264,131 @@ sharing_collection_buttons_publish_enabled_accessible_states :: proc(
         testing.expect_value(t, uisemantics.semantic_node_text(
             snapshot, node.value_offset, node.value_length), labels[position])
     }
+}
+
+// Sharing checklist rows stay under their list and retain UUID identity across reordering.
+@(test)
+sharing_native_collections_parent_identity_and_edit_locks :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    testing.expect(t,
+        collections.initialize(&state^.preferences_runtime.collections_state))
+    first := membership_test_head(t, state, 1)
+    second := membership_test_head(t, state, 2)
+    state^.ui_runtime.semantic_focus = &state^.semantic_focus
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 320,
+        height = 500,
+    }
+    layout := sharinglayout.sharing_layout(panel, {
+        text_percent = 100,
+        control_percent = 100,
+        collections_start_y = 120,
+        export_count = 2,
+    })
+    testing.expect(t, uisemantics.semantic_begin(&state^.semantic_focus))
+    _ = uisharing.prepare_share_collections(state, panel, layout, {}, true)
+    snapshot := uisemantics.semantic_staging_snapshot(&state^.semantic_focus)
+    sharing_native_collection_rows(t, snapshot, first, second)
+    state^.ui_runtime.sharing.exchange_error = .Read
+    state^.ui_runtime.sharing.collection_edit_locked = true
+    testing.expect(t, uisemantics.semantic_begin(&state^.semantic_focus))
+    prepared := uisharing.prepare_share_collections(state, panel, layout, {}, true)
+    testing.expect(t, !prepared.import_enabled)
+    snapshot = uisemantics.semantic_staging_snapshot(&state^.semantic_focus)
+    sharing_native_collection_lock_facts(t, snapshot)
+}
+
+// Verify both UUID rows remain under the enabled checklist and expose native scrolling.
+sharing_native_collection_rows :: proc(
+    t: ^testing.T, snapshot: ^viewmodel.Ui_Semantic_Snapshot,
+    first, second: uuid.Identifier) {
+    list := uisemantics.semantic_control_id(
+        .Sharing_Control, uisharing.SHARE_COLLECTION_LIST_ID)
+    list_index := uisemantics.semantic_node_index(snapshot, list)
+    testing.expect(t, list_index >= 0)
+    if list_index >= 0 {
+        testing.expect(t, .Enabled in snapshot^.nodes[list_index].states)
+        testing.expect(t,
+            uisemantics.semantic_node_is_focus_candidate(snapshot^.nodes[list_index]))
+    }
+    for id in ([?]uuid.Identifier{first, second}) {
+        row := uisemantics.semantic_control_id(
+            .Sharing_Control, uisharing.SHARE_EXPORT_ROW_ID_BASE)
+        row.stable_id = id
+        index := uisemantics.semantic_node_index(snapshot, row)
+        testing.expect(t, index >= 0)
+        if index >= 0 {
+            testing.expect_value(t, snapshot^.nodes[index].parent, list)
+            testing.expect(t, .Scroll in snapshot^.nodes[index].actions)
+        }
+    }
+}
+
+// Verify Sharing import locks and bounded polite status are projected without a dialog.
+sharing_native_collection_lock_facts :: proc(
+    t: ^testing.T, snapshot: ^viewmodel.Ui_Semantic_Snapshot) {
+    import_id := uisemantics.semantic_control_id(
+        .Sharing_Control, uisharing.SHARE_IMPORT_BUTTON_ID)
+    import_index := uisemantics.semantic_node_index(snapshot, import_id)
+    testing.expect(t, import_index >= 0)
+    if import_index >= 0 {
+        testing.expect(t, snapshot^.nodes[import_index].facts.read_only)
+        testing.expect(t, .Enabled not_in snapshot^.nodes[import_index].states)
+    }
+    status := uisemantics.semantic_control_id(.Sharing_Control, 6510)
+    status_index := uisemantics.semantic_node_index(snapshot, status)
+    testing.expect(t, status_index >= 0)
+    if status_index >= 0 {
+        testing.expect(t, snapshot^.nodes[status_index].facts.live == .Polite)
+        testing.expect(t, snapshot^.nodes[status_index].label_length > 0)
+    }
+}
+
+// Offscreen Sharing rows stay addressable and owner focus reveals their exact geometry.
+@(test)
+sharing_native_collection_focus_reveals_clipped_rows :: proc(t: ^testing.T) {
+    state := make_shell_test_state(t)
+    defer destroy_shell_test_state(state)
+    testing.expect(t,
+        collections.initialize(&state^.preferences_runtime.collections_state))
+    id := membership_test_head(t, state, 1)
+    focus := &state^.semantic_focus
+    state^.ui_runtime.semantic_focus = focus
+    panel: geometry.Rectangle = {
+        x = 10,
+        y = 20,
+        width = 320,
+        height = 300,
+    }
+    layout := sharinglayout.sharing_layout(panel, {
+        text_percent = 100,
+        control_percent = 100,
+        collections_start_y = 700,
+        export_count = 1,
+    })
+    testing.expect(t, uisemantics.semantic_begin(focus))
+    focus^.staging_accordion_clip_set = true
+    focus^.staging_accordion_clip = panel
+    _ = uisharing.prepare_share_collections(state, panel, layout, {}, true)
+    testing.expect_value(t, uisemantics.semantic_publish(focus),
+        viewmodel.Ui_Semantic_Status.Ok)
+    snapshot := uisemantics.semantic_snapshot(focus)
+    row := uisemantics.semantic_control_id(
+        .Sharing_Control, uisharing.SHARE_EXPORT_ROW_ID_BASE)
+    row.stable_id = id
+    index := uisemantics.semantic_node_index(snapshot, row)
+    testing.expect(t, index >= 0)
+    if index < 0 {
+        return
+    }
+    testing.expect(t, .Visible in snapshot^.nodes[index].states)
+    testing.expect(t, .Focusable in snapshot^.nodes[index].states)
+    testing.expect(t, uisemantics.semantic_apply_external_action(focus, row, .Focus))
+    uisharing.sharing_scroll_native(state, panel, 48, 1000)
+    testing.expect(t, state^.ui_runtime.sharing.scroll_y > 0)
 }
 
 // Verify both textboxes reuse read-only selection mechanics but never share cursor storage.

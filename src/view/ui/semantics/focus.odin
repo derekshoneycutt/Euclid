@@ -6,6 +6,7 @@ import input "../../input"
 import geometry "../../../core/geometry"
 import utf8 "core:unicode/utf8"
 import viewmodel "../model"
+import accessibility "../../../accessibility"
 
 // Semantic_Control_Registration describes one ordinary control registration.
 Semantic_Control_Registration :: struct {
@@ -21,10 +22,20 @@ Semantic_Control_Registration :: struct {
     bounds: geometry.Rectangle,
     clip_bounds: geometry.Rectangle,
     text_input_area: geometry.Rectangle,
+    text_character_width: f32,
     numeric_range: viewmodel.Ui_Numeric_Range,
     label: string,
     value: string,
     placeholder: string,
+    description: string,
+    help: string,
+    shortcut: string,
+    modal: bool,
+    live: accessibility.Live_Kind,
+    live_progress: bool,
+    relation_targets: [accessibility.ACTION_RELATION_CAPACITY]viewmodel.Ui_Node_Id,
+    relation_kinds: [accessibility.ACTION_RELATION_CAPACITY]accessibility.Relation_Kind,
+    relation_count: int,
     text_cursor_byte: int,
     text_anchor_byte: int,
     text_present: bool,
@@ -244,6 +255,7 @@ semantic_control_reveal :: proc(
             geometry.Rectangle(state^.staging_accordion_clip)),
             geometry.Rectangle(state^.staging_accordion_clip))
         if control.role != .Tree_Item &&
+            !(control.id.domain == .Sharing_Control && control.role == .Checkbox) &&
             !geometry.rectangles_intersect(geometry.Rectangle(control.bounds), clip) {
             states -= {.Visible, .Focusable, .Tab_Stop}
         }
@@ -251,10 +263,39 @@ semantic_control_reveal :: proc(
     return states, clip
 }
 
+// semantic_modal_focus_allowed confines native focus to the current modal subtree.
+semantic_modal_focus_allowed :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot, target: viewmodel.Ui_Node_Id) -> bool {
+    if snapshot == nil {
+        return true
+    }
+    for node in snapshot^.nodes[:snapshot^.node_count] {
+        if !node.facts.modal {
+            continue
+        }
+        current := target
+        for steps := 0; current != {} && steps < snapshot^.node_count; steps += 1 {
+            if current == node.id {
+                return true
+            }
+            index := semantic_node_index(snapshot, current)
+            if index < 0 {
+                break
+            }
+            current = snapshot^.nodes[index].parent
+        }
+        return false
+    }
+    return true
+}
+
 // semantic_register_control publishes one ordinary control into staging storage.
 semantic_register_control :: proc(
     state: ^viewmodel.Ui_Semantic_Focus_State,
     control: Semantic_Control_Registration) -> viewmodel.Ui_Semantic_Status {
+    if status := semantic_control_facts_status(control); status != .Ok {
+        return semantic_reject(state, status, control.id)
+    }
     states, clip := semantic_control_reveal(state, control)
     if state != nil && state^.window_focused &&
         state^.focus_origin == .Keyboard && state^.logical_focus == control.id {
@@ -269,11 +310,14 @@ semantic_register_control :: proc(
             role = control.role,
             states = states,
             actions = control.actions,
+            facts = semantic_control_facts(control),
+            relation_targets = control.relation_targets,
             region = control.region,
             traversal_order = control.traversal_order,
             bounds = control.bounds,
             clip_bounds = geometry.Rectangle(clip),
             text_input_area = control.text_input_area,
+            text_character_width = control.text_character_width,
             numeric_range = control.numeric_range,
             text_cursor_byte = u32(
                 clamp(control.text_cursor_byte, 0, len(control.value))),
@@ -288,6 +332,59 @@ semantic_register_control :: proc(
         value = control.value,
         placeholder = control.placeholder,
     })
+}
+
+// semantic_control_facts_status rejects invalid bounded metadata before registration.
+semantic_control_facts_status :: proc(
+    control: Semantic_Control_Registration) -> viewmodel.Ui_Semantic_Status {
+    if control.relation_count < 0 ||
+       control.relation_count > len(control.relation_targets) ||
+       control.live > accessibility.Live_Kind.Assertive {
+        return .Invalid_Argument
+    }
+    texts := [?]string{control.description, control.help, control.shortcut}
+    for text in texts {
+        if !utf8.valid_string(text) {
+            return .Invalid_Utf8
+        }
+        if len(text) > accessibility.ACTION_TEXT_CAPACITY {
+            return .Text_Capacity
+        }
+    }
+    for index in 0..<control.relation_count {
+        if control.relation_targets[index] == {} ||
+           control.relation_kinds[index] == .None ||
+           control.relation_kinds[index] > .Details_For {
+            return .Invalid_Argument
+        }
+    }
+    return .Ok
+}
+
+// semantic_control_facts copies bounded localized metadata without retaining frame strings.
+semantic_control_facts :: proc(
+    control: Semantic_Control_Registration) -> accessibility.Action_Facts {
+    facts: accessibility.Action_Facts = {
+        read_only = .Read_Only in control.states,
+        modal = control.modal,
+        live = control.live,
+        live_progress = control.live_progress,
+        relation_count = control.relation_count,
+    }
+    if control.role == .Status && facts.live == .None {
+        facts.live = .Polite
+    }
+    _ = accessibility.action_text_set(&facts.description, control.description)
+    _ = accessibility.action_text_set(&facts.help, control.help)
+    _ = accessibility.action_text_set(&facts.menu.shortcut, control.shortcut)
+    if control.role == .Menu_Item {
+        facts.menu.position_in_set = control.position_in_set
+        facts.menu.set_size = control.set_size
+    }
+    for index in 0..<control.relation_count {
+        facts.relations[index].kind = control.relation_kinds[index]
+    }
+    return facts
 }
 
 // semantic_node_is_focus_candidate reports whether a published node admits focus.
@@ -440,6 +537,10 @@ semantic_tab_anchor_index :: proc(
 semantic_next_tab_stop :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     focused: viewmodel.Ui_Node_Id, reverse: bool) -> int {
+    if handoff := semantic_board_notes_tab_target(snapshot, focused, reverse);
+       handoff >= 0 {
+        return handoff
+    }
     anchor := semantic_tab_anchor_index(snapshot, focused)
     if anchor < 0 {
         return semantic_edge_tab_stop(snapshot, reverse)
@@ -468,11 +569,61 @@ semantic_next_tab_stop :: proc(
     return semantic_edge_tab_stop(snapshot, reverse)
 }
 
+// semantic_board_notes_tab_target links the exact Board Name and Notes editor pair.
+semantic_board_notes_tab_target :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot, focused: viewmodel.Ui_Node_Id,
+    reverse: bool) -> int {
+    if snapshot == nil || focused.stable_id == {} {
+        return -1
+    }
+    index := semantic_node_index(snapshot, focused)
+    if index < 0 {
+        return -1
+    }
+    name := focused.domain == .Animation_Control &&
+        focused.local_id == viewmodel.ANIMATION_EDIT_NAME_INPUT_ID
+    notes := focused.domain == .Presentation &&
+        focused.local_id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID
+    save := focused.domain == .Animation_Control &&
+        focused.local_id == viewmodel.ANIMATION_EDIT_SAVE_BUTTON_ID
+    if !name && !notes && !save || name && reverse || save && !reverse {
+        return -1
+    }
+    for node, candidate in snapshot^.nodes[:snapshot^.node_count] {
+        if semantic_node_is_tab_stop(node) &&
+           semantic_board_notes_tab_match(node.id, focused, reverse) {
+            return candidate
+        }
+    }
+    return -1
+}
+
+// semantic_board_notes_tab_match identifies the exact directional Board/Notes pair.
+semantic_board_notes_tab_match :: proc(
+    candidate, focused: viewmodel.Ui_Node_Id, reverse: bool) -> bool {
+    if candidate.stable_id != focused.stable_id {
+        return false
+    }
+    name := focused.domain == .Animation_Control &&
+        focused.local_id == viewmodel.ANIMATION_EDIT_NAME_INPUT_ID
+    notes := focused.domain == .Presentation &&
+        focused.local_id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID
+    save := focused.domain == .Animation_Control &&
+        focused.local_id == viewmodel.ANIMATION_EDIT_SAVE_BUTTON_ID
+    if (name || save) && candidate.domain == .Presentation &&
+       candidate.local_id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID {
+        return true
+    }
+    return notes && candidate.domain == .Animation_Control &&
+        (reverse && candidate.local_id == viewmodel.ANIMATION_EDIT_NAME_INPUT_ID ||
+         !reverse && candidate.local_id == viewmodel.ANIMATION_EDIT_SAVE_BUTTON_ID)
+}
+
 // semantic_append_command retains one addressed action for current-frame owners.
 semantic_append_command :: proc(
     state: ^viewmodel.Ui_Semantic_Focus_State,
     command: viewmodel.Ui_Focus_Command) -> bool {
-    if state^.command_count >= len(state^.commands) {
+    if state == nil || state^.command_count >= len(state^.commands) {
         return false
     }
     state^.commands[state^.command_count] = command
@@ -488,8 +639,12 @@ semantic_command_requested :: proc(
     if state == nil {
         return false
     }
-    for command in state^.commands[:state^.command_count] {
+    for &command in state^.commands[:state^.command_count] {
         if command.target == target && command.kind == kind {
+            if accessibility.action_request_valid(command.accessibility) &&
+               !command.accessibility_applied {
+                command.accessibility_applied = true
+            }
             return true
         }
     }
@@ -557,6 +712,12 @@ semantic_external_scroll_action :: proc(
             numeric_value = numeric_value,
         })
     }
+    if kind == .Scroll_Into_View && .Scroll in node.actions {
+        return semantic_append_command(state, {
+            target = target,
+            kind = kind,
+        })
+    }
     return false
 }
 
@@ -580,6 +741,9 @@ semantic_apply_external_action :: proc(
         return false
     }
     if kind == .Focus && .Focus in node.actions {
+        if !semantic_modal_focus_allowed(snapshot, target) {
+            return false
+        }
         state^.logical_focus = target
         state^.focus_origin = .Keyboard
         state^.last_region = node.region
@@ -597,6 +761,23 @@ semantic_apply_external_action :: proc(
         return true
     }
     return semantic_simple_external_action(state, node, target, kind)
+}
+
+// semantic_external_action_result records owner admission separately from focus commit.
+semantic_external_action_result :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, target: viewmodel.Ui_Node_Id,
+    kind: viewmodel.Ui_Focus_Command_Kind, numeric_value: f64,
+    request: accessibility.Action_Request) -> accessibility.Action_Outcome {
+    if !semantic_apply_external_action(state, target, kind, numeric_value) {
+        return .Rejected
+    }
+    if kind == .Focus {
+        return .Applied
+    }
+    if accessibility.action_request_valid(request) {
+        state^.commands[state^.command_count - 1].accessibility = request
+    }
+    return .Accepted
 }
 
 // semantic_apply_external_text_action validates and copies one bounded text command.
@@ -617,6 +798,9 @@ semantic_apply_external_text_action :: proc(
     if node.states & required != required {
         return false
     }
+    if !semantic_external_text_range_valid(state, node, input) {
+        return false
+    }
     command: viewmodel.Ui_Focus_Command = {
         target = input.target,
         kind = input.kind,
@@ -624,17 +808,119 @@ semantic_apply_external_text_action :: proc(
         selection_anchor = input.anchor,
         selection_focus = input.focus,
     }
-    if input.kind == .Replace_Selected_Text &&
-       .Replace_Selected_Text in node.actions {
-        copy(command.payload[:len(input.payload)], transmute([]u8)input.payload)
-        return semantic_append_command(state, command)
+    if input.kind == .Insert_Text || input.kind == .Delete_Text ||
+       input.kind == .Copy || input.kind == .Cut || input.kind == .Paste {
+        return semantic_external_granular(state, node, command, input.payload)
     }
-    if input.kind == .Replace_Text && .Replace_Selected_Text in node.actions {
+    if (input.kind == .Replace_Selected_Text || input.kind == .Replace_Text) &&
+       .Replace_Selected_Text in node.actions {
         copy(command.payload[:len(input.payload)], transmute([]u8)input.payload)
         return semantic_append_command(state, command)
     }
     if input.kind == .Set_Text_Selection && .Set_Text_Selection in node.actions {
         return semantic_append_command(state, command)
+    }
+    return false
+}
+
+// semantic_external_text_range_valid checks Unicode ranges against committed owner text.
+semantic_external_text_range_valid :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, node: viewmodel.Ui_Semantic_Node,
+    input: External_Text_Action_Input) -> bool {
+    if input.kind != .Set_Text_Selection && input.kind != .Insert_Text &&
+       input.kind != .Delete_Text && input.kind != .Copy && input.kind != .Cut &&
+       input.kind != .Paste {
+        return true
+    }
+    snapshot := semantic_snapshot(state)
+    text := semantic_node_text(snapshot, node.value_offset, node.value_length)
+    _, first_valid := accessibility.control_text_offset(text, int(input.anchor))
+    _, last_valid := accessibility.control_text_offset(text, int(input.focus))
+    return first_valid && last_valid
+}
+
+// semantic_external_granular authorizes granular text work through editable capability.
+semantic_external_granular :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, node: viewmodel.Ui_Semantic_Node,
+    command: viewmodel.Ui_Focus_Command, payload: string) -> bool {
+    if .Replace_Selected_Text not_in node.actions {
+        return false
+    }
+    command := command
+    copy(command.payload[:len(payload)], transmute([]u8)payload)
+    return semantic_append_command(state, command)
+}
+
+// semantic_external_text_result preserves the exact token on admitted ordinary text work.
+semantic_external_text_result :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, input: External_Text_Action_Input,
+    request: accessibility.Action_Request) -> accessibility.Action_Outcome {
+    if !semantic_apply_external_text_action(state, input) {
+        return .Rejected
+    }
+    if accessibility.action_request_valid(request) {
+        state^.commands[state^.command_count - 1].accessibility = request
+    }
+    return .Accepted
+}
+
+// semantic_command_consumed records owner execution for one exact command token.
+semantic_command_consumed :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, token: accessibility.Action_Token) {
+    if state == nil || !accessibility.action_token_valid(token) {
+        return
+    }
+    for &command in state^.commands[:state^.command_count] {
+        if command.accessibility.token == token {
+            command.accessibility_applied = true
+            command.accessibility_outcome = .Applied
+            return
+        }
+    }
+}
+
+// semantic_command_rejected records an explicit owner failure for an exact token.
+semantic_command_rejected :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, token: accessibility.Action_Token) {
+    semantic_command_outcome(state, token, .Rejected)
+}
+
+// semantic_command_outcome records one exact terminal owner result without native data.
+semantic_command_outcome :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State, token: accessibility.Action_Token,
+    outcome: accessibility.Action_Outcome) {
+    if state == nil || !accessibility.action_token_valid(token) {
+        return
+    }
+    for &command in state^.commands[:state^.command_count] {
+        if command.accessibility.token == token {
+            command.accessibility_applied = true
+            command.accessibility_outcome = outcome
+            return
+        }
+    }
+}
+
+// semantic_accessibility_commit returns the next ordinary command executed this frame.
+semantic_accessibility_commit :: proc(
+    state: ^viewmodel.Ui_Semantic_Focus_State,
+    destination: ^accessibility.Action_Receipt) -> bool {
+    if state == nil || destination == nil {
+        return false
+    }
+    for &command in state^.commands[:state^.command_count] {
+        if !command.accessibility_applied ||
+           !accessibility.action_request_valid(command.accessibility) {
+            continue
+        }
+        destination^ = {
+            token = command.accessibility.token,
+            target = command.accessibility.target,
+            outcome = command.accessibility_outcome if
+                command.accessibility_outcome != .None else .Applied,
+        }
+        command.accessibility = {}
+        return true
     }
     return false
 }

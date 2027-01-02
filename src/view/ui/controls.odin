@@ -500,21 +500,35 @@ ui_placement_edit_return_target :: proc(
     runtime: ^viewmodel.Euclid_Ui_Runtime_State) -> viewmodel.Ui_Node_Id {
     library := &runtime^.library
     entry_id := library^.placement_edit_return_focus
-    library^.placement_edit_return_focus = {}
+    board := library^.placement_edit_return_board
     if entry_id == {} || library^.placement_edit.active ||
         runtime^.layout.active_accordion_section != .Library ||
         library^.tree.visible_row_overflow {
+        if board || entry_id != {} {
+            library^.placement_edit_return_focus = {}
+            return uisemantics.semantic_control_id(
+                .Animation_Control, uianimation.ANIMATION_EDIT_BUTTON_ID)
+        }
         return {}
     }
     for row in library^.tree.visible_rows[:library^.tree.visible_row_count] {
         if row.entry_id == entry_id {
+            library^.placement_edit_return_focus = {}
             return {
                 domain = .Animation_Tree,
                 stable_id = entry_id,
             }
         }
     }
-    return {}
+    if viewmodel.ui_tree_projection_find(&library^.tree.projection, entry_id) >= 0 {
+        library^.tree.reveal_stable_id = entry_id
+        library^.tree.reveal_pending = true
+        library^.tree.reveal_reason = .Navigation
+        return {}
+    }
+    library^.placement_edit_return_focus = {}
+    return uisemantics.semantic_control_id(
+        .Animation_Control, uianimation.ANIMATION_EDIT_BUTTON_ID)
 }
 
 // Move focus only to a freshly registered Library row or editable Board Name.
@@ -547,8 +561,11 @@ ui_apply_placement_edit_focus :: proc(
     semantic^.last_traversal_order = node.traversal_order
     if focus_name {
         draft^.name_focus_pending = false
-    } else {
+    } else if target.domain == .Animation_Tree {
         semantic^.active_tree_item = target.stable_id
+    } else if target.domain == .Animation_Control &&
+        target.local_id == uianimation.ANIMATION_EDIT_BUTTON_ID {
+        runtime^.library.placement_edit_return_board = false
     }
     return true
 }

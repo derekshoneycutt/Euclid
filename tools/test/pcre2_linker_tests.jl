@@ -6,9 +6,12 @@ using Test
     @test isfile(library_path)
     @test dirname(library_path) in runtime_dirs
     @test !isempty(configuration.pcre2_jll_linker_flags())
-    @test dirname(library_path) in configuration.native_runtime_dirs()
+    @test (dirname(library_path) in configuration.native_runtime_dirs()) == !Sys.islinux()
     native_flags = configuration.native_linker_flags()
-    if !Sys.iswindows()
+    if Sys.islinux()
+        @test occursin(configuration.linux_pcre2_library(), native_flags)
+        @test !occursin(library_path, native_flags)
+    elseif !Sys.iswindows()
         @test occursin(library_path, native_flags)
     end
     packages = Main.collect_julia_packages(joinpath(@__DIR__, "..", "..",

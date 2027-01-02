@@ -811,6 +811,80 @@ AnalysisSettings(
                 certainty=:definite,
                 response=Ignore),
             ReviewedAllocationPolicy(
+                "gio-provider-worker-cache-arena",
+                "src/view/native/accessibility/linux_gio/provider.odin",
+                "provider_start",
+                :arena,
+                "The GIO worker owns this growing virtual arena and plain TLSF cache; it releases both after object registrations and pending invocations drain.";
+                operation="arena_init_growing",
+                target="provider^.arena",
+                certainty=:definite,
+                response=Ignore),
+            ReviewedAllocationPolicy(
+                "gio-provider-string-scratch",
+                "src/view/native/accessibility/linux_gio/accessible.odin",
+                "provider_string",
+                :temporary,
+                "The worker copies one bounded string into callback scratch for GVariant construction; GIO callbacks and worker iterations reset it, and no native value retains the buffer.";
+                operation="make",
+                target="[]u8",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore),
+            ReviewedAllocationPolicy(
+                "gio-provider-added-scratch",
+                "src/view/native/accessibility/linux_gio/objects.odin",
+                "provider_sync",
+                :temporary,
+                "Added IDs are consumed in the same worker iteration; callback exit and the worker-loop reset reclaim their temporary backing.";
+                operation="make",
+                target="[dynamic]u64",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore),
+            ReviewedAllocationPolicy(
+                "gio-provider-added-growth",
+                "src/view/native/accessibility/linux_gio/objects.odin",
+                "provider_sync_nodes",
+                :dynamic_growth,
+                "Growth belongs to the caller's temporary added-ID list and is consumed in the same worker iteration; the callback and loop reset reclaim it.";
+                operation="append",
+                target="added",
+                certainty=:potential,
+                response=Ignore),
+            ReviewedAllocationPolicy(
+                "gio-provider-removed-scratch",
+                "src/view/native/accessibility/linux_gio/objects.odin",
+                "provider_retire_absent",
+                :temporary,
+                "Removed IDs are returned to the same synchronization iteration for native signals; callback exit and the worker-loop reset reclaim the temporary backing.";
+                operation="make",
+                target="[dynamic]u64",
+                allocator_source="context.temp_allocator",
+                certainty=:definite,
+                response=Ignore),
+            ReviewedAllocationPolicy(
+                "gio-provider-removed-growth",
+                "src/view/native/accessibility/linux_gio/objects.odin",
+                "provider_retire_absent",
+                :dynamic_growth,
+                "Growth belongs to the temporary removed-ID list; it is consumed by synchronization and reclaimed at callback exit or the worker-loop reset.";
+                operation="append",
+                target="removed",
+                certainty=:potential,
+                response=Ignore),
+            ReviewedAllocationPolicy(
+                "gio-provider-worker-object-cache",
+                "src/view/native/accessibility/linux_gio/provider.odin",
+                "provider_start",
+                :custom,
+                "The worker-owned plain TLSF allocator backs object paths and tombstones; reconnect retains it, and teardown destroys it after registrations and invocations drain.";
+                operation="make",
+                target="map[u64]Provider_Object",
+                allocator_source="allocator",
+                certainty=:definite,
+                response=Ignore),
+            ReviewedAllocationPolicy(
                 "debug-allocation-context-restoration",
                 "src/main.odin",
                 "run_debug_application",
@@ -2827,6 +2901,26 @@ AnalysisSettings(
         BaseSettings.report.report_limit;
         staging_maximum_response=Ignore,
         reviewed_diagnostics=vcat(ReviewedDiagnosticPolicy[
+            ReviewedDiagnosticPolicy(
+                "gio-worker-method-abi", "ODIN-PARAMETERS-WARN",
+                "src/view/native/accessibility/linux_gio/worker.odin", "worker_method",
+                "GDBusInterfaceMethodCallFunc requires eight parameters."),
+            ReviewedDiagnosticPolicy(
+                "gio-worker-get-property-abi", "ODIN-PARAMETERS-WARN",
+                "src/view/native/accessibility/linux_gio/worker.odin", "worker_get_property",
+                "GDBusInterfaceGetPropertyFunc requires seven parameters."),
+            ReviewedDiagnosticPolicy(
+                "gio-worker-set-property-abi", "ODIN-PARAMETERS-WARN",
+                "src/view/native/accessibility/linux_gio/worker.odin", "worker_set_property",
+                "GDBusInterfaceSetPropertyFunc requires eight parameters."),
+            ReviewedDiagnosticPolicy(
+                "gio-worker-test-method-abi", "ODIN-PARAMETERS-WARN",
+                "src/view/native/accessibility/linux_gio/worker_test.odin", "worker_test_method",
+                "The private-bus fixture implements the eight-parameter GDBus method ABI."),
+            ReviewedDiagnosticPolicy(
+                "gio-worker-test-property-abi", "ODIN-PARAMETERS-WARN",
+                "src/view/native/accessibility/linux_gio/worker_test.odin", "worker_test_property",
+                "The private-bus fixture implements the seven-parameter GDBus property ABI."),
             ReviewedDiagnosticPolicy(
                 "sqlite-validator-authorizer-native-abi",
                 "ODIN-PARAMETERS-WARN",

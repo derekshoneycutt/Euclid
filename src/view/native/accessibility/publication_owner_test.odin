@@ -250,3 +250,324 @@ native_publication_mapping_churn_and_close_preserve_leases :: proc(t: ^testing.T
     portable.protected_control_release(&owner^.control_publication, lease)
     testing.expect(t, adapter_drain_memory(owner))
 }
+
+// Verify native leases retain predecessor backing while registry slots recycle.
+@(test)
+native_publication_reports_lease_and_mapping_pressure :: proc(t: ^testing.T) {
+    owner := new(Adapter, context.allocator)
+    defer free(owner, context.allocator)
+    controls := native_publication_sibling_controls()
+    testing.expect(t, portable.action_text_set(&controls[1].control.facts.description,
+        "Description"))
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    first := portable.protected_control_acquire(&owner^.control_publication)
+    old_id := owner^.control_native_ids[1]
+    initial := portable.protected_control_diagnostics(&owner^.control_publication)
+    controls[1].identity.generation = 1
+    controls[1].control.label = "Replacement"
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    replacement := owner^.control_native_ids[1]
+    testing.expect(t, replacement > old_id)
+    _, old_found := portable.native_id_lookup(&owner^.native_ids, old_id)
+    testing.expect(t, !old_found)
+    pressure := portable.protected_control_diagnostics(&owner^.control_publication)
+    native_publication_expect_pressure(t, owner, initial, pressure)
+    controls[1].parent_identity.local_id = 99
+    testing.expect(t, !adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    testing.expect_value(t, owner^.control_native_ids[1], replacement)
+    testing.expect_value(t, portable.protected_control_diagnostics(
+        &owner^.control_publication).retained_bytes, pressure.retained_bytes)
+    portable.protected_control_release(&owner^.control_publication, first)
+    testing.expect(t, portable.protected_control_collect(&owner^.control_publication))
+    testing.expect_value(t, portable.protected_control_diagnostics(
+        &owner^.control_publication).retained_bytes, pressure.active_bytes)
+    adapter_close_admission(owner)
+    testing.expect(t, adapter_drain_memory(owner))
+    testing.expect(t, !owner^.memory.initialized)
+}
+
+// Assert registry reuse and retired lease bytes remain independently observable.
+native_publication_expect_pressure :: proc(
+    t: ^testing.T, owner: ^Adapter,
+    initial, pressure: portable.Control_Publication_Diagnostics) {
+    testing.expect_value(t, initial.reader_leases, 1)
+    testing.expect_value(t, initial.active_generations, 1)
+    testing.expect_value(t, pressure.live_generations, 2)
+    testing.expect_value(t, pressure.retired_generations, 1)
+    testing.expect_value(t, pressure.retired_reader_leases, 1)
+    testing.expect_value(t,
+        pressure.retained_bytes, initial.retained_bytes + pressure.active_bytes)
+    testing.expect_value(t, owner^.native_ids.active_count, 4)
+    testing.expect_value(t, owner^.native_ids.count, 5)
+    testing.expect_value(t, owner^.native_ids.diagnostics.retired, u64(1))
+}
+
+// Verify direct portable native requests use publication validation and exact receipts.
+@(test)
+native_publication_routes_qualified_actions :: proc(t: ^testing.T) {
+    owner := new(Adapter, context.allocator)
+    defer free(owner, context.allocator)
+    controls := native_publication_sibling_controls()
+    controls[0].control.actions = {.Focus}
+    controls[0].control.enabled = true
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    request: portable.Queued_Action = {
+        qualified = true,
+        target_native_id = owner^.control_native_ids[0],
+        publication_generation = owner^.control_publication.current.generation,
+        request = {
+            token = {
+                session_generation = 1,
+                value = 3,
+            },
+            target = {
+                native_id = owner^.control_native_ids[0],
+                publication_generation = owner^.control_publication.current.generation,
+            },
+            kind = .Focus,
+            completion = .Commit,
+            deadline_ns = 100,
+        },
+    }
+    testing.expect_value(t, portable.action_queue_push(&owner^.actions, &request),
+        portable.Action_Queue_Status.Ok)
+    action: Adapter_Action
+    testing.expect_value(t,
+        adapter_drain_action(owner, &action), Adapter_Action_Status.Ok)
+    testing.expect(t, action.qualified)
+    testing.expect_value(t, action.kind, Adapter_Action_Kind.Focus)
+    testing.expect(t, adapter_complete_action(owner, action, .Applied))
+    receipt: portable.Action_Receipt
+    testing.expect(t, portable.action_queue_pop_receipt(&owner^.actions, &receipt))
+    testing.expect_value(t, receipt.token, request.request.token)
+    testing.expect_value(t, receipt.outcome, portable.Action_Outcome.Applied)
+    adapter_close_admission(owner)
+    testing.expect(t, adapter_drain_memory(owner))
+}
+
+// Verify owner intents are ordered, distinct, and absent on unchanged redraws.
+@(test)
+native_publication_orders_owner_events_without_redraws :: proc(t: ^testing.T) {
+    owner := new(Adapter, context.allocator)
+    defer free(owner, context.allocator)
+    controls := native_publication_sibling_controls()
+    controls[1].control.enabled = true
+    controls[1].control.text_present = true
+    controls[1].control.value = "old"
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    event: portable.Event_Intent
+    for adapter_event_pop(owner, &event) {
+    }
+    controls[1].control.label = "renamed"
+    controls[1].control.value = "new"
+    controls[1].control.selected = true
+    controls[1].control.focused = true
+    controls[1].control.checked = true
+    controls[1].control.text_cursor_byte = 1
+    controls[2].parent_identity = controls[1].identity
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    expected := [?]portable.Event_Kind{
+        .Hierarchy, .Name, .State, .Text, .Selection, .Focus, .Caret,
+    }
+    for kind in expected {
+        testing.expect(t, adapter_event_pop(owner, &event))
+        testing.expect_value(t, event.kind, kind)
+        testing.expect(t, portable.event_intent_valid(event))
+    }
+    testing.expect(t, !adapter_event_pop(owner, &event))
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    testing.expect(t, !adapter_event_pop(owner, &event))
+    adapter_close_admission(owner)
+    testing.expect(t, adapter_drain_memory(owner))
+}
+
+// Verify menu confirmation emits a name event without conflating shortcut metadata.
+@(test)
+native_publication_menu_label_change_is_one_name_intent :: proc(t: ^testing.T) {
+    owner := new(Adapter, context.allocator)
+    defer free(owner, context.allocator)
+    controls: [2]Adapter_Control_Input = {
+        {
+            identity = {
+                domain = .Ui,
+                local_id = 1,
+                generation = 1,
+            },
+            control = {
+                role = .Menu,
+                label = "Menu",
+                enabled = true,
+            },
+        },
+        {
+            identity = {
+                domain = .Ui,
+                local_id = 2,
+                generation = 1,
+            },
+            parent_identity = {
+                domain = .Ui,
+                local_id = 1,
+                generation = 1,
+            },
+            control = {
+                role = .Menu_Item,
+                label = "Delete",
+                value = "not the name",
+                actions = {.Focus, .Activate},
+                enabled = true,
+            },
+        },
+    }
+
+    testing.expect(t, portable.action_text_set(
+        &controls[1].control.facts.menu.shortcut, "F2"))
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    event: portable.Event_Intent
+    for adapter_event_pop(owner, &event) {
+    }
+    controls[1].control.label = "Confirm Delete?"
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    testing.expect(t, adapter_event_pop(owner, &event))
+    testing.expect_value(t, event.kind, portable.Event_Kind.Name)
+    testing.expect_value(t, event.target.native_id, owner^.control_native_ids[1])
+    testing.expect(t, !adapter_event_pop(owner, &event))
+    lease := portable.protected_control_acquire(&owner^.control_publication)
+    testing.expect(t, lease != nil)
+    node := &lease^.value.controls[1]
+    testing.expect_value(t, portable.action_text_value(&node^.facts.menu.shortcut), "F2")
+    portable.protected_control_release(&owner^.control_publication, lease)
+    adapter_close_admission(owner)
+    testing.expect(t, adapter_drain_memory(owner))
+}
+
+// Status labels are copied once; progress and redraws cannot repeat a live announcement.
+@(test)
+native_publication_live_status_completion_error_and_redraw :: proc(t: ^testing.T) {
+    owner := new(Adapter, context.allocator)
+    defer free(owner, context.allocator)
+    controls: [1]Adapter_Control_Input = {
+        {
+            identity = {
+                domain = .Ui,
+                local_id = 9,
+                generation = 1,
+            },
+            control = {
+                role = .Status,
+                label = "Recording",
+                value = "1 frame",
+                busy = true,
+                facts = {
+                    live = .Polite,
+                    live_progress = true,
+                },
+            },
+        },
+    }
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    event: portable.Event_Intent
+    for adapter_event_pop(owner, &event) {
+    }
+    controls[0].control.value = "2 frames"
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    testing.expect(t, !adapter_event_pop(owner, &event))
+    controls[0].control.label = "Saved"
+    controls[0].control.value = ""
+    controls[0].control.busy = false
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    native_publication_status_event(t, owner, "Saved")
+    controls[0].control.label = "Error"
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    native_publication_status_event(t, owner, "Error")
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    testing.expect(t, !adapter_event_pop(owner, &event))
+    controls[0].control.facts.live_progress = false
+    controls[0].control.value = "Error detail"
+    testing.expect(t, adapter_publish_controls(owner, {
+        controls = controls[:],
+    }))
+    testing.expect(t, adapter_event_pop(owner, &event))
+    testing.expect_value(t, event.kind, portable.Event_Kind.Live_Status)
+    testing.expect_value(t, portable.action_text_value(&event.live_text), "Error detail")
+    testing.expect(t, !adapter_event_pop(owner, &event))
+    adapter_close_admission(owner)
+    testing.expect(t, adapter_drain_memory(owner))
+}
+
+// Check copied owner status facts separately from name and state events.
+native_publication_status_event :: proc(t: ^testing.T, owner: ^Adapter, text: string) {
+    event: portable.Event_Intent
+    testing.expect(t, adapter_event_pop(owner, &event))
+    testing.expect_value(t, event.kind, portable.Event_Kind.Name)
+    testing.expect(t, adapter_event_pop(owner, &event))
+    if event.kind == .State {
+        testing.expect(t, adapter_event_pop(owner, &event))
+    }
+    testing.expect_value(t, event.kind, portable.Event_Kind.Live_Status)
+    testing.expect_value(t, event.live, portable.Live_Kind.Polite)
+    testing.expect_value(t, portable.action_text_value(&event.live_text), text)
+    testing.expect(t, portable.event_intent_valid(event))
+    testing.expect(t, !adapter_event_pop(owner, &event))
+}
+
+// Live payload pressure cannot block ordinary owner facts and releases exact slots.
+@(test)
+native_publication_live_event_pressure_reuses_bounded_slots :: proc(t: ^testing.T) {
+    owner := new(Adapter, context.allocator)
+    defer free(owner, context.allocator)
+    event: portable.Event_Intent = {
+        kind = .Live_Status,
+        change = .Changed,
+        target = {
+            native_id = 2,
+            publication_generation = 1,
+        },
+        live = .Polite,
+    }
+    testing.expect(t, portable.action_text_set(&event.live_text, "Status"))
+    for index in 0..<ADAPTER_LIVE_EVENT_CAPACITY {
+        event.target.publication_generation = u64(index + 1)
+        adapter_event_emit(owner, event)
+    }
+    event.target.publication_generation = u64(ADAPTER_LIVE_EVENT_CAPACITY + 1)
+    adapter_event_emit(owner, event)
+    testing.expect_value(t, adapter_event_diagnostics(owner).dropped, u64(1))
+    event.kind = .Focus
+    adapter_event_emit(owner, event)
+    popped: portable.Event_Intent
+    testing.expect(t, adapter_event_pop(owner, &popped))
+    testing.expect_value(t, popped.kind, portable.Event_Kind.Live_Status)
+    event.kind = .Live_Status
+    adapter_event_emit(owner, event)
+    testing.expect_value(t, adapter_event_diagnostics(owner).count,
+        ADAPTER_LIVE_EVENT_CAPACITY + 1)
+}

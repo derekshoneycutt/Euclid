@@ -456,7 +456,7 @@ board_edit_test_exercise :: proc(
     testing.expect_value(t, target.id, uianimation.ANIMATION_EDIT_NAME_INPUT_ID)
     testing.expect(t, target.area.width > 0 && target.area.height > 0)
     board_edit_test_type(t, state, controls, target, "Board name")
-    board_edit_test_tab_to_save(t, state, controls)
+    board_edit_test_tab_to_notes(t, state, controls)
     target = board_edit_test_click(
         t, state, controls, library^.collection_note.editor_rect)
     testing.expect_value(t, target.id, viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID)
@@ -467,7 +467,16 @@ board_edit_test_exercise :: proc(
     _ = board_edit_test_click(
         t, state, controls, controls^.animation_controls.slots.edit_save)
     testing.expect(t, !library^.placement_edit.active)
+    _ = board_edit_test_frame(t, state, {
+        window_focused = true,
+    }, controls)
+    testing.expect(t, library^.placement_edit_return_board)
     board_edit_test_expect_commit(t, state, store, identity)
+    _ = board_edit_test_frame(t, state, {
+        window_focused = true,
+    }, controls)
+    testing.expect(t, ui.semantic_focus_matches_name(
+        state^.ui_runtime.semantic_focus, "animation_edit"))
     board_edit_test_discard(t, state, controls)
 }
 
@@ -493,8 +502,8 @@ board_edit_test_assert_prefill :: proc(
         expected_name)
 }
 
-// Verify Tab follows the published Board editor traversal order.
-board_edit_test_tab_to_save :: proc(
+// Verify Tab routes Name to Notes and then to Save with localized transaction help.
+board_edit_test_tab_to_notes :: proc(
     t: ^testing.T, state: ^core.Euclid_General_State,
     controls: ^ui.Ui_Control_Preparation) {
     events := make([]input.Input_Event, 1, context.allocator)
@@ -507,8 +516,32 @@ board_edit_test_tab_to_save :: proc(
         window_focused = true,
         events = events,
     }, controls)
+    testing.expect_value(t, state^.ui_runtime.semantic_focus^.logical_focus.local_id,
+        u64(viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID))
+    notes := uisemantics.semantic_snapshot(state^.ui_runtime.semantic_focus)
+    note_index := uisemantics.semantic_node_index(
+        notes, state^.ui_runtime.semantic_focus^.logical_focus)
+    testing.expect(t, note_index >= 0)
+    if note_index >= 0 {
+        help := notes^.nodes[note_index].facts.help
+        testing.expect_value(t, string(help.bytes[:help.length]),
+            "Save applies to both Name and Notes.")
+    }
+    _ = board_edit_test_frame(t, state, {
+        window_focused = true,
+        events = events,
+    }, controls)
     testing.expect(t, ui.semantic_focus_matches_name(
         state^.ui_runtime.semantic_focus, "animation_edit_save"))
+    snapshot := uisemantics.semantic_snapshot(state^.ui_runtime.semantic_focus)
+    index := uisemantics.semantic_node_index(
+        snapshot, state^.ui_runtime.semantic_focus^.logical_focus)
+    testing.expect(t, index >= 0)
+    if index >= 0 {
+        help := snapshot^.nodes[index].facts.help
+        testing.expect_value(t, string(help.bytes[:help.length]),
+            "Save applies to both Name and Notes.")
+    }
 }
 
 // Open the editor using the Pen slot published by the preceding frame.
@@ -522,6 +555,8 @@ board_edit_test_open :: proc(
     _ = board_edit_test_frame(t, state, {
         window_focused = true,
     }, controls)
+    testing.expect(t, ui.semantic_focus_matches_name(
+        state^.ui_runtime.semantic_focus, "animation_edit_name"))
 }
 
 // Verify Escape and a selection change retire the placement draft.

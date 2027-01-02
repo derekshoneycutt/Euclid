@@ -75,6 +75,7 @@ context_menu_close :: proc(
     menu^.library_delete_generation = 0
     menu^.library_delete_last_activation_seconds = 0
     menu^.library_delete_escalated = false
+    menu^.library_activation_token = {}
     menu^.focus_changed = restore
     if restore {
         semantic_focus^.logical_focus = menu^.target
@@ -647,6 +648,8 @@ context_menu_set_command_label :: proc(
         if len(label) <= len(item^.label) {
             item^.label_length = len(label)
             copy(item^.label[:], label)
+        } else {
+            log.warn("context_menu_label_rejected reason=capacity")
         }
         return
     }
@@ -1234,6 +1237,9 @@ context_menu_publish :: proc(state: ^core.Euclid_General_State) {
             bounds = context_menu_item_rect(menu, index),
             clip_bounds = menu^.bounds,
             label = string(item.label[:item.label_length]),
+            shortcut = string(item.shortcut[:item.shortcut_length]),
+            position_in_set = u32(index + 1),
+            set_size = u32(menu^.count),
         })
     }
 }
@@ -1253,19 +1259,7 @@ context_menu_prepare :: proc(
        context_menu_is_exercise_target(requested) {
         _ = context_menu_open_at_focus(state, requested)
     }
-    commands := runtime^.semantic_focus^.commands[:runtime^.semantic_focus^.command_count]
-    for command in commands {
-        if command.kind == .Show_Context_Menu && menu^.pending == .None {
-            _ = context_menu_open_at_focus(state, command.target)
-        }
-        if menu^.active &&
-            command.target == context_menu_id(menu, int(command.target.local_id)) &&
-            command.kind == .Activate {
-            context_menu_activate(
-                menu, runtime^.semantic_focus,
-                int(command.target.local_id)-1, sample_time_seconds)
-        }
-    }
+    context_menu_prepare_commands(state, sample_time_seconds)
     if menu^.active {
         context_menu_refresh(state)
         focused := runtime^.semantic_focus^.logical_focus
@@ -1273,6 +1267,40 @@ context_menu_prepare :: proc(
             menu^.focused = int(focused.local_id)-1
         }
         context_menu_publish(state)
+    }
+}
+
+// context_menu_prepare_commands converges exact native commands with popup owners.
+context_menu_prepare_commands :: proc(
+    state: ^core.Euclid_General_State, sample_time_seconds: f64) {
+    runtime := &state^.ui_runtime
+    menu := &runtime^.context_menu
+    commands := runtime^.semantic_focus^.commands[:runtime^.semantic_focus^.command_count]
+    for command in commands {
+        if command.kind == .Show_Context_Menu && menu^.pending == .None {
+            if context_menu_open_at_focus(state, command.target) {
+                uisemantics.semantic_command_consumed(
+                    runtime^.semantic_focus, command.accessibility.token)
+            }
+        }
+        if menu^.active &&
+            command.target == context_menu_id(menu, int(command.target.local_id)) &&
+            command.kind == .Activate {
+            prior := menu^.pending
+            context_menu_activate(
+                menu, runtime^.semantic_focus,
+                int(command.target.local_id)-1, sample_time_seconds)
+            if prior == .None && menu^.pending != .None {
+                if menu^.pending == .Library_Rename_Collection ||
+                   menu^.pending == .Library_Delete_Collection ||
+                   menu^.pending == .Library_Remove_Placement {
+                    menu^.library_activation_token = command.accessibility.token
+                } else {
+                    uisemantics.semantic_command_consumed(
+                        runtime^.semantic_focus, command.accessibility.token)
+                }
+            }
+        }
     }
 }
 

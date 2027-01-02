@@ -726,7 +726,10 @@ Odin allocator domains.
 - Admit semantic-slot growth before copying; rejection preserves committed content.
 - Logical identity does not extend pointer lifetime.
   [Accessibility publication](../../../src/accessibility/publication.odin) owns
-  callback-safe snapshots and retirement; callbacks cannot retain mutable display data.
+  actual-sized callback-safe snapshots and retirement; callbacks cannot retain mutable
+  display data. [Action ingress and receipts](../../../src/accessibility/native_storage.odin)
+  instead use fixed inline storage. The display owner alone collects retired backing
+  after reader leases drain; a failed candidate preserves its predecessor.
 
 ### Save And Database Boundaries
 

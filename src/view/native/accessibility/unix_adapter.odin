@@ -5,6 +5,14 @@ package native_accessibility
 import accesskit "../../../../libs/accesskit"
 import portable "../../../accessibility"
 
+// Legacy entry points opt in explicitly; a selected direct provider is never replaced.
+unix_adapter_select :: proc(owner: ^Adapter) -> bool {
+    if owner == nil || owner^.provider == .Gio {
+        return false
+    }
+    return adapter_select_provider(owner, .Accesskit)
+}
+
 // unix_adapter_new creates one Linux adapter around shared callbacks.
 unix_adapter_new :: proc(owner: ^Adapter) -> ^accesskit.Unix_Adapter {
     return accesskit.accesskit_unix_adapter_new(
@@ -49,7 +57,7 @@ unix_adapter_notify_control_update :: proc(owner: ^Adapter) {
 // unix_adapter_publish_controls wraps shared publication with Unix lifecycle.
 unix_adapter_publish_controls :: proc(
     owner: ^Adapter, input: Adapter_Tree_Input) -> bool {
-    if owner == nil {
+    if !unix_adapter_select(owner) {
        return false
     }
     had_native := owner^.native != nil
@@ -72,7 +80,7 @@ unix_adapter_publish_controls :: proc(
 unix_adapter_create_button :: proc(
     owner: ^Adapter, input: portable.Button_Publication_Input,
     identity: portable.Qualified_Identity) -> bool {
-    if owner == nil || owner^.native != nil || !input.present {
+    if !unix_adapter_select(owner) || owner^.native != nil || !input.present {
        return false
     }
     if !adapter_publish_button(owner, input, identity) {
@@ -90,7 +98,7 @@ unix_adapter_create_button :: proc(
 unix_adapter_publish_button :: proc(
     owner: ^Adapter, input: portable.Button_Publication_Input,
     identity: portable.Qualified_Identity) -> bool {
-    if owner == nil {
+    if !unix_adapter_select(owner) {
        return false
     }
     if owner^.native == nil {
@@ -116,7 +124,7 @@ unix_adapter_drain_action :: proc(
 unix_adapter_create :: proc(
     owner: ^Adapter, width, height: f64, focused: bool,
     fail_at: Adapter_Create_Failure = .None) -> bool {
-    if owner == nil || owner^.native != nil {
+    if !unix_adapter_select(owner) || owner^.native != nil {
        return false
     }
     if !adapter_initialize_static(owner, width, height, focused) {

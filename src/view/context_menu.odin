@@ -14,6 +14,8 @@ import uianimation "ui/animation"
 import collectionmodel "../collections"
 import viewpreferences "preferences"
 import uuid "core:encoding/uuid"
+import portable "../accessibility"
+import uisemantics "ui/semantics"
 
 // execute_context_menu_paste uses the same bounded owner paths as keyboard paste.
 execute_context_menu_paste :: proc(
@@ -62,6 +64,10 @@ execute_context_menu_library_command :: proc(
     state: ^core.Euclid_General_State,
     menu: ^viewmodel.Ui_Context_Menu_State,
     command: viewmodel.Ui_Context_Command) -> bool {
+    token := menu^.library_activation_token
+    armed := menu^.library_delete_armed || menu^.library_removal_armed
+    strong := menu^.library_delete_escalated
+    active := menu^.active
     if command == .Library_Open {
         execute_context_menu_library_open(state, menu)
     } else if command == .Library_Edit_Placement {
@@ -78,10 +84,28 @@ execute_context_menu_library_command :: proc(
     } else {
         return false
     }
+    if command == .Library_Rename_Collection || command == .Library_Delete_Collection ||
+       command == .Library_Remove_Placement {
+        applied := active && !menu^.active || !armed &&
+            (menu^.library_delete_armed || menu^.library_removal_armed) ||
+            strong != menu^.library_delete_escalated
+        execute_context_menu_library_receipt(state, token, applied)
+    }
     menu^.pending = .None
     menu^.library_activation_active = false
     menu^.library_reorder_commit_time_seconds = 0
+    menu^.library_activation_token = {}
     return true
+}
+
+// execute_context_menu_library_receipt reports commit, confirmation arm, or rejection.
+execute_context_menu_library_receipt :: proc(
+    state: ^core.Euclid_General_State, token: portable.Action_Token, applied: bool) {
+    if applied {
+        uisemantics.semantic_command_consumed(state^.ui_runtime.semantic_focus, token)
+    } else {
+        uisemantics.semantic_command_rejected(state^.ui_runtime.semantic_focus, token)
+    }
 }
 
 // Execute retained non-Library popup commands after stale-target revalidation.

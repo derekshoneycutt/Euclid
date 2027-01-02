@@ -449,6 +449,8 @@ prepare_sdl_frame_owners :: proc(
     prepared^.layout_interaction = prepare_sdl_layout_and_effects(
         state, ctx, update, terminal_frame)
     execute_context_menu_command(state, ctx.input_runtime)
+    uiaccessibility.finish_accessibility_actions(
+        state^.ui_runtime.semantic_focus, ctx.platform)
     finish_sdl_frame_observations(
         state, ctx, update.routed_frame.sample_time_seconds)
     prepared^.terminal_frame = terminal_frame
@@ -464,7 +466,7 @@ prepare_sdl_interactive_frame_services :: proc(
     update: Sdl_Frame_Update,
     prepared: ^Frame_Draw_Preparation) {
     uiaccessibility.drain_accessibility_actions(
-        state^.ui_runtime.semantic_focus, ctx.platform)
+        state^.ui_runtime.semantic_focus, ctx.platform, native.sdl_time_ticks())
     when core.SCENARIOS_ENABLED {
         if ctx.scenario_runtime != nil {
             viewscenario.scenario_reorder_drain(ctx.scenario_runtime)

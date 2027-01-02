@@ -7,6 +7,7 @@ import input "../../input"
 import worldmodel "../../world/model"
 import theme "../theme"
 import uilayout "../layout"
+import uisemantics "../semantics"
 
 Scroll_Container_State :: struct {
     is_dragging_thumb: bool,
@@ -129,9 +130,13 @@ scroll_container_apply_semantic :: proc(
         :params.semantic_focus.command_count] {
         if command.target == params.semantic_id && command.kind == .Scroll_Page {
             scroll_y^ += f32(command.amount) * page_step
+            uisemantics.semantic_command_consumed(
+                params.semantic_focus, command.accessibility.token)
         } else if command.target == params.semantic_id &&
                   command.kind == .Set_Scroll_Value {
             scroll_y^ = f32(command.numeric_value)
+            uisemantics.semantic_command_consumed(
+                params.semantic_focus, command.accessibility.token)
         }
     }
     clamp_scroll_position(scroll_y, max_scroll)

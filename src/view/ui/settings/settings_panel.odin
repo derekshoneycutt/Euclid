@@ -23,12 +23,14 @@ import worldmodel "../../world/model"
 import uisemantics "../semantics"
 import uioverlay "../overlay"
 import viewpreferences "../../preferences"
+import preferencesmodel "../../preferences/model"
 import viewmodel "../model"
 
 SETTINGS_MAX_PARTICLES_SLIDER_PRESS_ID :: 6101
 SETTINGS_ANIMATION_SCALE_SLIDER_ID :: 6106
 SETTINGS_HISTORY_DELETE_BUTTON_ID :: 6104
 SETTINGS_HISTORY_DELETE_STATUS_ID :: 6105
+SETTINGS_SAVE_STATUS_ID :: 6114
 SETTINGS_HOVER_FOCUS_CHECKBOX_ID :: 4010
 SETTINGS_CONTROL_SIZE_SLIDER_ID :: 6107
 SETTINGS_SHOW_MAGNIFIER_CHECKBOX_ID :: 4011
@@ -858,21 +860,27 @@ draw_encoded_settings_section_heading :: proc(
 draw_encoded_settings_save_status :: proc(
     state: ^core.Euclid_General_State, encoder: ^native.Draw_Encoder,
     x, y: f32) {
-    message := contentdata.Content_Message_Id.Settings_Save_Saved
-    switch state^.ui_runtime.preferences.save_status {
-    case .Saved:
-        message = .Settings_Save_Saved
-    case .Pending:
-        message = .Settings_Save_Pending
-    case .Saving:
-        message = .Settings_Save_Saving
-    case .Unavailable:
-        message = .Settings_Save_Unavailable
-    case .Failed:
-        message = .Settings_Save_Failed
-    }
+    message := settings_save_status_message(state^.ui_runtime.preferences.save_status)
     viewtext.draw_encoded_label(
         &state^.font_cache, encoder, viewmessages.shell_message(state, message), x, y)
+}
+
+// Resolve the shared localized durability message for drawing and accessibility.
+settings_save_status_message :: proc(
+    status: preferencesmodel.Settings_Save_Status) -> contentdata.Content_Message_Id {
+    switch status {
+    case .Saved:
+        return .Settings_Save_Saved
+    case .Pending:
+        return .Settings_Save_Pending
+    case .Saving:
+        return .Settings_Save_Saving
+    case .Unavailable:
+        return .Settings_Save_Unavailable
+    case .Failed:
+        return .Settings_Save_Failed
+    }
+    return .Settings_Save_Saved
 }
 
 // settings_simd_label describes whether SIMD projection can be selected.
@@ -1104,6 +1112,35 @@ settings_publish_history_delete_status :: proc(
         },
         clip_bounds = geometry.Rectangle(ctx.panel),
         label = viewmessages.shell_message(ctx.state, message),
+        live = .Polite,
+    })
+}
+
+// Publish preference durability as a non-focusable polite status with explicit busy state.
+settings_publish_save_status :: proc(
+    ctx: Settings_View_Context, rows: Settings_View_Rows) {
+    status := ctx.state^.ui_runtime.preferences.save_status
+    states: viewmodel.Ui_Node_State = {.Visible}
+    if status == .Pending || status == .Saving {
+        states += {.Busy}
+    }
+    inset := theme.ui_control_size_metric(
+        theme.SETTINGS_PANEL_INSET, ctx.preferences.interface.control_size_percent)
+    _ = uisemantics.semantic_register_control(ctx.semantic_focus, {
+        id = uisemantics.semantic_control_id(.Settings_Control, SETTINGS_SAVE_STATUS_ID),
+        role = .Status,
+        states = states,
+        region = .Accordion_Content,
+        bounds = {
+            x = ctx.panel.x + inset,
+            y = rows.save_status_y,
+            width = max(f32(0), ctx.panel.width - inset * 2),
+            height = theme.ui_font_size(ctx.preferences.interface.text_size_percent),
+        },
+        clip_bounds = ctx.panel,
+        label = viewmessages.shell_message(
+            ctx.state, settings_save_status_message(status)),
+        live = .Polite,
     })
 }
 
@@ -1579,6 +1616,9 @@ update_settings_controls :: proc(
         ctx.labels.reset_zoom_on_animation_change_tooltip)
     settings_offer_control_size_tooltip(ctx, result.control_size, interactive)
     settings_prepare_history_delete_control(ctx, rows, interactive, &result)
+    if interactive {
+        settings_publish_save_status(ctx, rows)
+    }
     return {
         prepared = result,
         simd_available = result.simd_available,

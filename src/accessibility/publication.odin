@@ -9,9 +9,14 @@ import "base:runtime"
 STATIC_LABEL_CAPACITY :: 64
 SYNTHETIC_ROOT_ID :: u64(1)
 STATIC_CHILD_ID :: u64(2)
-CONTROL_NODE_CAPACITY :: 320
-CONTROL_TEXT_CAPACITY :: 32 * 1024
-CONTROL_CHARACTER_CAPACITY :: 1024
+
+// Control_Publication_Policy describes actual-sized demand; only representable
+// indexing and allocator failure reject a complete candidate, never a fixed cap.
+Control_Publication_Policy :: struct {
+    control_count: int,
+    text_bytes: int,
+    character_bytes: int,
+}
 
 // Publication_Role identifies the portable native role for the projected child.
 Publication_Role :: enum u8 {
@@ -29,6 +34,7 @@ Publication_Role :: enum u8 {
     Tree_Item,
     Menu,
     Menu_Item,
+    Multiline_Input,
 }
 
 // Publication_Action identifies one owner action accepted by a projected node.
@@ -74,6 +80,7 @@ Control_Publication_Input :: struct {
     placeholder: string,
     actions: Publication_Action_Set,
     range: Numeric_Range,
+    facts: Action_Facts,
     enabled: bool,
     focusable: bool,
     focused: bool,
@@ -84,6 +91,8 @@ Control_Publication_Input :: struct {
     text_present: bool,
     text_cursor_byte: int,
     text_anchor_byte: int,
+    text_caret: Bounds,
+    text_character_width: f64,
     level: u32,
     position_in_set: u32,
     set_size: u32,
@@ -119,6 +128,7 @@ Control_Publication :: struct {
     word_start_count: int,
     actions: Publication_Action_Set,
     range: Numeric_Range,
+    facts: Action_Facts,
     enabled: bool,
     focusable: bool,
     focused: bool,
@@ -127,6 +137,8 @@ Control_Publication :: struct {
     expanded: bool,
     busy: bool,
     text_present: bool,
+    text_caret: Bounds,
+    text_character_width: f64,
     level: u32,
     position_in_set: u32,
     set_size: u32,
@@ -154,15 +166,40 @@ Control_Tree_Publication :: struct {
     word_start_count: int,
 }
 
+// Control_Publication_Diagnostics observes generation backing and synchronized leases.
+// Backing includes lease slots, exact slice/map allocations and no transient scratch.
+Control_Publication_Diagnostics :: struct {
+    live_generations: int,
+    active_generations: int,
+    retired_generations: int,
+    leased_generations: int,
+    reader_leases: int,
+    active_reader_leases: int,
+    retired_reader_leases: int,
+    peak_live_generations: int,
+    peak_retired_generations: int,
+    peak_reader_leases: int,
+    retained_bytes: uint,
+    active_bytes: uint,
+    retired_bytes: uint,
+    leased_bytes: uint,
+    peak_retained_bytes: uint,
+    published_generations: u64,
+    collected_generations: u64,
+    failed_publications: u64,
+}
+
 // Protected_Control_Publication serializes complete tree snapshots for callbacks.
 Protected_Control_Publication :: struct {
     mutex: sync.Mutex,
     drained: sync.Cond,
     readers: int,
+    peak_readers: int,
     memory: ^storage.Tlsf_Owner,
     current: Control_Tree_Publication,
     active: ^Control_Publication_Lease,
     retired: ^Control_Publication_Lease,
+    diagnostics: Control_Publication_Diagnostics,
     closing: bool,
 }
 
@@ -170,6 +207,7 @@ Protected_Control_Publication :: struct {
 Control_Publication_Lease :: struct {
     value: Control_Tree_Publication,
     readers: int,
+    backing_bytes: uint,
     next: ^Control_Publication_Lease,
 }
 
@@ -199,6 +237,7 @@ Publication_Status :: enum u8 {
     Invalid_Utf8,
     Invalid_Bounds,
     Capacity,
+    Invalid_Facts,
 }
 
 // Bounds stores one finite non-inverted rectangle in logical window coordinates.
@@ -298,11 +337,34 @@ control_tree_find_id :: proc(
 control_node_validate_relation :: proc(
     value: ^Control_Tree_Publication,
     node: Control_Publication) -> Publication_Status {
-    if node.controls_native_id == 0 {
-        return .Ok
-    }
-    if control_tree_find_id(value, node.controls_native_id) < 0 {
+    if node.controls_native_id != 0 &&
+       control_tree_find_id(value, node.controls_native_id) < 0 {
         return .Unreachable_Node
+    }
+    if node.facts.relation_count < 0 ||
+       node.facts.relation_count > len(node.facts.relations) {
+        return .Invalid_Facts
+    }
+    for index in 0..<node.facts.relation_count {
+        relation := node.facts.relations[index]
+        if relation.target_native_id == node.native_id ||
+           (relation.target_native_id != value^.root_id &&
+            control_tree_find_id(value, relation.target_native_id) < 0) {
+            return .Unreachable_Node
+        }
+    }
+    return .Ok
+}
+
+// control_node_validate_facts rejects malformed copied facts before publishing them.
+control_node_validate_facts :: proc(node: Control_Publication) -> Publication_Status {
+    if !action_text_valid(node.facts.description) ||
+       !action_text_valid(node.facts.help) ||
+       !action_text_valid(node.facts.menu.shortcut) {
+        return .Invalid_Utf8
+    }
+    if !action_facts_valid(node.facts) {
+        return .Invalid_Facts
     }
     return .Ok
 }
@@ -352,11 +414,16 @@ control_node_validate_characters :: proc(
 control_node_validate_content :: proc(
     value: ^Control_Tree_Publication,
     node: Control_Publication) -> Publication_Status {
-    if !bounds_are_valid(node.bounds) || !numeric_range_is_valid(node.range) {
+    if !bounds_are_valid(node.bounds) || !numeric_range_is_valid(node.range) ||
+       !bounds_are_valid(node.text_caret) || node.text_character_width < 0 ||
+       math.is_nan(node.text_character_width) || math.is_inf(node.text_character_width) {
         return .Invalid_Bounds
     }
     if node.role == .Slider && !node.range.present {
         return .Invalid_Bounds
+    }
+    if status := control_node_validate_facts(node); status != .Ok {
+        return status
     }
     if !control_node_text_ranges_fit(value, node) {
         return .Capacity
@@ -399,13 +466,13 @@ control_tree_validate :: proc(
         if identity_status != .Ok {
             return identity_status
         }
-        relation_status := control_node_validate_relation(value, node)
-        if relation_status != .Ok {
-            return relation_status
-        }
         content_status := control_node_validate_content(value, node)
         if content_status != .Ok {
             return content_status
+        }
+        relation_status := control_node_validate_relation(value, node)
+        if relation_status != .Ok {
+            return relation_status
         }
     }
     return control_tree_validate_graph(value)
@@ -449,16 +516,40 @@ control_tree_validate_graph :: proc(
         if starts[index + 1] == 0 {
             return .Cycle
         }
-        if node.active_descendant_native_id == 0 {
-            continue
-        }
-        child := control_tree_find_id(value, node.active_descendant_native_id) + 1
-        if child == 0 || starts[child] <= starts[index + 1] ||
-           starts[child] > ends[index + 1] {
+        if !control_node_descendant_reachable(value, node, index, starts, ends) {
             return .Unreachable_Node
         }
     }
     return .Ok
+}
+
+// control_node_descendant_reachable checks explicit and typed active descendants.
+control_node_descendant_reachable :: proc(
+    value: ^Control_Tree_Publication, node: Control_Publication, index: int,
+    starts, ends: []int) -> bool {
+    if node.active_descendant_native_id != 0 &&
+       !control_tree_descendant_reachable(value, index, node.active_descendant_native_id,
+           starts, ends) {
+        return false
+    }
+    for relation_index in 0..<node.facts.relation_count {
+        relation := node.facts.relations[relation_index]
+        if relation.kind == .Active_Descendant &&
+           !control_tree_descendant_reachable(value, index, relation.target_native_id,
+               starts, ends) {
+            return false
+        }
+    }
+    return true
+}
+
+// control_tree_descendant_reachable checks one prevalidated target against ancestry.
+control_tree_descendant_reachable :: proc(
+    value: ^Control_Tree_Publication, index: int, target: u64,
+    starts, ends: []int) -> bool {
+    child := control_tree_find_id(value, target) + 1
+    return child != 0 && starts[child] > starts[index + 1] &&
+        starts[child] <= ends[index + 1]
 }
 
 // control_tree_walk_root computes ancestry intervals without recursive stack growth.
@@ -567,7 +658,10 @@ control_publication_from_input :: proc(
         role = source.role,
         bounds = source.bounds,
         actions = source.actions,
+        text_caret = source.text_caret,
+        text_character_width = source.text_character_width,
         range = source.range,
+        facts = control_publication_facts(source.facts),
         enabled = source.enabled,
         focusable = source.focusable,
         focused = source.focused,
@@ -578,6 +672,30 @@ control_publication_from_input :: proc(
         level = source.level,
         position_in_set = source.position_in_set,
         set_size = source.set_size,
+    }
+}
+
+// control_publication_facts copies semantic facts without unused caller backing.
+control_publication_facts :: proc(facts: Action_Facts) -> Action_Facts {
+    normalized := facts
+    control_publication_text_normalize(&normalized.description)
+    control_publication_text_normalize(&normalized.help)
+    control_publication_text_normalize(&normalized.menu.shortcut)
+    if facts.relation_count >= 0 && facts.relation_count <= len(facts.relations) {
+        for index in facts.relation_count..<len(facts.relations) {
+            normalized.relations[index] = {}
+        }
+    }
+    return normalized
+}
+
+// control_publication_text_normalize clears only bytes outside a valid text range.
+control_publication_text_normalize :: proc(text: ^Action_Text) {
+    if text^.length < 0 || text^.length > len(text^.bytes) {
+        return
+    }
+    for index in text^.length..<len(text^.bytes) {
+        text^.bytes[index] = 0
     }
 }
 
@@ -632,7 +750,8 @@ control_tree_build :: proc(
     if destination == nil || memory == nil || !memory.initialized {
         return .Invalid_Id
     }
-    if destination^.generation == max(u64) || len(input.controls) == max(int) {
+    _, fits := control_publication_policy(input)
+    if destination^.generation == max(u64) || !fits {
         return .Capacity
     }
     candidate := control_tree_candidate(input, memory)
@@ -659,6 +778,20 @@ control_tree_build :: proc(
     return status
 }
 
+// control_publication_policy describes actual node/text demand without a fixed cap.
+control_publication_policy :: proc(
+    input: Tree_Publication_Input) -> (Control_Publication_Policy, bool) {
+    size, fits := control_tree_measure(input)
+    if !fits || len(input.controls) > max(int) / 3 - 1 {
+        return {}, false
+    }
+    return {
+        control_count = len(input.controls),
+        text_bytes = size[0],
+        character_bytes = size[1],
+    }, true
+}
+
 // control_tree_measure checks aggregate lengths before publication allocation.
 control_tree_measure :: proc(input: Tree_Publication_Input) -> ([2]int, bool) {
     text_count, character_count := 0, 0
@@ -683,32 +816,32 @@ control_tree_measure :: proc(input: Tree_Publication_Input) -> ([2]int, bool) {
 // control_tree_allocate reserves publication storage on the display owner.
 control_tree_allocate :: proc(
     value: ^Control_Tree_Publication, input: Tree_Publication_Input) -> bool {
-    size, fits := control_tree_measure(input)
+    policy, fits := control_publication_policy(input)
     if !fits {
         return false
     }
     error: runtime.Allocator_Error
     allocator := storage.tlsf_owner_allocator(value^.memory)
-    value^.controls, error = make([]Control_Publication, len(input.controls),
+    value^.controls, error = make([]Control_Publication, policy.control_count,
         allocator)
     if error != nil {
         return false
     }
-    value^.text, error = make([]u8, size[0], allocator)
+    value^.text, error = make([]u8, policy.text_bytes, allocator)
     if error != nil {
         return false
     }
     value^.character_lengths, error = make(
-        []u8, size[1], allocator)
+        []u8, policy.character_bytes, allocator)
     if error != nil {
         return false
     }
     value^.word_starts, error = make(
-        []u8, size[1], allocator)
+        []u8, policy.character_bytes, allocator)
     if error != nil {
         return false
     }
-    return control_tree_allocate_relations(value, len(input.controls))
+    return control_tree_allocate_relations(value, policy.control_count)
 }
 
 // Allocate indexed hierarchy storage in the publication's independently retired domain.
@@ -752,6 +885,24 @@ control_tree_destroy :: proc(value: ^Control_Tree_Publication) {
     value^ = {}
 }
 
+// control_tree_backing_bytes reports exact generation buffer bytes, excluding scratch.
+control_tree_backing_bytes :: proc(value: ^Control_Tree_Publication) -> uint {
+    if value == nil {
+        return 0
+    }
+    bytes := uint(len(value^.controls)) * uint(size_of(Control_Publication))
+    bytes += uint(len(value^.text)) * uint(size_of(u8))
+    bytes += uint(len(value^.character_lengths)) * uint(size_of(u8))
+    bytes += uint(len(value^.word_starts)) * uint(size_of(u8))
+    bytes += uint(len(value^.children)) * uint(size_of(u64))
+    bytes += uint(len(value^.child_offsets)) * uint(size_of(int))
+    bytes += uint(len(value^.child_counts)) * uint(size_of(int))
+    if cap(value^.index) > 0 {
+        bytes += uint(runtime.map_total_allocation_size_from_value(value^.index))
+    }
+    return bytes
+}
+
 // control_tree_children groups committed child order without callback scratch.
 control_tree_children :: proc(value: ^Control_Tree_Publication) {
     for &count in value^.child_counts {
@@ -780,30 +931,23 @@ control_tree_children :: proc(value: ^Control_Tree_Publication) {
 protected_publish_controls :: proc(
     protected: ^Protected_Control_Publication,
     input: Tree_Publication_Input) -> Publication_Status {
-    if protected == nil || protected^.memory == nil {
+    if protected == nil {
         return .Invalid_Id
     }
     sync.mutex_lock(&protected^.mutex)
     defer sync.mutex_unlock(&protected^.mutex)
-    if protected^.closing {
-        return .Invalid_Id
-    }
-    if control_tree_matches_input(&protected^.current, input) {
-        return .Ok
-    }
-    if protected^.current.generation == max(u64) {
-        return .Capacity
-    }
-    candidate: Control_Tree_Publication
-    status := control_tree_build(&candidate, input, protected^.memory)
+    candidate, status := protected_control_candidate(protected, input)
     if status != .Ok {
+        protected^.diagnostics.failed_publications += 1
+    }
+    if status != .Ok || candidate.generation == 0 {
         return status
     }
-
     allocator := storage.tlsf_owner_allocator(protected^.memory)
     slot, error := new(Control_Publication_Lease, allocator)
     if error != nil {
         control_tree_destroy(&candidate)
+        protected^.diagnostics.failed_publications += 1
         return .Capacity
     }
     candidate.generation = protected^.current.generation + 1
@@ -811,17 +955,51 @@ protected_publish_controls :: proc(
     return .Ok
 }
 
+// protected_control_candidate builds a changed complete candidate or returns empty on reuse.
+protected_control_candidate :: proc(
+    protected: ^Protected_Control_Publication,
+    input: Tree_Publication_Input) -> (Control_Tree_Publication, Publication_Status) {
+    if protected^.memory == nil || protected^.closing {
+        return {}, .Invalid_Id
+    }
+    if control_tree_matches_input(&protected^.current, input) {
+        return {}, .Ok
+    }
+    if protected^.current.generation == max(u64) {
+        return {}, .Capacity
+    }
+    candidate: Control_Tree_Publication
+    status := control_tree_build(&candidate, input, protected^.memory)
+    return candidate, status
+}
+
 // protected_control_commit swaps complete generations while preserving leased predecessors.
 protected_control_commit :: proc(
     protected: ^Protected_Control_Publication, slot: ^Control_Publication_Lease,
     candidate: Control_Tree_Publication) {
     slot^.value = candidate
+    slot^.backing_bytes = control_tree_backing_bytes(&slot^.value) +
+        uint(size_of(Control_Publication_Lease))
     if protected^.active != nil {
         protected^.active.next = protected^.retired
         protected^.retired = protected^.active
+        protected^.diagnostics.retired_generations += 1
+        protected^.diagnostics.retired_bytes += protected^.active.backing_bytes
     }
     protected^.active = slot
     protected^.current = candidate
+    diagnostics := &protected^.diagnostics
+    diagnostics.live_generations += 1
+    diagnostics.active_generations = 1
+    diagnostics.active_bytes = slot^.backing_bytes
+    diagnostics.retained_bytes += slot^.backing_bytes
+    diagnostics.peak_live_generations = max(
+        diagnostics.peak_live_generations, diagnostics.live_generations)
+    diagnostics.peak_retired_generations = max(
+        diagnostics.peak_retired_generations, diagnostics.retired_generations)
+    diagnostics.peak_retained_bytes = max(
+        diagnostics.peak_retained_bytes, diagnostics.retained_bytes)
+    diagnostics.published_generations += 1
 }
 
 // control_input_matches_node compares facts and selections, never backing addresses.
@@ -907,6 +1085,7 @@ protected_control_acquire :: proc(
     }
     protected^.active.readers += 1
     protected^.readers += 1
+    protected^.peak_readers = max(protected^.peak_readers, protected^.readers)
     return protected^.active
 }
 
@@ -955,10 +1134,44 @@ protected_control_collect :: proc(protected: ^Protected_Control_Publication) -> 
         }
         link^ = lease^.next
         control_tree_destroy(&lease^.value)
+        diagnostics := &protected^.diagnostics
+        diagnostics.live_generations -= 1
+        diagnostics.retired_generations -= 1
+        diagnostics.retained_bytes -= lease^.backing_bytes
+        diagnostics.retired_bytes -= lease^.backing_bytes
+        diagnostics.collected_generations += 1
         runtime.mem_free_with_size(lease, size_of(Control_Publication_Lease),
             storage.tlsf_owner_allocator(protected^.memory))
     }
     return protected^.retired == nil
+}
+
+// protected_control_diagnostics snapshots synchronized reader and owner pressure.
+protected_control_diagnostics :: proc(
+    protected: ^Protected_Control_Publication) -> Control_Publication_Diagnostics {
+    if protected == nil {
+        return {}
+    }
+    sync.mutex_lock(&protected^.mutex)
+    defer sync.mutex_unlock(&protected^.mutex)
+    diagnostics := protected^.diagnostics
+    diagnostics.reader_leases = protected^.readers
+    diagnostics.peak_reader_leases = protected^.peak_readers
+    if protected^.active != nil {
+        diagnostics.active_reader_leases = protected^.active.readers
+        if protected^.active.readers > 0 {
+            diagnostics.leased_generations += 1
+            diagnostics.leased_bytes += protected^.active.backing_bytes
+        }
+    }
+    for lease := protected^.retired; lease != nil; lease = lease^.next {
+        diagnostics.retired_reader_leases += lease^.readers
+        if lease^.readers > 0 {
+            diagnostics.leased_generations += 1
+            diagnostics.leased_bytes += lease^.backing_bytes
+        }
+    }
+    return diagnostics
 }
 
 // protected_control_snapshot borrows a descriptor for display-owner-only inspection.
@@ -987,6 +1200,13 @@ protected_control_close :: proc(protected: ^Protected_Control_Publication) {
     if protected^.active != nil {
         protected^.active.next = protected^.retired
         protected^.retired = protected^.active
+        protected^.diagnostics.retired_generations += 1
+        protected^.diagnostics.retired_bytes += protected^.active.backing_bytes
+        protected^.diagnostics.active_generations = 0
+        protected^.diagnostics.active_bytes = 0
+        protected^.diagnostics.peak_retired_generations = max(
+            protected^.diagnostics.peak_retired_generations,
+            protected^.diagnostics.retired_generations)
         protected^.active = nil
         protected^.current = {}
     }

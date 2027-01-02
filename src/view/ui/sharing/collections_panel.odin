@@ -56,6 +56,11 @@ Share_Collection_Checkbox_Params :: struct {
     checked: bool,
     enabled: bool,
     traversal: u32,
+    parent: int,
+    semantic_local_id: int,
+    stable_id: uuid.Identifier,
+    generation: u64,
+    read_only: bool,
 }
 
 Share_Button_Params :: struct {
@@ -64,6 +69,7 @@ Share_Button_Params :: struct {
     label: string,
     enabled: bool,
     traversal: u32,
+    read_only: bool,
 }
 
 Share_Checkbox_Visual :: struct {
@@ -201,6 +207,7 @@ share_import_selection_initialize :: proc(
         }
     }
     selection.import_selection_initialized = true
+    selection.import_generation += 1
 }
 
 // Resolve a checkbox row using shared interaction and semantic behavior.
@@ -232,9 +239,16 @@ share_collection_checkbox :: proc(
         font_resolver = viewfont.cache_terminal_resolver(&state^.font_cache),
         semantic_focus = state^.ui_runtime.semantic_focus,
         semantic_domain = .Sharing_Control,
+        semantic_parent = uisemantics.semantic_control_id(
+            .Sharing_Control, checkbox.parent),
+        semantic_local_id = checkbox.semantic_local_id,
+        semantic_stable_id = checkbox.stable_id,
+        semantic_generation = checkbox.generation,
         semantic_order = checkbox.traversal,
         semantic_clip = checkbox.panel,
         semantic_value = "true" if checkbox.checked else "false",
+        semantic_read_only = checkbox.read_only,
+        semantic_scroll = true,
     }
     return uiwidgets.prepare_checkbox(
         params, &state^.ui_runtime.input.press_owner, true)
@@ -244,9 +258,8 @@ share_collection_checkbox :: proc(
 share_register_list :: proc(
     state: ^core.Euclid_General_State, id: int,
     rect, clip: geometry.Rectangle, label: string) {
-    if rect.height <= 0 {
-        return
-    }
+    bounds := rect
+    bounds.height = max(f32(1), rect.height)
     traversal := u32(10)
     if id == SHARE_IMPORT_LIST_ID {
         traversal = 500
@@ -254,11 +267,11 @@ share_register_list :: proc(
     _ = uisemantics.semantic_register_control(state^.ui_runtime.semantic_focus, {
         id = uisemantics.semantic_control_id(.Sharing_Control, id),
         role = .Panel,
-        states = {.Visible, .Focusable, .Tab_Stop},
-        actions = {.Focus, .Scroll, .Set_Value},
+        states = {.Visible, .Enabled, .Focusable, .Tab_Stop},
+        actions = {.Focus, .Scroll},
         region = .Accordion_Content,
         traversal_order = traversal,
-        bounds = rect,
+        bounds = bounds,
         clip_bounds = clip,
         label = label,
         value = label,
@@ -270,6 +283,10 @@ share_button :: proc(
     state: ^core.Euclid_General_State, panel: geometry.Rectangle,
     frame: input.Input_Frame,
     button: Share_Button_Params) -> uiwidgets.Text_Button_Result {
+    states := uiwidgets.button_semantic_states(button.enabled)
+    if button.read_only {
+        states += {.Read_Only}
+    }
     return uiwidgets.prepare_text_button({
         id = button.id,
         rect = button.rect,
@@ -286,7 +303,7 @@ share_button :: proc(
             id = uisemantics.semantic_control_id(
                 .Sharing_Control, button.id),
             role = .Button,
-            states = uiwidgets.button_semantic_states(button.enabled),
+            states = states,
             region = .Accordion_Content,
             traversal_order = button.traversal,
             clip_bounds = panel,
@@ -355,8 +372,8 @@ share_prepare_import_preview :: proc(
         panel, viewmessages.shell_message(state, .Share_Import))
     share_prepare_import_rows(state, panel, layout.import_list, frame, exchange)
     result.selected_count = state^.ui_runtime.sharing.import_selected_count
-    result.confirm_enabled = result.selected_count > 0 &&
-        exchange != nil && exchange.phase == .Staged
+    result.confirm_enabled = share_import_confirm_enabled(
+        state, exchange, result.selected_count)
     result.cancel_enabled = exchange != nil && exchange.phase == .Staged
     if exchange != nil && share_non_importable_count(exchange) > 0 {
         share_prepare_non_importable_rows(
@@ -392,6 +409,7 @@ share_register_status :: proc(
             clip_bounds = panel,
             label = status,
             value = status,
+            live = .Polite,
         })
 }
 
@@ -429,6 +447,9 @@ share_prepare_export_rows :: proc(
             checked = selected,
             enabled = enabled,
             traversal = SHARE_COLLECTION_TRAVERSAL_BASE + u32(row_index),
+            parent = SHARE_COLLECTION_LIST_ID,
+            semantic_local_id = SHARE_EXPORT_ROW_ID_BASE,
+            stable_id = collection.id,
         }
         checked := share_collection_checkbox(state, checkbox)
         if checked.toggled {
@@ -480,9 +501,7 @@ share_prepare_import_button :: proc(
     gap := theme.ui_control_size_metric(8,
         state^.ui_runtime.preferences.values.interface.control_size_percent)
     width := max(f32(0), (row.width - gap)*0.5)
-    enabled := state^.ui_runtime.sharing.exchange_dialog_intent == .None &&
-        state^.ui_runtime.sharing.exchange_dialog_request == .None &&
-        (exchange == nil || exchange.phase == .Idle || exchange.phase == .Staged)
+    enabled := share_import_button_enabled(state)
     button: Share_Button_Params = {
         id = SHARE_IMPORT_BUTTON_ID,
         rect = {
@@ -494,6 +513,7 @@ share_prepare_import_button :: proc(
         label = viewmessages.shell_message(state, .Share_Import),
         enabled = enabled,
         traversal = 401,
+        read_only = share_edit_locked(state),
     }
     result := share_button(state, panel, frame, button)
     if result.action.activated {
@@ -530,8 +550,11 @@ share_prepare_import_rows :: proc(
             id = SHARE_IMPORT_ROW_ID_BASE + index,
             label = string(source.name),
             checked = state^.ui_runtime.sharing.import_selected[index],
-            enabled = exchange.phase == .Staged,
+            enabled = exchange.phase == .Staged && !share_edit_locked(state),
             traversal = 600 + u32(index),
+            parent = SHARE_IMPORT_LIST_ID,
+            generation = state^.ui_runtime.sharing.import_generation,
+            read_only = share_edit_locked(state),
         }
         checked := share_collection_checkbox(state, checkbox)
         if checked.toggled {
@@ -668,8 +691,9 @@ share_prepare_import_actions :: proc(
             height = layout.import_buttons.height,
         },
         label = label,
-        enabled = count > 0 && exchange != nil && exchange.phase == .Staged,
+        enabled = share_import_confirm_enabled(state, exchange, count),
         traversal = 900,
+        read_only = share_edit_locked(state),
     }
     cancel_params: Share_Button_Params = {
         id = SHARE_IMPORT_CANCEL_ID,
@@ -965,7 +989,22 @@ share_import_button_enabled :: proc(state: ^core.Euclid_General_State) -> bool {
     exchange := viewsharing.exchange_runtime_get(state)
     return state^.ui_runtime.sharing.exchange_dialog_intent == .None &&
         state^.ui_runtime.sharing.exchange_dialog_request == .None &&
-        (exchange == nil || exchange.phase == .Idle || exchange.phase == .Staged)
+        (exchange == nil || exchange.phase == .Idle || exchange.phase == .Staged) &&
+        !share_edit_locked(state)
+}
+
+// Sharing import edits are unavailable while exchange work owns collection mutation.
+share_edit_locked :: proc(state: ^core.Euclid_General_State) -> bool {
+    return state^.ui_runtime.sharing.edit_admission_blocked ||
+        state^.ui_runtime.sharing.collection_edit_locked
+}
+
+// Staged import confirmation requires a selected collection and writable ownership.
+share_import_confirm_enabled :: proc(
+    state: ^core.Euclid_General_State, exchange: ^sharingmodel.Exchange_Runtime,
+    count: int) -> bool {
+    return count > 0 && exchange != nil && exchange.phase == .Staged &&
+        !share_edit_locked(state)
 }
 
 // Draw warnings, selected rows, and their overflow-safe source names.

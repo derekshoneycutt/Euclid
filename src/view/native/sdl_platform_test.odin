@@ -5,10 +5,15 @@ import "core:log"
 import "core:mem"
 import "core:os"
 import "core:testing"
+import "core:time"
 
 import sdl "vendor:sdl3"
 import image "vendor:sdl3/image"
 import native_accessibility "accessibility"
+
+when ODIN_OS != .Linux {
+    _ :: time
+}
 
 Sdl_Capture_Completion_Test_State :: struct {
     pixels: rawptr,
@@ -140,6 +145,73 @@ sdl_windows_accessibility_failure_still_shows_without_retry :: proc(t: ^testing.
     testing.expect_value(t, state.hwnd_calls, 1)
     testing.expect_value(t, state.publish_calls, 1)
     testing.expect_value(t, state.show_calls, 1)
+}
+
+// Verify explicit SDL selection and platform-default handling without a second export.
+@(test)
+sdl_accessibility_provider_selection_is_explicit :: proc(t: ^testing.T) {
+    platform := new(Sdl_Platform, context.allocator)
+    defer free(platform, context.allocator)
+    selected, valid := sdl_accessibility_provider_value("accesskit")
+    testing.expect(t, valid)
+    testing.expect_value(t, selected, Sdl_Accessibility_Provider.Accesskit)
+    selected, valid = sdl_accessibility_provider_value("gio")
+    testing.expect(t, valid)
+    testing.expect_value(t, selected, Sdl_Accessibility_Provider.Gio)
+    selected, valid = sdl_accessibility_provider_value("invalid")
+    testing.expect(t, !valid)
+    testing.expect_value(t, selected, native_accessibility.adapter_default_provider())
+    sdl_platform_configure_accessibility(platform, {
+        accessibility_provider = .Accesskit,
+    })
+    testing.expect_value(t,
+        native_accessibility.adapter_provider(&platform^.accessibility),
+        native_accessibility.Adapter_Provider.Accesskit)
+    when ODIN_OS == .Linux {
+        testing.expect(t, sdl_platform_select_accessibility_provider(platform, .Gio))
+        testing.expect_value(t,
+            native_accessibility.adapter_provider(&platform^.accessibility),
+            native_accessibility.Adapter_Provider.Gio)
+    }
+}
+
+// Verify direct SDL failure never falls back to a second export or stops publication.
+@(test)
+sdl_accessibility_gio_failure_keeps_shared_publication :: proc(t: ^testing.T) {
+    when ODIN_OS == .Linux {
+        platform := new(Sdl_Platform, context.allocator)
+        defer free(platform, context.allocator)
+        sdl_platform_configure_accessibility(platform, {
+            accessibility_provider = .Gio,
+            accessibility_address = "unix:path=/nonexistent/euclid-sdl-provider",
+        })
+        controls: [1]Sdl_Accessibility_Control_Input = {{
+            identity = {
+                domain = .Ui,
+                local_id = 9,
+            },
+            control = {
+                role = .Button,
+                label = "Button",
+                enabled = true,
+            },
+        }}
+        testing.expect(t, sdl_platform_publish_accessibility_controls(platform, {
+            controls = controls[:],
+        }))
+        for _ in 0..<100 {
+            sdl_platform_service_accessibility(platform, false)
+            if platform^.accessibility.provider_failed {
+                break
+            }
+            time.sleep(time.Millisecond * 10)
+        }
+        testing.expect(t, platform^.accessibility.provider_failed)
+        testing.expect(t, platform^.accessibility.native == nil)
+        testing.expect_value(t,
+            platform^.accessibility.control_publication.current.generation, u64(1))
+        sdl_platform_destroy(platform)
+    }
 }
 
 // Verify Windows content scaling preserves baseline application dimensions.

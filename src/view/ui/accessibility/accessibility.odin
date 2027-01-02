@@ -79,6 +79,16 @@ accessibility_extended_command_kind :: proc(
         return .Replace_Text
     case .Set_Text_Selection:
         return .Set_Text_Selection
+    case .Insert_Text:
+        return .Insert_Text
+    case .Delete_Text:
+        return .Delete_Text
+    case .Copy:
+        return .Copy
+    case .Cut:
+        return .Cut
+    case .Paste:
+        return .Paste
     case .Select:
         return .Select
     case .Expand:
@@ -87,6 +97,8 @@ accessibility_extended_command_kind :: proc(
         return .Collapse
     case .Scroll:
         return .Scroll_Page
+    case .Scroll_Into_View:
+        return .Scroll_Into_View
     case .Set_Scroll_Value:
         return .Set_Scroll_Value
     case .Show_Context_Menu:
@@ -108,7 +120,7 @@ accessibility_command_kind :: proc(
 // apply_accessibility_action converges one validated request with its UI owner.
 apply_accessibility_action :: proc(
     semantic: ^viewmodel.Ui_Semantic_Focus_State,
-    action: ^native.Sdl_Accessibility_Action) {
+    action: ^native.Sdl_Accessibility_Action) -> accessibility.Action_Outcome {
     identity := action^.identity
     target: viewmodel.Ui_Node_Id = {
         domain = cast(viewmodel.Ui_Node_Domain)identity.owner_domain,
@@ -117,28 +129,44 @@ apply_accessibility_action :: proc(
         generation = identity.generation,
     }
     kind := accessibility_command_kind(action^.kind)
+    if kind == .Expand && target.domain == .Accordion {
+        kind = .Activate
+    }
+    if kind == .Focus && identity.domain == .Synthetic &&
+       identity.local_id == accessibility.SYNTHETIC_ROOT_ID {
+        if semantic != nil && semantic^.window_focused {
+            return .Applied
+        }
+        return .Rejected
+    }
     if kind == .Focus {
         target = accessibility_tree_focus_owner(semantic, target)
     }
     if kind == .Replace_Selected_Text || kind == .Replace_Text ||
-       kind == .Set_Text_Selection {
-        _ = uisemantics.semantic_apply_external_text_action(semantic, {
+       kind == .Set_Text_Selection || kind == .Insert_Text || kind == .Delete_Text ||
+       kind == .Copy || kind == .Cut || kind == .Paste {
+        return uisemantics.semantic_external_text_result(semantic, {
             target = target,
             kind = kind,
             payload = string(action^.payload[:action^.payload_length]),
             anchor = action^.selection_anchor,
             focus = action^.selection_focus,
-        })
-        return
+        }, action^.request)
     }
-    _ = uisemantics.semantic_apply_external_action(
-        semantic, target, kind, action^.numeric_value)
+    return uisemantics.semantic_external_action_result(
+        semantic, target, kind, action^.numeric_value, action^.request)
 }
 
 // drain_accessibility_actions converges validated native requests with UI commands.
 drain_accessibility_actions :: proc(
     semantic: ^viewmodel.Ui_Semantic_Focus_State,
-    platform: ^native.Sdl_Platform) {
+    platform: ^native.Sdl_Platform, now_ns: u64 = 0) {
+    if platform == nil {
+        return
+    }
+    if now_ns != 0 {
+        accessibility.action_queue_expire(&platform^.accessibility.actions, now_ns)
+    }
     for {
         action: native.Sdl_Accessibility_Action
         status := native.sdl_platform_drain_accessibility_action(platform, &action)
@@ -148,8 +176,26 @@ drain_accessibility_actions :: proc(
         if status != .Ok {
             continue
         }
-        apply_accessibility_action(semantic, &action)
+        outcome := apply_accessibility_action(semantic, &action)
+        _ = native_accessibility.adapter_complete_action(
+            &platform^.accessibility, action, outcome)
     }
+}
+
+// finish_accessibility_actions publishes ordinary owner commits and retries receipts.
+finish_accessibility_actions :: proc(
+    semantic: ^viewmodel.Ui_Semantic_Focus_State, platform: ^native.Sdl_Platform) {
+    if platform == nil {
+        return
+    }
+    for {
+        receipt: accessibility.Action_Receipt
+        if !uisemantics.semantic_accessibility_commit(semantic, &receipt) {
+            break
+        }
+        _ = accessibility.action_queue_complete(&platform^.accessibility.actions, receipt)
+    }
+    accessibility.action_queue_flush_receipts(&platform^.accessibility.actions)
 }
 
 // accessibility_button_bounds clips one semantic rectangle to its owner viewport.
@@ -303,6 +349,7 @@ accessibility_pane_record :: proc(
         focusable = .Focusable in node.states,
         focused = semantic^.logical_focus == node.id,
         actions = {.Focus, .Show_Context_Menu},
+        facts = node.facts,
     }
 }
 
@@ -315,8 +362,13 @@ accessibility_control_record :: proc(
     if node.role == .Document || node.role == .Terminal {
         return accessibility_pane_record(semantic, snapshot, node)
     }
+    resolved_role := role
+    if node.role == .Input && node.id.domain == .Presentation &&
+       node.id.local_id == viewmodel.LIBRARY_COLLECTION_NOTE_INPUT_ID {
+        resolved_role = .Multiline_Input
+    }
     record: accessibility.Control_Publication_Input = {
-        role = role,
+        role = resolved_role,
         bounds = accessibility_button_bounds(node),
         label = uisemantics.semantic_node_text(
             snapshot, node.label_offset, node.label_length),
@@ -333,6 +385,7 @@ accessibility_control_record :: proc(
             vertical = node.numeric_range.orientation == .Vertical,
             present = node.numeric_range.present,
         },
+        facts = node.facts,
         enabled = .Enabled in node.states,
         focusable = .Focusable in node.states,
         focused = semantic^.logical_focus == node.id,
@@ -343,11 +396,32 @@ accessibility_control_record :: proc(
         text_present = node.text_present,
         text_cursor_byte = int(node.text_cursor_byte),
         text_anchor_byte = int(node.text_anchor_byte),
+        text_caret = accessibility_button_bounds({
+            bounds = node.text_input_area,
+            clip_bounds = node.clip_bounds,
+        }),
+        text_character_width = f64(node.text_character_width),
         level = node.level,
         position_in_set = node.position_in_set,
         set_size = node.set_size,
     }
+    accessibility_shell_record(&record, node)
     return record
+}
+
+// accessibility_shell_record projects accordion expansion and GIF live intent only.
+accessibility_shell_record :: proc(
+    record: ^accessibility.Control_Publication_Input, node: viewmodel.Ui_Semantic_Node) {
+    if node.role == .Tab && node.region == .Accordion_Headers {
+        record^.expanded = .Selected in node.states
+        if !record^.expanded {
+            record^.actions += {.Expand}
+        }
+    }
+    if node.role == .Status && node.id.domain == .Gif_Control &&
+       record^.facts.live == .None {
+        record^.facts.live = .Polite
+    }
 }
 
 // accessibility_control_input copies one committed ordinary semantic record.
@@ -356,14 +430,65 @@ accessibility_control_input :: proc(
     snapshot: ^viewmodel.Ui_Semantic_Snapshot,
     node: viewmodel.Ui_Semantic_Node,
     role: accessibility.Publication_Role) -> native.Sdl_Accessibility_Control_Input {
+    record := accessibility_control_record(semantic, snapshot, node, role)
+    relation_targets := accessibility_control_relations(snapshot, node, &record.facts)
     return {
         identity = accessibility_ui_identity(node.id),
         parent_identity = accessibility_ui_identity(node.parent),
         active_descendant_identity = accessibility_ui_identity(
             node.active_descendant),
         controls_identity = accessibility_ui_identity(node.controls),
-        control = accessibility_control_record(semantic, snapshot, node, role),
+        relation_targets = relation_targets,
+        control = record,
     }
+}
+
+// accessibility_control_relations resolves semantic identities without native IDs.
+accessibility_control_relations :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot, node: viewmodel.Ui_Semantic_Node,
+    facts: ^accessibility.Action_Facts) ->
+        [accessibility.ACTION_RELATION_CAPACITY]accessibility.Qualified_Identity {
+    targets: [accessibility.ACTION_RELATION_CAPACITY]accessibility.Qualified_Identity
+    for index in 0..<facts^.relation_count {
+        target := node.relation_targets[index]
+        targets[index] = accessibility_ui_identity(target)
+    }
+    if node.controls != (viewmodel.Ui_Node_Id{}) {
+        accessibility_add_relation(facts, &targets, .Controller_For, node.controls)
+    }
+    if node.active_descendant != (viewmodel.Ui_Node_Id{}) {
+        accessibility_add_relation(
+            facts, &targets, .Active_Descendant, node.active_descendant)
+    }
+    for other in snapshot^.nodes[:snapshot^.node_count] {
+        if other.controls == node.id {
+            accessibility_add_relation(facts, &targets, .Controlled_By, other.id)
+        }
+    }
+    return targets
+}
+
+// accessibility_add_relation adds one unique typed semantic relation when capacity permits.
+accessibility_add_relation :: proc(
+    facts: ^accessibility.Action_Facts,
+    targets: ^[accessibility.ACTION_RELATION_CAPACITY]accessibility.Qualified_Identity,
+    kind: accessibility.Relation_Kind, target: viewmodel.Ui_Node_Id) {
+    identity := accessibility_ui_identity(target)
+    for index in 0..<facts^.relation_count {
+        if facts^.relations[index].kind == kind && targets[index] == identity {
+            return
+        }
+    }
+    if facts^.relation_count >= len(facts^.relations) {
+        log.warn("accessibility_relation_capacity")
+        return
+    }
+    index := facts^.relation_count
+    facts^.relations[index] = {
+        kind = kind,
+    }
+    targets[index] = identity
+    facts^.relation_count += 1
 }
 
 // accessibility_project_controls borrows native-owner workspace for the committed projection.

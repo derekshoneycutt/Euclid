@@ -5,7 +5,7 @@ import color "../../../../core/color"
 import geometry "../../../../core/geometry"
 import viewmodel "../../model"
 import capturemodel "../../../capture/model"
-import uisemantics "../../semantics"
+import sem "../../semantics"
 import theme "../../theme"
 import input "../../../input"
 import uiwidgets "../../widgets"
@@ -101,9 +101,9 @@ splitter_cancel_geometry_capture :: proc(layout: ^viewmodel.Ui_Layout_State) {
 splitter_semantic_id :: #force_inline proc(axis: Splitter_Axis) ->
     viewmodel.Ui_Node_Id {
     if axis == .Vertical {
-        return uisemantics.semantic_control_id(.Application, SPLITTER_VERTICAL_PRESS_ID)
+        return sem.semantic_control_id(.Application, SPLITTER_VERTICAL_PRESS_ID)
     }
-    return uisemantics.semantic_control_id(.Application, SPLITTER_HORIZONTAL_PRESS_ID)
+    return sem.semantic_control_id(.Application, SPLITTER_HORIZONTAL_PRESS_ID)
 }
 
 // splitter_axis_preparation builds one axis's prepared range and geometry.
@@ -421,21 +421,22 @@ splitter_apply_semantic_axis :: proc(
         return value
     }
     result := value
-    if uisemantics.semantic_command_requested(semantic_focus, id, .Increment) {
+    if sem.semantic_command_requested(semantic_focus, id, .Increment) {
         result = uiwidgets.range_float_step(result, 1, spec)
     }
-    if uisemantics.semantic_command_requested(semantic_focus, id, .Decrement) {
+    if sem.semantic_command_requested(semantic_focus, id, .Decrement) {
         result = uiwidgets.range_float_step(result, -1, spec)
     }
-    if uisemantics.semantic_command_requested(semantic_focus, id, .Set_Minimum) {
+    if sem.semantic_command_requested(semantic_focus, id, .Set_Minimum) {
         result = spec.minimum
     }
-    if uisemantics.semantic_command_requested(semantic_focus, id, .Set_Maximum) {
+    if sem.semantic_command_requested(semantic_focus, id, .Set_Maximum) {
         result = spec.maximum
     }
     for command in semantic_focus.commands[:semantic_focus.command_count] {
         if command.target == id && command.kind == .Set_Value {
             result = f32(command.numeric_value)
+            sem.semantic_command_consumed(semantic_focus, command.accessibility.token)
         }
         if command.target == id && command.kind == .Page_Step {
             result = uiwidgets.range_float_step(result, f32(command.amount), spec, true)
@@ -587,7 +588,7 @@ register_splitter_semantics :: proc(
         if !entry.prepared.present {
             continue
         }
-        _ = uisemantics.semantic_register_control(focus, {
+        _ = sem.semantic_register_control(focus, {
             id = splitter_semantic_id(entry.axis),
             role = .Slider,
             states = {.Visible, .Enabled, .Focusable, .Tab_Stop},

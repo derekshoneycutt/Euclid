@@ -9,6 +9,8 @@ import theme "../theme"
 import uiwidgets "../widgets"
 import viewtext "../text"
 import log "core:log"
+import uisemantics "../semantics"
+import uuid "core:encoding/uuid"
 
 UI_TREE_SCROLLBAR_ID :: 1003
 
@@ -458,7 +460,9 @@ tree_apply_prepared_entry_name_input :: proc(
             string(draft^.value[:draft^.value_length]))
     }
     if result^.submit_requested {
-        _ = library_entry_name_flush(params.general_state, draft^.entry_id)
+        if library_entry_name_flush(params.general_state, draft^.entry_id) {
+            prepared^.entry_name_prepared = false
+        }
     }
     if result^.hovered {
         runtime^.input.cursor = .Text
@@ -597,7 +601,7 @@ tree_apply_visual_reveal :: proc(
             params.list_panel.height
     }
     params.scroll_y^ = clamp(scroll, 0, maximum)
-    runtime^.library.tree.reveal_pending = false
+    tree_reveal_commit_commands(params, row^.item^.key)
     motion := &runtime^.library.motion
     motion^.anchored = motion^.anchored && motion^.anchor_id == row^.item^.key
     if motion^.anchored {
@@ -608,6 +612,21 @@ tree_apply_visual_reveal :: proc(
     if uiwidgets.scroll_container_owns_press(
        &runtime^.input.press_owner, UI_TREE_SCROLLBAR_ID) {
         runtime^.input.press_owner = {}
+    }
+}
+
+// tree_reveal_commit_commands reports exact owner completion without changing focus.
+tree_reveal_commit_commands :: proc(params: Tree_List_Params, target: uuid.Identifier) {
+    params.ui_runtime^.library.tree.reveal_pending = false
+    semantic := params.ui_runtime^.semantic_focus
+    if semantic == nil {
+        return
+    }
+    for command in semantic^.commands[:semantic^.command_count] {
+        if command.kind == .Scroll_Into_View &&
+           (command.target == tree_semantic_id() || command.target.stable_id == target) {
+            uisemantics.semantic_command_consumed(semantic, command.accessibility.token)
+        }
     }
 }
 

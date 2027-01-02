@@ -443,6 +443,10 @@ gif_save_button_params :: proc(
     ctx: Gif_Panel_Context,
     row_y: f32) -> uiwidgets.Text_Button_Params {
     phase := ctx.gif_capture_status.gif_capture_phase
+    states := uiwidgets.button_semantic_states(gif_capture_button_enabled(phase))
+    if gif_capture_busy(phase) {
+        states += {.Busy}
+    }
     return {
         id = GIF_SAVE_BUTTON_ID,
         rect = {
@@ -469,8 +473,7 @@ gif_save_button_params :: proc(
             focus = ctx.ui_runtime.semantic_focus,
             id = uisemantics.semantic_control_id(.Gif_Control, GIF_SAVE_BUTTON_ID),
             role = .Button,
-            states = uiwidgets.button_semantic_states(
-                gif_capture_button_enabled(phase)),
+            states = states,
             region = .Accordion_Content,
             traversal_order = 14,
             clip_bounds = geometry.Rectangle(ctx.panel),
@@ -538,6 +541,11 @@ gif_capture_button_enabled :: #force_inline proc(
     return phase != .Recording && phase != .Finalizing
 }
 
+// Armed capture is cancellable but still busy until it is cancelled, saved or failed.
+gif_capture_busy :: #force_inline proc(phase: capturemodel.Gif_Capture_Phase) -> bool {
+    return phase == .Armed || phase == .Recording || phase == .Finalizing
+}
+
 // gif_capture_status_label writes recording progress into caller-owned storage.
 gif_capture_status_label :: proc(
     state: ^core.Euclid_General_State, phase: capturemodel.Gif_Capture_Phase,
@@ -598,8 +606,14 @@ register_gif_status :: proc(
         height = gif_status_line_height(text_percent),
     }
     states: viewmodel.Ui_Node_State = {.Visible}
-    if result^.phase == .Recording || result^.phase == .Finalizing {
+    if gif_capture_busy(result^.phase) {
         states += {.Busy}
+    }
+    progress_storage: [contentdata.UI_FORMAT_OUTPUT_BYTE_CAPACITY]u8
+    progress := ""
+    if result^.phase == .Recording {
+        progress = gif_capture_status_label(
+            ctx.state, result^.phase, result^.captured_frames, progress_storage[:])
     }
     _ = uisemantics.semantic_register_control(ctx.ui_runtime.semantic_focus, {
         id = uisemantics.semantic_control_id(.Gif_Control, GIF_STATUS_NODE_ID),
@@ -608,6 +622,9 @@ register_gif_status :: proc(
         bounds = bounds,
         clip_bounds = geometry.Rectangle(ctx.panel),
         label = gif_accessibility_status_label(ctx.state, result^.phase),
+        value = progress,
+        live = .Polite,
+        live_progress = true,
     })
     if result^.status_note_len <= 0 {
         return
@@ -623,6 +640,7 @@ register_gif_status :: proc(
         bounds = note_bounds,
         clip_bounds = geometry.Rectangle(ctx.panel),
         label = note,
+        live = .Polite,
     })
 }
 

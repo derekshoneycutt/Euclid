@@ -5,7 +5,8 @@
 Last consolidated: 2026-09-30.
 
 Euclid provides a scope-limited native accessibility projection for its application
-shell and sidebar on Linux, macOS, and Windows through AccessKit C 0.23.1.
+shell and sidebar. Linux defaults to the direct Odin/GIO AT-SPI provider; macOS and
+Windows retain AccessKit C 0.23.1. Linux can explicitly roll back to AccessKit.
 The supported surface
 is the ordinary controls, Library Search, Library Tree, and content-free context-menu
 entry points described in this guide.
@@ -26,8 +27,14 @@ The current defensible product claim is:
 
 > Euclid exposes its application shell and sidebar controls, Search, and Tree through
 > native accessibility APIs on Linux, macOS, and Windows, subject to the platform and
-> AccessKit limitations recorded here. Dynview, Terminal, and drawing content are not
+> provider limitations recorded here. Dynview, Terminal, and drawing content are not
 > exposed.
+
+On Linux, `EUCLID_ACCESSIBILITY_PROVIDER=accesskit` selects the rollback provider
+for that process; `gio` explicitly selects the direct provider. Unset or invalid
+values use GIO. The direct provider uses `AT_SPI_BUS_ADDRESS` when set; otherwise
+its GIO worker asks `org.a11y.Bus.GetAddress` on the standard session bus. A
+failed provider does not switch to a second export within the same session.
 
 In particular, AccessKit is simultaneously great and disappointing across the different
 platforms here. A strong start is provided, but a lot of work is needed, some of it
@@ -295,7 +302,7 @@ The flow is:
 3. The candidate is validated for identities, hierarchy, relations, UTF-8, ranges,
    bounds, representable widths, and allocation success.
 4. Qualified semantic identities resolve to monotonic session-local native IDs.
-5. One protected immutable tree generation is published to AccessKit.
+5. One protected immutable tree generation is published to the selected provider.
 6. Native callbacks acquire an immutable publication lease, copy bounded requests, update
    content-free diagnostics, and release transferred native values.
 7. The display thread drains requests, revalidates target identity, generation, action,
@@ -303,9 +310,12 @@ The flow is:
 8. The next committed UI snapshot republishes the resulting state.
 
 The shared substrate begins in `src/accessibility/publication.odin`.
-Platform-independent AccessKit translation, validation, identity resolution, and action
-admission begin in `src/view/native/accessibility/owner.odin`. Display-thread projection
-and owner convergence are in `src/view/view.odin`.
+Shared native ownership is in `src/view/native/accessibility/owner.odin`; Linux GIO
+is under `src/view/native/accessibility/linux_gio/`. AccessKit translation and action
+validation are in
+`src/view/native/accessibility/action_adapter.odin` and
+`src/view/native/accessibility/accesskit_translation.odin`. Display-thread projection
+and owner convergence are in `src/view/ui/accessibility/accessibility.odin`.
 
 ### Identity and Lifecycle Contract
 
@@ -319,7 +329,9 @@ rejects publication rather than wrapping IDs.
 The display owner creates and destroys each platform adapter. Teardown closes protected
 publication and action admission before AccessKit is freed and before the SDL window is
 destroyed. New callbacks are rejected while already accepted bounded work remains safe
-to drain. Native callbacks borrow only immutable native-owned generation storage, never
+to drain for legacy AccessKit. Qualified requests resolve explicitly at close; queued
+qualified work is not executed after close. Native callbacks borrow only immutable
+native-owned generation storage, never
 mutable UI or Library storage, and cannot mutate UI state.
 
 Each adapter owns a separate TLSF domain for copied control records, text, character
@@ -359,16 +371,24 @@ and queue pressure. They must not log arbitrary Search, Dynview, or Terminal con
 Control publication and mapping storage are actual-sized and owner-backed. They no
 longer impose the former 320-control, 32-KiB copied-text, 1,024-character, or
 4,096-mapping limits. Allocation failure rejects the complete candidate and retains
-its predecessor;
-publication never silently truncates accepted Library records. Tree levels and sibling
+its predecessor; publication never silently truncates accepted Library records.
+Tree levels and sibling
 facts are `u32`; copied text and character offsets/counts use checked `int` sizes.
 The action ingress protocol remains deliberately bounded:
 
 | Limit | Current value | Behavior at limit |
 | --- | ---: | --- |
 | Queued native actions | 64 | Reject additional ingress and increment overflow diagnostics. |
+| Pending qualified requests | 64 | Reject ingress when pending capacity is exhausted. |
+| Owner receipts | 64 | Retain terminal outcomes and retry at a display boundary. |
 | Text payload per action | 512 bytes | Reject the action. |
 | Static bootstrap label | 64 bytes | Reject invalid bootstrap publication. |
+
+Qualified requests distinguish admission from commit: ordinary command admission is
+not proof of application. Focus can commit immediately; other commands report a commit
+only when their display owner consumes them. Stale, expired, full, closing, and rejected
+outcomes remain explicit. The portable contract is in
+[`action_contract.odin`](../../../src/accessibility/action_contract.odin).
 
 Text offsets from the UI owner are UTF-8 byte offsets. Publication validates boundaries
 and converts them to native character positions. Native action selections outside the
@@ -386,8 +406,10 @@ Presentation and Terminal are projected only as content-free named panels.
 
 ### Context Menus
 
-Right-click, Shift+F10, Menu, and the native Show Context Menu action open one
-display-owned flat popup. Disabled commands remain visible and published but cannot
+Right-click, Shift+F10, and Menu open one display-owned flat popup. The native
+Show Context Menu action is advertised and mapped, but the retained AccessKit callback
+gate currently rejects it; complete native operation is not qualified. Disabled
+commands remain visible and published but cannot
 activate. Up/Down wrap over enabled commands, Home/End select an edge, and Enter/Space
 activate once. Escape restores pane focus. Tab/Shift+Tab close and traverse from the
 pane, including in Terminal. Outside presses dismiss and use normal click-through
@@ -412,17 +434,17 @@ inspectors and assistive technologies.
 | Buttons and focus | Passed | Passed | Passed |
 | Checkbox toggle | Passed | Passed | Passed |
 | Ordinary numeric range mutation | Passed | Passed | Passed |
-| Accordion and panel discovery | Passed through `click` | Panel discovery passed; native expanded selector absent | Passed |
-| Search whole-value replacement | Passed through `setTextContents` | Passed through `AXValue` | Passed through Value pattern |
+| Accordion and panel discovery | Passed with expanded state | Panel discovery passed; native expanded selector absent | Passed |
+| Search replacement | Passed, including granular editing | Passed through `AXValue` | Passed through Value pattern |
 | Caret and text selection | Basic selection passed | Set and rejection passed | Caret and whole-document selection passed; partial range is a no-op |
-| Selected-text replacement | Owner path tested; native dispatch unproven | Not dispatched by AccessKit macOS 0.27.1 | Not exposed by the qualified managed UIA client |
+| Selected-text replacement | Passed through native text dispatch | Not dispatched by AccessKit macOS 0.27.1 | Not exposed by the qualified managed UIA client |
 | Search-to-Tree relation | Passed | Passed as linked elements | Unavailable through the qualified managed UIA client |
 | Tree filtering and selection | Passed | Passed | Passed |
-| Tree expand/collapse | `click` compatibility toggle; no named Expand/Collapse | Not dispatched by AccessKit macOS 0.27.1 | Passed |
-| Composite Tree scrolling | Value compatibility operation passed | Positive native range passed | RangeValue is exposed read-only |
+| Tree expand/collapse | Named actions and expanded state passed | Not dispatched by AccessKit macOS 0.27.1 | Passed |
+| Composite Tree scrolling | Native ScrollTo/EnsureVisible passed | Positive native range passed | RangeValue is exposed read-only |
 | Identity continuity and retirement | Passed | Passed | Passed, including stale-item rejection and ID non-reuse |
 | Repeated provider teardown | Passed | Passed | Passed |
-| Busy-state projection | Not exhaustively qualified | Not exposed by AccessKit macOS 0.27.1 | Transient GIF state not yet automated |
+| Busy-state projection | GIF and Settings status passed | Not exposed by AccessKit macOS 0.27.1 | Transient GIF state not yet automated |
 | Primary screen-reader workflow | No archived complete Orca workflow | VoiceOver review completed | Complete Narrator workflow not recorded |
 | Content-free context menus | Automated shared role/action tests; native workflow unqualified | Native workflow unqualified | Native workflow unqualified |
 | Dynview and mathematics | Excluded | Excluded | Excluded |
@@ -493,28 +515,23 @@ loading, and exact host linkage assumptions. Output is generated under
 Run this whenever the AccessKit artifact, header, Odin binding, platform toolchain,
 packaging, or runtime closure changes. It says nothing about native semantic behavior.
 
-### Linux AT-SPI Probe
+### Linux AT-SPI Probes
 
-`tools/accessibility/accesskit_tree_probe.py`
-uses `pyatspi` against the real desktop bus. `julia tools/make.jl accessibility-tree`
-first runs its Python unit tests and then runs the native probe.
+`julia tools/make.jl accessibility-gio` runs the direct provider's private-bus
+protocol tests. `julia tools/make.jl accessibility-workflow` runs the default
+direct provider against a real headed debug SDL on a private bus; build debug first.
+`julia tools/make.jl accessibility-tree` explicitly selects AccessKit rollback and
+runs a headed SDL registration and shutdown check against a private bus.
 
-Prerequisites are Linux, Python 3 with `pyatspi`, a logged-in AT-SPI session, the debug
+Prerequisites are Linux, Python 3 with PyGObject, a headed SDL session, the debug
 build, and the repository's current Hyprland/`hyprctl` close workflow. The last
 requirement is a probe portability limitation, not an application requirement.
 
-The probe records two sessions in `.build/accessibility-button/atspi.json` using report
-schema 6. It records the desktop/session type, SDL video driver, roots and controls,
-interfaces, roles, states, relations, object paths, bounds, actions, values, text,
-Component observations, Search and Tree operations, Settings controls, host
-transitions, scenario evidence, and provider removal. Unsupported Component or text
-operations are recorded as outcomes instead of aborting unrelated observations.
-
-The current workflow proves direct AT-SPI operation for ordinary controls, Search
-whole-value replacement, basic text selection, filtering, Tree selection, branch
-toggling through `click`, composite scrolling through Value, identity retirement, and
-repeated teardown. It does not establish exhaustive AT-SPI conformance, desktop parity,
-or a complete Orca workflow.
+The rollback probe writes `.build/accessibility/workflow/<run>/rollback/report.json`.
+It verifies the launched process's AccessKit root, child visibility, and orderly SDL
+shutdown. The separate legacy `tools/accessibility/accesskit_tree_probe.py` remains
+available for its recorded desktop probe; its limitations below are not claims about
+the direct GIO provider.
 
 ### macOS AX Probe
 
@@ -600,7 +617,7 @@ Evaluate future features as **available and used**, **available but unused**, or
 **unavailable**. Add binding symbols only with a semantic owner, deterministic tests,
 and a native acceptance case.
 
-### Linux / AccessKit Unix 0.24.0
+### Linux / AccessKit rollback (Unix 0.24.0)
 
 - TreeItem exposes one `click` action rather than named Expand and Collapse actions.
   Euclid treats `click` on a branch as an expansion toggle.
@@ -763,7 +780,7 @@ by the native platform.
 - Platform adapters: `src/view/native/accessibility/unix_adapter.odin`,
   `src/view/native/accessibility/macos_adapter.odin`, and
   `src/view/native/accessibility/windows_adapter.odin`
-- Display projection and owner convergence: `src/view/view.odin`
+- Display projection and owner convergence: `src/view/ui/accessibility/accessibility.odin`
 - Narrow Odin binding: `libs/accesskit/accesskit.odin`
 - Retained C header: `libs/accesskit/include/accesskit.h`
 - Linux native probe: `tools/accessibility/accesskit_tree_probe.py`

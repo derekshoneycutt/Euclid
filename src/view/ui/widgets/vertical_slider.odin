@@ -157,6 +157,7 @@ vertical_slider_apply_semantics :: proc(
     for command in focus.commands[:focus.command_count] {
         if command.target == id && command.kind == .Set_Value {
             result = int(command.numeric_value)
+            uisemantics.semantic_command_consumed(focus, command.accessibility.token)
         }
     }
     return vertical_slider_snap(

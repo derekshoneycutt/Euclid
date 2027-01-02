@@ -128,6 +128,7 @@ prepare_sharing_scroll :: proc(
         return uiwidgets.scroll_container_visual(panel, height,
             ui.sharing.scroll_y, step, preferences.control_size_percent)
     }
+    sharing_scroll_native(state, panel, step, max(f32(0), height - panel.height))
     result := uiwidgets.scroll_container_update({
         id = SHARING_SCROLL_ID,
         rect = panel,
@@ -149,6 +150,55 @@ prepare_sharing_scroll :: proc(
     ui.sharing.scroll_dragging = result.state_out.is_dragging_thumb
     ui.sharing.scroll_drag_off = result.state_out.drag_offset_y
     return result
+}
+
+// Reveal Sharing checklist targets through the same bounded scroll owner as pointer input.
+sharing_scroll_native :: proc(
+    state: ^core.Euclid_General_State, panel: geometry.Rectangle,
+    step, maximum: f32) {
+    focus := state^.ui_runtime.semantic_focus
+    if focus == nil {
+        return
+    }
+    snapshot := uisemantics.semantic_snapshot(focus)
+    if snapshot == nil {
+        return
+    }
+    scroll := &state^.ui_runtime.sharing.scroll_y
+    sharing_scroll_reveal(snapshot, focus.logical_focus, panel, scroll)
+    for command in focus.commands[:focus.command_count] {
+        if command.target.domain != .Sharing_Control {
+            continue
+        }
+        if command.kind == .Scroll_Page {
+            scroll^ += f32(command.amount) * max(step, panel.height - step)
+        } else if command.kind == .Scroll_Into_View {
+            sharing_scroll_reveal(snapshot, command.target, panel, scroll)
+        } else {
+            continue
+        }
+        uisemantics.semantic_command_consumed(focus, command.accessibility.token)
+    }
+    scroll^ = clamp(scroll^, 0, maximum)
+}
+
+// Reveal one exact Sharing row without changing focus or borrowing snapshot storage.
+sharing_scroll_reveal :: proc(
+    snapshot: ^viewmodel.Ui_Semantic_Snapshot, target: viewmodel.Ui_Node_Id,
+    panel: geometry.Rectangle, scroll: ^f32) {
+    if target.domain != .Sharing_Control {
+        return
+    }
+    index := uisemantics.semantic_node_index(snapshot, target)
+    if index < 0 || snapshot^.nodes[index].role != .Checkbox {
+        return
+    }
+    row := snapshot^.nodes[index].bounds
+    if row.y < panel.y {
+        scroll^ += row.y - panel.y
+    } else if row.y + row.height > panel.y + panel.height {
+        scroll^ += row.y + row.height - panel.y - panel.height
+    }
 }
 
 // Build the one-shot action using the same semantic/button path as GIF controls.

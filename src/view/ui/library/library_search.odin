@@ -297,6 +297,7 @@ prepare_library_search_status :: proc(state: ^core.Euclid_General_State) {
         clip_bounds = {},
         label = viewmessages.shell_message(state, .Library_Search_Status_Label),
         value = value,
+        live = .Polite,
     })
 }
 
