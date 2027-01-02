@@ -247,23 +247,18 @@ function run_application_tests_phase(; force::Bool=false)
         passed ? "PASS" : "FAIL", output, metadata)
 end
 
-"""Generate and validate the Wiki without modifying the published artifact."""
+"""Validate authored Guides and bridge ABI without generating Code reference pages."""
 function run_wiki_phase()
-    bin = joinpath(REPOSITORY_ROOT, "bin")
-    mkpath(bin)
-    return mktempdir(bin) do directory
-        command = Cmd(Cmd([
-            JULIA_EXE, "--project=" * joinpath(REPOSITORY_ROOT, "src", "julia"),
-            joinpath(REPOSITORY_ROOT, "tools", "code_wiki.jl"),
-        ]); dir=REPOSITORY_ROOT)
-        result = capture_command(addenv(command,
-            "EUCLID_WIKI_OUTPUT_ROOT" => joinpath(directory, "wiki")))
-        passed = result.exit_code == 0
-        detail = passed ? "generated and validated" : "generation or validation failed"
-        return PhaseResult("Wiki", detail, result.elapsed_ns,
-            passed ? "PASS" : "FAIL", result.output,
-            Dict{String, Any}("exit_code" => result.exit_code))
-    end
+    command = Cmd(Cmd([
+        JULIA_EXE, "--project=" * joinpath(REPOSITORY_ROOT, "src", "julia"),
+        joinpath(REPOSITORY_ROOT, "tools", "code_wiki.jl"), "--check",
+    ]); dir=REPOSITORY_ROOT)
+    result = capture_command(command)
+    passed = result.exit_code == 0
+    detail = passed ? "Guides and bridge validated" : "Guide or bridge validation failed"
+    return PhaseResult("Wiki checks", detail, result.elapsed_ns,
+        passed ? "PASS" : "FAIL", result.output,
+        Dict{String, Any}("exit_code" => result.exit_code))
 end
 
 """Run analyzer regression tests and extract structured Julia test counts."""
@@ -559,7 +554,7 @@ function selected_phase_specs(
         push!(specs, ("Run application tests",
             () -> run_application_tests_phase(; force=policy.force)))
     end
-    selection == :full && push!(specs, ("Generate and validate Wiki", run_wiki_phase))
+    selection == :full && push!(specs, ("Validate Guides and bridge", run_wiki_phase))
     if selection in (:tests, :full) && policy.with_analysis
         push!(specs, ("Run analyzer regression tests",
             () -> run_analyzer_test_phase(policy.verbosity == Trace)))

@@ -140,6 +140,23 @@ end
             manifest, expected, directory)
         write(joinpath(wiki_root, "Home.md"), "# Home\n\n[Missing](missing.md)\n")
         @test_throws ErrorException validate_wiki_links(manifest, directory)
+        write(joinpath(wiki_root, "Home.md"), "# Home\n\n[Code](Code/Missing.md)\n")
+        @test_throws ErrorException validate_wiki_links(manifest, directory)
+        @test validate_wiki_links(manifest, directory; allow_missing_code=true)
+    end
+end
+
+@testset "authored Guide validation without Code generation" begin
+    mktempdir() do directory
+        manifest = navigation_test_manifest()
+        guide = only(manifest.guides)
+        path = joinpath(directory, manifest.wiki_root, guide.path)
+        mkpath(dirname(path))
+        write(path, "# Architecture\n\n[Self](#architecture)\n")
+        @test CodeWiki.validate_authored_guides(directory, manifest) == 1
+        @test !ispath(joinpath(directory, manifest.wiki_root, "Code"))
+        write(path, "# Architecture\n\n[Missing](missing.md)\n")
+        @test_throws ErrorException CodeWiki.validate_authored_guides(directory, manifest)
     end
 end
 
@@ -212,6 +229,32 @@ end
             output = joinpath(artifact, path)
             mkpath(dirname(output))
             write(output, "# $path\n")
+        end
+
+        @testset "authored Wiki publication preserves existing Code pages" begin
+            mktempdir() do guide_directory
+                guide_manifest = navigation_test_manifest()
+                guide_artifact = joinpath(guide_directory, "artifact")
+                guide_destination = joinpath(guide_directory, "wiki")
+                for path in [
+                    "Home.md", "_Sidebar.md", "Guides/Home.md", "Guides/Architecture.md"]
+                    output = joinpath(guide_artifact, path)
+                    mkpath(dirname(output))
+                    write(output, "# $path\n")
+                end
+                mkpath(guide_destination)
+                write(joinpath(guide_destination, "Code.md"), "keep\n")
+                write(joinpath(guide_destination, "Code-Stale.md"), "keep\n")
+                @test !("Code" in CodeWiki.published_wiki_paths(
+                    guide_manifest; include_code=false))
+                guide_published = sync_wiki_artifact(
+                    guide_manifest, guide_artifact, guide_destination; include_code=false)
+                @test !("Code.md" in guide_published)
+                @test read(joinpath(guide_destination, "Code.md"), String) == "keep\n"
+                @test read(joinpath(guide_destination, "Code-Stale.md"), String) ==
+                    "keep\n"
+                @test isfile(joinpath(guide_destination, "Guides-Architecture.md"))
+            end
         end
         write(joinpath(artifact, "Home.md"),
             "# Euclid\n\n[Code](Code/Home.md)\n[Architecture](Guides/Architecture.md)\n")

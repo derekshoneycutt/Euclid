@@ -393,8 +393,8 @@ interface, and uniform ABI checks.
 
 ### Doc Comments And Docstrings (Required)
 
-Doc comments and docstrings are mandatory source contracts and feed the generated Wiki
-Code reference (`ODIN-DOC-MISSING => Fail`, `JULIA-DOC-MISSING => Fail`):
+Doc comments and docstrings are mandatory source contracts and can feed the optional
+generated Wiki Code reference (`ODIN-DOC-MISSING => Fail`, `JULIA-DOC-MISSING => Fail`):
 
 | Declaration | Requirement |
 | --- | --- |
@@ -436,8 +436,10 @@ the canonical gate before delivery:
 cmake --build --preset default --target check
 ```
 
-`check` runs the validated build, Odin and Julia unit suites, Wiki validation,
-SQLite case validation, JET analysis, and repository static analysis (`vet` omits unit
+`check` runs the validated build, Odin and Julia unit suites, authored Guide and
+bridge
+validation, SQLite case validation, JET analysis, and repository static
+analysis (`vet` omits unit
 tests; `ctest` alone omits the analytical build and analyzer). Use
 `julia tools/make.jl test --with-analysis`
 when changing [`tools/analysis/`](../../../tools/analysis/README.md) or
@@ -450,7 +452,8 @@ headed MCP checks.
 | Odin analytical build | `-vet -strict-style -disallow-do -warnings-as-errors` | Zero warnings or failures. |
 | Odin & Julia tests | `odin test src -all-packages` and `src/julia/test/runtests.jl` | All tests pass. |
 | Static & SQLite analysis | OdinJuliaAnalysis, JET, and `tools/sqlite_cases.jl` | Zero failures and zero unexplained new warnings. |
-| Wiki & Markdown | `julia tools/make.jl wiki` and `check-wiki` | Valid links, anchors, fences, headings, and line width. |
+| Guides & bridge | `julia tools/make.jl check-guides` and `check-bridge` | Valid authored links, anchors, and bridge ABI/docs. |
+| Optional Code Wiki | `julia tools/make.jl wiki` and `check-wiki` | Deterministic generated reference artifact. |
 
 ## Standard Updates
 

@@ -208,13 +208,18 @@ cmake --build --preset default --target harness
 cmake --build --preset default --target sysimage
 cmake --build --preset default --target wiki
 cmake --build --preset default --target check-wiki
+cmake --build --preset default --target wiki-guides
+cmake --build --preset default --target check-guides
+cmake --build --preset default --target check-bridge
 ```
 
 `check` is the canonical product verification gate. It runs the validated build,
-application tests, Wiki validation, and repository analysis. Julia test passes are
-cached locally; use `--force` to rerun them. When changing the analysis engine, use
-`julia tools/make.jl test --with-analysis` to additionally run analyzer regression
-tests and analyzer self-analysis. CMake reserves `test` for CTest's selectable suites:
+application tests, authored Guide and bridge validation, and repository analysis.
+The generated Code reference is opt-in through `wiki` and `check-wiki`. Julia test
+passes are cached locally; use `--force` to rerun them. When changing the analysis
+engine, use `julia tools/make.jl test --with-analysis` to additionally run analyzer
+regression tests and analyzer self-analysis. CMake reserves `test` for
+CTest's selectable suites:
 
 ```bash
 ctest --preset unit
@@ -421,6 +426,9 @@ Commands:
     sqlite-adoption-test         Validate first-party SQL cases, coverage and policy.
     wiki                         Generate the publishable Wiki artifact.
     check-wiki                   Verify that the Wiki artifact is current.
+    wiki-guides                  Generate authored Guides and shared Wiki navigation.
+    check-guides                 Validate authored Guides and Wiki composition.
+    check-bridge                 Validate Odin-Julia bridge signatures and docs.
     clean                        Delete generated build artifacts.
 
 Build options:
@@ -484,7 +492,9 @@ Some additional documentation is also available in the wiki, including the above
 Generate the complete publishable Wiki artifact locally with
 `julia tools/make.jl wiki`. The artifact is written to ignored `bin/wiki/`. Run
 `julia tools/make.jl check-wiki` to compare it against a fresh generation without
-modifying the retained artifact.
+modifying the retained artifact. The normal gate validates authored Guides and the
+bridge without generating Code pages; use `check-guides` and `check-bridge` for
+those focused checks. `wiki-guides` writes the authored artifact to `bin/wiki-guides/`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

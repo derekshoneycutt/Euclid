@@ -652,14 +652,26 @@ function validate_local_markdown_link(
     end
 end
 
+"""Return whether a missing local target belongs to the optional Code section."""
+function missing_code_wiki_link(wiki_root::String, source::String, target::String)
+    relative_target = first(split(target, '#'; limit=2))
+    isempty(relative_target) && return false
+    resolved = normpath(joinpath(dirname(source), relative_target))
+    relative = normalize_repo_path(relpath(resolved, wiki_root))
+    (relative == "Code" || startswith(relative, "Code/")) && !ispath(resolved)
+end
+
 """Validate all repository and cross-Wiki links in the assembled Wiki."""
-function validate_wiki_links(manifest::WikiManifest, repository_root::String)
+function validate_wiki_links(
+    manifest::WikiManifest, repository_root::String; allow_missing_code::Bool=false)
     wiki_root = joinpath(repository_root, manifest.wiki_root)
     for (directory, _, names) in walkdir(wiki_root), name in names
         endswith(name, ".md") || continue
         absolute = joinpath(directory, name)
         source_path = normalize_repo_path(relpath(absolute, repository_root))
         for target in local_markdown_links(read(absolute, String))
+            allow_missing_code && missing_code_wiki_link(wiki_root, absolute, target) &&
+                continue
             validate_local_markdown_link(repository_root, source_path, target)
         end
     end
@@ -667,10 +679,10 @@ function validate_wiki_links(manifest::WikiManifest, repository_root::String)
 end
 
 """Return all manifest paths published from the assembled Wiki artifact."""
-function published_wiki_paths(manifest::WikiManifest)
+function published_wiki_paths(manifest::WikiManifest; include_code::Bool=true)
     paths = copy(manifest.shared_output_paths)
     for section in manifest.sections
-        section.publish || continue
+        section.publish && (include_code || section.id != "code") || continue
         append!(paths, section.managed_output_paths)
     end
     append!(paths, [guide.path for guide in manifest.guides])
@@ -678,9 +690,10 @@ function published_wiki_paths(manifest::WikiManifest)
 end
 
 """Return all Markdown files selected for publication by manifest path claims."""
-function published_wiki_files(manifest::WikiManifest, artifact_root::String)
+function published_wiki_files(
+    manifest::WikiManifest, artifact_root::String; include_code::Bool=true)
     files = String[]
-    for path in published_wiki_paths(manifest)
+    for path in published_wiki_paths(manifest; include_code)
         ispath(joinpath(artifact_root, path)) ||
             error("Wiki artifact is missing managed path: $path")
         append!(files, files_under_wiki_boundary(artifact_root, path))
@@ -721,9 +734,11 @@ end
 
 """Remove stale files from directory-backed flat publication namespaces."""
 function remove_stale_github_wiki_pages!(
-    manifest::WikiManifest, destination_root::String, expected::Set{String})
+    manifest::WikiManifest, destination_root::String, expected::Set{String};
+    include_code::Bool=true)
 
     for section in manifest.sections, claim in section.managed_output_paths
+        include_code || section.id != "code" || continue
         endswith(lowercase(claim), ".md") && continue
         prefix = replace(claim, '/' => '-')
         for name in readdir(destination_root)
@@ -735,20 +750,21 @@ end
 
 """Replace only manifest-managed pages in a checked-out GitHub Wiki tree."""
 function sync_wiki_artifact(
-    manifest::WikiManifest, artifact_root::String, destination_root::String)
+    manifest::WikiManifest, artifact_root::String, destination_root::String;
+    include_code::Bool=true)
 
     isdir(artifact_root) || error("Wiki artifact directory does not exist: $artifact_root")
     mkpath(destination_root)
-    source_paths = published_wiki_files(manifest, artifact_root)
+    source_paths = published_wiki_files(manifest, artifact_root; include_code)
     page_paths = Dict(path => github_wiki_page_path(path) for path in source_paths)
     length(unique(values(page_paths))) == length(page_paths) ||
         error("GitHub Wiki page names collide after flattening.")
     expected = Set(values(page_paths))
-    for claim in published_wiki_paths(manifest)
+    for claim in published_wiki_paths(manifest; include_code)
         destination = joinpath(destination_root, claim)
         ispath(destination) && rm(destination; recursive=true, force=true)
     end
-    remove_stale_github_wiki_pages!(manifest, destination_root, expected)
+    remove_stale_github_wiki_pages!(manifest, destination_root, expected; include_code)
     for source_path in source_paths
         content = read(joinpath(artifact_root, source_path), String)
         destination = joinpath(destination_root, page_paths[source_path])

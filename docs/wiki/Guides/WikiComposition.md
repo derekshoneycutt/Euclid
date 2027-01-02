@@ -10,7 +10,10 @@ Canonical authored Guides live under `docs/wiki/Guides/`. Generated pages are
 CI artifacts rather than tracked repository files. Local and CI generation
 assembles the complete publishable Wiki in ignored `bin/wiki/`; GitHub Actions
 uploads that structured directory for review and publishes it to the GitHub Wiki
-from protected `main` builds.
+from protected `main` builds. The normal `check` gate validates authored Guides
+and bridge ABI without generating the Code reference. `wiki` and `check-wiki`
+remain opt-in commands for the complete artifact; `wiki-guides` produces only
+authored Guides and shared navigation in `bin/wiki-guides/`.
 
 ## Ownership Model
 
@@ -49,6 +52,9 @@ The CMake `wiki` target replaces `bin/wiki/` with a validated artifact whose
 repository source links are pinned to the generating commit. The `check-wiki`
 target generates into a temporary directory and compares every path and byte
 with `bin/wiki/` without modifying the retained artifact.
+`check-guides` validates authored links and composition; `check-bridge`
+validates project ABI exports and Julia wrappers without rendering unrelated
+Code pages. Both run in the normal `check` gate.
 
 Shared navigation is composed from all manifest sections regardless of which
 producer owns their content. A new section therefore participates in Home and
@@ -93,9 +99,11 @@ GitHub Wiki publication without modifying authored Guide files.
 
 ## CI Publication
 
-The Wiki workflow generates and checks `bin/wiki/` for pull requests and
-relevant pushes, then uploads it as a review artifact. Publication runs only
-for `main` pushes after artifact validation.
+The Wiki workflow validates authored Guides and bridge evidence for relevant
+pull requests and pushes. Guide changes produce `bin/wiki-guides/` and publish
+only authored/shared claims, preserving existing generated Code pages. The full
+Code artifact is generated on manual dispatch or the weekly schedule, then
+published from `main`.
 
 The build job runs the CMake `configure` target to instantiate both Julia
 environments before invoking Wiki tests directly. CMake preset configuration alone

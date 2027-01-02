@@ -14,7 +14,9 @@ export DocumentationPackage, DocumentationSymbol, OdinWikiConfig,
     BridgeJuliaCall, BridgePair, extract_bridge_pairs, WikiOutput,
     validate_wiki_outputs, write_wiki_outputs, build_code_wiki_outputs,
     build_wiki_compositor_outputs, build_authored_guide_outputs,
-    generate_wiki_artifact, sync_wiki_artifact
+    generate_wiki_artifact, generate_guides_artifact, sync_wiki_artifact,
+    discover_odin_bridge_packages, validate_authored_guides, validate_bridge,
+    validate_wiki_core
 
 Base.@kwdef mutable struct DocumentationSymbol
     language::Symbol
@@ -343,15 +345,31 @@ function run_odin_doc(repository_root::String, relative_path::String)
 end
 
 """Run `odin doc` for one explicit project package and return normalized records."""
-function extract_odin_package(config::OdinWikiConfig, package_path::AbstractString)
+function extract_odin_package(
+    config::OdinWikiConfig, package_path::AbstractString; discovered_packages=nothing)
     relative_path = normalize_repo_path(package_path)
-    discovered_packages = discover_odin_packages(config)
+    discovered_packages = discovered_packages === nothing ?
+        discover_odin_packages(config) : discovered_packages
     relative_path in discovered_packages ||
         error("Path is not a discovered Odin package: $relative_path")
     package = parse_odin_doc(
         run_odin_doc(config.repository_root, relative_path), relative_path)
     enrich_odin_source_metadata!(package, config.repository_root)
     return enrich_odin_child_packages!(package, discovered_packages)
+end
+
+"""Discover only project packages containing an Odin C ABI export marker."""
+function discover_odin_bridge_packages(config::OdinWikiConfig)
+    paths = discover_odin_packages(config)
+    return filter(paths) do path
+        (startswith(path, "src/harness/") || path == "src/harness") && return false
+        directory = joinpath(config.repository_root, path)
+        any(readdir(directory)) do name
+            endswith(name, ".odin") && !endswith(name, "_test.odin") &&
+                occursin(r"(?m)^[ \t]*@\(export\)[ \t]*$",
+                    read(joinpath(directory, name), String))
+        end
+    end
 end
 
 """Return a human-readable plural heading for one declaration kind."""
@@ -457,12 +475,54 @@ function extract_default_wiki_packages(repository_root::String)
     odin_config = OdinWikiConfig(
         repository_root=repository_root, excluded_roots=["libs/julia/bindings"])
     odin_paths = discover_odin_packages(odin_config)
-    packages = map(path -> extract_odin_package(odin_config, path), odin_paths)
+    packages = map(path -> extract_odin_package(
+        odin_config, path; discovered_packages=odin_paths), odin_paths)
     julia_config = JuliaWikiConfig(repository_root=repository_root)
     append!(packages, map(PROTOTYPE_JULIA_MODULE_FILES) do entry_file
         extract_julia_module(julia_config, entry_file)
     end)
     return packages
+end
+
+"""Build authored Guides and shared navigation without extracting Code reference pages."""
+function build_authored_wiki_outputs(
+    repository_root::String, manifest::WikiManifest, source_link_prefix::String)
+    outputs = build_wiki_compositor_outputs(manifest)
+    append!(outputs, build_authored_guide_outputs(
+        repository_root, manifest; source_link_prefix))
+    return outputs
+end
+
+"""Validate authored Guides, their links, and the shared Wiki composition."""
+function validate_authored_guides(repository_root::String, manifest::WikiManifest)
+    outputs = build_authored_wiki_outputs(
+        repository_root, manifest, "https://github.com/derekshoneycutt/Euclid/blob/main/")
+    validate_wiki_outputs(manifest, outputs)
+    validate_wiki_links(manifest, repository_root; allow_missing_code=true)
+    return length(manifest.guides)
+end
+
+"""Validate the project bridge without generating unrelated Odin package pages."""
+function validate_bridge(repository_root::String, manifest::WikiManifest)
+    config = OdinWikiConfig(
+        repository_root=repository_root, excluded_roots=["libs/julia/bindings"])
+    paths = discover_odin_bridge_packages(config)
+    isempty(paths) && error("No project Odin bridge export packages found.")
+    packages = map(path ->
+        extract_odin_package(config, path; discovered_packages=paths), paths)
+    julia_config = JuliaWikiConfig(repository_root=repository_root)
+    push!(packages, extract_julia_module(julia_config, "src/julia/odin-julia-bridge.jl"))
+    return extract_bridge_pairs(
+        packages, repository_root; exceptions=manifest.bridge_exceptions)
+end
+
+"""Run the mandatory Guide and bridge checks without generating Code reference pages."""
+function validate_wiki_core(repository_root::String)
+    manifest = load_wiki_manifest(joinpath(@__DIR__, "code_wiki.toml"))
+    guides = validate_authored_guides(repository_root, manifest)
+    pairs = validate_bridge(repository_root, manifest)
+    println("Validated $guides authored Guides and $(length(pairs)) bridge pairs.")
+    return nothing
 end
 
 """Return one manifest with an alternate generated artifact root."""
@@ -496,7 +556,7 @@ end
 """Write, validate, and replace one complete publishable Wiki artifact."""
 function replace_wiki_artifact(
     repository_root::String, output_root::String, manifest::WikiManifest,
-    outputs::Vector{WikiOutput})
+    outputs::Vector{WikiOutput}; allow_missing_code::Bool=false)
 
     staging_root = output_root * ".staging"
     ispath(staging_root) && rm(staging_root; recursive=true, force=true)
@@ -506,7 +566,7 @@ function replace_wiki_artifact(
     try
         expected_paths = write_wiki_outputs(repository_root, artifact_manifest, outputs)
         validate_managed_outputs(artifact_manifest, expected_paths, repository_root)
-        validate_wiki_links(artifact_manifest, repository_root)
+        validate_wiki_links(artifact_manifest, repository_root; allow_missing_code)
         ispath(output_root) && rm(output_root; recursive=true, force=true)
         mv(staging_root, output_root)
         return expected_paths
@@ -525,9 +585,52 @@ function generate_wiki_artifact(
     return replace_wiki_artifact(repository_root, output_root, manifest, outputs)
 end
 
+"""Generate only authored Guides and shared Wiki navigation."""
+function generate_guides_artifact(
+    repository_root::String, output_root::String, source_link_prefix::String)
+    manifest = load_wiki_manifest(joinpath(@__DIR__, "code_wiki.toml"))
+    outputs = build_authored_wiki_outputs(repository_root, manifest, source_link_prefix)
+    return replace_wiki_artifact(
+        repository_root, output_root, manifest, outputs; allow_missing_code=true)
+end
+
+"""Run one Wiki validation or Guides artifact option, or defer to ordinary dispatch."""
+function run_wiki_option(repository_root::String, arguments::Vector{String})
+    if !isempty(arguments) &&
+        first(arguments) in ("--check", "--check-guides", "--check-bridge")
+        length(arguments) == 1 || error("Wiki check options do not accept arguments.")
+        if first(arguments) == "--check"
+            validate_wiki_core(repository_root)
+            return 0
+        end
+        manifest = load_wiki_manifest(joinpath(@__DIR__, "code_wiki.toml"))
+        if first(arguments) == "--check-guides"
+            guides = validate_authored_guides(repository_root, manifest)
+            println("Validated $guides authored Guides.")
+        else
+            pairs = validate_bridge(repository_root, manifest)
+            println("Validated $(length(pairs)) bridge pairs.")
+        end
+        return 0
+    end
+    if arguments == ["--guides"]
+        output_root = get(ENV, "EUCLID_WIKI_OUTPUT_ROOT",
+            joinpath(repository_root, "bin", "wiki-guides"))
+        source_prefix = get(ENV, "EUCLID_WIKI_SOURCE_PREFIX",
+            "https://github.com/derekshoneycutt/Euclid/blob/main/")
+        expected_paths = generate_guides_artifact(
+            repository_root, output_root, source_prefix)
+        foreach(path -> println("Wrote ", path), expected_paths)
+        return 0
+    end
+    return nothing
+end
+
 """Generate a Wiki artifact or one explicitly requested Odin package page."""
 function main(arguments::Vector{String}=ARGS)
     repository_root = abspath(joinpath(@__DIR__, ".."))
+    option_result = run_wiki_option(repository_root, arguments)
+    option_result === nothing || return option_result
     if isempty(arguments)
         output_root = get(ENV, "EUCLID_WIKI_OUTPUT_ROOT",
             joinpath(repository_root, "bin", "wiki"))

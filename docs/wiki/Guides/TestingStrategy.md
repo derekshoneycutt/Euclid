@@ -44,8 +44,9 @@ retention, and revision-aware failure acknowledgement. A prior transaction succe
 must not erase an unresolved failure; only a committed batch covering that failure's
 revision resolves it.
 
-The `check` target combines the validated build, Odin and Julia tests, Wiki validation,
-and repository analysis. Julia test passes are cached locally; `--force` reruns them.
+The `check` target combines the validated build, Odin and Julia tests, authored Guide
+and bridge validation, and repository analysis. Generated Code Wiki pages are opt-in.
+Julia test passes are cached locally; `--force` reruns them.
 `vet` runs the validated build and analysis but does not run the application
 test suites, so it is not a replacement for `check`.
 

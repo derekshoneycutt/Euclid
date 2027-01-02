@@ -39,6 +39,9 @@ Commands:
     sqlite-adoption-test         Validate first-party SQL cases, coverage and policy.
     wiki                         Generate the publishable Wiki artifact.
     check-wiki                   Verify that the Wiki artifact is current.
+    wiki-guides                  Generate authored Guides and shared Wiki navigation.
+    check-guides                 Validate authored Guides and Wiki composition.
+    check-bridge                 Validate Odin-Julia bridge signatures and docs.
     clean                        Delete generated build artifacts.
 
 Build options:
@@ -70,8 +73,8 @@ const DRIVER_COMMANDS = Set([
     "unit", "vet", "test", "check", "stats", "evidence", "scenario",
     "accesskit-abi", "accessibility-tree", "accessibility-macos",
     "accessibility-windows",
-    "analyzer-test", "sqlite-runner", "sqlite-runner-test", "sqlite-adoption-test", "wiki",
-    "check-wiki", "clean"])
+    "analyzer-test", "sqlite-runner", "sqlite-runner-test", "sqlite-adoption-test",
+    "wiki", "check-wiki", "wiki-guides", "check-guides", "check-bridge", "clean"])
 
 """Parse one required repository-driver command and its scoped arguments."""
 function parse_driver_invocation(arguments::Vector{String})
@@ -158,6 +161,7 @@ const JULIA_EXE = Base.julia_cmd().exec[1]
 const JULIA_TEST_PROJECT = joinpath(SRC_DIR, "julia")
 const WIKI_GENERATOR = joinpath(SCRIPT_DIR, "tools", "code_wiki.jl")
 const WIKI_ARTIFACT_DIR = joinpath(BIN_DIR, "wiki")
+const WIKI_GUIDES_ARTIFACT_DIR = joinpath(BIN_DIR, "wiki-guides")
 const MACOS_INFO_PLIST_PATH = joinpath(
     SCRIPT_DIR, "tools", "macos", "Euclid-Info.plist")
 const ANALYZER_SCRIPT = joinpath(SCRIPT_DIR, "tools", "analyze.jl")
@@ -1696,13 +1700,15 @@ function wiki_source_link_prefix()
 end
 
 """Run the Wiki generator for one explicit artifact directory."""
-function generate_wiki(output_root::String)
+function generate_wiki(output_root::String; guides_only::Bool=false)
     mkpath(dirname(output_root))
-    command = addenv(Cmd([
+    arguments = [
         JULIA_EXE,
         "--project=" * JULIA_TEST_PROJECT,
         WIKI_GENERATOR,
-    ]),
+    ]
+    guides_only && push!(arguments, "--guides")
+    command = addenv(Cmd(arguments),
         "EUCLID_WIKI_OUTPUT_ROOT" => output_root,
         "EUCLID_WIKI_SOURCE_PREFIX" => wiki_source_link_prefix())
     result = run_command(command; cwd=SCRIPT_DIR)
@@ -1739,6 +1745,36 @@ function run_wiki_action(check_only::Bool)
             "Wiki artifact is stale. Run `julia tools/make.jl wiki` and review it.")
     end
     println("Wiki artifact is current and deterministic.")
+end
+
+"""Run one mandatory Wiki check without generating the Code reference."""
+function run_wiki_check(mode::Symbol)
+    mode in (:guides, :bridge, :core) || error("Unknown Wiki check mode: $mode")
+    option = mode == :guides ? "--check-guides" :
+        mode == :bridge ? "--check-bridge" : "--check"
+    command = Cmd([
+        JULIA_EXE, "--project=" * JULIA_TEST_PROJECT, WIKI_GENERATOR, option])
+    result = run_command(command; cwd=SCRIPT_DIR)
+    result.exit_code == 0 || error("Wiki $mode validation failed.")
+    return 0
+end
+
+"""Dispatch full Wiki generation and focused authored-guide or bridge checks."""
+function run_wiki_driver_action(invocation::DriverInvocation)
+    require_no_arguments(invocation)
+    if invocation.action in (:wiki, :check_wiki)
+        ensure_required_commands(false, false, false, true)
+        run_wiki_action(invocation.action == :check_wiki)
+        return 0
+    end
+    if invocation.action == :wiki_guides
+        generate_wiki(WIKI_GUIDES_ARTIFACT_DIR; guides_only=true)
+        println("Wrote $(relpath(WIKI_GUIDES_ARTIFACT_DIR, SCRIPT_DIR))")
+        return 0
+    end
+    mode = invocation.action == :check_guides ? :guides : :bridge
+    ensure_required_commands(false, false, false, mode == :bridge)
+    return run_wiki_check(mode)
 end
 
 """Run the build step, returning the captured build result for the gate."""
@@ -2064,12 +2100,9 @@ function execute_project_action(invocation::DriverInvocation)
         return run_accessibility_windows_command(invocation.arguments)
     invocation.action == :analyzer_test &&
         return run_analyzer_test_command(invocation.arguments)
-    if invocation.action in (:wiki, :check_wiki)
-        require_no_arguments(invocation)
-        ensure_required_commands(false, false, false, true)
-        run_wiki_action(invocation.action == :check_wiki)
-        return 0
-    end
+    invocation.action in (
+        :wiki, :check_wiki, :wiki_guides, :check_guides, :check_bridge) &&
+        return run_wiki_driver_action(invocation)
     if invocation.action == :clean
         require_no_arguments(invocation)
         clean_build_files()

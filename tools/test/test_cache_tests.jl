@@ -112,8 +112,8 @@ end
         :tests, policy, nothing, nothing, nothing))
     analysis = first.(verification.selected_phase_specs(
         :analysis, policy, nothing, nothing, nothing))
-    @test full[1:3] == ["Run application tests", "Generate and validate Wiki",
+    @test full[1:3] == ["Run application tests", "Validate Guides and bridge",
         "Analyze the Euclid repository"]
-    @test !("Generate and validate Wiki" in tests)
-    @test !("Generate and validate Wiki" in analysis)
+    @test !("Validate Guides and bridge" in tests)
+    @test !("Validate Guides and bridge" in analysis)
 end

@@ -44,6 +44,24 @@ $(Char(9))$(Char(9))sample.odin
     end
 end
 
+@testset "Odin bridge package discovery" begin
+    mktempdir() do directory
+        for path in ("bridge", "harness", "plain")
+            mkpath(joinpath(directory, "src", path))
+        end
+        write(joinpath(directory, "src", "bridge", "abi.odin"),
+            "package bridge\n@(export)\nexample :: proc \"c\" () {}\n")
+        write(joinpath(directory, "src", "harness", "abi.odin"),
+            "package harness\n@(export)\nexample :: proc \"c\" () {}\n")
+        write(joinpath(directory, "src", "plain", "plain.odin"),
+            "package plain\n// @(export)\n")
+        write(joinpath(directory, "src", "plain", "fixture_test.odin"),
+            "package plain\n@(export)\nexample :: proc \"c\" () {}\n")
+        config = OdinWikiConfig(repository_root=directory)
+        @test discover_odin_bridge_packages(config) == ["src/bridge"]
+    end
+end
+
 @testset "Odin text documentation parsing" begin
     package = parse_odin_doc(ODIN_DOC_FIXTURE, "src/sample")
 

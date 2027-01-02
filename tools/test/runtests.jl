@@ -842,12 +842,12 @@ reflection_sha256 = "reflection"
             :full, with_analysis, nothing, nothing, nothing))
         @test default_names == [
             "Run application tests",
-            "Generate and validate Wiki",
+            "Validate Guides and bridge",
             "Analyze the Euclid repository",
         ]
         @test analysis_names == [
             "Run application tests",
-            "Generate and validate Wiki",
+            "Validate Guides and bridge",
             "Run analyzer regression tests",
             "Run analyzer self-analysis",
             "Analyze the Euclid repository",
